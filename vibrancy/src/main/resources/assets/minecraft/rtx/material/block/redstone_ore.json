@@ -1,0 +1,8 @@
+{
+  "layers": [
+    {
+      "where": { "saturation": [0.35, 1] },
+      "glow": 255
+    }
+  ]
+}

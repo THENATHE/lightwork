@@ -1,0 +1,360 @@
+package net.typho.vibrancy;
+
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.logging.LogUtils;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.thenathe.litelights.api.SunShadows;
+import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.vibrancyvulkanized.render.BlockLightRenderer;
+import com.thenathe.vibrancyvulkanized.render.EntityBatch;
+import com.thenathe.vibrancyvulkanized.render.EntityGeometry;
+import com.thenathe.vibrancyvulkanized.render.EntityLayers;
+import com.thenathe.vibrancyvulkanized.render.LightFrame;
+import com.thenathe.vibrancyvulkanized.render.LightPipelines;
+import com.thenathe.vibrancyvulkanized.render.PushConstants;
+import com.thenathe.vibrancyvulkanized.render.QuadDraws;
+import com.thenathe.vibrancyvulkanized.render.SkyShadowMapProvider;
+import com.thenathe.vibrancyvulkanized.render.SkyShadowProvider;
+import com.thenathe.vibrancyvulkanized.render.VisibleTerrain;
+import com.thenathe.vibrancyvulkanized.surface.SurfaceShading;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+
+/**
+ * Light from the sun, the moon or an End flash.
+ *
+ * <p>The sun and moon come with shadows for the whole world: LiteLights asks for them ({@link #placeForWorld}) before the
+ * level is drawn, and its shaders and the light that is drawn here then look them up in the same way. Where it doesn't,
+ * as for an End flash, the light has its shadows to itself.
+ */
+public final class SkyLight {
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    private static final float PI = (float) Math.PI;
+
+    /** Half the width of the shadow map in blocks, or more if shadows are to reach further. */
+    private static final float SHADOW_DISTANCE = 256f;
+    /** The sun's shadows move in steps this large, less than a pixel of a block 30 blocks away. */
+    private static final float ANGLE_STEP = 0.1f;
+
+    private static final Vector3f LUMINANCE = new Vector3f(0.2126f, 0.7152f, 0.0722f);
+
+    /** Next to the brightness of the game's own flash. Upstream's value. */
+    private static final float END_FLASH_BRIGHTNESS = 1.5f;
+
+    private static SkyShadowProvider shadows = new SkyShadowMapProvider();
+
+    private static boolean isRendered;
+    /** Whether the world is drawn with these shadows this frame. */
+    private static boolean isShared;
+    /** Whether the shadows of the frame that is about to be drawn were placed for the world. */
+    private static boolean isPlaced;
+    private static Vector3f lightDirection = new Vector3f(0f, 0f, 1f);
+    private static final Vector3f lightColor = new Vector3f(0f);
+
+    private static final Matrix4f skyMatrix = new Matrix4f();
+
+    private SkyLight() {
+    }
+
+    public static SkyShadowProvider getShadows() {
+        return shadows;
+    }
+
+    /** Replaces shadow maps with another provider, the old one is closed. Keeps what it has if the new one doesn't work here. */
+    public static void setShadows(SkyShadowProvider provider) {
+        String reason = provider.unavailableReason();
+
+        if (reason != null) {
+            LOGGER.warn("(Vibrancy) Keeping {}, {} is not available: {}", shadows.getClass().getSimpleName(), provider.getClass().getSimpleName(), reason);
+            return;
+        }
+
+        shadows.close();
+        shadows = provider;
+    }
+
+    /** Whether light is drawn. */
+    public static boolean isRendered() {
+        return isRendered;
+    }
+
+    /** Whether there are shadows. Those of the world stay when the light itself is too weak to be drawn, as in a storm. */
+    public static boolean hasShadows() {
+        return isRendered || isShared;
+    }
+
+    /**
+     * Works out where the sun's and moon's shadows are, for all shaders of the world. Null while there is no light of their
+     * own from here.
+     */
+    public static SunShadows.@Nullable Placed placeForWorld(SunShadows.Placement placement) {
+        var level = Minecraft.getInstance().level;
+
+        if (!VibrancySettings.enabled || !VibrancySettings.skyLightEnabled || level == null || Vibrancy.getSectionManager() == null
+                || level.dimensionType().hasEndFlashes()) {
+            return null;
+        }
+
+        float partialTick = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
+
+        if (!updateSunOrMoon(level, placement.sunAngle(), partialTick)) {
+            return null;
+        }
+
+        float halfWidth = Math.max(SHADOW_DISTANCE, placement.reach());
+        isRendered = finishLight(halfWidth);
+        isPlaced = true;
+        shadows.place(skyMatrix, placement.x(), placement.y(), placement.z());
+
+        // the provider's matrix is for the camera's block
+        var toMap = shadows.getShadowMatrix().translate(
+                (float) (placement.x() - (int) placement.x()),
+                (float) (placement.y() - (int) placement.y()),
+                (float) (placement.z() - (int) placement.z()),
+                new Matrix4f());
+        var light = isRendered ? lightColor : new Vector3f(0f);
+        return new SunShadows.Placed(shadows.getSolidDepth(), shadows.getEntityDepth(), toMap, lightDirection, light, halfWidth);
+    }
+
+    public static Vector3f getLightDirection() {
+        return lightDirection;
+    }
+
+    public static Vector3f getLightColor() {
+        return lightColor;
+    }
+
+    /** The game's own End flash lights everything evenly, it is left out when this draws one with shadows. */
+    public static boolean replacesEndFlash(ClientLevel level) {
+        return VibrancySettings.enabled && VibrancySettings.hideEndFlash && VibrancySettings.skyLightEnabled && level.dimensionType().hasEndFlashes();
+    }
+
+    /** Returns false if there is no light at the moment. */
+    private static boolean updateLight(ClientLevel level, float partialTick) {
+        var sky = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.skyRenderState;
+
+        if (!(level.dimensionType().hasEndFlashes() ? updateEndFlash(level, partialTick) : updateSunOrMoon(level, sky.sunAngle, partialTick))) {
+            return false;
+        }
+
+        return finishLight(SHADOW_DISTANCE);
+    }
+
+    /** Returns false if there is nothing to see of the light. */
+    private static boolean finishLight(float halfWidth) {
+        // other lighting modes only have it bounce, which the slider for the light that is drawn has no say in
+        if (VibrancySettings.skyLightEnabled) {
+            lightColor.mul(VibrancySettings.skyLightBrightness);
+        }
+
+        // the matrix turns the world so that the light comes from -Z, this is the way back
+        lightDirection = new Vector4f(0f, 0f, -1f, 0f)
+                .mul(skyMatrix.invert(new Matrix4f()))
+                .xyz(new Vector3f());
+        skyMatrix.scale(1f / halfWidth);
+
+        return lightColor.x + lightColor.y + lightColor.z > 1e-3f;
+    }
+
+    private static boolean updateEndFlash(ClientLevel level, float partialTick) {
+        var minecraft = Minecraft.getInstance();
+        var state = level.endFlashState();
+
+        if (minecraft.options.hideLightningFlash().get() || state == null) {
+            return false;
+        }
+
+        float intensity = state.getIntensity(partialTick);
+
+        if (minecraft.gui.hud.getBossOverlay().shouldCreateWorldFog()) {
+            intensity /= 3;
+        }
+
+        skyMatrix.rotationX((float) Math.toRadians(state.getXAngle()));
+        skyMatrix.rotateY((float) Math.toRadians((double) state.getYAngle() + 180));
+        minecraft.gameRenderer.gameRenderState().lightmapRenderState.skyLightColor.mul(END_FLASH_BRIGHTNESS * intensity, lightColor);
+        return true;
+    }
+
+    private static boolean updateSunOrMoon(ClientLevel level, float sunAngle, float partialTick) {
+        var info = SkyLightInfoLoader.getRegistry().get(level.dimension().identifier());
+        var sky = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.skyRenderState;
+
+        if (info == null || sky.skybox != DimensionType.Skybox.OVERWORLD) {
+            return false;
+        }
+
+        float step = (float) Math.toRadians(ANGLE_STEP);
+        float horizonAngle = Mth.positiveModulo((float) (Math.PI / 2) + sunAngle, 2 * PI);
+        boolean isDay = horizonAngle < PI;
+        float lightAngle = isDay ? horizonAngle : horizonAngle - PI;
+
+        skyMatrix.rotationX(-(float) Math.rint(lightAngle / step) * step);
+        skyMatrix.rotateY((float) Math.toRadians(90));
+
+        if (isDay) {
+            var sunriseColor = sky.sunriseAndSunsetColor;
+            info.sunColor().lerp(new Vector3f(sunriseColor.x(), sunriseColor.y(), sunriseColor.z()), Math.clamp(sunriseColor.w(), 0f, 1f), lightColor);
+        } else {
+            info.moonColor().mul(DimensionType.MOON_BRIGHTNESS_PER_PHASE[sky.moonPhase.index()], lightColor);
+        }
+
+        float grey = lightColor.dot(LUMINANCE);
+        lightColor.set(
+                Math.max(Mth.lerp(VibrancySettings.skyLightColour, grey, lightColor.x), 0f),
+                Math.max(Mth.lerp(VibrancySettings.skyLightColour, grey, lightColor.y), 0f),
+                Math.max(Mth.lerp(VibrancySettings.skyLightColour, grey, lightColor.z), 0f));
+        lightColor.mul((float) Math.sqrt(Math.max((float) Math.sin(lightAngle), 0f)));
+        lightColor.mul(Math.clamp(1 - level.getRainLevel(partialTick) * 0.75f - level.getThunderLevel(partialTick) * 0.75f, 0f, 1f));
+        lightColor.mul(info.brightness());
+        return true;
+    }
+
+    /** Frees the shadow maps, until the next {@link #prepare} that has light. */
+    public static void stop() {
+        isRendered = false;
+        isShared = false;
+        isPlaced = false;
+        shadows.close();
+    }
+
+    /** For everything that happens outside of render passes. */
+    public static void prepare(LightFrame frame) {
+        isShared = isPlaced;
+        isPlaced = false;
+
+        if (isShared) {
+            shadows.update(frame);
+            return;
+        }
+
+        var level = Minecraft.getInstance().level;
+        // light that isn't drawn still bounces
+        boolean hasLight = level != null && updateLight(level, frame.partialTick);
+
+        if (!hasLight) {
+            lightColor.zero();
+        }
+
+        if (!VibrancySettings.skyLightEnabled) {
+            stop();
+            return;
+        }
+
+        isRendered = hasLight;
+
+        if (isRendered) {
+            shadows.place(skyMatrix, frame.camera.x, frame.camera.y, frame.camera.z);
+            shadows.update(frame);
+        }
+    }
+
+    public static void render(RenderPass pass, LightFrame frame, boolean translucent) {
+        if (!isRendered && !SurfaceShading.hasSkySheen()) {
+            return;
+        }
+
+        var pipeline = isRendered ? LightPipelines.skyLight(shadows, isShared, null, translucent) : LightPipelines.skySheen(translucent);
+
+        if (!LightPipelines.use(pass, pipeline)) {
+            return;
+        }
+
+        BlockLightRenderer.bindTerrainTextures(pass);
+
+        int flags = isRendered ? shadows.bind(pass, isShared) : 0;
+
+        VisibleTerrain.draw(pass, pipeline, frame.camera, translucent, region -> PushConstants.begin()
+                .mat4(shadows.getShadowMatrix())
+                .vec4(
+                        region.getOriginX() - frame.camera.intX,
+                        region.getOriginY() - frame.camera.intY,
+                        region.getOriginZ() - frame.camera.intZ,
+                        flags
+                )
+                .vec4(lightDirection.x, lightDirection.y, lightDirection.z, frame.ageOf(region))
+                .vec4(lightColor.x, lightColor.y, lightColor.z, region.getId())
+                .push(pass));
+    }
+
+    public static void renderEntities(RenderPass pass, LightFrame frame, boolean translucent) {
+        if (!isRendered || !VibrancySettings.skyLightOnEntities) {
+            return;
+        }
+
+        var camera = new Vec3(frame.camera.x, frame.camera.y, frame.camera.z);
+        int flags = shadows.bind(pass, isShared);
+        EntityLayers.bind(pass);
+        VertexFormat format = null;
+        boolean isUsable = false;
+
+        for (EntityBatch batch : EntityGeometry.getBatches()) {
+            if (batch.key.isTranslucent() != translucent || !batch.hasLightLevel()) {
+                continue;
+            }
+
+            if (batch.key.format() != format) {
+                format = batch.key.format();
+                isUsable = EntityGeometry.usePipeline(pass, LightPipelines.skyLight(shadows, isShared, format, translucent));
+            }
+
+            if (isUsable) {
+                renderBatch(pass, batch, camera, flags);
+            }
+        }
+    }
+
+    private static void renderBatch(RenderPass pass, EntityBatch batch, Vec3 camera, int flags) {
+        batch.bindTexture(pass);
+
+        // most are close enough to get all of the light and can be drawn together
+        for (int part = 0; part < batch.size(); part++) {
+            var entity = batch.entry(part);
+
+            if (entity.isVisible && entityStrength(entity, camera) == 1f) {
+                batch.collect(part);
+            }
+        }
+
+        if (!QuadDraws.isEmpty()) {
+            pushEntityConstants(pass, flags, 1f, batch.getLayers());
+            QuadDraws.draw(pass);
+        }
+
+        for (int part = 0; part < batch.size(); part++) {
+            var entity = batch.entry(part);
+            float strength = entityStrength(entity, camera);
+
+            if (entity.isVisible && strength > 0f && strength < 1f) {
+                batch.collect(part);
+                pushEntityConstants(pass, flags, strength, batch.getLayers());
+                QuadDraws.draw(pass);
+            }
+        }
+    }
+
+    private static void pushEntityConstants(RenderPass pass, int flags, float strength, float layers) {
+        PushConstants.begin()
+                .mat4(shadows.getShadowMatrix())
+                .vec4(0f, 0f, 0f, flags)
+                .vec4(lightDirection.x, lightDirection.y, lightDirection.z, layers)
+                .vec4(lightColor.x * strength, lightColor.y * strength, lightColor.z * strength, 0f)
+                .push(pass);
+    }
+
+    /** Entities further away than their shadows reach are not lit, so the light on them fades out before that. */
+    private static float entityStrength(EntityGeometry.Entry entity, Vec3 camera) {
+        float distance = (float) Math.sqrt(entity.bounds.distanceToSqr(camera));
+        float end = VibrancySettings.skyLightEntityShadowDistance;
+        return Math.clamp((end - distance) / (end * 0.25f), 0f, 1f);
+    }
+}

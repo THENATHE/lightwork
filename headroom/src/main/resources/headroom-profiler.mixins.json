@@ -1,0 +1,14 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.thenathe.headroom.mixin.profiler",
+    "plugin": "com.thenathe.headroom.core.RowMixinPlugin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "FrameMixin",
+        "RenderPassMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

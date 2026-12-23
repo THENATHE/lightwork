@@ -1,0 +1,18 @@
+pluginManagement {
+    repositories {
+        maven { url = 'https://maven.fabricmc.net/' }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+rootProject.name = 'lightwork'
+
+include 'api', 'seasons-api', 'core', 'farterrain', 'clouds', 'headroom', 'vibrancy'
+
+// The Layered clouds' pure side, shared with Almanac, built with this one: the layered-clouds folder of a
+// public export, or its own repository (Minecraft/layered-clouds) next to this checkout or two levels up from a worktree.
+def layeredClouds = ['layered-clouds', '../layered-clouds', '../../layered-clouds'].collect { file(it) }.find { new File(it, 'settings.gradle').exists() }
+if (layeredClouds == null) {
+    throw new GradleException('Layered Clouds (the layered-clouds folder or repository) not found')
+}
+includeBuild(layeredClouds)

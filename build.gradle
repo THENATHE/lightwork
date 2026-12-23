@@ -1,0 +1,83 @@
+// Lightwork (LiteLights until 2.0.0) is one mod in one jar, built from modules (docs/ARCHITECTURE.md, "Modules"):
+//   api         the internal API: interfaces and plain data, no behaviour
+//   core        everything that isn't a module yet; implements api and builds the jar
+//   farterrain  far terrain; compiles against api only
+//   clouds      the new clouds' field, mesher and weather pace: plain Java, no game classes
+//   vibrancy    Vibrancy: Vulkanized: coloured block and sky light, ray tracing; compiles against api and headroom
+//   headroom    Headroom, the performance part: optimizations with their switches, and the Vulkan layer vibrancy shares
+// core merges them into build/libs/lightwork-<version>.jar, with the one mod id lightwork (it provides litelights too).
+plugins {
+    id 'base'
+    id 'net.fabricmc.fabric-loom' version '1.19.7' apply false
+}
+
+// The game-side subprojects. :clouds is plain Java and is set up on its own below, so the build
+// keeps the game's classes out of it.
+configure(subprojects.findAll { it.name != 'clouds' }) {
+    apply plugin: 'net.fabricmc.fabric-loom'
+
+    version = rootProject.property('mod_version')
+    group = 'com.thenathe'
+
+    repositories {
+        mavenCentral()
+        maven { url = 'https://maven.terraformersmc.com/releases/' }
+        maven {
+            url = 'https://maven.caffeinemc.net/releases'
+            content { includeGroup('net.caffeinemc') }
+        }
+        maven { url = 'https://api.modrinth.com/maven' }
+        maven {
+            url = 'https://maven.gegy.dev/releases/'
+            content { includeGroup('dev.lambdaurora.lambdynamiclights') }
+        }
+        // Joinery is on no Maven. Only its public API is compiled against, from a published
+        // release, so the private and public trees build the same jar.
+        ivy {
+            url = 'https://github.com/THENATHE/joinery/releases/download/'
+            patternLayout { artifact 'v[revision]/[module]-[revision].[ext]' }
+            metadataSources { artifact() }
+            content { includeModule('com.thenathe', 'joinery') }
+        }
+    }
+
+    dependencies {
+        minecraft 'com.mojang:minecraft:26.4'
+        // Compiled against the oldest Loader and Fabric API that fabric.mod.json accepts (0.20.1 is the
+        // Loader Fabric names for 26.4; 0.169.2 is the first Fabric API for the 26.4 release), so nothing
+        // newer can be used by mistake. QA runs with newer copies (docs/DEPENDENCIES.md).
+        implementation 'net.fabricmc:fabric-loader:0.20.1'
+        implementation 'net.fabricmc.fabric-api:fabric-api:0.169.2+26.4'
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 25
+    }
+
+    java {
+        sourceCompatibility = JavaVersion.VERSION_25
+        targetCompatibility = JavaVersion.VERSION_25
+    }
+}
+
+project(':clouds') {
+    apply plugin: 'java-library'
+
+    version = rootProject.property('mod_version')
+    group = 'com.thenathe'
+
+    repositories {
+        mavenCentral()
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 25
+    }
+
+    java {
+        sourceCompatibility = JavaVersion.VERSION_25
+        targetCompatibility = JavaVersion.VERSION_25
+    }
+}

@@ -1,0 +1,13 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.thenathe.litelights.mixin.water",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "FogRendererCameraWaterMixin",
+        "LevelRendererWaterMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

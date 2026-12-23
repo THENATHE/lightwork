@@ -1,0 +1,16 @@
+{
+  "layers": [
+    {
+      "where": { "saturation": [0, 0.2] },
+      "shine": 124
+    },
+    {
+      "where": { "saturation": [0.2, 0.7] },
+      "shine": 200
+    },
+    {
+      "where": { "saturation": [0.7, 1] },
+      "shine": 255
+    }
+  ]
+}

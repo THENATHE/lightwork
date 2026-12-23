@@ -1,0 +1,86 @@
+package com.thenathe.headroom.client;
+
+import com.sun.management.OperatingSystemMXBean;
+import com.thenathe.headroom.core.HeadroomCore;
+import com.thenathe.headroom.core.Optimization;
+import com.thenathe.headroom.core.OptimizationGroup;
+import com.thenathe.headroom.core.Setting;
+import java.lang.management.ManagementFactory;
+
+/** What the client does while it starts and loads, and what it keeps in memory afterwards. */
+public final class StartupRows {
+    /** Computers with less than this start with savings of memory that cost a little time. */
+    private static final long LITTLE_MEMORY = 9L << 30;
+    /** How many servers of the list are asked at a time. The game asks 5. */
+    public static final int SERVERS_AT_ONCE = 24;
+
+    public static final Optimization LAZY_SHADERS = Optimization.automatic("client.lazy_shaders")
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .givesWay(ClientRows.AFTERBURNER)
+            .mixins("client.PipelineUseMixin", "client.PrecompiledPipelinesMixin", "client.RenderPipelineMixin")
+            .build();
+    public static final Optimization IDLE_SHADER_COMPILER = (hasLittleMemory()
+            ? Optimization.automatic("client.idle_shader_compiler") : Optimization.automaticButOff("client.idle_shader_compiler"))
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .givesWay(ClientRows.AFTERBURNER)
+            .mixins("client.ShaderCompilerMixin")
+            .build();
+    public static final Optimization MIPMAPS = Optimization.automatic("client.mipmaps")
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .givesWay(ClientRows.AFTERBURNER)
+            .mixins("client.AtlasMipmapsMixin", "client.MipmapCoverageMixin")
+            .build();
+    public static final Optimization PACKED_UNIFONT = Optimization.automatic("client.packed_unifont")
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .givesWay(ClientRows.AFTERBURNER)
+            .mixins("client.UnihexFontMixin", "client.UnihexGlyphMixin")
+            .build();
+    public static final Setting<TextureSize> TEXTURE_SIZE = Setting.choice("client.texture_cap.size", TextureSize.PIXELS_64);
+    public static final Optimization TEXTURE_CAP = Optimization.automaticButOff("client.texture_cap")
+            .kind(Optimization.Kind.VISUAL)
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .givesWay(ClientRows.AFTERBURNER)
+            .with(TEXTURE_SIZE)
+            .mixins("client.SpriteSizeMixin")
+            .build();
+    public static final Optimization MEMORY_TRIM = Optimization.automatic("client.memory_trim")
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .givesWay(ClientRows.AFTERBURNER)
+            .build();
+    public static final Optimization LOADING_SCREEN_CAP = Optimization.automatic("client.loading_screen_cap")
+            .in(OptimizationGroup.RENDERING)
+            .givesWay(ClientRows.AFTERBURNER)
+            .mixins("client.LoadingLimitMixin")
+            .build();
+    /** Threads get their priority as they are made. */
+    public static final Optimization WORKER_PRIORITY = Optimization.automatic("client.worker_priority")
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .givesWay(ClientRows.AFTERBURNER)
+            .mixins("client.WorkerThreadsMixin")
+            .needsRestart()
+            .build();
+    public static final Optimization SERVER_LIST = Optimization.automatic("client.server_list")
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .givesWay(ClientRows.AFTERBURNER)
+            .mixins("client.ServerPingerMixin")
+            .needsRestart()
+            .build();
+    public static final Optimization GPU_HINT = Optimization.automatic("client.gpu_hint")
+            .in(OptimizationGroup.RENDERING)
+            .givesWay(ClientRows.AFTERBURNER)
+            .mixins("client.GraphicsCardMixin")
+            .needsRestart()
+            .build();
+
+    private StartupRows() {
+    }
+
+    private static boolean hasLittleMemory() {
+        return ManagementFactory.getOperatingSystemMXBean() instanceof OperatingSystemMXBean system && system.getTotalMemorySize() < LITTLE_MEMORY;
+    }
+
+    public static void register(HeadroomCore core) {
+        core.register(LAZY_SHADERS, IDLE_SHADER_COMPILER, MIPMAPS, PACKED_UNIFONT, TEXTURE_CAP, MEMORY_TRIM, LOADING_SCREEN_CAP, WORKER_PRIORITY,
+                SERVER_LIST, GPU_HINT);
+    }
+}

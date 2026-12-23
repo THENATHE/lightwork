@@ -1,0 +1,8 @@
+{
+  "layers": [
+    {
+      "where": { "brightness": [0.3, 1] },
+      "color": "#00000000"
+    }
+  ]
+}

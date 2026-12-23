@@ -1,0 +1,13 @@
+{
+  "animated": true,
+  "layers": [
+    {
+      "where": { "saturation": [0, 0.7] },
+      "glow": [1, 0, 4, 251, 255]
+    },
+    {
+      "where": { "saturation": [0.7, 1] },
+      "glow": 255
+    }
+  ]
+}

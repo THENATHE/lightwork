@@ -1,0 +1,94 @@
+package com.thenathe.headroom.profiler;
+
+import com.thenathe.headroom.core.Counter;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Adds up every {@link Stage} and {@link Counter} and writes them to {@code headroom/profile-<time>.csv} in the game folder,
+ * once a second. Time on the graphics card is not part of it, the mod has timers of its own for that.
+ */
+public final class Profiler {
+    static final String HEADER = "seconds,kind,name,count,total_ms,longest_ms";
+    private static final Logger LOGGER = LoggerFactory.getLogger("Headroom");
+    private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+    private static final long INTERVAL_NANOS = 1_000_000_000L;
+
+    private static boolean isAwake;
+    private static @Nullable Path file;
+    private static long startNanos;
+    private static long lastWriteNanos;
+    private static Map<String, Long> lastCounts = Map.of();
+    private static List<String> latest = List.of();
+
+    private Profiler() {
+    }
+
+    public static boolean isAwake() {
+        return isAwake;
+    }
+
+    /** From an entrypoint, and only if the profiler was on when the game started. */
+    public static synchronized void wake(Path gameFolder) {
+        file = gameFolder.resolve("headroom").resolve("profile-" + LocalDateTime.now().format(STAMP) + ".csv");
+        startNanos = System.nanoTime();
+        lastWriteNanos = startNanos;
+        Counter.count(true);
+        isAwake = true;
+        LOGGER.info("Profiling to {}", file);
+    }
+
+    /** Called about once a frame or tick. */
+    public static void tick() {
+        if (isAwake) {
+            tick(System.nanoTime());
+        }
+    }
+
+    private static synchronized void tick(long now) {
+        if (now - lastWriteNanos < INTERVAL_NANOS || file == null) {
+            return;
+        }
+        lastWriteNanos = now;
+        Map<String, Long> counts = Counter.all();
+        latest = rows((now - startNanos) / 1e9, Stage.takeAll(), counts, lastCounts);
+        lastCounts = counts;
+        try {
+            if (!Files.exists(file)) {
+                Files.createDirectories(file.getParent());
+                Files.writeString(file, HEADER + "\n");
+            }
+            Files.write(file, latest, StandardOpenOption.APPEND);
+        } catch (IOException problem) {
+            LOGGER.error("Couldn't write {}, profiling stops", file, problem);
+            isAwake = false;
+        }
+    }
+
+    /** Counters only ever go up, so what is written is the difference to the time before. */
+    static List<String> rows(double seconds, Map<String, Stage.Times> stages, Map<String, Long> counts, Map<String, Long> before) {
+        List<String> rows = new ArrayList<>();
+        stages.forEach((name, times) -> rows.add(String.format(Locale.ROOT, "%.1f,stage,%s,%d,%.3f,%.3f",
+                seconds, name, times.count(), times.totalNanos() / 1e6, times.longestNanos() / 1e6)));
+        new TreeMap<>(counts).forEach((name, count) -> rows.add(String.format(Locale.ROOT, "%.1f,counter,%s,%d,,",
+                seconds, name, Math.max(count - before.getOrDefault(name, 0L), 0))));
+        return rows;
+    }
+
+    /** What was written last, for an overlay. */
+    public static synchronized List<String> latest() {
+        return latest;
+    }
+}

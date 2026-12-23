@@ -1,0 +1,36 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.thenathe.litelights.mixin.render",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "BossHealthOverlayAccessor",
+        "ClientLevelMixin",
+        "ClientPacketListenerMixin",
+        "DebugColumnMixin",
+        "DebugScreenOverlayAccessor",
+        "EntityRenderDispatcherMixin",
+        "EntityShadowMixin",
+        "PipelineBuilderMixin",
+        "FrontendRenderPassMixin",
+        "GameRendererMixin",
+        "GameRendererScaleMixin",
+        "LevelRendererMixin",
+        "LevelRendererOutlineAccessor",
+        "LevelRendererScaleMixin",
+        "FeatureRenderDispatcherAccessor",
+        "PreparedFrameAccessor",
+        "PreparedGroupAccessor",
+        "PreparedRenderTypeMixin",
+        "ReloadableResourceManagerMixin",
+        "RenderPipelineBuilderMixin",
+        "RenderPipelineMixin",
+        "RenderSystemMixin",
+        "ShaderManagerMixin",
+        "SkyRendererMixin",
+        "TextureAtlasMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

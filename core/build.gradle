@@ -1,0 +1,119 @@
+// The core module: everything in Lightwork that isn't a module of its own yet. It implements the
+// internal API (:api) and builds the one jar Lightwork ships, merging :api, :farterrain, :clouds,
+// :headroom and :vibrancy into it.
+evaluationDependsOn(':api')
+evaluationDependsOn(':farterrain')
+evaluationDependsOn(':clouds')
+evaluationDependsOn(':headroom')
+evaluationDependsOn(':vibrancy')
+
+base { archivesName = 'lightwork' }
+
+dependencies {
+    implementation project(':api')
+    // Far terrain starts through the litelights:module entrypoint and is reached only through the
+    // API, so core never compiles against it; it is on the runtime classpath for tests and dev runs.
+    runtimeOnly project(':farterrain')
+    // Headroom's switches and shared Vulkan layer.
+    implementation project(':headroom')
+    // Vibrancy has entrypoints of its own in fabric.mod.json, and core never compiles against it either.
+    runtimeOnly project(':vibrancy')
+    // The new clouds' field, mesher and pace: plain Java that core draws, so core compiles against it.
+    // Its classes rather than the project: Loom asks a project dependency for a classpath of its own
+    // making, which a plain Java project has none of.
+    implementation files(rootProject.project(':clouds').sourceSets.main.output)
+    // The Dynamic clouds' field, test code in :clouds since 1.3.7, reads cloud from the storms Almanac
+    // hands over in AlmanacStormsTest. Only core's own test classes are run.
+    testImplementation files(rootProject.project(':clouds').sourceSets.test.output)
+    // The Layered clouds' pure side, shared with Almanac: nested in the jar as a mod of its own
+    // (layered_clouds), so with Almanac installed too Fabric Loader keeps one copy, the newest.
+    implementation 'com.thenathe:layered-clouds:1.7.1'
+    include 'com.thenathe:layered-clouds:1.7.1'
+    // Optional at runtime: Mod Menu's config button only appears when it is installed.
+    compileOnly "com.terraformersmc:modmenu:${rootProject.modmenu_version}"
+    // Sodium's public config API, for LiteLights' pages in Sodium's Video Settings.
+    compileOnly("net.caffeinemc:sodium-fabric:${rootProject.sodium_version}") { transitive = false }
+    // Continuity's public API (CtmLoaderRegistry and friends), for the overlays module's own drawing
+    // method. Pinned to the Modrinth version id of 3.0.1+26.3; the module checks the API at runtime
+    // and falls back to plain overlay files if it changes.
+    compileOnly 'maven.modrinth:continuity:Jt2sCWTQ'
+    // Optional at runtime: Almanac's public API (com.thenathe.almanac.api), so the weather follows
+    // its seasons. 1.0.0 is the oldest Almanac LiteLights works with (its regional weather, whose
+    // storms the Dynamic clouds draw; its snow in layers, snowLayers, which the visual snow follows;
+    // and its season's climate); beside an older one the two share nothing (AlmanacVersion).
+    // :seasons-api has the part of it that is asked. In core only AlmanacClimate, AlmanacSnow and the
+    // clouds' AlmanacStorms name it, and they are loaded only when a new enough Almanac is installed;
+    // far snow's AlmanacFarSnow is in the far terrain module.
+    // The clouds' storm mapping is tested against Almanac's own Storm record (AlmanacStormsTest).
+    compileOnly project(':seasons-api')
+    // The visual snow's layer rule is checked against Almanac's own (SnowLayers is plain Java).
+    testImplementation project(':seasons-api')
+    // Optional at runtime: Joinery's public API (com.thenathe.joinery.api), so the pieces of a block
+    // space it shares cast their shadows where they are drawn. 0.2.0 is the first Joinery with the
+    // API and the oldest LiteLights works with (JoineryVersion); any newer one is accepted. Taken
+    // from the ivy repositories in the root build file. Only JoineryPieces names it, and it is loaded
+    // only when a new enough Joinery is installed.
+    compileOnly 'com.thenathe:joinery:0.2.0+26.4'
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+    // BorrowedWorkTest opens the finished jar and compares its notices with the repository's.
+    inputs.files(tasks.named('jar'), rootProject.file('docs/borrowed.json'),
+        rootProject.file('docs/COMPATIBILITY.md'))
+    doFirst {
+        systemProperty 'lightwork.jar', tasks.named('jar').get().archiveFile.get().asFile.path
+        systemProperty 'lightwork.root', rootDir.path
+    }
+    systemProperty 'java.awt.headless', 'true'
+    // Overlay style previews (StylePreview in src/test) are drawn only when asked for.
+    systemProperty 'litelights.overlays.preview.textures', findProperty('litelights.overlays.preview.textures') ?: ''
+    systemProperty 'litelights.overlays.preview.bricks', findProperty('litelights.overlays.preview.bricks') ?: ''
+    // The wakes' offline prototype (WakePreview in src/test) draws its frames only when asked for.
+    systemProperty 'litelights.wakes.preview', findProperty('litelights.wakes.preview') ?: ''
+    // Where a generation's time and memory go (GenerationCostProbe), only when asked for.
+    systemProperty 'litelights.overlays.probe', findProperty('litelights.overlays.probe') ?: 'false'
+    // The particle step's and cull list's times (SimulationStepProbe), only when asked for.
+    systemProperty 'litelights.particles.probe', findProperty('litelights.particles.probe') ?: 'false'
+    // Top-down pictures of the Flat and Fancy layers' cells (CloudShapesPictures), only when asked for.
+    systemProperty 'litelights.cloudPictures', findProperty('litelights.cloudPictures') ?: ''
+    testLogging { showStandardStreams = findProperty('litelights.overlays.probe') == 'true' }
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand(version: project.version) }
+}
+
+// The one jar: core, the API and every module, with one fabric.mod.json (core's). Two modules
+// shipping the same file is a mistake, so a duplicate fails the build.
+jar {
+    from(project(':api').sourceSets.main.output)
+    from(project(':farterrain').sourceSets.main.output)
+    from(project(':clouds').sourceSets.main.output)
+    from(project(':headroom').sourceSets.main.output)
+    // Its icon is the fork's own from when it was a mod by itself; this jar has its own in assets/litelights.
+    from(project(':vibrancy').sourceSets.main.output) { exclude 'icon.png' }
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    // The credits and licences travel with the mod, as every licence in them asks (BorrowedWorkTest).
+    from(rootProject.files('LICENSE', 'THIRD-PARTY-NOTICES.md', 'CREDITS.md')) { into 'META-INF' }
+    from(rootProject.file('licenses')) { into 'META-INF/licenses' }
+    from(rootProject.files('vibrancy/CREDITS.md', 'vibrancy/LICENSE')) { into 'META-INF/vibrancy' }
+    destinationDirectory = rootProject.layout.buildDirectory.dir('libs')
+}
+
+// Dev runs load the modules' classes and resources as the one mod.
+loom {
+    mods {
+        lightwork {
+            sourceSet sourceSets.main
+            sourceSet 'main', ':api'
+            sourceSet 'main', ':farterrain'
+            sourceSet 'main', ':headroom'
+            sourceSet 'main', ':vibrancy'
+        }
+    }
+}

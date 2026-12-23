@@ -1,0 +1,634 @@
+# Lightwork
+
+![A Minecraft landscape at dusk with Lightwork](docs/public/banner.png)
+
+Lightwork is a Fabric mod for Minecraft 26.4 that adds shadows, coloured light, better water, sky, weather and far terrain while keeping the look of vanilla, together with a large set of optimizations. Every effect has its own setting, so you can use all of it or only the parts you like. It replaces two older mods, LiteLights and Vibrancy: Vulkanized, and includes a third, Headroom, that was never released on its own.
+
+**This is a test build:** the first alpha, `2.0.0-alpha.1+26.4`. It works, but some parts are new, some are marked Experimental, and it has only been tried on one graphics card so far. Back up worlds you care about, and see [Known faults and limits](#known-faults-and-limits) before you install it.
+
+## Contents
+
+- [Requirements](#requirements)
+- [Install](#install)
+- [Coming from LiteLights or Vibrancy: Vulkanized](#coming-from-litelights-or-vibrancy-vulkanized)
+- [Features](#features)
+- [Compatibility with other mods](#compatibility-with-other-mods)
+- [Known faults and limits](#known-faults-and-limits)
+- [For servers](#for-servers)
+- [For resource pack makers](#for-resource-pack-makers)
+- [Credits and pedigree](#credits-and-pedigree)
+- [Likeness audits](#likeness-audits)
+- [Building from source](#building-from-source)
+- [Reporting a fault](#reporting-a-fault)
+- [Licence](#licence)
+
+## Requirements
+
+| | |
+|---|---|
+| Minecraft | Java Edition 26.4 or a later 26.4.x |
+| Fabric Loader | 0.20.1 or newer |
+| Fabric API | 0.169.2 or newer, for 26.4 |
+| Java | 25 or newer |
+| Graphics API | Vulkan. Set Video Settings > Graphics API to Prefer Vulkan |
+| [Sodium](https://modrinth.com/mod/sodium) | Optional, but recommended. Torch shadows, Realtime and Ray Traced light, bounced light, shiny surfaces, relief, leaf culling and mesh shader terrain need Sodium 0.9.4 or newer |
+| Ray tracing | Optional. The Ray Traced choices need a graphics card and driver with Vulkan ray queries |
+
+On OpenGL Lightwork switches itself off for that session and tells you so once. The game then looks as it does without the mod, and your settings are kept.
+
+## Install
+
+1. Install Fabric Loader and put Fabric API in your `mods` folder.
+2. Download the Lightwork jar from [Releases](../../releases) and put it in the same folder. Test builds are marked as pre-releases.
+3. Add Sodium if you want the features that need it.
+4. **Remove the mods it replaces from the folder:**
+   - `sodium_leaf_culling` (Sodium Leaf Culling) and `sodium_density_culling` (Sodium Density Culling). **The game won't start while either of them is there.**
+   - Old jars of LiteLights, Vibrancy: Vulkanized and Vibrancy.
+5. Start the game and set Graphics API to Prefer Vulkan.
+
+On the first start Lightwork asks how powerful your computer is and how edges should be smoothed, and sets itself up to suit. You can ask it to do that again later from the General page.
+
+The settings open from [Mod Menu](https://modrinth.com/mod/modmenu), from Sodium's Video Settings, or with F7, which goes straight to Lighting and Shadows. There is also a key for the whole settings screen; it isn't bound until you choose one in Controls.
+
+## Coming from LiteLights or Vibrancy: Vulkanized
+
+Lightwork takes the place of both, and nothing you had is lost.
+
+- **Settings** are read from `litelights.json` and `vibrancy_vulkanized.json` on the first start and carried over into `config/lightwork.json`. The old files are only read, never changed or deleted.
+- **Far terrain** you had stored, key bindings and resource packs made for either mod carry on working.
+- **Old jars** of either mod have to come out of the `mods` folder. If you forget, Fabric Loader leaves them out by itself, and Lightwork names them once in the chat and in the log.
+- If you used both mods' suns at once, the setting "Lite's shade underneath" keeps that look.
+- If you only had Vibrancy, the first start offers "Vibrancy only": your lights, shadows and surfaces as you had them, with everything else switched off.
+- If you used Sodium Leaf Culling or Sodium Density Culling, Lightwork has the features of both and takes over their settings once. Remove those two jars, or the game won't start.
+
+## Features
+
+These are grouped the way the settings screen groups them. Unless it says otherwise a feature is on by default, though the first-time setup may choose differently for your computer. **Experimental** means that it is new or has known rough edges. Eight rows that the settings screen marks "Not built yet" are left out here and named under [Known faults and limits](#known-faults-and-limits).
+
+<details>
+<summary><b>General</b>: anti-aliasing, upscaling, pixel lock, colours</summary>
+
+- **Added lights and surfaces:** one switch for torch shadows, sunlight with shadows, bounced light, shiny surfaces and relief.
+- **Pixel lock:** snaps shadows, caustics, sunbeams, glint and the water surface to the 16 pixels of a block's texture. Each has a switch of its own as well.
+- **Anti-aliasing:** Off, FXAA or TAA. *Off by default.*
+- **Upscaling:** draws the world smaller and brings it up to the size of your window, with the HUD, menus and your hand at full size. The choices are Bilinear, AMD FSR 1 and AMD FSR 3, with a render scale and a sharpness setting. *Off by default. Experimental.*
+- **Modded biome fog colours** and **natural foliage colours**, for softer greens in every biome.
+- **Shader loop safety caps**, which stop a shader from hanging the game when it is given broken data.
+- **Repair damaged world files:** looks for chunks that a damaged world file has lost track of and puts them back, after copying the file. *Off by default.*
+
+</details>
+
+<details>
+<summary><b>Lighting and shadows</b>: the four modes, torch shadows, ray tracing, bounced light</summary>
+
+**The four modes**
+
+| Mode | What you get |
+|---|---|
+| Vanilla | The game's own light, without shadows |
+| Lite (default) | Sun and moon shadows from a map that is kept and redrawn as the sun moves on. The lightest way to have them |
+| Realtime | Sunlight and moonlight with shadows that follow the sky all the time, coloured by stained glass. Needs Sodium |
+| Ray Traced | Torch shadows are traced with the graphics card's ray tracing. The sun and moon have a choice of their own: Realtime, Lite, Off or Ray Traced. Needs Sodium and a card with ray tracing |
+
+**Light**
+
+- **Torch shadows:** torches, lanterns and other lamps give coloured light with real shadows. They work in every mode and need Sodium.
+- **Glow of small lights**, such as candles, magma and froglights: coloured light without shadows.
+- **Coloured sunlight through glass**, and **light on water and glass**.
+- **Smooth torch light**, which smooths the steps in the game's own light. *Off by default.*
+- Settings for torch brightness, flicker, sunlight brightness and sunlight colour. **Sunlight look** chooses between relighting the world from the sun and keeping vanilla's brightness.
+- **Shadows from held lights:** the lights LambDynamicLights adds, such as a torch in your hand, dropped glowstone or a burning mob, cast shadows too. **No shadow of yourself** keeps your own body, and what you wear and hold, out of the light you carry.
+
+**Shadows**
+
+- **Shadow darkness** for every kind of light, and **Extra darkness** for the sun and moon beyond that.
+- **Shadow detail** in five steps from 1024 to 8192 pixels, and **Custom** for a size you type in. *Custom is Experimental.*
+- **Shadow distance**, **shadows in water**, and **far shadows** on the land beyond the shadow distance.
+- **Mob shadows** from the sun and moon, from torches, or both, and shadows of chests, signs and banners. The game's round shadow goes away where there is a real one.
+- **Sunlight on mobs**, and **even shading on mobs**. *Even shading is off by default.*
+- **Gliding shadows**, redraw by the sun's movement or by time, and limits for how many lamps are drawn and redrawn.
+- **Shadow offset**, to trade tiny shadows at the ground against speckles on slopes. *Experimental.*
+
+**Ray tracing.** *Off until you choose Ray Traced.*
+
+- **Ray traced sun and moon**, with exact edges up close.
+- **Soft shadows:** more rays for each shadow, from 1 to 16, and how large a flame counts as.
+- **Ray traced mobs**, for mob shadows by rays instead of shadow maps. *Shadow maps by default.*
+- **Rays only at shadow edges**, which looks nearly the same for much less work, and limits for how many torches are ray traced and how far away.
+
+**Bounced light** (global illumination). *Off by default.*
+
+- Light bounces off blocks, takes on their colour and reaches around corners. The choices are On and Ray Traced, with settings for its strength, the number of rays and the number of bounces.
+
+</details>
+
+<details>
+<summary><b>Glow and sunbeams</b></summary>
+
+- **Bloom** with a strength setting, and **glow heat**, which makes glowing blocks look hot and keeps the dark parts of their textures dark.
+- **Night colour tone:** cool blue nights with warm torches.
+- **Heat shimmer** over lava, fire, campfires, lit furnaces, magma blocks and hot biomes at midday.
+- **Sunbeams** through the air, leaves and past hills, and **underwater sunbeams**. Strength and four quality steps for both.
+- **Quick sunbeam edges** and **quick sunbeam shadows**, which cost less and look a little rougher. *Off by default.*
+
+</details>
+
+<details>
+<summary><b>Surfaces</b>: shine, relief and glint</summary>
+
+- **Shiny surfaces.** Simple gives metal, shiny blocks and armour highlights from nearby lamps. Full lets blocks and water also reflect lamps, the sun, the moon and the sky at shallow angles. *Simple by default.* You can set the strength of the shine, and the strength and sharpness of the highlights on metal.
+- **Surface relief** makes the bricks, boards and stones in textures stand out. *Off by default.* The choices are:
+  - Side light, which shades them where light comes from the side;
+  - Bumps, which does so more strongly;
+  - Deep, which gives them real depth you can look into, with shadows of their own;
+  - Deep and side light, for both.
+- Relief has **two intensity settings**, one for side light and one for depth, and settings for softness, distance and shadows inside the relief.
+- **LabPBR maps** in resource packs are read, and packs can describe their blocks in `rtx/surface` files. See [For resource pack makers](#for-resource-pack-makers).
+- **Glint** where the sun hits water, ice, snow, metal, glass, ores and crystals, and under water. Motion, softness and intensity can be set. *Glint on sand and stone is off by default.*
+
+</details>
+
+<details>
+<summary><b>Colour grading</b></summary>
+
+- One grade for the whole day, or one each for dawn, midday, dusk and night that blend as the sun moves.
+- Exposure, contrast, dark tones, midtones, highlights, saturation, vibrance, hue, temperature and tint, and the strength and hue of red, green and blue.
+- Four tone curves: vanilla-friendly (default), and ones in the style of ACES, AgX and Hable's filmic curve.
+
+</details>
+
+<details>
+<summary><b>Sky and clouds</b></summary>
+
+- **Sky colours** worked out from the height of the sun with a light tint for each biome, or vanilla's. Lightwork's own sun, moon and stars.
+- **Falling stars** at night.
+- **Clouds:** Off, Flat, Fancy or Layered. *Layered is the default and is Experimental.* Layered clouds fill up to four levels of sky with clumps and tall, billowing clouds, close in under dark storm clouds when it rains, cast shadows on the land and reach up to 8 km or more.
+- Settings for the clouds' height, reach, levels, detail, density, largest size, variation, tall clouds and clear patches.
+
+</details>
+
+<details>
+<summary><b>Fog and mist</b></summary>
+
+- **Haze** that thickens with distance and height and takes on the colour of each biome, or vanilla's fog, or none.
+- Haze density, biome tint and a warm glow at sunrise and sunset.
+- **Mist banks** close to the ground with drifting wisps, and settings for how far and how thick the rolling mist is.
+
+</details>
+
+<details>
+<summary><b>Water and lava</b></summary>
+
+- **Water colours:** Vanilla, Enhanced or Natural, with the colour of the biome and darker water with depth.
+- **Reflections** on water and ice in three levels of detail.
+- **Ocean waves** that turn toward the shore, break into foam and run up the beach.
+- **Edge foam** where water meets blocks, and foam that drifts with the current.
+- **Caustics** under water, **leaves that float** near trees, and a **lava crust** that cracks and glows.
+- **Large textures:** water and lava textures stretch over several blocks, so lakes and seas lose the grid.
+- **Jump splashes**, and **wakes** behind boats and swimmers with foam and spray.
+- **Underwater depth blur.** *Off by default.*
+
+</details>
+
+<details>
+<summary><b>Far terrain</b> (Experimental)</summary>
+
+- Draws land you have visited up to 16 km away, far past the render distance. It is made from chunks your game has already received: nothing is generated and nothing is asked of the server.
+- In single player it also reads the chunks saved in your world. It never changes them.
+- Settings for distance, detail, video memory and background threads, far lights at night, far shading, far water, fading into the fog and grass on all sides of slopes. *Grass on all sides is off by default.*
+- **Seed generation:** shows land you haven't visited yet, worked out on your computer from the seed of the world. *Off by default. Experimental.* On a server it needs the seed: from Lightwork on the server, typed in by you, or from `/seed` if you may use it.
+- **Keep refining:** works that land out more and more finely in the background, with trees and other features. *Off by default. Experimental.*
+- A progress display in three styles.
+
+</details>
+
+<details>
+<summary><b>Vegetation</b></summary>
+
+- Grass, plants, crops and leaves sway in the wind, and more in rain and storms.
+- Hanging lanterns, chains and hanging signs swing.
+- Fallen leaves lie under trees.
+- **Leaf culling** leaves out leaves inside a crown that nobody can see: None, Hollow, Solid (default) or Solid Aggressive. Needs Sodium.
+
+</details>
+
+<details>
+<summary><b>Particles</b></summary>
+
+- **Fireflies**, **pollen**, **spores** and **falling leaves** that ride the wind.
+- **Dust** in sunbeams and by lamps, with one amount above ground and one below.
+- **Enhanced fire** with lit smoke and embers, **ember veins** in wood near a fire, and **burn marks** that fade.
+- **Enhanced water:** foam and mist where water falls.
+- Settings for how many particles there are, how far they reach, and vanilla or detailed snow and sand.
+
+</details>
+
+<details>
+<summary><b>Weather</b></summary>
+
+- **Rain and snow:** vanilla's, vanilla's with a layer on top, or Lightwork's own (default). Four densities and four distances.
+- **Storms:** fog and mist for rain, thunderstorms, snow, blizzards, sandstorms and haboobs, each with its own thickness.
+- **Lightning in the clouds** and **branching lightning**.
+- **Puddles**, **rain drips** from roofs and leaves, and **streaks on walls** and windows.
+- **Drifting sand** and **sandstorms** in deserts and badlands.
+- **Weather on glass:** frost, snow and sand gather along the edges of windows.
+- **Sky events:** aurora borealis, meteor showers, rainbows after rain and far-off fireworks.
+
+</details>
+
+<details>
+<summary><b>Visual snow</b></summary>
+
+- Snow that is drawn on the land without placing a single block: on stairs, slabs, walls and fences, over the edges of blocks, under trees and overhangs.
+- Grass turns white in snow, and leaves frost over while it snows.
+- Each part has its own switch.
+
+</details>
+
+<details>
+<summary><b>Outlines, Nether, End and Overlays</b></summary>
+
+- **Enchantment outlines:** a soft glow around enchanted items in hand and enchanted armour, instead of the moving shimmer. Colour, intensity, size, saturation and softness can be set, and trimmed armour glows in the colour of its trim.
+- **Nether:** a haze of ash in basalt deltas.
+- **End:** a dark distance haze, a glow in the sky, a purple tint, drifting motes and low mist. In Realtime the End's flashes cast shadows.
+- **Overlays:** soft blocks such as grass and sand spill over the edges of harder ones, with textures made from the resource packs you use. There are six edge styles, an editor for which block goes over which, and an export as a resource pack. *This needs [Continuity](https://modrinth.com/mod/continuity), which has no build for 26.4 yet, so for now it does nothing.*
+
+</details>
+
+### Optimizations
+
+This is the Headroom part of the mod. Each optimization has its own switch, and most look and play exactly as before. Ones that change how the game looks, sounds or plays say so in the settings and start off, apart from Leaf culling and "Skip tiny armour and held items".
+
+Many of these rows are set to Automatic. That means on, unless another mod you have already does the same thing or your computer wouldn't gain from it. **There are no performance numbers yet.** They haven't been measured, so this page makes no claims about frame rates.
+
+"Waiting" in the tables means that it is built and works, but stays off until it has been measured.
+
+<details>
+<summary><b>Rendering, terrain and mobs</b></summary>
+
+| Optimization | What it does | Default |
+|---|---|---|
+| Leaf culling | See Vegetation | Solid |
+| Skip tiny armour and held items | Leaves out shimmer, trims and held items on mobs only a few pixels tall | On |
+| Build mobs once for all shadows | Shadows use the shape of a mob that was already worked out for the picture | On |
+| Fewer frames in the background | Limits the frame rate while you are in another window | Automatic |
+| Fewer frames while loading | Loading screens at 30 frames a second | Automatic |
+| Graphics card hint | Notes in the log when the game runs on the slower of two graphics cards | Automatic |
+| Skip hidden terrain | With mesh shader terrain: leaves out what is behind other terrain | On |
+| Faster block entity lookup | Remembers how chests, signs and banners are drawn | Automatic |
+| Skip empty sign lines | Doesn't prepare the empty lines of signs | Automatic |
+| Mesh shader terrain | Another way to draw terrain with Sodium's data, for cards with mesh shaders | Waiting (Automatic leaves terrain to Sodium) |
+| Draw mobs of a kind together | Works out the corners of mobs on the graphics card | Off, waiting |
+| Draw moving chests together | The same for chests, bells and the like | Off, waiting |
+| Slower animation far away | Far mobs move their limbs less often | Off, waiting |
+| Light updates in small portions | Spreads the light of new land over several frames | Off, waiting |
+| Clear the depth once | Leaves out a second clearing before menus | Off, waiting |
+| Density culling | Draws only some of many mobs or items in one place, with settings for distances, counts and exceptions | Off |
+| Cheaper glowing outlines | Works out the outline of glowing creatures at half size | Off |
+| Cheaper menu blur | Blurs the world behind menus at half size | Off |
+| Hold the picture behind the pause menu | Keeps the picture instead of drawing it again | Off |
+
+</details>
+
+<details>
+<summary><b>Particles, sound, text and menus</b></summary>
+
+| Optimization | What it does | Default |
+|---|---|---|
+| Remember ambient particles per biome | Looks up a biome's floating particles once a tick | Automatic |
+| Quicker explosion particles | Finds a particle's explosion without going through all of them | Automatic |
+| Skip sound updates while standing still | Doesn't repeat your position to the sound system | On |
+| Remember text layouts | Keeps the layout of text that hasn't changed | Automatic |
+| Faster menus and HUD | Fewer searches for which parts of a screen overlap | Automatic |
+| Remember the sidebar, the player list and friends | Works them out again only when they change (three rows) | Automatic |
+| Remember boat checks | A boat checks its surroundings only after something changed | Automatic |
+| Fewer explosion sounds at once | Only a few explosions are heard at the same moment | Off |
+
+</details>
+
+<details>
+<summary><b>Memory and loading</b></summary>
+
+| Optimization | What it does | Default |
+|---|---|---|
+| Prepare shaders when needed | Builds shaders you haven't used yet only when something needs them | Automatic |
+| Faster mipmaps | Makes the smaller sizes of textures on several threads | Automatic |
+| Smaller font data | Keeps the font for rare letters in a compact form | Automatic |
+| Tidy memory in menus | Cleans up once after you leave a world or load resources | Automatic |
+| Lower priority for background work | Puts the frame you see first | Automatic |
+| Faster server list | Asks 24 servers at a time instead of 5 | Automatic |
+| Close the shader compiler when idle | Frees its memory after half a minute | Off |
+| Limit texture size | Makes very detailed textures smaller to save graphics memory | Off |
+
+</details>
+
+<details>
+<summary><b>World and server</b></summary>
+
+These also work on a dedicated server.
+
+| Optimization | What it does | Default |
+|---|---|---|
+| Structure search without a freeze | `/locate`, eyes of ender, dolphins and maps search in the background | Automatic |
+| Faster structures | Less work to put villages and other structures together | Automatic |
+| Faster lookups, Faster block setup | Less work for new chunks and at the start (two rows) | On |
+| Read only the data asked for | Commands that read one field don't prepare the rest | Automatic |
+| Locator bar once a tick | Updates the locator bar once, not at every move | On |
+| Quieter chunk tickets | Counts down only what can run out | Automatic |
+| Lighter chunk packing | Keeps the memory for packing chunks between saves | Automatic |
+| Quick region packing | Packs chunks faster, with files about a tenth larger | Automatic (only with one or two processor cores) |
+| Plain random numbers | A simpler source for the variants of sounds | Automatic |
+| Faster entity tracking | Leaves out players who are too far away before anything else | Automatic |
+| Resting dropped items, Resting TNT | They do less while nothing around them changes (two rows) | Off, waiting |
+| Limit early saves | At most 4 changed chunks a tick between the big saves | Off, waiting |
+| Faster inventory checks | Stops looking at the first missing item | Off, waiting |
+| Sort nearby mobs faster | Works out each distance only once | Off, waiting |
+| Save players in the background | The world doesn't wait for the disk | Off |
+| Slower thinking for far mobs | Mobs far from every player look for something to do less often. Changes gameplay | Off |
+| Items in other dimensions | Items stand still while nobody is in their dimension. Changes gameplay | Off |
+
+</details>
+
+<details>
+<summary><b>Network</b></summary>
+
+| Optimization | What it does | Default |
+|---|---|---|
+| Accurate ping | Leaves out the time a message waits inside the server | On |
+| Act the moment you press | Sends attacks and uses in the frame you click in | On |
+| Remember registries | Joining costs the server less | On |
+| Faster compression | Compresses without copying first | Automatic |
+| Share chunk packets | Prepares a chunk once for everyone who gets it | Automatic |
+| Pace slow connections | Holds chunks back while a connection is busy | On |
+| Chunk order | Sends the chunks in front of a player first | Automatic |
+| Skip positions that stay | Doesn't repeat where a still mob is | On |
+| Packets in portions | Handles a flood of packets over several frames | Off, waiting |
+| Leave out light that is the same | Skips light the game has already worked out | Off, waiting |
+| Share mob packets | Prepares a mob's movement once for everyone | Off, waiting |
+| Remember pack checks | Doesn't read an unchanged server resource pack again at every join | Off |
+| Compact chunks, Remember chunks | Less data for chunks when server and game both have it on (two rows) | Off |
+| Quicker, larger packets | Less processor time, more data | Off |
+| Fewer updates for far mobs, Leave out walking speed, Fewer particle packets | Less data, with small visible differences (three rows) | Off |
+
+</details>
+
+<details>
+<summary><b>Measuring</b></summary>
+
+- **Profiler:** writes how long frames and server ticks take to a file once a second. *Off by default.*
+- **Check mode:** does some work a second time in the game's own way and compares the two, to find faults. *Off by default.*
+- **Show hidden mobs:** draws outlines around mobs that density culling leaves out. *Off by default.*
+
+</details>
+
+## Compatibility with other mods
+
+When another mod does the same thing as a part of Lightwork, that part steps aside, and its row in the settings says which mod it was left to. You don't have to change anything. The About page lists the mods it found.
+
+**Run together with Lightwork 2.0.0 on 26.4:** Sodium 0.9.4, Lithium, ScalableLux, FerriteCore, C2ME, Better Block Entities, Joinery, Vanilla+ Features, LambDynamicLights, LambdaBetterGrass and Entity Culling. A larger folder of 29 mods, with BadOptimizations and Particle Core among them, started without trouble on 26.4.1. Sodium Extra and Reese's Sodium Options ran beside the last versions of LiteLights.
+
+**The game won't start with these.** Fabric Loader shows a window that names the mod.
+
+| Mod | Why |
+|---|---|
+| Iris, Opal Shaders | They replace the same drawing of terrain, sky, water and shadows |
+| Vectors | Two pieces of its code are in Lightwork, and its speed-ups work in the same places |
+| Sodium Leaf Culling, Sodium Density Culling | Lightwork has their features and takes over their settings |
+
+<details>
+<summary><b>Where Lightwork steps aside</b></summary>
+
+The game starts with any of these. The log has one line about each.
+
+| Mod | What Lightwork leaves to it |
+|---|---|
+| Afterburner | Leaf culling, structure search and 14 other optimizations |
+| AntiXray, Polymer (on servers) | Compact, remembered and shared chunk packets. With Polymer also remembered registries and shared mob packets |
+| Async Locator | Structure search |
+| BadOptimizations | Faster block entity lookup |
+| Bellows | Read only the data asked for |
+| Big Water | Large water textures |
+| Blindspot | The remembered friends list, sidebar, player list and boat checks |
+| CrankShaft | Building and drawing mobs, slower far animation |
+| Distant Horizons, Voxy | Far terrain and far shadows |
+| Dynamic Overlays | Overlays |
+| Falling Leaves | Falling leaves |
+| ImmediatelyFast | Faster menus and HUD |
+| Immersive Storms | Sandstorms, drifting sand and storm atmosphere |
+| Krypton | Compression, shared chunk and mob packets |
+| Meshelium, Nvidium | Mesh shader terrain |
+| Moonrise | Shared chunk packets, random numbers, entity tracking, quieter chunk tickets, the limit for early saves and the repair of damaged world files |
+| More Culling | Leaf culling |
+| Particle Rain | Rain and snow, sandstorms, wall streaks |
+| Polydium | Remembered text layouts |
+| Snow | Snowy leaves |
+| Snow! Real Magic | Snow on blocks and over edges |
+| Squall | Lightning in the clouds |
+| Streams Reflowing | Mist and foam at waterfalls |
+| Structure Layout Optimizer | Faster structures |
+| Swinging Lanterns | Swaying lanterns |
+| Tempestra | Branching lightning |
+| Wakes | Wakes |
+
+**Tried with the real mod on 26.4:** ImmediatelyFast 1.18.0, More Culling 1.10.0-beta.1, Krypton 0.3.3, Distant Horizons 3.4.1, BadOptimizations 3.0.2, Moonrise 1.3.0, Polymer 0.19.1 and Structure Layout Optimizer 1.1.8. With each of them a world was opened, drawn and closed again, once. Nvidium 0.4.5-beta1 starts too, but only on an AMD card, where it does nothing.
+
+The others were checked with a stand-in that only has the mod's name and version. That shows that Lightwork steps aside, not that the two get along in play. Some of them have no 26.4 build yet.
+
+Lithium, ScalableLux and C2ME also take over a few rows. Weather Glass is looked for by likely names, as its real one isn't published on its page.
+
+</details>
+
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) has the versions, the runs and the reasons.
+
+## Known faults and limits
+
+**What has been tested**
+
+- Only one graphics card: an AMD Radeon RX 9070 XT on Linux with the Mesa driver (RADV). NVIDIA and Intel cards, Windows and AMD's own drivers have not been tried. Reports from them are very welcome.
+- No performance has been measured for the combined mod. Optimizations that need a measurement first are off.
+- Lightwork has not been run on a Mac.
+
+**Not built yet**
+
+These eight rows are on the settings screen, say "Not built yet" and do nothing:
+
+- Quicker texture filtering
+- Load models later
+- Free idle graphics memory
+- Free texture copies
+- One texture for mobs
+- Far terrain keeps to a share of the frame
+- Render distance up to 64
+- Traffic per player
+
+**Light and shadows**
+
+- In Lite, snow in full sunlight is close to white and shows little of its texture.
+- Lights that LambDynamicLights makes for particles, beams (guardians, beacons, end gateways) and other mods' special cases have no shadows.
+- Water and glass stay lit where a held light has a shadow.
+- At most seven held or burning lights can leave their own carrier out of ray traced shadows. From the eighth on, shadow maps are used around them.
+- With the terrain shader of another mod, smooth torch light and bounced light switch off. The log and the settings say so.
+- Shiny surfaces don't show on far land. Far water and ice do reflect.
+- "Lite's shade underneath" gives the sun two shadows. It exists for players who had both older mods on.
+- At low shadow detail with a high sun, shadows of grass and ferns are mostly lost.
+- Ultra shadow detail takes about 530 MB of video memory.
+- Ray traced shadows see blocks as flat, also with Deep relief.
+
+**Relief**
+
+- Relief is worked out from the pictures of blocks, so it can guess wrong for textures drawn very differently. Pack makers can correct it.
+- Depth stops at the edge of a block, and only works on textures whose sides are powers of two, up to 256 pixels.
+
+**World and weather**
+
+- Ocean waves are only a picture. They don't lift boats, and they reach about 120 blocks.
+- Weather on glass follows the weather where you stand, so frost can follow you across a biome border for some seconds.
+- Heavy and Dense weather cost noticeably more.
+- Overlays do nothing until Continuity has a 26.4 build.
+- The progress display of far terrain can stop at 99% although the land is there.
+- Shore foam and a thin film of water can be drawn on top of a plank pier along its edge.
+- Sunbeams show a fine dotted pattern when you look at them very closely.
+- "Slower animation far away" is off and needs a longer trial. If you turn it on, a far mob may stand wrongly for a moment.
+- FSR 3 can leave a faint trail behind moving creatures.
+- Glint keeps to 16 pixels a block, also with finer resource packs.
+
+## For servers
+
+Players can join any server with Lightwork, and players without it can join a server that has it. On a dedicated Fabric server it does two things, and none of the graphics load there:
+
+- **Optimizations** under World and server and Network. The server reads `config/headroom.json`.
+- **Seed helper:** sends the seed of the world to players whose Lightwork asks for it, so that seed generation works for them. A seed lets players find structures and ores. You can limit it to operators or to players you name, or switch it off, in `config/litelights-seed-helper.json`.
+
+## For resource pack makers
+
+- **LabPBR** maps beside a block's texture are read: `_n` for how the surface leans and its height, `_s` for smoothness.
+- **`assets/<namespace>/rtx/surface/<block>.json`** sets `roughness`, `relief`, `shape` and `height` for a block.
+- **`assets/<namespace>/rtx/block_light/<block>.json`** describes the coloured light of a block. The formats of Vibrancy 4.3.8 are read as well, so packs made for it work.
+
+The formats are described in [vibrancy/docs/changes/surface-relief.md](vibrancy/docs/changes/surface-relief.md), [surface-shading.md](vibrancy/docs/changes/surface-shading.md) and [settings-and-resources.md](vibrancy/docs/changes/settings-and-resources.md).
+
+## Credits and pedigree
+
+Lightwork joins three projects. Each keeps its own name in the code, so you can see what came from where.
+
+- **Vibrancy**, by **The Typhothanian**. The coloured block light with real shadows, the renderer it began with, the light data and many textures are his. He shared all of it under the MIT licence, and his code is part of this mod. **Thank you.** If you enjoy these lights, please visit [the original](https://modrinth.com/mod/vibrancy). His code came here through **Vibrancy: Vulkanized**, THENATHE's fork, which added hardware ray tracing, bounced light and the surface effects.
+- **LiteLights**, by THENATHE: sun shadows, water, sky, fog, weather, visual snow, overlays and far terrain.
+- **Headroom**, by THENATHE: the optimizations.
+
+### Code and textures by others
+
+All of them are in the jar with their notices, and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) has each licence in full.
+
+| What | By | Licence |
+|---|---|---|
+| [Vibrancy](https://github.com/TheTypholorian/vibrancy) | The Typhothanian | MIT |
+| [FSR 1 and the FSR 3.1 upscaler](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | AMD | MIT |
+| Two small pieces of [Vectors](https://modrinth.com/mod/vectors) | xsoras | MIT |
+| ["Hash without Sine"](https://www.shadertoy.com/view/4djSRW) | Dave Hoskins | MIT |
+| Water and lava textures from [Big Water](https://modrinth.com/mod/big-water) | Tec | CC0 1.0 |
+
+A few parts are made from Minecraft's own files: some shaders are changed copies, the small rain splashes have the shapes of vanilla's, and the icon is drawn from vanilla's oak textures. Those parts are Mojang's and not under the MIT licence.
+
+### Ideas by others
+
+These mods had the idea first, and Lightwork has its own version of each. **For every mod in this table only the idea was used: no code, shaders or data were copied**, whatever its licence. Many of them are All Rights Reserved, GPL, LGPL or PolyForm and don't allow it. If you like a feature, please visit the mod it came from. Thank you to every one of these authors.
+
+<details>
+<summary><b>The mods, their authors and licences</b></summary>
+
+| Idea | Mod | By | Its licence |
+|---|---|---|---|
+| Cached shadow map, forward-shaded effects, biome atmosphere | [ImmersiveVFX](https://www.curseforge.com/minecraft/mc-mods/immersivevfx) | Shinyflvres | All Rights Reserved |
+| What inspired those atmosphere effects | [Realistic Biomes](https://www.minecraft.net/en-us/article/lets-play-realistic-biomes) | Oreville Studios | Marketplace content |
+| Leaf culling | [Sodium Leaf Culling](https://modrinth.com/mod/sodiumleafculling) | ol1v3 | MIT |
+| Density culling | [Sodium Density Culling](https://modrinth.com/mod/sodium-density-culling) | ol1v3 | MIT |
+| Large water textures | [Big Water](https://modrinth.com/mod/big-water) | Tec | CC0 1.0 in its repository, CC BY 4.0 on Modrinth |
+| Jump splash | [Particular](https://modrinth.com/mod/particular) | Chai | LGPL-3.0 |
+| Wakes | [Wakes](https://modrinth.com/mod/wakes) | Goby56 | GPL-3.0 |
+| Storm atmosphere | [Immersive Storms](https://modrinth.com/mod/immersive-storms) | TheDeathlyCow | LGPL-3.0 |
+| Lightning in the clouds | [Squall](https://www.curseforge.com/minecraft/mc-mods/squall) | comedy | MIT |
+| Branching lightning | [Tempestra](https://modrinth.com/mod/tempestra) | Moth_SKW | Butterfly Source License 1.0 |
+| Weather on glass | [Weather Glass](https://www.curseforge.com/minecraft/mc-mods/weather-glass) | duffopuffo | PolyForm Shield 1.0.0 |
+| Rain drips and wall streaks | [Particle Rain](https://modrinth.com/mod/particle-rain) | pigcart | MIT |
+| Rainbows | [You Must Have The Rain](https://modrinth.com/mod/you-must-have-the-rain) | AppleNButter | MIT |
+| Snowy leaves, snow under trees | [Snow](https://modrinth.com/mod/snow) | IMB11 | All Rights Reserved |
+| Snow on blocks | [LambdaBetterGrass](https://modrinth.com/mod/lambdabettergrass) | LambdAurora | Lambda License |
+| Snow over edges | [Snow! Real Magic](https://modrinth.com/mod/snow-real-magic) | Snownee | MIT |
+| Falling leaves | [Falling Leaves](https://modrinth.com/mod/fallingleaves) | Fourmisain | MIT |
+| Swaying lanterns | [Swinging Lanterns](https://modrinth.com/mod/swinging-lanterns) | Rilith | All Rights Reserved |
+| Heat shimmer | [Lava Particles \| More](https://www.curseforge.com/minecraft/mc-mods/lava-particles-more) | stepqq | LGPL-3.0 |
+| Clouds and weather in step | [ProtoManly's Weather](https://modrinth.com/mod/protomanlys-weather) | ProtoManly | All Rights Reserved |
+| No rain over the clouds, drifting cloud shadows | [Create: Sky](https://www.curseforge.com/minecraft/mc-mods/create-sky) | LockBoss | All Rights Reserved |
+| How the Layered clouds' storms ripen and thin out | [Dynamic Clouds](https://modrinth.com/mod/dynamic-clouds) | Möbius | All Rights Reserved |
+| The clouds of earlier versions, since removed | [Simple Clouds](https://www.curseforge.com/minecraft/mc-mods/simple-clouds) | nonamecrackers2 | PolyForm Perimeter 1.0.1 |
+| Far terrain | [Voxy](https://modrinth.com/mod/voxy) | MCRcortex | All Rights Reserved |
+| Far terrain | [Distant Horizons](https://modrinth.com/mod/distanthorizons) | the Distant Horizons team | LGPL-3.0 |
+| Far land from the seed | [Voxy SeedGen](https://www.curseforge.com/minecraft/mc-mods/voxy-seedgen), [Distant Horizons SeedGen](https://modrinth.com/mod/distant-horizons-seedgen) | Möbius | All Rights Reserved |
+| Far land from the seed | [Turbo for Distant Horizons](https://modrinth.com/mod/turbo-for-distant-horizons) | Pocky-l | MIT |
+| Mesh shader terrain | [Meshelium](https://modrinth.com/mod/meshelium) | ded811 | LGPL-3.0 |
+| Mesh shader terrain | [Nvidium](https://modrinth.com/mod/nvidium) | MCRcortex | LGPL-3.0 |
+| Mobs built on the graphics card, slower far animation | [CrankShaft](https://modrinth.com/mod/crankshaft) | movblock | MIT |
+| Mobs built on the graphics card | [Flywheel](https://github.com/Engine-Room/Flywheel) | Jozufozu | MIT |
+| Loading, memory, network, world and many small savings | [Afterburner](https://modrinth.com/mod/afterburner) | HamdanProfessional | MIT |
+| Remembered sidebar, player list, friends and boat checks | [Blindspot](https://modrinth.com/mod/blindspot) | Cheter0410 | LGPL-3.0 |
+| Structure search in the background | [Async Locator](https://modrinth.com/mod/async-locator) | bright_spark | MIT |
+| Read only the data asked for | [Bellows](https://modrinth.com/mod/smithed-bellows) | Smithed-MC | MIT |
+| Splashes that follow the Particles setting | [Particle Core](https://modrinth.com/mod/particle-core) | fzzyhmstrs | MIT |
+| Leaves that are safe on other threads | [AsyncParticles](https://modrinth.com/mod/asyncparticles) | Harvey_Husky | LGPL-3.0 |
+| "In water" read from the world | [Entity Culling](https://modrinth.com/mod/entityculling) | tr7zw | Its own licence |
+| Four more speed-ups besides the two pieces above | [Vectors](https://modrinth.com/mod/vectors) | xsoras | MIT |
+
+</details>
+
+**The settings screen** loosely follows the menu styling of VoxelSprout UI, the library in Buildprint and Sorted, by **L4stIdi0t**, with his written permission. VoxelSprout is All Rights Reserved. The colours are our own, and none of its files or assets are included. Thank you.
+
+**Mods it is made to run with:** Sodium by CaffeineMC, LambDynamicLights and LambdaBetterGrass by LambdAurora, Continuity by Pepper_Bell, Mod Menu by TerraformersMC, Visuality by PinkGoosik and Subtle Effects by MincraftEinstein. It is built on Fabric Loader and Fabric API by FabricMC, Mixin by SpongePowered and MixinExtras by LlamaLad7. None of these is included. Thank you.
+
+None of the people named here is involved in Lightwork or has endorsed it. Please report its problems here and not to them. If one of these is your work and something looks wrong to you, please open an issue and it will be treated as a priority. [CREDITS.md](CREDITS.md) says more about each of them.
+
+## Likeness audits
+
+A likeness audit compares the mod with the projects it took ideas from, to catch anything that might have been copied by accident: names, structure, shaders, tables of numbers, texts and pictures. Whatever stands out is read by hand.
+
+- **Lightwork as a whole:** not audited yet. The result will be written here once it has been done.
+- **LiteLights 1.3.0+26.4** was compared with 33 other mods on 2026-12-09. No copied code was found. A few low likenesses were noted; the largest, low to medium, was the stand-in for Sodium's terrain shader, which has to fit the same place.
+- **Vibrancy: Vulkanized and Headroom** have never been audited.
+
+## Building from source
+
+You need a JDK 25. Newer ones can't run the build script yet.
+
+```
+JAVA_HOME=/path/to/jdk-25 ./gradlew build
+```
+
+This compiles every module, runs the unit tests and puts the jar in `build/libs/`. The first build downloads Minecraft and the libraries, among them Joinery from THENATHE's GitHub releases, which is only compiled against.
+
+| Folder | What is in it |
+|---|---|
+| `api` | What the modules share |
+| `core` | LiteLights: lighting, water, weather, the settings screen (`com.thenathe.litelights`) |
+| `seasons-api` | Declarations of a mod with seasons that some classes are compiled against. Not in the jar |
+| `farterrain`, `clouds` | Far terrain and the clouds' drawing |
+| `vibrancy` | Block lights, ray tracing, bounced light, surfaces (`net.typho.vibrancy`, `com.thenathe.vibrancyvulkanized`) |
+| `headroom` | The optimizations and the Vulkan layer (`com.thenathe.headroom`) |
+| `layered-clouds` | The library that works out the Layered clouds. It is nested in the jar |
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how it fits together, [docs/SETTINGS-API.md](docs/SETTINGS-API.md) the settings, and [vibrancy/docs](vibrancy/docs/README.md) the Vibrancy part.
+
+## Reporting a fault
+
+Please open an [issue](../../issues) with:
+
+- your `latest.log`, or the crash report;
+- your graphics card, driver version and system;
+- the list of your mods, and whether it also happens with only Fabric API, Sodium and Lightwork;
+- the lighting mode you use, and a picture if it is something you can see.
+
+If a picture goes wrong, trying **Added lights and surfaces** off (General page) tells us which half of the mod to look at.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE), with the copyright lines of THENATHE and The Typhothanian. What others made keeps its own licence, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

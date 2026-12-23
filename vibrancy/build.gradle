@@ -1,0 +1,31 @@
+// Coloured block light and sky light with real shadows, hardware ray tracing and the surface effects:
+// Vibrancy: Vulkanized, the fork of Vibrancy by The Typhothanian (vibrancy/CREDITS.md). Its
+// packages, assets, mixin configs and config file keep their names, so its players' settings and resource
+// packs keep working. Never shipped alone: :core merges it into the one jar and holds its fabric.mod.json part.
+base { archivesName = 'litelights-vibrancy' }
+
+loom {
+    accessWidenerPath = file('src/main/resources/vibrancy.accesswidener')
+}
+
+dependencies {
+    // What both halves of the mod have to agree on; never :core.
+    implementation project(':api')
+    // The Vulkan layer that ray tracing shares with Headroom's own drawing.
+    implementation project(':headroom')
+    implementation "net.caffeinemc:sodium-fabric:${rootProject.sodium_version}"
+
+    // Optional at runtime: only its config button is used.
+    compileOnly("com.terraformersmc:modmenu:${rootProject.modmenu_version}") { transitive = false }
+
+    // Optional at runtime: only its public API, by LambDynamicLightsLink, which nothing but that mod loads.
+    compileOnly("dev.lambdaurora.lambdynamiclights:lambdynamiclights-api:${rootProject.lambdynamiclights_version}") { transitive = false }
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+    maxHeapSize = '1G'
+}

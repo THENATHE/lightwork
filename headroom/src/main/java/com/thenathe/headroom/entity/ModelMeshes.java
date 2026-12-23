@@ -1,0 +1,115 @@
+package com.thenathe.headroom.entity;
+
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+import net.minecraft.client.model.Model;
+import net.minecraft.client.model.geom.ModelPart;
+
+/**
+ * The corners of the parts of models, each before anything moved it. They are what the game, or a mod that builds models in its
+ * place, makes of a part that stands at the origin, so they come in the same order.
+ */
+public final class ModelMeshes {
+    /** Position, texture coordinates and which of the six directions its face looks in. */
+    static final int CORNER_WORDS = 6;
+    /** Reloading resources makes new models, and the old ones stay in here until there are this many corners. */
+    private static final int MOST_CORNERS = 1 << 20;
+
+    /** Where the corners of a part are. {@code meshes} is whose, and says if it is still the current one. */
+    public record Mesh(ModelMeshes meshes, int firstCorner, int corners, boolean isUsable) {
+    }
+
+    private int[] words = new int[1 << 14];
+    private int corners;
+
+    boolean isFull() {
+        return corners > MOST_CORNERS;
+    }
+
+    int[] words() {
+        return words;
+    }
+
+    int corners() {
+        return corners;
+    }
+
+    /** Whether this can say where all corners of a model are. Those with parts of another mod's own kind can't be told. */
+    boolean canHold(Model<?> model) {
+        for (ModelPart part : model.allParts()) {
+            if (part.getClass() != ModelPart.class || !of(part).isUsable) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    Mesh of(ModelPart part) {
+        MeshedPart meshed = (MeshedPart) (Object) part;
+        Mesh mesh = meshed.headroom$mesh();
+        if (mesh == null || mesh.meshes != this) {
+            mesh = add(meshed);
+            meshed.headroom$setMesh(mesh);
+        }
+        return mesh;
+    }
+
+    private Mesh add(MeshedPart part) {
+        int first = corners;
+        if (part.headroom$cubes().isEmpty()) {
+            return new Mesh(this, first, 0, true);
+        }
+        PoseStack.Pose origin = new PoseStack().last();
+        try (ByteBufferBuilder memory = new ByteBufferBuilder(1 << 12)) {
+            BufferBuilder builder = new BufferBuilder(memory, PrimitiveTopology.QUADS, DefaultVertexFormat.ENTITY);
+            for (ModelPart.Cube cube : part.headroom$cubes()) {
+                cube.compile(origin, builder, 0, 0, -1);
+            }
+            MeshData mesh = builder.build();
+            if (mesh == null) {
+                return new Mesh(this, first, 0, true);
+            }
+            try (mesh) {
+                if (!add(mesh.vertexBuffer(), mesh.drawState().vertexCount())) {
+                    corners = first;
+                    return new Mesh(this, first, 0, false);
+                }
+            }
+        }
+        return new Mesh(this, first, corners - first, true);
+    }
+
+    private boolean add(ByteBuffer vertices, int count) {
+        words = words.length < (corners + count) * CORNER_WORDS ? Arrays.copyOf(words, Math.max(words.length * 2, (corners + count) * CORNER_WORDS)) : words;
+        for (int i = 0; i < count; i++) {
+            int vertex = vertices.position() + i * PosedModels.VERTEX_BYTES;
+            int direction = directionOf(vertices.get(vertex + 32), vertices.get(vertex + 33), vertices.get(vertex + 34));
+            if (direction < 0) {
+                return false;
+            }
+            int word = corners * CORNER_WORDS;
+            words[word] = vertices.getInt(vertex);
+            words[word + 1] = vertices.getInt(vertex + 4);
+            words[word + 2] = vertices.getInt(vertex + 8);
+            words[word + 3] = vertices.getInt(vertex + 16);
+            words[word + 4] = vertices.getInt(vertex + 20);
+            words[word + 5] = direction;
+            corners++;
+        }
+        return true;
+    }
+
+    /** The place of a normal in {@link PosedModels#DIRECTIONS}, or -1 for a slanted one. */
+    private static int directionOf(int x, int y, int z) {
+        if ((x != 0 ? 1 : 0) + (y != 0 ? 1 : 0) + (z != 0 ? 1 : 0) != 1) {
+            return -1;
+        }
+        return x != 0 ? (x > 0 ? 0 : 1) : y != 0 ? (y > 0 ? 2 : 3) : z > 0 ? 4 : 5;
+    }
+}

@@ -1,0 +1,34 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.thenathe.headroom.mixin.entity",
+    "plugin": "com.thenathe.headroom.core.RowMixinPlugin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "BufferBuilderAccessor",
+        "DrawAccessor",
+        "EntityEventMixin",
+        "FeatureRenderDispatcherMixin",
+        "GroupMixin",
+        "LayerAnimationMixin",
+        "LevelRendererMixin",
+        "ModelAnimationMixin",
+        "PoseDecisionMixin",
+        "PoseHolderMixin",
+        "PosedBlockEntitiesMixin",
+        "PosedBufferAccessor",
+        "PosedDrawMixin",
+        "PosedEntitiesMixin",
+        "PosedGroupMixin",
+        "PosedModelMixin",
+        "PosedPartMixin",
+        "PosedSubmitMixin",
+        "PosedUploadMixin",
+        "RenderTypeFeatureRendererMixin",
+        "StagedVertexBufferAccessor",
+        "SubmitMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

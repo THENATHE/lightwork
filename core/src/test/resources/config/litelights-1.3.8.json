@@ -1,0 +1,889 @@
+{
+  "schema": 7,
+  "options": {
+    "general.pixel_lock": true,
+    "general.anti_aliasing": "off",
+    "general.upscaling": "off",
+    "general.render_scale": 67,
+    "general.upscale_sharpness": 0.5,
+    "general.modded_biome_fog": true,
+    "general.natural_foliage": true,
+    "general.speed_ups.ambient_particle_cache": true,
+    "general.speed_ups.still_sound_listener": true,
+    "general.speed_ups.renderer_lookup": true,
+    "general.shader_loop_caps": true,
+    "sky.palette": "computed",
+    "sky.falling_stars": true,
+    "sky.clouds": "layered",
+    "sky.cloud_layers": 2,
+    "sky.cloud_reach": 8192,
+    "sky.cloud_shadows": true,
+    "sky.cloud_levels": 4,
+    "sky.cloud_detail": 1.0,
+    "sky.cloud_density": 1.0,
+    "sky.cloud_density_shared": true,
+    "sky.cloud_largest": 2.0,
+    "sky.cloud_size_variation": 0.6,
+    "sky.cloud_tall": 0.5,
+    "sky.cloud_clear_patches": 0.3,
+    "sky.cloud_height": 192,
+    "fog.look": "haze",
+    "fog.density": 1.0,
+    "fog.mist_banks": true,
+    "fog.mist_wisps": "per_pixel",
+    "weather.mist_distance": 112,
+    "weather.mist_layers": 1,
+    "lighting.halo": true,
+    "lighting.halo_strength": 1.0,
+    "lighting.glow_heat": true,
+    "lighting.night_tone": true,
+    "lighting.heat_shimmer": true,
+    "lighting.sunbeams": true,
+    "lighting.sunbeam_strength": 2.0,
+    "lighting.underwater_sunbeams": true,
+    "lighting.underwater_sunbeam_strength": 1.5,
+    "lighting.sunbeam_quality": "medium",
+    "lighting.sunbeam_quick_edges": false,
+    "lighting.sunbeam_quick_shadows": false,
+    "lighting.glint_water": true,
+    "lighting.water_sparkle": "gentle",
+    "lighting.glint_water_softness": 0.5,
+    "lighting.glint_water_intensity": 0.5,
+    "lighting.glint_ice_snow": true,
+    "lighting.glint_metal_glass": true,
+    "lighting.glint_sand_stone": false,
+    "lighting.glint_ores": true,
+    "lighting.ore_sparkle": "gentle",
+    "lighting.glint_ground_softness": 0.5,
+    "lighting.glint_ground_intensity": 0.5,
+    "lighting.submerged_glint": true,
+    "colour_grade.schedule": "by_time_of_day",
+    "colour_grade.all_day.exposure": 0.0,
+    "colour_grade.all_day.contrast": 0.0,
+    "colour_grade.all_day.shadows": 0.0,
+    "colour_grade.all_day.midtones": 0.0,
+    "colour_grade.all_day.highlights": 0.0,
+    "colour_grade.all_day.saturation": 0.0,
+    "colour_grade.all_day.vibrance": 0.0,
+    "colour_grade.all_day.hue_shift": 0.0,
+    "colour_grade.all_day.temperature": 0.0,
+    "colour_grade.all_day.tint": 0.0,
+    "colour_grade.all_day.red_strength": 1.0,
+    "colour_grade.all_day.green_strength": 1.0,
+    "colour_grade.all_day.blue_strength": 1.0,
+    "colour_grade.all_day.red_hue": 0.0,
+    "colour_grade.all_day.green_hue": 0.0,
+    "colour_grade.all_day.blue_hue": 0.0,
+    "colour_grade.dawn.exposure": 0.0,
+    "colour_grade.dawn.contrast": 0.0,
+    "colour_grade.dawn.shadows": 0.0,
+    "colour_grade.dawn.midtones": 0.0,
+    "colour_grade.dawn.highlights": 0.0,
+    "colour_grade.dawn.saturation": 0.07,
+    "colour_grade.dawn.vibrance": 0.16,
+    "colour_grade.dawn.hue_shift": 0.0,
+    "colour_grade.dawn.temperature": 0.1,
+    "colour_grade.dawn.tint": 0.0,
+    "colour_grade.dawn.red_strength": 1.0,
+    "colour_grade.dawn.green_strength": 1.0,
+    "colour_grade.dawn.blue_strength": 1.05,
+    "colour_grade.dawn.red_hue": 0.0,
+    "colour_grade.dawn.green_hue": 0.0,
+    "colour_grade.dawn.blue_hue": 0.0,
+    "colour_grade.midday.exposure": 0.0,
+    "colour_grade.midday.contrast": 0.0,
+    "colour_grade.midday.shadows": 0.0,
+    "colour_grade.midday.midtones": 0.0,
+    "colour_grade.midday.highlights": 0.0,
+    "colour_grade.midday.saturation": 0.0,
+    "colour_grade.midday.vibrance": 0.05,
+    "colour_grade.midday.hue_shift": 0.0,
+    "colour_grade.midday.temperature": 0.0,
+    "colour_grade.midday.tint": 0.0,
+    "colour_grade.midday.red_strength": 1.0,
+    "colour_grade.midday.green_strength": 1.0,
+    "colour_grade.midday.blue_strength": 1.0,
+    "colour_grade.midday.red_hue": 0.0,
+    "colour_grade.midday.green_hue": 0.0,
+    "colour_grade.midday.blue_hue": 0.0,
+    "colour_grade.dusk.exposure": 0.0,
+    "colour_grade.dusk.contrast": 0.0,
+    "colour_grade.dusk.shadows": 0.0,
+    "colour_grade.dusk.midtones": 0.0,
+    "colour_grade.dusk.highlights": 0.0,
+    "colour_grade.dusk.saturation": 0.08,
+    "colour_grade.dusk.vibrance": 0.18,
+    "colour_grade.dusk.hue_shift": 0.0,
+    "colour_grade.dusk.temperature": 0.14,
+    "colour_grade.dusk.tint": 0.0,
+    "colour_grade.dusk.red_strength": 1.0,
+    "colour_grade.dusk.green_strength": 1.0,
+    "colour_grade.dusk.blue_strength": 1.05,
+    "colour_grade.dusk.red_hue": 0.0,
+    "colour_grade.dusk.green_hue": 0.0,
+    "colour_grade.dusk.blue_hue": 0.0,
+    "colour_grade.night.exposure": 0.0,
+    "colour_grade.night.contrast": 0.0,
+    "colour_grade.night.shadows": 0.0,
+    "colour_grade.night.midtones": 0.0,
+    "colour_grade.night.highlights": 0.0,
+    "colour_grade.night.saturation": 0.0,
+    "colour_grade.night.vibrance": 0.06,
+    "colour_grade.night.hue_shift": 0.0,
+    "colour_grade.night.temperature": -0.06,
+    "colour_grade.night.tint": 0.0,
+    "colour_grade.night.red_strength": 1.0,
+    "colour_grade.night.green_strength": 1.0,
+    "colour_grade.night.blue_strength": 1.0,
+    "colour_grade.night.red_hue": 0.0,
+    "colour_grade.night.green_hue": 0.0,
+    "colour_grade.night.blue_hue": 0.0,
+    "shadows.world_shadows": true,
+    "shadows.light_model": "relit",
+    "shadows.darkness": 1.0,
+    "shadows.sun_brightness": 0.0,
+    "shadows.sunlight_colour": 1.0,
+    "shadows.reach": 192,
+    "shadows.detail": "sharpest",
+    "shadows.custom_size": 6144,
+    "shadows.offset": "balanced",
+    "shadows.glide": true,
+    "shadows.redraw": "sun_movement",
+    "shadows.redraw_angle": 0.5,
+    "shadows.redraw_seconds": 2.0,
+    "shadows.entities": true,
+    "shadows.in_water": true,
+    "shadows.far": "advanced",
+    "water.palette": "enhanced",
+    "water.biome_depth_colour": true,
+    "water.mirrors": true,
+    "water.ice_mirrors": true,
+    "water.mirror_detail": "balanced",
+    "water.mirror_strength": 1.0,
+    "water.edge_foam": true,
+    "water.edge_foam_blocks_only": true,
+    "water.foam_min_blocks": 1,
+    "water.foam_motion": "drifting",
+    "water.ocean_waves": true,
+    "water.shore_run_up": 2.0,
+    "water.shore_film": "foam_in_water_out",
+    "water.wave_foam": 1.0,
+    "water.caustics": true,
+    "water.floating_leaves": true,
+    "water.lava_crust": true,
+    "water.underwater_blur": false,
+    "water.large_textures": true,
+    "water.large_water_scale": 4,
+    "water.large_lava_scale": 4,
+    "water.jump_splash": "advanced",
+    "water.wakes": true,
+    "water.wake_strength": 1.0,
+    "water.wake_foam": true,
+    "vegetation.sway_grass": true,
+    "vegetation.sway_plants": true,
+    "vegetation.sway_leaves": true,
+    "vegetation.sway_lanterns": true,
+    "vegetation.ground_leaves": true,
+    "particles.density": "full",
+    "particles.snow_sand_sprites": "vanilla",
+    "particles.firefly_swarms": true,
+    "particles.dust_above_ground": "clean",
+    "particles.dust_below_ground": "dusty",
+    "particles.pollen": true,
+    "particles.spores": true,
+    "particles.falling_leaves": true,
+    "particles.enhanced_fire": true,
+    "particles.ember_veins": true,
+    "particles.burn_marks": true,
+    "particles.enhanced_water": true,
+    "weather.precipitation": "litelights",
+    "weather.density": "medium",
+    "weather.distance": "near",
+    "weather.distance_fill": "spread",
+    "weather.rain_mist": true,
+    "weather.storm_atmosphere": true,
+    "weather.cloud_lightning": true,
+    "weather.branching_lightning": true,
+    "weather.storms.rain.fog": "light",
+    "weather.storms.rain.clouds": "follow_density",
+    "weather.storms.thunderstorm.fog": "normal",
+    "weather.storms.thunderstorm.clouds": "follow_density",
+    "weather.storms.snow.fog": "light",
+    "weather.storms.snow.clouds": "follow_density",
+    "weather.storms.blizzard.fog": "normal",
+    "weather.storms.blizzard.clouds": "follow_density",
+    "weather.storms.sandstorm.fog": "light",
+    "weather.storms.sandstorm.clouds": "follow_density",
+    "weather.storms.haboob.fog": "normal",
+    "weather.storms.haboob.clouds": "follow_density",
+    "weather.rain_drips": true,
+    "weather.wall_streaks": true,
+    "weather.puddles": true,
+    "weather.drifting_sand": true,
+    "weather.sand_drifts": true,
+    "weather.sandstorms": true,
+    "weather.visual_snow": true,
+    "weather.visual_snow.blocks": true,
+    "weather.visual_snow.drips": true,
+    "weather.visual_snow.under_trees": true,
+    "weather.visual_snow.under_overhangs": true,
+    "weather.visual_snow.grass": true,
+    "weather.snowy_leaves": "whole",
+    "weather.visual_snow.more_flakes": true,
+    "weather.glass": true,
+    "weather.glass_detail": "texels_16",
+    "weather.glass_frost": true,
+    "weather.glass_dust": true,
+    "weather.polar_lights": true,
+    "weather.meteor_nights": true,
+    "weather.rainbows": true,
+    "weather.far_fireworks": true,
+    "outlines.enabled": true,
+    "outlines.colour": "enchant",
+    "outlines.intensity": 1.0,
+    "outlines.size": 10,
+    "outlines.saturation": 0.8,
+    "outlines.diffusion": 0.5,
+    "outlines.worn_armour": true,
+    "outlines.hide_shimmer": true,
+    "outlines.trim_colours": true,
+    "dimensions.nether.ash_haze": true,
+    "dimensions.end.haze": true,
+    "dimensions.end.sky_glow": true,
+    "dimensions.end.tint": true,
+    "dimensions.end.motes": true,
+    "dimensions.end.mist": true,
+    "general.pixel_lock.shadows": true,
+    "general.pixel_lock.caustics": true,
+    "general.pixel_lock.water_surface": true,
+    "general.pixel_lock.glint": true,
+    "general.pixel_lock.sunbeams": true,
+    "colour_grade.tone_curve": "vanilla_friendly",
+    "fog.biome_haze_tint": 1.0,
+    "fog.sun_glow": 1.0,
+    "particles.distance": "near",
+    "particles.distance_fill": "spread",
+    "far_terrain.enabled": true,
+    "far_terrain.distance": "km_4",
+    "far_terrain.detail": "medium",
+    "far_terrain.video_memory": "auto",
+    "far_terrain.threads": "auto",
+    "far_terrain.lights": true,
+    "far_terrain.ambient_occlusion": true,
+    "far_terrain.water_look": "full",
+    "far_terrain.fog_blend": true,
+    "far_terrain.grass_sides": false,
+    "far_terrain.from_saves": true,
+    "weather.visual_snow.far": true,
+    "far_terrain.seed_generation": false,
+    "far_terrain.seed_wait_for_detail": true,
+    "far_terrain.seed_first_fill": "blocks_64k",
+    "far_terrain.seed_refining": false,
+    "far_terrain.seed_refine_features": true,
+    "far_terrain.seed_refine_passes": "two",
+    "far_terrain.seed_refine_impact": "low",
+    "far_terrain.seed_refine_pause": "fps_30",
+    "far_terrain.progress": true,
+    "far_terrain.progress_style": "boss_bar",
+    "far_terrain.progress_position": "auto"
+  },
+  "installed_mod_defaults": {
+    "far_terrain.grass_sides": false
+  },
+  "modules": {
+    "dimensions": {},
+    "settings_screen": {
+      "fullScreen": false,
+      "page": "water"
+    },
+    "overlays": {
+      "configVersion": 5,
+      "enabled": true,
+      "fallbackStyle": "organic",
+      "forceFallbackStyle": false,
+      "edgeReach": 4,
+      "edgeRoughness": 60,
+      "blendWithinGroup": false,
+      "edgeVariety": "normal",
+      "spillDownSteps": true,
+      "plainOverlays": false,
+      "largestOverlaySize": 512,
+      "groups": [
+        {
+          "name": "Ground cover",
+          "blocks": [
+            {
+              "id": "minecraft:snow_block",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:moss_block",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:pale_moss_block",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:grass_block",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:mycelium",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:podzol",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:crimson_nylium",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:warped_nylium",
+              "enabled": true,
+              "style": "default"
+            }
+          ]
+        },
+        {
+          "name": "Sand",
+          "blocks": [
+            {
+              "id": "minecraft:sand",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:red_sand",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:soul_soil",
+              "enabled": true,
+              "style": "default"
+            }
+          ]
+        },
+        {
+          "name": "Mud and clay",
+          "blocks": [
+            {
+              "id": "minecraft:mud",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:clay",
+              "enabled": true,
+              "style": "default"
+            }
+          ]
+        },
+        {
+          "name": "Gravel",
+          "blocks": [
+            {
+              "id": "minecraft:gravel",
+              "enabled": true,
+              "style": "default"
+            }
+          ]
+        },
+        {
+          "name": "Soil",
+          "blocks": [
+            {
+              "id": "minecraft:dirt",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:coarse_dirt",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:rooted_dirt",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:packed_mud",
+              "enabled": true,
+              "style": "default"
+            }
+          ]
+        },
+        {
+          "name": "Soft rock",
+          "blocks": [
+            {
+              "id": "minecraft:sandstone",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:red_sandstone",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:white_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:light_gray_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:gray_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:black_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:brown_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:red_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:orange_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:yellow_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:lime_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:green_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:cyan_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:light_blue_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:blue_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:purple_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:magenta_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:pink_terracotta",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:calcite",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:dripstone_block",
+              "enabled": true,
+              "style": "default"
+            }
+          ]
+        },
+        {
+          "name": "Stone",
+          "blocks": [
+            {
+              "id": "minecraft:stone",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:andesite",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:diorite",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:granite",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:tuff",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:cobblestone",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:mossy_cobblestone",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:cinnabar",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:sulfur",
+              "enabled": true,
+              "style": "default"
+            }
+          ]
+        },
+        {
+          "name": "Deep rock",
+          "blocks": [
+            {
+              "id": "minecraft:deepslate",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:cobbled_deepslate",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:smooth_basalt",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:blackstone",
+              "enabled": true,
+              "style": "default"
+            }
+          ]
+        },
+        {
+          "name": "Nether and End",
+          "blocks": [
+            {
+              "id": "minecraft:netherrack",
+              "enabled": true,
+              "style": "default"
+            },
+            {
+              "id": "minecraft:end_stone",
+              "enabled": true,
+              "style": "default"
+            }
+          ]
+        },
+        {
+          "name": "Masonry",
+          "blocks": [
+            {
+              "id": "minecraft:smooth_stone",
+              "enabled": true,
+              "style": "receive_only"
+            },
+            {
+              "id": "minecraft:smooth_sandstone",
+              "enabled": true,
+              "style": "receive_only"
+            },
+            {
+              "id": "minecraft:smooth_red_sandstone",
+              "enabled": true,
+              "style": "receive_only"
+            },
+            {
+              "id": "minecraft:cut_sandstone",
+              "enabled": true,
+              "style": "receive_only"
+            },
+            {
+              "id": "minecraft:cut_red_sandstone",
+              "enabled": true,
+              "style": "receive_only"
+            },
+            {
+              "id": "minecraft:polished_andesite",
+              "enabled": true,
+              "style": "receive_only"
+            },
+            {
+              "id": "minecraft:polished_diorite",
+              "enabled": true,
+              "style": "receive_only"
+            },
+            {
+              "id": "minecraft:polished_granite",
+              "enabled": true,
+              "style": "receive_only"
+            },
+            {
+              "id": "minecraft:polished_tuff",
+              "enabled": true,
+              "style": "receive_only"
+            },
+            {
+              "id": "minecraft:stone_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:mossy_stone_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:cracked_stone_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:mud_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:polished_deepslate",
+              "enabled": true,
+              "style": "receive_only"
+            },
+            {
+              "id": "minecraft:deepslate_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:deepslate_tiles",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:tuff_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:polished_blackstone",
+              "enabled": true,
+              "style": "receive_only"
+            },
+            {
+              "id": "minecraft:polished_blackstone_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:polished_cinnabar",
+              "enabled": true,
+              "style": "receive_only"
+            },
+            {
+              "id": "minecraft:cinnabar_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:polished_sulfur",
+              "enabled": true,
+              "style": "receive_only"
+            },
+            {
+              "id": "minecraft:sulfur_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:end_stone_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:cracked_deepslate_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:cracked_deepslate_tiles",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:cracked_polished_blackstone_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:nether_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:cracked_nether_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:red_nether_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:quartz_bricks",
+              "enabled": true,
+              "style": "bricks"
+            },
+            {
+              "id": "minecraft:resin_bricks",
+              "enabled": true,
+              "style": "bricks"
+            }
+          ]
+        }
+      ],
+      "offeredDefaults": [
+        "minecraft:snow_block",
+        "minecraft:moss_block",
+        "minecraft:pale_moss_block",
+        "minecraft:grass_block",
+        "minecraft:mycelium",
+        "minecraft:podzol",
+        "minecraft:crimson_nylium",
+        "minecraft:warped_nylium",
+        "minecraft:sand",
+        "minecraft:red_sand",
+        "minecraft:soul_soil",
+        "minecraft:mud",
+        "minecraft:clay",
+        "minecraft:gravel",
+        "minecraft:dirt",
+        "minecraft:coarse_dirt",
+        "minecraft:rooted_dirt",
+        "minecraft:packed_mud",
+        "minecraft:sandstone",
+        "minecraft:red_sandstone",
+        "minecraft:terracotta",
+        "minecraft:white_terracotta",
+        "minecraft:light_gray_terracotta",
+        "minecraft:gray_terracotta",
+        "minecraft:black_terracotta",
+        "minecraft:brown_terracotta",
+        "minecraft:red_terracotta",
+        "minecraft:orange_terracotta",
+        "minecraft:yellow_terracotta",
+        "minecraft:lime_terracotta",
+        "minecraft:green_terracotta",
+        "minecraft:cyan_terracotta",
+        "minecraft:light_blue_terracotta",
+        "minecraft:blue_terracotta",
+        "minecraft:purple_terracotta",
+        "minecraft:magenta_terracotta",
+        "minecraft:pink_terracotta",
+        "minecraft:calcite",
+        "minecraft:dripstone_block",
+        "minecraft:stone",
+        "minecraft:andesite",
+        "minecraft:diorite",
+        "minecraft:granite",
+        "minecraft:tuff",
+        "minecraft:cobblestone",
+        "minecraft:mossy_cobblestone",
+        "minecraft:cinnabar",
+        "minecraft:sulfur",
+        "minecraft:deepslate",
+        "minecraft:cobbled_deepslate",
+        "minecraft:smooth_basalt",
+        "minecraft:blackstone",
+        "minecraft:netherrack",
+        "minecraft:end_stone",
+        "minecraft:smooth_stone",
+        "minecraft:smooth_sandstone",
+        "minecraft:smooth_red_sandstone",
+        "minecraft:cut_sandstone",
+        "minecraft:cut_red_sandstone",
+        "minecraft:polished_andesite",
+        "minecraft:polished_diorite",
+        "minecraft:polished_granite",
+        "minecraft:polished_tuff",
+        "minecraft:stone_bricks",
+        "minecraft:mossy_stone_bricks",
+        "minecraft:cracked_stone_bricks",
+        "minecraft:bricks",
+        "minecraft:mud_bricks",
+        "minecraft:polished_deepslate",
+        "minecraft:deepslate_bricks",
+        "minecraft:deepslate_tiles",
+        "minecraft:tuff_bricks",
+        "minecraft:polished_blackstone",
+        "minecraft:polished_blackstone_bricks",
+        "minecraft:polished_cinnabar",
+        "minecraft:cinnabar_bricks",
+        "minecraft:polished_sulfur",
+        "minecraft:sulfur_bricks",
+        "minecraft:end_stone_bricks",
+        "minecraft:cracked_deepslate_bricks",
+        "minecraft:cracked_deepslate_tiles",
+        "minecraft:cracked_polished_blackstone_bricks",
+        "minecraft:nether_bricks",
+        "minecraft:cracked_nether_bricks",
+        "minecraft:red_nether_bricks",
+        "minecraft:quartz_bricks",
+        "minecraft:resin_bricks"
+      ]
+    }
+  }
+}

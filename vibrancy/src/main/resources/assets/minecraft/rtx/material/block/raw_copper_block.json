@@ -1,0 +1,28 @@
+{
+  "layers": [
+    {
+      "where": { "saturation": [0, 0.4], "hue": [0, 70.0] },
+      "shine": 43
+    },
+    {
+      "where": { "saturation": [0.4, 1], "hue": [0, 100.0], "brightness": [0, 0.35] },
+      "shine": [25, 88, 40, 0, 0]
+    },
+    {
+      "where": { "saturation": [0.4, 1], "hue": [100.0, 360] },
+      "shine": [150, 167, 212, 255, 255]
+    },
+    {
+      "where": { "saturation": [0.4, 1], "hue": [0, 100.0], "brightness": [0.35, 0.5] },
+      "shine": [255, 227, 37, 0, 0]
+    },
+    {
+      "where": { "saturation": [0.4, 1], "hue": [0, 100.0], "brightness": [0.5, 1] },
+      "shine": [0, 67, 135, 203, 255]
+    },
+    {
+      "where": { "saturation": [0, 0.4], "hue": [70.0, 360] },
+      "shine": [78, 97, 116, 134, 153]
+    }
+  ]
+}

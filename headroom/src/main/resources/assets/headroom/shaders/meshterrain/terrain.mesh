@@ -1,0 +1,27 @@
+// Turns one meshlet into triangles. MeshShaderSource puts this behind a terrain vertex shader, whose main() is now
+// meshVertexMain(), and adds meshReadVertex() and meshWriteVertex() for that shader's inputs and outputs.
+layout(local_size_x = 128) in;
+layout(triangles, max_vertices = 128, max_primitives = 64) out;
+
+taskPayloadSharedEXT MeshPayload meshPayload;
+
+void main() {
+    uint range = meshMeshletWords[meshPayload.meshlets[gl_WorkGroupID.x] * MESH_MESHLET_WORDS + 4u];
+    uint quadCount = (range >> 24u & 31u) + 1u;
+    SetMeshOutputsEXT(quadCount * 4u, quadCount * 2u);
+
+    uint self = gl_LocalInvocationIndex;
+    if (self >= quadCount * 4u) {
+        return;
+    }
+    meshReadVertex(meshPayload.baseVertex + (range & 0xFFFFFFu) * 4u + self);
+    meshVertexMain();
+    gl_MeshVerticesEXT[self].gl_Position = meshPosition;
+    meshWriteVertex(self);
+
+    if (self < quadCount * 2u) {
+        // the two triangles that Sodium's index buffer makes of a face
+        uint corner = self / 2u * 4u;
+        gl_PrimitiveTriangleIndicesEXT[self] = (self & 1u) == 0u ? uvec3(corner, corner + 1u, corner + 2u) : uvec3(corner + 2u, corner + 3u, corner);
+    }
+}

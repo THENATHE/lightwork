@@ -1,0 +1,115 @@
+package com.thenathe.headroom.core;
+
+import com.google.gson.JsonObject;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.api.FabricLoader;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Every row with its setting. The game has one of these, {@link #get}, made while mixins are being
+ * prepared and so before the entrypoints.
+ */
+public final class HeadroomCore {
+    /**
+     * Turns rows off for one start, to find the one behind a crash without a menu:
+     * {@code -Dheadroom.off=client.sign_empty_lines,network.*}
+     */
+    static final String OFF_PROPERTY = "headroom.off";
+
+    private static @Nullable HeadroomCore instance;
+
+    private final InstalledMods mods;
+    private final boolean isClient;
+    private final Set<String> offByCommand;
+    private final SettingsStore store;
+    private final Map<String, Optimization> rows = new LinkedHashMap<>();
+    private final Map<String, Optimization> rowsByMixin = new LinkedHashMap<>();
+
+    HeadroomCore(InstalledMods mods, boolean isClient, Set<String> offByCommand) {
+        this.mods = mods;
+        this.isClient = isClient;
+        this.offByCommand = offByCommand;
+        this.store = new SettingsStore(mods.configFolder().resolve("headroom.json"));
+    }
+
+    public static synchronized HeadroomCore get() {
+        if (instance == null) {
+            boolean isClient = FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT;
+            HeadroomCore core = new HeadroomCore(new LoaderMods(), isClient, SystemLists.read(OFF_PROPERTY));
+            Rows.registerAll(core);
+            instance = core;
+        }
+        return instance;
+    }
+
+    /** Leaves out rows that have nothing to do on this side. Their saved values stay in the file. */
+    public void register(Optimization... optimizations) {
+        for (Optimization row : optimizations) {
+            if (!row.side().isOn(isClient)) {
+                continue;
+            }
+            store.register(row.setting());
+            row.details().forEach(store::register);
+            row.start(mods, isClient, isOffByCommand(row.id()));
+            rows.put(row.id(), row);
+            for (String mixin : row.mixins()) {
+                if (rowsByMixin.put(mixin, row) != null) {
+                    throw new IllegalArgumentException("The mixin " + mixin + " belongs to two rows");
+                }
+            }
+        }
+    }
+
+    private boolean isOffByCommand(String id) {
+        return offByCommand.stream().anyMatch(entry -> entry.equals(id)
+                || entry.endsWith("*") && id.startsWith(entry.substring(0, entry.length() - 1)));
+    }
+
+    public boolean isClient() {
+        return isClient;
+    }
+
+    public InstalledMods mods() {
+        return mods;
+    }
+
+    public SettingsStore store() {
+        return store;
+    }
+
+    public List<Optimization> rows() {
+        return List.copyOf(rows.values());
+    }
+
+    public @Nullable Optimization row(String id) {
+        return rows.get(id);
+    }
+
+    /** {@code mixin} is a class name below {@code com.thenathe.headroom.mixin}. */
+    @Nullable Optimization rowOfMixin(String mixin) {
+        return rowsByMixin.get(mixin);
+    }
+
+    /** Once all mixin configs were read, which the entrypoints are late enough for. */
+    public void checkPatches() {
+        rows.values().forEach(Optimization::checkPatches);
+    }
+
+    /** A dedicated server has no settings screen, so its file lists what can be set. */
+    public void listRowsInFile() {
+        JsonObject list = new JsonObject();
+        for (Optimization row : rows.values()) {
+            Setting<?> setting = row.setting();
+            String options = setting.type() instanceof Setting.Choice<?> choice
+                    ? String.join(", ", choice.options().stream().map(Setting::storedName).toList()) : "";
+            list.addProperty(row.id(), options + " (now " + row.status().describe() + ")");
+        }
+        store.note("_rows for settings", list);
+        store.saveIfChanged();
+    }
+}

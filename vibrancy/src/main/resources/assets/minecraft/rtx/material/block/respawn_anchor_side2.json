@@ -1,0 +1,16 @@
+{
+  "layers": [
+    {
+      "where": { "saturation": [0.5, 0.65] },
+      "shine": [42, 183, 27, 0, 32]
+    },
+    {
+      "where": { "saturation": [0, 0.4], "brightness": [0.15, 1] },
+      "shine": [97, 64, 33, 9, 0]
+    },
+    {
+      "where": { "saturation": [0.4, 0.5], "brightness": [0.15, 1] },
+      "shine": 124
+    }
+  ]
+}

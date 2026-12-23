@@ -1,0 +1,57 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+
+// Puts the corners of models where the game would have put them: PosedModels has the other side of every number here.
+layout(local_size_x = 64) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Words {
+    uint at[];
+};
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Vertices {
+    uint at[];
+};
+
+layout(push_constant) uniform Addresses {
+    Words corners;
+    Words parts;
+    Vertices vertices;
+    uint firstPart;
+};
+
+const uint PART_WORDS = 28;
+const uint CORNER_WORDS = 6;
+const uint VERTEX_WORDS = 9;
+
+float number(Words words, uint index) {
+    return uintBitsToFloat(words.at[index]);
+}
+
+void main() {
+    uint part = (firstPart + gl_WorkGroupID.x) * PART_WORDS;
+    if (gl_LocalInvocationID.x >= parts.at[part + 19]) {
+        return;
+    }
+    uint corner = (parts.at[part + 18] + gl_LocalInvocationID.x) * CORNER_WORDS;
+    uint vertex = (parts.at[part + 20] + gl_LocalInvocationID.x) * VERTEX_WORDS;
+    float x = number(corners, corner);
+    float y = number(corners, corner + 1);
+    float z = number(corners, corner + 2);
+
+    // in the same order as the game's own sums, as other parts of a mob can be drawn at exactly the same depth
+    for (uint row = 0; row < 3; row++) {
+        uint matrix = part + row * 4;
+        precise float alongZ = number(parts, matrix + 2) * z + number(parts, matrix + 3);
+        precise float alongYZ = number(parts, matrix + 1) * y + alongZ;
+        precise float position = number(parts, matrix) * x + alongYZ;
+        vertices.at[vertex + row] = floatBitsToUint(position);
+    }
+
+    precise float u = number(parts, part + 24) + number(parts, part + 25) * number(corners, corner + 3);
+    precise float v = number(parts, part + 26) + number(parts, part + 27) * number(corners, corner + 4);
+    vertices.at[vertex + 3] = parts.at[part + 21];
+    vertices.at[vertex + 4] = floatBitsToUint(u);
+    vertices.at[vertex + 5] = floatBitsToUint(v);
+    vertices.at[vertex + 6] = parts.at[part + 22];
+    vertices.at[vertex + 7] = parts.at[part + 23];
+    vertices.at[vertex + 8] = parts.at[part + 12 + corners.at[corner + 5]];
+}

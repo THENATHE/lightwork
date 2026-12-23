@@ -1,0 +1,12 @@
+{
+  "config.vibrancy.unavailable.other_sodium": "Not available with this version of Sodium.",
+  "config.vibrancy.unavailable.ray_tracing": "This graphics card can't trace rays: %s.",
+  "config.vibrancy.unavailable.terrain_shader": "Not available with %s for now. It draws terrain with a shader of its own, which would be lost.",
+  "config.vibrancy.unavailable.terrain_failed": "The shader for it doesn't work on this device or with the resource packs in use. Reload them with F3 + T to try again.",
+  "config.vibrancy.globalIllumination.mode.restart": "Restart the game to use it. Until then it looks the same as On.",
+  "config.vibrancy.rayTracing.enabled.restart": "Restart the game to use it. Until then torch shadows look as in Realtime.",
+  "config.vibrancy.rayTracing.enabled.failed": "It stopped working: %s.",
+  "key.category.vibrancy.keys": "Lightwork: Vibrancy",
+  "key.vibrancy.config": "Open the lighting and shadows settings",
+  "key.vibrancy.debug.reload_selected_light": "Reload the light you are looking at"
+}

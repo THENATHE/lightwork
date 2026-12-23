@@ -1,0 +1,163 @@
+{
+    "schemaVersion": 1,
+    "id": "lightwork",
+    "version": "${version}",
+    "name": "Lightwork",
+    "description": "Shadows, coloured light, water, sky, weather and far terrain, in the vanilla look. Built on LiteLights and on Vibrancy by The Typhothanian (MIT). The ideas of many other mods are thanked on the Credits page and in CREDITS.md. The original authors are not involved, please report problems here only.",
+    "authors": [
+        "THENATHE"
+    ],
+    "contributors": [
+        "The Typhothanian (Vibrancy: original author, code used under MIT)",
+        "Tec (Big Water: water and lava textures, CC0)",
+        "xsoras (Vectors: two pieces of code, MIT)",
+        "Dave Hoskins (Hash without Sine, MIT)",
+        "Advanced Micro Devices, Inc. (FidelityFX FSR, MIT)"
+    ],
+    "license": "MIT",
+    "icon": {
+        "128": "assets/litelights/icon-128.png",
+        "512": "assets/litelights/icon.png"
+    },
+    "environment": "*",
+    "provides": [
+        "litelights",
+        "vibrancy_vulkanized",
+        "vibrancy"
+    ],
+    "entrypoints": {
+        "main": [
+            "com.thenathe.headroom.Headroom"
+        ],
+        "client": [
+            "com.thenathe.headroom.HeadroomClient",
+            "com.thenathe.litelights.LiteLightsClient",
+            "com.thenathe.vibrancyvulkanized.VibrancyClient"
+        ],
+        "server": [
+            "com.thenathe.litelights.seedhelper.SeedHelperServer"
+        ],
+        "modmenu": [
+            "com.thenathe.litelights.gui.LiteLightsModMenu"
+        ],
+        "sodium:config_api_user": [
+            "com.thenathe.litelights.gui.sodium.SodiumOptions"
+        ],
+        "lambdynlights:initializer": [
+            "com.thenathe.vibrancyvulkanized.dynamic.LambDynamicLightsLink"
+        ],
+        "litelights:module": [
+            "com.thenathe.litelights.render.feature.farterrain.FarTerrainModule"
+        ]
+    },
+    "mixins": [
+        "litelights-render.mixins.json",
+        "litelights-overlays.mixins.json",
+        "litelights-particles.mixins.json",
+        "litelights-vegetation.mixins.json",
+        "litelights-lightpost.mixins.json",
+        "litelights-water.mixins.json",
+        "litelights-skyfog.mixins.json",
+        "litelights-farterrain.mixins.json",
+        "litelights-farterrain-sodium.mixins.json",
+        "litelights-overlays-sodium.mixins.json",
+        "litelights-speedups.mixins.json",
+        "headroom-server.mixins.json",
+        {
+            "config": "headroom-vulkan.mixins.json",
+            "environment": "client"
+        },
+        {
+            "config": "headroom-client.mixins.json",
+            "environment": "client"
+        },
+        {
+            "config": "headroom-entity.mixins.json",
+            "environment": "client"
+        },
+        {
+            "config": "headroom-profiler.mixins.json",
+            "environment": "client"
+        },
+        {
+            "config": "headroom-meshterrain.mixins.json",
+            "environment": "client"
+        },
+        {
+            "config": "vibrancy.mixins.json",
+            "environment": "client"
+        },
+        {
+            "config": "vibrancy_rt.mixins.json",
+            "environment": "client"
+        },
+        {
+            "config": "vibrancy_ambient.mixins.json",
+            "environment": "client"
+        }
+    ],
+    "accessWidener": "vibrancy.accesswidener",
+    "depends": {
+        "fabricloader": ">=0.20.1",
+        "fabric-api": ">=0.169.2",
+        "minecraft": ">=26.4 <26.5",
+        "java": ">=25",
+        "layered_clouds": ">=1.5.0"
+    },
+    "breaks": {
+        "iris": "*",
+        "opal": "*",
+        "vectors": "*",
+        "vector": "*",
+        "sodium_leaf_culling": "*",
+        "sodium_density_culling": "*"
+    },
+    "conflicts": {
+        "afterburner": "*",
+        "antixray": "*",
+        "asynclocator": "*",
+        "badoptimizations": "*",
+        "bellows": "*",
+        "bigwater": "*",
+        "blindspot": "*",
+        "crankshaft": "*",
+        "distanthorizons": "*",
+        "dynamic_overlays": "*",
+        "fallingleaves": "*",
+        "immediatelyfast": "*",
+        "immersive-storms": "*",
+        "krypton": "*",
+        "meshelium": "*",
+        "moonrise": "*",
+        "moreculling": "*",
+        "nvidium": "*",
+        "particlerain": "*",
+        "polydium": "*",
+        "polymer-core": "*",
+        "snow": "*",
+        "snowrealmagic": "*",
+        "squall": "*",
+        "streamsreflowing": "*",
+        "structure_layout_optimizer": "*",
+        "swinginglanterns": "*",
+        "tempestra": "*",
+        "voxy": "*",
+        "wakes": "*"
+    },
+    "suggests": {
+        "sodium": "*",
+        "lithium": "*",
+        "scalablelux": "*",
+        "ferritecore": "*",
+        "c2me": "*",
+        "betterblockentities": "*",
+        "joinery": "*",
+        "vanilla_plus_features": "*",
+        "modmenu": "*",
+        "lambdynlights": "*",
+        "lambdabettergrass": "*",
+        "visuality": "*",
+        "subtle_effects": "*",
+        "continuity": ">=3.0.1"
+    }
+}

@@ -1,0 +1,226 @@
+package com.thenathe.vibrancyvulkanized.surface;
+
+/**
+ * What the shaders know about a surface, four bytes per texel of the block's texture: how steeply it rises along u and v,
+ * roughness, and height. Slopes are worked out here and not in the shader, where the neighbours of a texel at the edge of a
+ * sprite belong to another block. In smaller mip levels they average out, so relief is gone before it could shimmer.
+ */
+final class SurfaceTexels {
+    /** Stands for no slope, and for the average height. */
+    static final int MIDDLE = 128;
+
+    private static final float SLOPE = 3.0F;
+    // of the heights that SurfaceHeights finds
+    private static final float SHAPE_SLOPE = 0.2F;
+    private static final float SHAPE_HEIGHT = 0.3F;
+    /** How much of the texture's grain is left beside them, after it was blurred. */
+    private static final float GRAIN = 0.35F;
+    /** How much smoother the bright parts of a texture are than the dark ones. */
+    private static final float POLISH = 0.5F;
+    /** Roughness of what a material texture marks as fully shiny, relative to the rest of the block. */
+    private static final float SHINY = 0.4F;
+
+    private SurfaceTexels() {
+    }
+
+    /** How steeply each texel rises along u and v. */
+    record Slopes(float[] alongU, float[] alongV) {
+    }
+
+    /**
+     * What is known about a surface besides the brightness of its texture, all of it null where nothing is.
+     *
+     * @param heights from {@link SurfaceHeights} or a resource pack
+     * @param softness how much slopes are taken from those, from 0 to 1, and not from each texel's brightness
+     */
+    record Model(float[] heights, Slopes slopes, float[] roughness, float softness) {
+        static final Model NONE = new Model(null, null, null, 0.0F);
+    }
+
+    static byte[] create(int width, int height, float[] brightness, float[] shine, SurfaceMaterial material) {
+        return create(width, height, brightness, shine, material, Model.NONE);
+    }
+
+    /**
+     * {@code brightness} has a value from 0 to 1 per texel, or NaN for a hole. {@code shine} is the block's material texture
+     * in the same range, null if it has none.
+     */
+    static byte[] create(int width, int height, float[] brightness, float[] shine, SurfaceMaterial material, Model model) {
+        float[] heights = heights(brightness);
+        float[] grain = model.softness == 0.0F ? null : blur(withoutHollows(heights, model.heights), width, height);
+        // bumps have the same size in packs with a higher resolution
+        int step = Math.max(width / 16, 1);
+        var texels = new byte[brightness.length * 4];
+
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int index = y * width + x;
+                float own = Float.isNaN(heights[index]) ? 0.0F : heights[index];
+
+                // most blocks continue on the other side
+                float left = heightAt(heights, width, y, Math.floorMod(x - step, width), own);
+                float right = heightAt(heights, width, y, Math.floorMod(x + step, width), own);
+                float above = heightAt(heights, width, Math.floorMod(y - step, height), x, own);
+                float below = heightAt(heights, width, Math.floorMod(y + step, height), x, own);
+
+                float polished = material.roughness() * (1 - own * POLISH);
+                float roughness = model.roughness != null ? model.roughness[index] : polished * (1 - (shine == null ? 0.0F : shine[index]) * (1 - SHINY));
+
+                float slopeU = (right - left) * SLOPE * material.relief();
+                float slopeV = (below - above) * SLOPE * material.relief();
+                float level = own * 2 * material.relief();
+
+                if (grain != null) {
+                    float relief = Math.abs(material.relief());
+                    // the ground of a joint is even, whatever its texels look like
+                    float grainRelief = GRAIN * material.relief() * model.heights[index];
+                    slopeU = Math.clamp(slopeU, -1.0F, 1.0F) * (1 - model.softness);
+                    slopeV = Math.clamp(slopeV, -1.0F, 1.0F) * (1 - model.softness);
+                    level = Math.clamp(level, -1.0F, 1.0F) * (1 - model.softness);
+
+                    if (model.slopes != null) {
+                        slopeU += model.slopes.alongU[index] * relief * model.softness;
+                        slopeV += model.slopes.alongV[index] * relief * model.softness;
+                    } else {
+                        slopeU += (rise(model.heights, width, height, x, y, step, 0) * SHAPE_SLOPE * relief
+                                + rise(grain, width, height, x, y, step, 0) * SLOPE * grainRelief) * model.softness;
+                        slopeV += (rise(model.heights, width, height, x, y, 0, step) * SHAPE_SLOPE * relief
+                                + rise(grain, width, height, x, y, 0, step) * SLOPE * grainRelief) * model.softness;
+                    }
+
+                    level += ((model.heights[index] - 1.0F) * SHAPE_HEIGHT * relief + grain[index] * 2 * grainRelief) * model.softness;
+                }
+
+                texels[index * 4] = signed(slopeU);
+                texels[index * 4 + 1] = signed(slopeV);
+                texels[index * 4 + 2] = (byte) Math.round(Math.clamp(roughness, 0.0F, 1.0F) * 255);
+                texels[index * 4 + 3] = signed(level);
+            }
+        }
+
+        return texels;
+    }
+
+    /** From -0.5 to 0.5 around the average, NaN for holes. Dark blocks have as much relief as pale ones. */
+    private static float[] heights(float[] brightness) {
+        double sum = 0.0;
+        int solid = 0;
+
+        for (float value : brightness) {
+            if (!Float.isNaN(value)) {
+                sum += value;
+                solid++;
+            }
+        }
+
+        float average = solid == 0 ? 0.0F : (float) (sum / solid);
+        var heights = new float[brightness.length];
+
+        for (int i = 0; i < heights.length; i++) {
+            heights[i] = Float.isNaN(brightness[i])
+                    ? Float.NaN
+                    : Math.clamp((brightness[i] - average) / Math.max(average, 0.1F) * 0.5F, -0.5F, 0.5F);
+        }
+
+        return heights;
+    }
+
+    /** Holes don't count as deep, they have the height of the texel that is looked at. */
+    private static float heightAt(float[] heights, int width, int y, int x, float own) {
+        float height = heights[y * width + x];
+        return Float.isNaN(height) ? own : height;
+    }
+
+    /** How much higher the texel ahead is than the one behind. */
+    private static float rise(float[] heights, int width, int height, int x, int y, int stepX, int stepY) {
+        return heights[Math.floorMod(y + stepY, height) * width + Math.floorMod(x + stepX, width)]
+                - heights[Math.floorMod(y - stepY, height) * width + Math.floorMod(x - stepX, width)];
+    }
+
+    /** Hollows are in the shapes already. What is in them would make their edges twice as steep. */
+    private static float[] withoutHollows(float[] heights, float[] shapes) {
+        var level = new float[heights.length];
+
+        for (int i = 0; i < level.length; i++) {
+            level[i] = heights[i] * shapes[i];
+        }
+
+        return level;
+    }
+
+    /** Averages of three by three texels, weighted towards the middle. Holes are at the average height. */
+    private static float[] blur(float[] heights, int width, int height) {
+        int step = Math.max(width / 16, 1);
+        var blurred = new float[heights.length];
+
+        for (int i = 0; i < heights.length; i++) {
+            for (int n = 0; n < 9; n++) {
+                int x = Math.floorMod(i % width + (n % 3 - 1) * step, width);
+                int y = Math.floorMod(i / width + (n / 3 - 1) * step, height);
+                float value = heights[y * width + x];
+                float weight = (n % 3 == 1 ? 0.5F : 0.25F) * (n / 3 == 1 ? 0.5F : 0.25F);
+                blurred[i] += Float.isNaN(value) ? 0.0F : value * weight;
+            }
+        }
+
+        return blurred;
+    }
+
+    /**
+     * What {@code relief.glsl} follows the line of sight through: for each texel its height, its column and row, and the
+     * powers of two that the sprite's width and height are, four bits each. Null if the surface is flat, or of a size that
+     * can't be written like that.
+     */
+    static byte[] createDepth(int width, int height, float[] heights, SurfaceMaterial material) {
+        float relief = Math.min(Math.abs(material.relief()), 1.0F);
+
+        if (width > 256 || height > 256 || Integer.bitCount(width) != 1 || Integer.bitCount(height) != 1) {
+            return null;
+        }
+
+        var texels = new byte[heights.length * 4];
+        boolean isFlat = true;
+
+        for (int i = 0; i < heights.length; i++) {
+            float level = 1 - relief * (1 - heights[i]);
+            isFlat &= level > 0.99F;
+            texels[i * 4] = (byte) Math.round(level * 255);
+            texels[i * 4 + 1] = (byte) (i % width);
+            texels[i * 4 + 2] = (byte) (i / width);
+            texels[i * 4 + 3] = (byte) (Integer.numberOfTrailingZeros(width) << 4 | Integer.numberOfTrailingZeros(height));
+        }
+
+        return isFlat ? null : texels;
+    }
+
+    private static byte signed(float value) {
+        return (byte) (MIDDLE + Math.round(Math.clamp(value, -1.0F, 1.0F) * 127));
+    }
+
+    /** The next mip level. */
+    static byte[] halve(int width, int height, byte[] texels) {
+        int halfWidth = Math.max(width / 2, 1);
+        int halfHeight = Math.max(height / 2, 1);
+        var result = new byte[halfWidth * halfHeight * 4];
+
+        for (int y = 0; y < halfHeight; y++) {
+            for (int x = 0; x < halfWidth; x++) {
+                int left = x * 2;
+                int right = Math.min(left + 1, width - 1);
+                int top = y * 2 * width;
+                int bottom = Math.min(y * 2 + 1, height - 1) * width;
+
+                for (int channel = 0; channel < 4; channel++) {
+                    int sum = (texels[(top + left) * 4 + channel] & 0xFF)
+                            + (texels[(top + right) * 4 + channel] & 0xFF)
+                            + (texels[(bottom + left) * 4 + channel] & 0xFF)
+                            + (texels[(bottom + right) * 4 + channel] & 0xFF);
+
+                    result[(y * halfWidth + x) * 4 + channel] = (byte) ((sum + 2) / 4);
+                }
+            }
+        }
+
+        return result;
+    }
+}

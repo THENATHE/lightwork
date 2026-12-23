@@ -1,0 +1,162 @@
+package com.thenathe.headroom.client;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.thenathe.headroom.core.HeadroomCore;
+import com.thenathe.headroom.core.Optimization;
+import com.thenathe.headroom.core.RowStatus;
+import com.thenathe.headroom.core.Setting;
+import com.thenathe.headroom.core.StandDown;
+import com.thenathe.headroom.core.StartedRows;
+import com.thenathe.headroom.core.Switch;
+import com.thenathe.headroom.culling.DensityMode;
+import com.thenathe.headroom.culling.LeafMode;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ClientRowsTest {
+    /** The mod each row with Automatic leaves its job to. */
+    private static final Map<String, List<String>> LEFT_TO = Map.of(
+            "blindspot", List.of("client.friends_cache", "client.boat_cache", "client.sidebar_cache", "client.tab_list_cache"),
+            "polydium", List.of("client.text_cache"),
+            "immediatelyfast", List.of("client.fast_gui"),
+            "afterburner", List.of("client.sign_empty_lines", "client.explosion_particles", "client.fast_gui", "client.unfocused_fps",
+                    "client.lazy_shaders", "client.mipmaps", "client.packed_unifont", "client.memory_trim", "client.loading_screen_cap",
+                    "client.worker_priority", "client.server_list", "client.gpu_hint", "server.structure_search"),
+            "asynclocator", List.of("server.structure_search"),
+            "bellows", List.of("server.selective_data"),
+            "krypton", List.of("network.compression", "network.shared_chunks"),
+            "moonrise", List.of("network.shared_chunks", "world.plain_random", "world.fast_tracking"),
+            "c2me", List.of("network.chunk_order", "world.quiet_tickets", "world.region_deflate"),
+            "structure_layout_optimizer", List.of("world.structures"));
+    /** Rows that start off or have modes of their own, with what a player would pick to have them work. */
+    private static final Map<String, List<String>> LEFT_TO_WHEN_PICKED = Map.of(
+            "client.light_budget", List.of("scalablelux"),
+            "network.light_same_skip", List.of("scalablelux"),
+            "network.shared_entity_packets", List.of("krypton"),
+            "world.eager_save_cap", List.of("c2me"),
+            "client.idle_shader_compiler", List.of("afterburner"),
+            "client.texture_cap", List.of("afterburner"),
+            "culling.leaves.mode", List.of("sodium_leaf_culling", "moreculling", "afterburner"),
+            "culling.density.mode", List.of("sodium_density_culling"),
+            "mesh_terrain.mode", List.of("meshelium", "nvidium"));
+    /** Rows that can't work beside a mod, whatever the player picks. */
+    private static final Map<String, List<String>> UNAVAILABLE_BESIDE = Map.of(
+            "crankshaft", List.of("entities.shared_geometry", "entities.animation_throttle", "entities.instancing", "entities.block_entity_instancing"),
+            "polymer-core", List.of("network.registry_cache", "network.chunk_link", "network.chunk_cache", "network.shared_entity_packets", "network.shared_chunks"),
+            "antixray", List.of("network.chunk_link", "network.chunk_cache", "network.shared_chunks"),
+            "moonrise", List.of("world.quiet_tickets", "world.eager_save_cap", "world.region_repair"),
+            "almanac", List.of("network.chunk_cache"));
+
+    @Test
+    @DisplayName("a row leaves its job to the mod that does it, until the player says On")
+    @SuppressWarnings("unchecked")
+    void givesWay(@TempDir Path folder) {
+        LEFT_TO.forEach((mod, ids) -> {
+            HeadroomCore alone = StartedRows.withMods(folder);
+            ids.forEach(id -> assertTrue(alone.row(id).isActive(), id + " is off without " + mod));
+            HeadroomCore beside = StartedRows.withMods(folder, mod);
+            for (String id : ids) {
+                Optimization row = beside.row(id);
+                assertTrue(row.status() instanceof RowStatus.HandledBy, id + " beside " + mod + ": " + row.status().describe());
+                ((Setting<Switch>) row.setting()).set(Switch.ON);
+                // without patches there is nothing to restart for
+                assertTrue(row.isActive() || row.status().equals(new RowStatus.WaitingForRestart(true)), id + ": " + row.status().describe());
+                ((Setting<Switch>) row.setting()).set(Switch.AUTOMATIC);
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("what starts off is left to the other mod as well, once it isn't off any more")
+    @SuppressWarnings("unchecked")
+    void givesWayWhenPicked(@TempDir Path folder) {
+        LEFT_TO_WHEN_PICKED.forEach((id, others) -> others.forEach(mod -> {
+            Setting<Object> setting = (Setting<Object>) StartedRows.withMods(folder, "sodium", mod).row(id).setting();
+            Object picked = switch (id) {
+                case "culling.leaves.mode" -> LeafMode.SOLID;
+                case "culling.density.mode" -> DensityMode.LOW;
+                default -> Switch.AUTOMATIC;
+            };
+            setting.set(picked);
+            RowStatus status = StartedRows.withMods(folder, "sodium", mod).row(id).status();
+            setting.reset();
+            assertTrue(status instanceof RowStatus.HandledBy, id + " beside " + mod + ": " + status.describe());
+        }));
+    }
+
+    @Test
+    @DisplayName("a row that clashes with a mod is unavailable beside it, also with On, and says why")
+    @SuppressWarnings("unchecked")
+    void staysOffBesideAClash(@TempDir Path folder) {
+        UNAVAILABLE_BESIDE.forEach((mod, ids) -> {
+            HeadroomCore beside = StartedRows.withMods(folder, mod);
+            for (String id : ids) {
+                Optimization row = beside.row(id);
+                Setting<Switch> setting = (Setting<Switch>) row.setting();
+                setting.set(Switch.ON);
+                assertFalse(row.isActive(), id + " beside " + mod);
+                assertTrue(row.status() instanceof RowStatus.Unavailable, id + " beside " + mod + ": " + row.status().describe());
+                setting.reset();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("every mod a row gives way to is in the tests above")
+    void allAreTested(@TempDir Path folder) {
+        Set<String> tested = new TreeSet<>();
+        LEFT_TO.forEach((mod, ids) -> ids.forEach(id -> tested.add(id + " " + mod)));
+        LEFT_TO_WHEN_PICKED.forEach((id, others) -> others.forEach(mod -> tested.add(id + " " + mod)));
+        UNAVAILABLE_BESIDE.forEach((mod, ids) -> ids.forEach(id -> tested.add(id + " " + mod)));
+        Set<String> declared = new TreeSet<>();
+        for (Optimization row : StartedRows.withMods(folder).rows()) {
+            row.standDowns().forEach(rule -> declared.add(row.id() + " " + rule.modId()));
+        }
+        assertEquals(declared, tested);
+    }
+
+    @Test
+    @DisplayName("every mod a row gives way to is named in fabric.mod.json, but for Almanac")
+    void allAreInTheMetadata(@TempDir Path folder) throws IOException {
+        JsonObject metadata = JsonParser.parseString(Files.readString(Path.of("../core/src/main/resources/fabric.mod.json"))).getAsJsonObject();
+        for (Optimization row : StartedRows.withMods(folder).rows()) {
+            for (StandDown rule : row.standDowns()) {
+                // Lightwork gives way to Almanac without suggesting it to anyone.
+                if (rule.modId().equals("almanac")) {
+                    continue;
+                }
+                assertTrue(Stream.of("breaks", "conflicts", "suggests").anyMatch(list -> metadata.getAsJsonObject(list).has(rule.modId())),
+                        row.id() + " gives way to " + rule.modId());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("what changes the picture or still needs a measurement starts off")
+    void defaults(@TempDir Path folder) {
+        HeadroomCore core = StartedRows.withMods(folder);
+        for (String id : List.of("client.explosion_sound_cap", "client.light_budget", "client.half_outline", "client.lowres_blur", "client.menu_freeze",
+                "client.single_clear", "client.texture_cap")) {
+            assertFalse(core.row(id).isActive(), id);
+        }
+        for (String id : List.of("entities.tiny_layers", "client.explosion_particles", "client.unfocused_fps", "client.lazy_shaders", "client.mipmaps",
+                "client.packed_unifont", "client.memory_trim", "client.loading_screen_cap", "client.worker_priority", "client.server_list",
+                "client.gpu_hint")) {
+            assertTrue(core.row(id).isActive(), id);
+        }
+    }
+}

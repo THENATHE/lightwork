@@ -1,0 +1,22 @@
+// Headroom, the performance part (docs/ARCHITECTURE.md, "Modules"): optimizations with their switches, the rules
+// that make each step aside for another mod, check mode, and the shared Vulkan layer. It compiles against :api, never
+// against :core or :vibrancy, both of which may use it. What is outside its client packages also runs on a dedicated
+// server. Never shipped alone: :core merges it into the one jar.
+base { archivesName = 'litelights-headroom' }
+
+dependencies {
+    // Whether the mod runs on this graphics backend (VulkanOnly), and what else the whole mod has to agree on.
+    implementation project(':api')
+    // Optional at runtime. Only what belongs to a row that needs() it may name its classes, and without it the row's patches stay out.
+    implementation "net.caffeinemc:sodium-fabric:${rootProject.sodium_version}"
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+    // ClientRowsTest looks up the mods that rows give way to
+    inputs.file(rootProject.file('core/src/main/resources/fabric.mod.json'))
+    systemProperty 'java.awt.headless', 'true'
+}

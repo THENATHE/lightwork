@@ -1,0 +1,255 @@
+package com.thenathe.headroom.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class OptimizationTest {
+    private enum LeafMode { NONE, HOLLOW, SOLID }
+
+    @TempDir
+    Path folder;
+    private FakeMods mods;
+
+    @BeforeEach
+    void setUp() {
+        mods = new FakeMods(folder);
+    }
+
+    private Optimization start(Optimization.Builder builder) {
+        Optimization row = builder.build();
+        new HeadroomCore(mods, true, Set.of()).register(row);
+        return row;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void pick(Optimization row, Switch option) {
+        ((Setting<Switch>) row.setting()).set(option);
+    }
+
+    private static void assertStatus(boolean isActive, RowStatus status, Optimization row) {
+        assertEquals(status, row.status());
+        assertEquals(isActive, row.isActive());
+    }
+
+    @Test
+    @DisplayName("a plain row follows its switch")
+    void followsItsSwitch() {
+        Optimization row = start(Optimization.onOff("row", true));
+        assertStatus(true, new RowStatus.On(), row);
+        pick(row, Switch.OFF);
+        assertStatus(false, new RowStatus.Off(), row);
+        assertThrows(IllegalArgumentException.class, () -> pick(row, Switch.AUTOMATIC));
+    }
+
+    @Test
+    @DisplayName("Automatic gives way to a mod that does the job, and On doesn't")
+    void automaticGivesWay() {
+        mods.with("lithium", 27);
+        Optimization row = start(Optimization.automatic("row").givesWay(StandDown.to("lithium", "Lithium")));
+        assertStatus(false, new RowStatus.HandledBy("Lithium"), row);
+        pick(row, Switch.ON);
+        assertStatus(true, new RowStatus.On(), row);
+        pick(row, Switch.OFF);
+        assertStatus(false, new RowStatus.Off(), row);
+    }
+
+    @Test
+    @DisplayName("a row says which mod it can't work without")
+    void needsAMod() {
+        Optimization row = start(Optimization.onOff("row", true).needs("sodium", "Sodium", "9"));
+        assertStatus(false, new RowStatus.Unavailable("needs Sodium 9 or newer"), row);
+        row.setUnavailable(null);
+        pick(row, Switch.OFF);
+        pick(row, Switch.ON);
+        assertStatus(false, new RowStatus.Unavailable("needs Sodium 9 or newer"), row);
+
+        mods.with("sodium", 8);
+        assertFalse(start(Optimization.onOff("row", true).needs("sodium", "Sodium", "9")).isActive());
+        mods.with("sodium", 9);
+        assertStatus(true, new RowStatus.On(), start(Optimization.onOff("row", true).needs("sodium", "Sodium", "9")));
+    }
+
+    @Test
+    @DisplayName("Automatic is on without the mod")
+    void automaticIsOnAlone() {
+        assertStatus(true, new RowStatus.On(), start(Optimization.automatic("row").givesWay(StandDown.to("lithium", "Lithium"))));
+    }
+
+    @Test
+    @DisplayName("a plain row gives way even when it is on")
+    void plainRowGivesWay() {
+        mods.with("blindspot", 1);
+        Optimization row = start(Optimization.onOff("row", true).givesWay(StandDown.to("blindspot", "Blindspot")));
+        assertStatus(false, new RowStatus.HandledBy("Blindspot"), row);
+        pick(row, Switch.ON);
+        assertStatus(false, new RowStatus.HandledBy("Blindspot"), row);
+    }
+
+    @Test
+    @DisplayName("On doesn't win against a mod it clashes with")
+    void clashAlwaysWins() {
+        mods.with("other", 1);
+        Optimization row = start(Optimization.automatic("row").givesWay(StandDown.clashesWith("other", "Other", "seasons change the answer")));
+        pick(row, Switch.ON);
+        assertStatus(false, new RowStatus.Unavailable("seasons change the answer"), row);
+    }
+
+    @Test
+    @DisplayName("a row without a measurement is off until the player turns it on")
+    void awaitsANumber() {
+        Optimization plain = start(Optimization.onOff("plain", false).awaitingNumber());
+        assertStatus(false, new RowStatus.AwaitingNumber(), plain);
+        pick(plain, Switch.ON);
+        assertStatus(true, new RowStatus.On(), plain);
+        pick(plain, Switch.OFF);
+        assertStatus(false, new RowStatus.Off(), plain);
+
+        Optimization automatic = start(Optimization.automatic("automatic").awaitingNumber());
+        assertStatus(false, new RowStatus.AwaitingNumber(), automatic);
+        assertThrows(IllegalArgumentException.class, () -> Optimization.onOff("row", true).awaitingNumber().build());
+    }
+
+    @Test
+    @DisplayName("nothing that changes how the game plays is on by default")
+    void behaviourIsOffByDefault() {
+        assertThrows(IllegalArgumentException.class, () -> Optimization.onOff("row", true).kind(Optimization.Kind.BEHAVIOUR).build());
+        assertThrows(IllegalArgumentException.class, () -> Optimization.automatic("row").kind(Optimization.Kind.BEHAVIOUR).build());
+    }
+
+    @Test
+    @DisplayName("a row that is fixed at the start says when a restart is needed")
+    void waitsForARestart() {
+        Optimization row = start(Optimization.onOff("row", true).needsRestart());
+        pick(row, Switch.OFF);
+        assertStatus(true, new RowStatus.WaitingForRestart(false), row);
+        pick(row, Switch.ON);
+        assertStatus(true, new RowStatus.On(), row);
+    }
+
+    @Test
+    @DisplayName("a row whose patches were left out needs a restart to be turned on, but not to be turned off")
+    void patchesNeedARestart() {
+        Optimization off = start(Optimization.onOff("off", false).mixins("client.Some"));
+        pick(off, Switch.ON);
+        assertStatus(false, new RowStatus.WaitingForRestart(true), off);
+
+        Optimization on = start(Optimization.onOff("on", true).mixins("client.Other"));
+        on.patched();
+        on.checkPatches();
+        pick(on, Switch.OFF);
+        assertStatus(false, new RowStatus.Off(), on);
+        pick(on, Switch.ON);
+        assertStatus(true, new RowStatus.On(), on);
+    }
+
+    @Test
+    @DisplayName("a row whose patches never came says so")
+    void noticesMissingPatches() {
+        Optimization row = start(Optimization.onOff("row", true).mixins("client.Some"));
+        row.checkPatches();
+        assertStatus(false, new RowStatus.Failed("its patches were not loaded"), row);
+    }
+
+    @Test
+    @DisplayName("a failed row stays off, with the first reason")
+    void staysFailed() {
+        Optimization row = start(Optimization.onOff("row", true));
+        row.fail("first");
+        row.fail("second");
+        pick(row, Switch.OFF);
+        pick(row, Switch.ON);
+        assertStatus(false, new RowStatus.Failed("first"), row);
+    }
+
+    @Test
+    @DisplayName("a row can become unavailable and come back")
+    void unavailable() {
+        Optimization row = start(Optimization.onOff("row", true));
+        row.setUnavailable("no mesh shaders");
+        assertStatus(false, new RowStatus.Unavailable("no mesh shaders"), row);
+        row.setUnavailable(null);
+        assertStatus(true, new RowStatus.On(), row);
+    }
+
+    @Test
+    @DisplayName("listeners hear when it goes on and off, and nothing else")
+    void tellsListeners() {
+        Optimization row = start(Optimization.automatic("row"));
+        int[] calls = {0};
+        row.onActiveChange(() -> calls[0]++);
+        pick(row, Switch.ON);
+        assertEquals(0, calls[0]);
+        pick(row, Switch.OFF);
+        pick(row, Switch.ON);
+        assertEquals(2, calls[0]);
+    }
+
+    @Test
+    @DisplayName("a row with modes of its own")
+    void ownModes() {
+        mods.with("moreculling", 1);
+        Setting<LeafMode> mode = Setting.choice("culling.leaves.mode", LeafMode.SOLID);
+        Optimization row = start(Optimization.choice(mode, option -> option == LeafMode.NONE ? Switch.OFF : Switch.ON)
+                .givesWay(StandDown.to("sodium", "Sodium")));
+        assertTrue(row.isActive());
+        mode.set(LeafMode.NONE);
+        assertFalse(row.isActive());
+    }
+
+    @Test
+    @DisplayName("rows can be turned off from the command line, one by one or together")
+    void commandLine() {
+        Optimization one = Optimization.onOff("client.one", true).build();
+        Optimization two = Optimization.onOff("network.two", true).build();
+        Optimization three = Optimization.onOff("network.three", true).build();
+        new HeadroomCore(mods, true, Set.of("client.one", "network.*")).register(one, two, three);
+        assertFalse(one.isActive() || two.isActive() || three.isActive());
+        assertEquals("unavailable, turned off with headroom.off", one.status().describe());
+    }
+
+    @Test
+    @DisplayName("a dedicated server has no client rows, keeps their values and lists its own")
+    void dedicatedServer() throws IOException {
+        Files.writeString(folder.resolve("headroom.json"), "{\"settings\": {\"client.row\": \"off\", \"server.row\": \"off\"}}");
+        HeadroomCore core = new HeadroomCore(mods, false, Set.of());
+        Optimization server = Optimization.onOff("server.row", true).side(Optimization.Side.SERVER).build();
+        Optimization both = Optimization.onOff("both.row", true).side(Optimization.Side.BOTH).mixins("both.A").clientMixins("both.B").build();
+        core.register(Optimization.onOff("client.row", true).build(), server, both);
+        assertEquals(List.of(server, both), core.rows());
+        assertEquals(List.of("both.A"), both.mixins());
+        assertNull(core.row("client.row"));
+        core.listRowsInFile();
+        String text = Files.readString(folder.resolve("headroom.json"));
+        assertTrue(text.contains("\"client.row\": \"off\""), text);
+        assertTrue(text.contains("\"server.row\": \"on, off (now off)\""), text);
+    }
+
+    @Test
+    @DisplayName("a limitation shows only while the row is on, and doesn't turn it off")
+    void hasLimitations() {
+        Optimization row = start(Optimization.onOff("row", true));
+        row.setLimitation("without water");
+        assertStatus(true, new RowStatus.Partly("without water"), row);
+        row.fail("an error");
+        assertStatus(false, new RowStatus.Failed("an error"), row);
+
+        Optimization off = start(Optimization.onOff("row", false));
+        off.setLimitation("without water");
+        assertStatus(false, new RowStatus.Off(), off);
+        off.setLimitation(null);
+        assertStatus(false, new RowStatus.Off(), off);
+    }
+}

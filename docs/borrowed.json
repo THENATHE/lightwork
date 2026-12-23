@@ -1,0 +1,56 @@
+[
+    {
+        "name": "Vibrancy",
+        "author": "The Typhothanian",
+        "source": "https://github.com/TheTypholorian/vibrancy",
+        "version": "b71936c5 (v6), 2429b5dc and b8ea42a3 (4.3.8)",
+        "copyright": "Copyright (c) 2026 The Typhothanian",
+        "licenceFile": "META-INF/licenses/vibrancy-LICENSE.txt",
+        "paths": [
+            "net/typho/vibrancy/",
+            "assets/vibrancy/",
+            "assets/minecraft/rtx/",
+            "assets/create/rtx/",
+            "assets/minecraft/textures/rtx/"
+        ]
+    },
+    {
+        "name": "FidelityFX SDK",
+        "author": "Advanced Micro Devices, Inc.",
+        "source": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK",
+        "version": "1.1.4",
+        "copyright": "Copyright (C) 2024 Advanced Micro Devices, Inc.",
+        "licenceFile": "META-INF/AMD-FidelityFX-LICENSE.txt",
+        "paths": [
+            "assets/litelights/shaders/post/upscale/",
+            "assets/litelights/shaders/include/upscale/",
+            "com/thenathe/litelights/render/feature/upscale/"
+        ]
+    },
+    {
+        "name": "Vectors",
+        "author": "xsoras (Lamapi)",
+        "source": "https://modrinth.com/mod/vectors",
+        "version": "1.6.0",
+        "copyright": "Copyright (c) 2026 xsoras (Lamapi)",
+        "licenceFile": "META-INF/THIRD-PARTY-NOTICES.md",
+        "paths": [
+            "assets/litelights/shaders/core/terrain.fsh",
+            "assets/litelights/shaders/sodium/block_layer_opaque.fsh",
+            "assets/litelights/shaders/farterrain/far_land.fsh",
+            "com/thenathe/litelights/speedups/StillSoundListener.class"
+        ]
+    },
+    {
+        "name": "Hash without Sine",
+        "author": "Dave Hoskins",
+        "source": "https://www.shadertoy.com/view/4djSRW",
+        "version": "2014",
+        "copyright": "Copyright (c)2014 David Hoskins.",
+        "licenceFile": "META-INF/THIRD-PARTY-NOTICES.md",
+        "paths": [
+            "assets/litelights/shaders/include/noise.glsl",
+            "assets/litelights/shaders/include/particle/haze.glsl"
+        ]
+    }
+]

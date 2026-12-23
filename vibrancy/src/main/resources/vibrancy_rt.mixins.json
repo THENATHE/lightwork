@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.thenathe.vibrancyvulkanized.rt.mixin",
+  "plugin": "com.thenathe.vibrancyvulkanized.compat.VibrancyMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "LevelExtractorMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

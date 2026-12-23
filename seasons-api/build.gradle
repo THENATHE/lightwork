@@ -1,0 +1,4 @@
+// The part of Almanac's public API that far snow, the weather and the clouds ask, copied from Almanac 1.0.0 (THENATHE,
+// MIT) so that nothing has to be downloaded for it. Only compiled against, never in the jar: beside Almanac the game
+// has the real classes. Storm, Wind, SnowLayers and WeatherAt are whole, as the tests compare with them.
+base { archivesName = 'seasons-api' }

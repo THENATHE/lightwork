@@ -1,0 +1,323 @@
+litelights	general.pixel_lock	general.pixel_lock	General
+litelights	general.anti_aliasing	general.anti_aliasing	General
+litelights	general.upscaling	general.upscaling	General + Opt.
+litelights	general.render_scale	general.render_scale	General + Opt.
+litelights	general.upscale_sharpness	general.upscale_sharpness	General
+litelights	general.modded_biome_fog	general.modded_biome_fog	General
+litelights	general.natural_foliage	general.natural_foliage	General
+litelights	general.speed_ups.ambient_particle_cache	general.speed_ups.ambient_particle_cache	Particles + Opt.
+litelights	general.speed_ups.still_sound_listener	general.speed_ups.still_sound_listener	Optimizations
+litelights	general.speed_ups.renderer_lookup	general.speed_ups.renderer_lookup	Optimizations
+litelights	general.shader_loop_caps	general.shader_loop_caps	General
+litelights	sky.palette	sky.palette	Sky
+litelights	sky.falling_stars	sky.falling_stars	Sky
+litelights	sky.clouds	sky.clouds	Sky
+litelights	sky.cloud_layers	sky.cloud_layers	Sky
+litelights	sky.cloud_reach	sky.cloud_reach	Sky
+litelights	sky.cloud_shadows	sky.cloud_shadows	Sky
+litelights	sky.cloud_levels	sky.cloud_levels	Sky
+litelights	sky.cloud_detail	sky.cloud_detail	Sky
+litelights	sky.cloud_density	sky.cloud_density	Sky
+litelights	sky.cloud_density_shared	sky.cloud_density_shared	Sky
+litelights	sky.cloud_largest	sky.cloud_largest	Sky
+litelights	sky.cloud_size_variation	sky.cloud_size_variation	Sky
+litelights	sky.cloud_tall	sky.cloud_tall	Sky
+litelights	sky.cloud_clear_patches	sky.cloud_clear_patches	Sky
+litelights	sky.cloud_height	sky.cloud_height	Sky
+litelights	fog.look	fog.look	Fog
+litelights	fog.density	fog.density	Fog
+litelights	fog.mist_banks	fog.mist_banks	Fog
+litelights	fog.mist_wisps	fog.mist_wisps	Fog + Opt.
+litelights	weather.mist_distance	weather.mist_distance	Fog
+litelights	weather.mist_layers	weather.mist_layers	Fog
+litelights	fog.biome_haze_tint	fog.biome_haze_tint	Fog
+litelights	fog.sun_glow	fog.sun_glow	Fog
+litelights	lighting.halo	lighting.halo	Glow and Sunbeams
+litelights	lighting.halo_strength	lighting.halo_strength	Glow and Sunbeams
+litelights	lighting.glow_heat	lighting.glow_heat	Glow and Sunbeams
+litelights	lighting.night_tone	lighting.night_tone	Glow and Sunbeams
+litelights	lighting.heat_shimmer	lighting.heat_shimmer	Glow and Sunbeams
+litelights	lighting.sunbeams	lighting.sunbeams	Glow and Sunbeams
+litelights	lighting.sunbeam_strength	lighting.sunbeam_strength	Glow and Sunbeams
+litelights	lighting.underwater_sunbeams	lighting.underwater_sunbeams	Glow and Sunbeams
+litelights	lighting.underwater_sunbeam_strength	lighting.underwater_sunbeam_strength	Glow and Sunbeams
+litelights	lighting.sunbeam_quality	lighting.sunbeam_quality	Glow and Sunbeams
+litelights	lighting.sunbeam_quick_edges	lighting.sunbeam_quick_edges	Glow and Sunbeams + Opt.
+litelights	lighting.sunbeam_quick_shadows	lighting.sunbeam_quick_shadows	Glow and Sunbeams + Opt.
+litelights	lighting.glint_water	lighting.glint_water	Surfaces
+litelights	lighting.water_sparkle	lighting.water_sparkle	Surfaces
+litelights	lighting.glint_ice_snow	lighting.glint_ice_snow	Surfaces
+litelights	lighting.glint_metal_glass	lighting.glint_metal_glass	Surfaces
+litelights	lighting.glint_sand_stone	lighting.glint_sand_stone	Surfaces
+litelights	lighting.glint_ores	lighting.glint_ores	Surfaces
+litelights	lighting.ore_sparkle	lighting.ore_sparkle	Surfaces
+litelights	lighting.submerged_glint	lighting.submerged_glint	Surfaces
+litelights	general.pixel_lock.glint	general.pixel_lock.glint	Surfaces
+litelights	general.pixel_lock.sunbeams	general.pixel_lock.sunbeams	Glow and Sunbeams
+litelights	lighting.glint_water_softness	lighting.glint_water_softness	Surfaces
+litelights	lighting.glint_water_intensity	lighting.glint_water_intensity	Surfaces
+litelights	lighting.glint_ground_softness	lighting.glint_ground_softness	Surfaces
+litelights	lighting.glint_ground_intensity	lighting.glint_ground_intensity	Surfaces
+litelights	colour_grade.schedule	colour_grade.schedule	Colour Grading
+litelights	colour_grade.tone_curve	colour_grade.tone_curve	Colour Grading
+litelights	shadows.world_shadows	lighting.mode	Lighting and Shadows
+litelights	shadows.light_model	shadows.light_model	Lighting and Shadows
+litelights	shadows.darkness	shadows.darkness	Lighting and Shadows
+litelights	shadows.sun_brightness	shadows.sun_brightness	Lighting and Shadows
+litelights	shadows.sunlight_colour	shadows.sunlight_colour	Lighting and Shadows
+litelights	shadows.reach	shadows.reach	Lighting and Shadows, Far Terrain
+litelights	shadows.detail	shadows.detail	Lighting and Shadows
+litelights	shadows.custom_size	shadows.custom_size	Lighting and Shadows
+litelights	shadows.offset	shadows.offset	Lighting and Shadows
+litelights	shadows.glide	shadows.glide	Lighting and Shadows
+litelights	shadows.redraw	shadows.redraw	Lighting and Shadows + Opt.
+litelights	shadows.redraw_angle	shadows.redraw_angle	Lighting and Shadows + Opt.
+litelights	shadows.redraw_seconds	shadows.redraw_seconds	Lighting and Shadows + Opt.
+litelights	shadows.entities	shadows.mobs	Lighting and Shadows
+litelights	shadows.in_water	shadows.in_water	Lighting and Shadows
+litelights	shadows.far	shadows.far	Lighting and Shadows, Far Terrain
+litelights	general.pixel_lock.shadows	general.pixel_lock.shadows	Lighting and Shadows
+litelights	water.palette	water.palette	Water
+litelights	water.biome_depth_colour	water.biome_depth_colour	Water
+litelights	water.mirrors	water.mirrors	Water
+litelights	water.ice_mirrors	water.ice_mirrors	Water
+litelights	water.mirror_detail	water.mirror_detail	Water
+litelights	water.mirror_strength	water.mirror_strength	Water
+litelights	water.edge_foam	water.edge_foam	Water
+litelights	water.edge_foam_blocks_only	water.edge_foam_blocks_only	Water
+litelights	water.foam_min_blocks	water.foam_min_blocks	Water
+litelights	water.foam_motion	water.foam_motion	Water
+litelights	water.ocean_waves	water.ocean_waves	Water
+litelights	water.shore_run_up	water.shore_run_up	Water
+litelights	water.shore_film	water.shore_film	Water
+litelights	water.wave_foam	water.wave_foam	Water
+litelights	water.caustics	water.caustics	Water
+litelights	water.floating_leaves	water.floating_leaves	Water
+litelights	water.lava_crust	water.lava_crust	Water
+litelights	water.underwater_blur	water.underwater_blur	Water
+litelights	water.large_textures	water.large_textures	Water
+litelights	water.large_water_scale	water.large_water_scale	Water
+litelights	water.large_lava_scale	water.large_lava_scale	Water
+litelights	water.jump_splash	water.jump_splash	Water
+litelights	water.wakes	water.wakes	Water
+litelights	water.wake_strength	water.wake_strength	Water
+litelights	water.wake_foam	water.wake_foam	Water
+litelights	general.pixel_lock.caustics	general.pixel_lock.caustics	Water
+litelights	general.pixel_lock.water_surface	general.pixel_lock.water_surface	Water
+litelights	vegetation.sway_grass	vegetation.sway_grass	Vegetation
+litelights	vegetation.sway_plants	vegetation.sway_plants	Vegetation
+litelights	vegetation.sway_leaves	vegetation.sway_leaves	Vegetation
+litelights	vegetation.sway_lanterns	vegetation.sway_lanterns	Vegetation
+litelights	vegetation.ground_leaves	vegetation.ground_leaves	Vegetation
+litelights	particles.density	particles.density	Particles
+litelights	particles.snow_sand_sprites	particles.snow_sand_sprites	Particles
+litelights	particles.falling_leaves	particles.falling_leaves	Particles
+litelights	particles.enhanced_fire	particles.enhanced_fire	Particles
+litelights	particles.ember_veins	particles.ember_veins	Particles
+litelights	particles.burn_marks	particles.burn_marks	Particles
+litelights	particles.enhanced_water	particles.enhanced_water	Particles
+litelights	particles.firefly_swarms	particles.firefly_swarms	Particles
+litelights	particles.pollen	particles.pollen	Particles
+litelights	particles.spores	particles.spores	Particles
+litelights	particles.dust_above_ground	particles.dust_above_ground	Particles
+litelights	particles.dust_below_ground	particles.dust_below_ground	Particles
+litelights	particles.distance	particles.distance	Particles
+litelights	particles.distance_fill	particles.distance_fill	Particles
+litelights	weather.precipitation	weather.precipitation	Weather
+litelights	weather.density	weather.density	Weather
+litelights	weather.rain_mist	weather.rain_mist	Weather
+litelights	weather.storm_atmosphere	weather.storm_atmosphere	Weather
+litelights	weather.cloud_lightning	weather.cloud_lightning	Weather
+litelights	weather.branching_lightning	weather.branching_lightning	Weather
+litelights	weather.rain_drips	weather.rain_drips	Weather
+litelights	weather.wall_streaks	weather.wall_streaks	Weather
+litelights	weather.puddles	weather.puddles	Weather
+litelights	weather.drifting_sand	weather.drifting_sand	Weather
+litelights	weather.sand_drifts	weather.sand_drifts	Weather
+litelights	weather.sandstorms	weather.sandstorms	Weather
+litelights	weather.visual_snow.more_flakes	weather.visual_snow.more_flakes	Weather
+litelights	weather.glass	weather.glass	Weather
+litelights	weather.glass_detail	weather.glass_detail	Weather
+litelights	weather.glass_frost	weather.glass_frost	Weather
+litelights	weather.glass_dust	weather.glass_dust	Weather
+litelights	weather.polar_lights	weather.polar_lights	Weather
+litelights	weather.meteor_nights	weather.meteor_nights	Weather
+litelights	weather.rainbows	weather.rainbows	Weather
+litelights	weather.far_fireworks	weather.far_fireworks	Weather
+litelights	weather.distance	weather.distance	Weather
+litelights	weather.distance_fill	weather.distance_fill	Weather
+litelights	weather.storms.rain.fog	weather.storms.rain.fog	Weather
+litelights	weather.storms.rain.clouds	weather.storms.rain.clouds	Weather
+litelights	weather.storms.thunderstorm.fog	weather.storms.thunderstorm.fog	Weather
+litelights	weather.storms.thunderstorm.clouds	weather.storms.thunderstorm.clouds	Weather
+litelights	weather.storms.snow.fog	weather.storms.snow.fog	Weather
+litelights	weather.storms.snow.clouds	weather.storms.snow.clouds	Weather
+litelights	weather.storms.blizzard.fog	weather.storms.blizzard.fog	Weather
+litelights	weather.storms.blizzard.clouds	weather.storms.blizzard.clouds	Weather
+litelights	weather.storms.sandstorm.fog	weather.storms.sandstorm.fog	Weather
+litelights	weather.storms.sandstorm.clouds	weather.storms.sandstorm.clouds	Weather
+litelights	weather.storms.haboob.fog	weather.storms.haboob.fog	Weather
+litelights	weather.storms.haboob.clouds	weather.storms.haboob.clouds	Weather
+litelights	weather.visual_snow	weather.visual_snow	Visual Snow
+litelights	weather.visual_snow.blocks	weather.visual_snow.blocks	Visual Snow
+litelights	weather.visual_snow.drips	weather.visual_snow.drips	Visual Snow
+litelights	weather.visual_snow.under_trees	weather.visual_snow.under_trees	Visual Snow
+litelights	weather.visual_snow.under_overhangs	weather.visual_snow.under_overhangs	Visual Snow
+litelights	weather.visual_snow.grass	weather.visual_snow.grass	Visual Snow
+litelights	weather.snowy_leaves	weather.snowy_leaves	Visual Snow
+litelights	outlines.enabled	outlines.enabled	Outlines
+litelights	outlines.colour	outlines.colour	Outlines
+litelights	outlines.intensity	outlines.intensity	Outlines
+litelights	outlines.size	outlines.size	Outlines
+litelights	outlines.saturation	outlines.saturation	Outlines
+litelights	outlines.diffusion	outlines.diffusion	Outlines
+litelights	outlines.worn_armour	outlines.worn_armour	Outlines
+litelights	outlines.hide_shimmer	outlines.hide_shimmer	Outlines
+litelights	outlines.trim_colours	outlines.trim_colours	Outlines
+litelights	dimensions.nether.ash_haze	dimensions.nether.ash_haze	Dimensions
+litelights	dimensions.end.haze	dimensions.end.haze	Dimensions
+litelights	dimensions.end.sky_glow	dimensions.end.sky_glow	Dimensions
+litelights	dimensions.end.tint	dimensions.end.tint	Dimensions
+litelights	dimensions.end.motes	dimensions.end.motes	Dimensions
+litelights	dimensions.end.mist	dimensions.end.mist	Dimensions
+litelights	far_terrain.enabled	far_terrain.enabled	Far Terrain
+litelights	far_terrain.distance	far_terrain.distance	Far Terrain
+litelights	far_terrain.detail	far_terrain.detail	Far Terrain
+litelights	far_terrain.video_memory	far_terrain.video_memory	Far Terrain + Opt.
+litelights	far_terrain.threads	far_terrain.threads	Far Terrain + Opt.
+litelights	far_terrain.lights	far_terrain.lights	Far Terrain
+litelights	far_terrain.ambient_occlusion	far_terrain.ambient_occlusion	Far Terrain
+litelights	far_terrain.water_look	far_terrain.water_look	Far Terrain
+litelights	far_terrain.fog_blend	far_terrain.fog_blend	Far Terrain
+litelights	far_terrain.grass_sides	far_terrain.grass_sides	Far Terrain
+litelights	far_terrain.from_saves	far_terrain.from_saves	Far Terrain
+litelights	weather.visual_snow.far	weather.visual_snow.far	Far Terrain, Visual Snow
+litelights	far_terrain.seed_generation	far_terrain.seed_generation	Far Terrain
+litelights	far_terrain.seed_wait_for_detail	far_terrain.seed_wait_for_detail	Far Terrain
+litelights	far_terrain.seed_first_fill	far_terrain.seed_first_fill	Far Terrain
+litelights	far_terrain.seed_refining	far_terrain.seed_refining	Far Terrain
+litelights	far_terrain.seed_refine_features	far_terrain.seed_refine_features	Far Terrain
+litelights	far_terrain.seed_refine_passes	far_terrain.seed_refine_passes	Far Terrain
+litelights	far_terrain.seed_refine_impact	far_terrain.seed_refine_impact	Far Terrain + Opt.
+litelights	far_terrain.seed_refine_pause	far_terrain.seed_refine_pause	Far Terrain + Opt.
+litelights	far_terrain.progress	far_terrain.progress	Far Terrain
+litelights	far_terrain.progress_style	far_terrain.progress_style	Far Terrain
+litelights	far_terrain.progress_position	far_terrain.progress_position	Far Terrain
+litelights	colour_grade.all_day.exposure	colour_grade.all_day.exposure	Colour Grading
+litelights	colour_grade.all_day.contrast	colour_grade.all_day.contrast	Colour Grading
+litelights	colour_grade.all_day.shadows	colour_grade.all_day.shadows	Colour Grading
+litelights	colour_grade.all_day.midtones	colour_grade.all_day.midtones	Colour Grading
+litelights	colour_grade.all_day.highlights	colour_grade.all_day.highlights	Colour Grading
+litelights	colour_grade.all_day.saturation	colour_grade.all_day.saturation	Colour Grading
+litelights	colour_grade.all_day.vibrance	colour_grade.all_day.vibrance	Colour Grading
+litelights	colour_grade.all_day.hue_shift	colour_grade.all_day.hue_shift	Colour Grading
+litelights	colour_grade.all_day.temperature	colour_grade.all_day.temperature	Colour Grading
+litelights	colour_grade.all_day.tint	colour_grade.all_day.tint	Colour Grading
+litelights	colour_grade.all_day.red_strength	colour_grade.all_day.red_strength	Colour Grading
+litelights	colour_grade.all_day.green_strength	colour_grade.all_day.green_strength	Colour Grading
+litelights	colour_grade.all_day.blue_strength	colour_grade.all_day.blue_strength	Colour Grading
+litelights	colour_grade.all_day.red_hue	colour_grade.all_day.red_hue	Colour Grading
+litelights	colour_grade.all_day.green_hue	colour_grade.all_day.green_hue	Colour Grading
+litelights	colour_grade.all_day.blue_hue	colour_grade.all_day.blue_hue	Colour Grading
+litelights	colour_grade.dawn.exposure	colour_grade.dawn.exposure	Colour Grading
+litelights	colour_grade.dawn.contrast	colour_grade.dawn.contrast	Colour Grading
+litelights	colour_grade.dawn.shadows	colour_grade.dawn.shadows	Colour Grading
+litelights	colour_grade.dawn.midtones	colour_grade.dawn.midtones	Colour Grading
+litelights	colour_grade.dawn.highlights	colour_grade.dawn.highlights	Colour Grading
+litelights	colour_grade.dawn.saturation	colour_grade.dawn.saturation	Colour Grading
+litelights	colour_grade.dawn.vibrance	colour_grade.dawn.vibrance	Colour Grading
+litelights	colour_grade.dawn.hue_shift	colour_grade.dawn.hue_shift	Colour Grading
+litelights	colour_grade.dawn.temperature	colour_grade.dawn.temperature	Colour Grading
+litelights	colour_grade.dawn.tint	colour_grade.dawn.tint	Colour Grading
+litelights	colour_grade.dawn.red_strength	colour_grade.dawn.red_strength	Colour Grading
+litelights	colour_grade.dawn.green_strength	colour_grade.dawn.green_strength	Colour Grading
+litelights	colour_grade.dawn.blue_strength	colour_grade.dawn.blue_strength	Colour Grading
+litelights	colour_grade.dawn.red_hue	colour_grade.dawn.red_hue	Colour Grading
+litelights	colour_grade.dawn.green_hue	colour_grade.dawn.green_hue	Colour Grading
+litelights	colour_grade.dawn.blue_hue	colour_grade.dawn.blue_hue	Colour Grading
+litelights	colour_grade.midday.exposure	colour_grade.midday.exposure	Colour Grading
+litelights	colour_grade.midday.contrast	colour_grade.midday.contrast	Colour Grading
+litelights	colour_grade.midday.shadows	colour_grade.midday.shadows	Colour Grading
+litelights	colour_grade.midday.midtones	colour_grade.midday.midtones	Colour Grading
+litelights	colour_grade.midday.highlights	colour_grade.midday.highlights	Colour Grading
+litelights	colour_grade.midday.saturation	colour_grade.midday.saturation	Colour Grading
+litelights	colour_grade.midday.vibrance	colour_grade.midday.vibrance	Colour Grading
+litelights	colour_grade.midday.hue_shift	colour_grade.midday.hue_shift	Colour Grading
+litelights	colour_grade.midday.temperature	colour_grade.midday.temperature	Colour Grading
+litelights	colour_grade.midday.tint	colour_grade.midday.tint	Colour Grading
+litelights	colour_grade.midday.red_strength	colour_grade.midday.red_strength	Colour Grading
+litelights	colour_grade.midday.green_strength	colour_grade.midday.green_strength	Colour Grading
+litelights	colour_grade.midday.blue_strength	colour_grade.midday.blue_strength	Colour Grading
+litelights	colour_grade.midday.red_hue	colour_grade.midday.red_hue	Colour Grading
+litelights	colour_grade.midday.green_hue	colour_grade.midday.green_hue	Colour Grading
+litelights	colour_grade.midday.blue_hue	colour_grade.midday.blue_hue	Colour Grading
+litelights	colour_grade.dusk.exposure	colour_grade.dusk.exposure	Colour Grading
+litelights	colour_grade.dusk.contrast	colour_grade.dusk.contrast	Colour Grading
+litelights	colour_grade.dusk.shadows	colour_grade.dusk.shadows	Colour Grading
+litelights	colour_grade.dusk.midtones	colour_grade.dusk.midtones	Colour Grading
+litelights	colour_grade.dusk.highlights	colour_grade.dusk.highlights	Colour Grading
+litelights	colour_grade.dusk.saturation	colour_grade.dusk.saturation	Colour Grading
+litelights	colour_grade.dusk.vibrance	colour_grade.dusk.vibrance	Colour Grading
+litelights	colour_grade.dusk.hue_shift	colour_grade.dusk.hue_shift	Colour Grading
+litelights	colour_grade.dusk.temperature	colour_grade.dusk.temperature	Colour Grading
+litelights	colour_grade.dusk.tint	colour_grade.dusk.tint	Colour Grading
+litelights	colour_grade.dusk.red_strength	colour_grade.dusk.red_strength	Colour Grading
+litelights	colour_grade.dusk.green_strength	colour_grade.dusk.green_strength	Colour Grading
+litelights	colour_grade.dusk.blue_strength	colour_grade.dusk.blue_strength	Colour Grading
+litelights	colour_grade.dusk.red_hue	colour_grade.dusk.red_hue	Colour Grading
+litelights	colour_grade.dusk.green_hue	colour_grade.dusk.green_hue	Colour Grading
+litelights	colour_grade.dusk.blue_hue	colour_grade.dusk.blue_hue	Colour Grading
+litelights	colour_grade.night.exposure	colour_grade.night.exposure	Colour Grading
+litelights	colour_grade.night.contrast	colour_grade.night.contrast	Colour Grading
+litelights	colour_grade.night.shadows	colour_grade.night.shadows	Colour Grading
+litelights	colour_grade.night.midtones	colour_grade.night.midtones	Colour Grading
+litelights	colour_grade.night.highlights	colour_grade.night.highlights	Colour Grading
+litelights	colour_grade.night.saturation	colour_grade.night.saturation	Colour Grading
+litelights	colour_grade.night.vibrance	colour_grade.night.vibrance	Colour Grading
+litelights	colour_grade.night.hue_shift	colour_grade.night.hue_shift	Colour Grading
+litelights	colour_grade.night.temperature	colour_grade.night.temperature	Colour Grading
+litelights	colour_grade.night.tint	colour_grade.night.tint	Colour Grading
+litelights	colour_grade.night.red_strength	colour_grade.night.red_strength	Colour Grading
+litelights	colour_grade.night.green_strength	colour_grade.night.green_strength	Colour Grading
+litelights	colour_grade.night.blue_strength	colour_grade.night.blue_strength	Colour Grading
+litelights	colour_grade.night.red_hue	colour_grade.night.red_hue	Colour Grading
+litelights	colour_grade.night.green_hue	colour_grade.night.green_hue	Colour Grading
+litelights	colour_grade.night.blue_hue	colour_grade.night.blue_hue	Colour Grading
+vibrancy	general.modEnabled	general.enabled	General
+vibrancy	general.translucentLight	lights.on_water_and_glass	Lighting and Shadows
+vibrancy	general.flickerStrength	lights.flicker	Lighting and Shadows
+vibrancy	appearance.vanillaLight	lights.smooth	Lighting and Shadows
+vibrancy	appearance.removeFaceShading	lights.even_mob_shading	Lighting and Shadows
+vibrancy	appearance.hideEndFlash	dimensions.end.replace_flash	Dimensions
+vibrancy	globalIllumination.mode	lighting.bounce	Lighting and Shadows
+vibrancy	globalIllumination.strength	lighting.bounce_strength	Lighting and Shadows
+vibrancy	fauxPbr.enabled	surfaces.shine	Surfaces
+vibrancy	fauxPbr.strength	surfaces.shine_strength	Surfaces
+vibrancy	rakingLight.enabled	surfaces.relief	Surfaces
+vibrancy	rakingLight.strength	surfaces.relief_strength	Surfaces
+vibrancy	blockLights.raytraced.enabled	lights.torch_shadows	Lighting and Shadows
+vibrancy	blockLights.raytraced.brightness	lights.brightness	Lighting and Shadows
+vibrancy	blockLights.raytraced.maxRendered	lights.most	Lighting and Shadows + Opt.
+vibrancy	blockLights.raytraced.updatesPerFrame	lights.redraws	Lighting and Shadows + Opt.
+vibrancy	blockLights.raytraced.animatedUpdatesPerFrame	lights.moving_redraws	Lighting and Shadows + Opt.
+vibrancy	blockLights.subtle.enabled	lights.small_glow	Lighting and Shadows
+vibrancy	blockLights.subtle.brightness	lights.small_brightness	Lighting and Shadows
+vibrancy	specularReflections.enabled	surfaces.shine	Surfaces
+vibrancy	specularReflections.strength	surfaces.shine_strength	Surfaces
+vibrancy	specularReflections.exponent	surfaces.metal_sharpness	Surfaces
+vibrancy	skyLights.enabled	lighting.mode	Lighting and Shadows
+vibrancy	skyLights.brightness	lights.sunlight_brightness	Lighting and Shadows
+vibrancy	skyLights.resolution	shadows.detail	Lighting and Shadows
+vibrancy	skyLights.translucentEnabled	lights.coloured_sunlight	Lighting and Shadows
+vibrancy	skyLights.onEntities	lights.sunlight_on_mobs	Lighting and Shadows
+vibrancy	skyLights.entityShadowDistance	shadows.mob_distance	Lighting and Shadows
+vibrancy	entityShadows.enabled	shadows.mobs	Lighting and Shadows
+vibrancy	entityShadows.blockEntityShadows	shadows.chests	Lighting and Shadows
+vibrancy	entityShadows.hideVanillaShadows	shadows.round	Lighting and Shadows
+vibrancy	entityShadows.distance	shadows.mob_distance_torches	Lighting and Shadows
+vibrancy	entityShadows.maxLights	shadows.mob_torches	Lighting and Shadows + Opt.
+vibrancy	rayTracing.enabled	lighting.mode	Lighting and Shadows
+vibrancy	rayTracing.maxLights	shadows.traced_most	Lighting and Shadows + Opt.
+vibrancy	rayTracing.distance	shadows.traced_distance	Lighting and Shadows + Opt.
+vibrancy	rayTracing.onlyShadowEdges	shadows.rays_at_edges	Lighting and Shadows + Opt.
+vibrancy	rayTracing.entityShadowMethod	shadows.mobs_traced	Lighting and Shadows

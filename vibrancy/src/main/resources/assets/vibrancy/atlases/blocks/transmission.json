@@ -1,0 +1,24 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:directory",
+      "prefix": "entity/conduit/",
+      "source": "rtx/transmission/entity/conduit"
+    },
+    {
+      "type": "minecraft:directory",
+      "prefix": "entity/bell/",
+      "source": "rtx/transmission/entity/bell"
+    },
+    {
+      "type": "minecraft:directory",
+      "prefix": "entity/enchantment/",
+      "source": "rtx/transmission/entity/enchantment"
+    },
+    {
+      "type": "minecraft:directory",
+      "prefix": "block/",
+      "source": "rtx/transmission/block"
+    }
+  ]
+}

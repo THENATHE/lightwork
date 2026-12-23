@@ -1,0 +1,13 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.thenathe.litelights.mixin.vegetation",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "BiomeMixin",
+        "HangingSignTextMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

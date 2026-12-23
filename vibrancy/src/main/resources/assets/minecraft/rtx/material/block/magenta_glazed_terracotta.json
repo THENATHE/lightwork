@@ -1,0 +1,12 @@
+{
+  "layers": [
+    {
+      "where": { "brightness": [0, 0.25] },
+      "shine": 182
+    },
+    {
+      "where": { "brightness": [0.75, 1] },
+      "shine": 255
+    }
+  ]
+}

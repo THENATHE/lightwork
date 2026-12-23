@@ -1,0 +1,12 @@
+{
+  "layers": [
+    {
+      "where": { "alpha": [0, 0.6] },
+      "shine": 116
+    },
+    {
+      "where": { "alpha": [0.6, 1] },
+      "shine": 198
+    }
+  ]
+}

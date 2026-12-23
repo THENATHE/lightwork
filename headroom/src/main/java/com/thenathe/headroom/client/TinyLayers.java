@@ -1,0 +1,92 @@
+package com.thenathe.headroom.client;
+
+import com.thenathe.headroom.core.Counter;
+import com.thenathe.headroom.entity.DrawnModels;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.world.entity.Entity;
+
+/**
+ * Leaves out what can't be made out on an entity that is a few pixels tall: the shimmer of its armour, and further away the
+ * trim and what it holds. Each of these is drawn as a model of its own. Only in the game's own picture: shadows and lights that
+ * draw entities again keep all of them.
+ */
+public final class TinyLayers {
+    static final byte SHIMMER = 1;
+    static final byte DETAILS = 2;
+
+    private static final Counter SHIMMERS = Counter.of("entities.tiny_layers.shimmers_skipped");
+    private static final Counter TRIMS_AND_ITEMS = Counter.of("entities.tiny_layers.details_skipped");
+
+    /** Pixels of the entity's height below which a part goes, and from which it comes back. */
+    private static final float SHIMMER_GOES = 24;
+    private static final float SHIMMER_RETURNS = 28;
+    private static final float DETAILS_GO = 12;
+    private static final float DETAILS_RETURN = 14;
+    /** LiteLights makes the sun shadows of nearby entities out of the game's picture, up to 24 blocks away. */
+    private static final double NEAR = 26;
+
+    /** How many pixels a block takes up at a distance of one block, or 0 before the first frame. */
+    private static float pixelsPerBlock;
+    private static byte leftOut;
+
+    private TinyLayers() {
+    }
+
+    /** {@code verticalScale} is the second number on the diagonal of the projection. */
+    public static void startFrame(float verticalScale, int pictureHeight) {
+        pixelsPerBlock = Math.abs(verticalScale) * pictureHeight / 2;
+    }
+
+    public static void decide(Entity entity, EntityRenderState state) {
+        byte parts = 0;
+        if (ClientRows.TINY_LAYERS.isActive()) {
+            parts = decide(((DetailHolder) entity).headroom$leftOut(), state.boundingBoxHeight, Math.sqrt(state.distanceToCameraSq), pixelsPerBlock);
+        }
+        ((DetailHolder) entity).headroom$leaveOut(parts);
+        // the outline of a glowing entity shows what it holds from any distance
+        ((DetailHolder) state).headroom$leaveOut(state.appearsGlowing() ? 0 : parts);
+    }
+
+    static byte decide(byte before, float height, double distance, float pixelsPerBlock) {
+        if (distance < NEAR || pixelsPerBlock == 0) {
+            return 0;
+        }
+        double pixels = height * pixelsPerBlock / distance;
+        int parts = 0;
+        if (pixels < ((before & SHIMMER) != 0 ? SHIMMER_RETURNS : SHIMMER_GOES)) {
+            parts |= SHIMMER;
+        }
+        if (pixels < ((before & DETAILS) != 0 ? DETAILS_RETURN : DETAILS_GO)) {
+            parts |= DETAILS;
+        }
+        return (byte) parts;
+    }
+
+    public static void startEntity(EntityRenderState state) {
+        leftOut = ((DetailHolder) state).headroom$leftOut();
+    }
+
+    public static void endEntity() {
+        leftOut = 0;
+    }
+
+    /** For an armour piece that shimmers. */
+    public static boolean skipsShimmer() {
+        if ((leftOut & SHIMMER) == 0) {
+            return false;
+        }
+        SHIMMERS.add();
+        DrawnModels.leftSomethingOut();
+        return true;
+    }
+
+    /** For an armour piece with a trim, or a hand that holds something. */
+    public static boolean skipsDetail() {
+        if ((leftOut & DETAILS) == 0) {
+            return false;
+        }
+        TRIMS_AND_ITEMS.add();
+        DrawnModels.leftSomethingOut();
+        return true;
+    }
+}

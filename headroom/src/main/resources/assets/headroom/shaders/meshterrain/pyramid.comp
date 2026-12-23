@@ -1,0 +1,31 @@
+// Makes one level of the depth pyramid from the one before, or the first from the depth buffer. Each value is the depth of
+// what is furthest away in 2 x 2 values of the level before, and a depth is smaller the further away it is.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform texture2D depth;
+layout(std430, set = 0, binding = 1) buffer Pyramid {
+    float farthest[];
+};
+layout(push_constant) uniform Step {
+    ivec2 sourceSize;
+    ivec2 targetSize;
+    int sourceStart; // -1 for the depth buffer
+    int targetStart;
+};
+
+float read(ivec2 place) {
+    // the last row and column stand for two if the size is odd
+    place = min(place, sourceSize - 1);
+    return sourceStart < 0 ? texelFetch(depth, place, 0).r : farthest[sourceStart + place.y * sourceSize.x + place.x];
+}
+
+void main() {
+    ivec2 place = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(place, targetSize))) {
+        return;
+    }
+    ivec2 first = place * 2;
+    farthest[targetStart + place.y * targetSize.x + place.x] = min(
+            min(read(first), read(first + ivec2(1, 0))),
+            min(read(first + ivec2(0, 1)), read(first + ivec2(1, 1))));
+}

@@ -1,0 +1,37 @@
+# The shader include files a module's shaders may use from LiteLights' include library
+# (core/src/main/resources/assets/litelights/shaders/include/), one path per line as written
+# after "litelights:" in an #include. A module may also include its own files under
+# include/<module>/, and any other namespace's (minecraft:, sodium:). The far terrain module's
+# ShaderIncludesTest fails the build on anything else.
+#
+# What each one gives: docs/ARCHITECTURE.md, "The include library" and "Modules".
+
+# Frame values, the post passes' helpers and the main target's alpha
+frame.glsl
+post_common.glsl
+emissive.glsl
+# The light model and shadows
+lighting.glsl
+shadow.glsl
+sun_fisheye.glsl
+light_post/surface_light.glsl
+# What a surface shows of the sun and the sky already, and what a shiny one reflects of them
+light_post/highlights.glsl
+light_post/reflections.glsl
+# Materials, and what lies on a block
+material.glsl
+surface_colour.glsl
+# Which parts the terrain shader was built with
+terrain_parts.glsl
+# The surface hooks near terrain calls, for far terrain's forward shading (light post, the air)
+surface.glsl
+hooks/light_post.glsl
+hooks/vegetation.glsl
+hooks/sky_fog.glsl
+# Air and haze, and vanilla's sky picture behind its fog
+skyfog/atmosphere.glsl
+skyfog/sky_picture.glsl
+# The clouds' shade on what is drawn after them
+clouds/cloud_shade.glsl
+# Water look
+water/surface.glsl

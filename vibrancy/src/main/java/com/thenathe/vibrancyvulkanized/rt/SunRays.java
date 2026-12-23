@@ -1,0 +1,128 @@
+package com.thenathe.vibrancyvulkanized.rt;
+
+import com.thenathe.headroom.vulkan.DeviceMemory;
+import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.vibrancyvulkanized.render.LightFrame;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What the world's shaders need to send rays to the sun or moon, in a record of its own for each frame. Shaders are given its
+ * address before the level is drawn, when the scene of that frame isn't known yet, and it is filled in once it is. Until then,
+ * and in a frame where something is missing, it is empty and maps do the work.
+ */
+final class SunRays implements AutoCloseable {
+    /**
+     * Half the width of the sun seen from a block away, which makes the edges of a shadow 24 cm wide for something ten blocks
+     * above. That is two and a half times the real sun, whose shadows look as hard as from a map at the size of blocks.
+     */
+    static final float SUN_SIZE = 0.012F;
+
+    private final TracedScene scene;
+    private DeviceMemory.@Nullable Buffer record;
+    private boolean isPlaced;
+
+    private @Nullable TracedTerrain coveredTerrain;
+    private long coveredVersion;
+    private @Nullable SectionPos coveredCenter;
+    private @Nullable SunCoverage coverage;
+    private boolean hasMobs;
+
+    SunRays(TracedScene scene) {
+        this.scene = scene;
+    }
+
+    /** Before the level is drawn, in every frame whose sun is to be ray traced. Returns the address of its record. */
+    long place() {
+        release();
+        DeviceMemory.Buffer created = scene.memory.upload(SunRecord.BYTES, DeviceMemory.STORAGE);
+        SunRecord.clear(created.mapped);
+        record = created;
+        isPlaced = true;
+        return created.address;
+    }
+
+    /** Whether the frame that is being prepared wants rays. */
+    boolean isPlaced() {
+        return isPlaced;
+    }
+
+    /** Fills in the record, once nothing about the scene changes any more in this frame. */
+    void update(@Nullable MobScene mobs, LightFrame frame) {
+        if (!isPlaced || record == null) {
+            coverage = null;
+            return;
+        }
+        isPlaced = false;
+
+        TracedTerrain terrain = scene.terrain();
+        if (terrain == null || scene.structures.sceneAddress() == 0L) {
+            coverage = null;
+            return;
+        }
+        updateCoverage(terrain, SectionPos.of(BlockPos.containing(frame.camera.x, frame.camera.y, frame.camera.z)));
+        if (coverage == null) {
+            return;
+        }
+
+        int flags = 0;
+        hasMobs = mobs != null && mobs.coversSun();
+        if (hasMobs) {
+            flags |= SunRecord.HAS_ALL_MOBS;
+            if (mobs.hasMobsInSun()) {
+                flags |= SunRecord.HAS_MOBS;
+            }
+        }
+        BlockPos origin = scene.origin();
+        SunRecord.write(record.mapped, scene.structures.sceneAddress(), scene.structures.sectionTableAddress(),
+                mobs == null ? 0L : mobs.sceneAddress(), mobs == null ? 0L : mobs.tableAddress(),
+                relative(frame.camera.x, frame.camera.y, frame.camera.z, origin.getX(), origin.getY(), origin.getZ()), SUN_SIZE,
+                relative(coverage.minX() * 16, coverage.minY() * 16, coverage.minZ() * 16, frame.camera.x, frame.camera.y, frame.camera.z),
+                SunCoverage.REACH,
+                relative(coverage.maxX() * 16 + 16, coverage.maxY() * 16 + 16, coverage.maxZ() * 16 + 16, frame.camera.x, frame.camera.y, frame.camera.z),
+                flags, VibrancySettings.raysPerShadow);
+    }
+
+    private void updateCoverage(TracedTerrain terrain, SectionPos center) {
+        if (terrain == coveredTerrain && terrain.buildVersion() == coveredVersion && center.equals(coveredCenter) && coverage != null) {
+            return;
+        }
+        coverage = SunCoverage.around(center, terrain::isBuilt);
+        coveredTerrain = terrain;
+        coveredVersion = terrain.buildVersion();
+        coveredCenter = center;
+    }
+
+    private static Vector3f relative(double x, double y, double z, double fromX, double fromY, double fromZ) {
+        return new Vector3f((float) (x - fromX), (float) (y - fromY), (float) (z - fromZ));
+    }
+
+    /** Whether the last frame had rays for all there is around the camera. */
+    boolean isComplete() {
+        return coverage != null && coveredCenter != null && coverage.isComplete(coveredCenter);
+    }
+
+    String describe() {
+        if (coverage == null) {
+            return "";
+        }
+        return " sun=%dx%dx%d sections%s".formatted(coverage.maxX() - coverage.minX() + 1, coverage.maxY() - coverage.minY() + 1,
+                coverage.maxZ() - coverage.minZ() + 1, hasMobs ? " with mobs" : "");
+    }
+
+    private void release() {
+        if (record != null) {
+            record.release();
+            record = null;
+        }
+    }
+
+    @Override
+    public void close() {
+        release();
+        coverage = null;
+        isPlaced = false;
+    }
+}

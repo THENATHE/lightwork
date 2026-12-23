@@ -1,0 +1,58 @@
+package com.thenathe.litelights.render.pipeline;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+
+/** The hook for Vibrancy's light volume in Sodium's terrain shader: what its two stages and Vibrancy's Java have to agree on. */
+class AmbientHookTest {
+    private static final Path SHADERS = Path.of("src/main/resources/assets/litelights/shaders");
+    private static final Path VIBRANCY = Path.of("../vibrancy/src/main");
+    private static final Pattern VARYING = Pattern.compile("layout\\(location = (\\d+)\\) (?:flat )?(?:in|out) (?:flat )?(?:in |out )?(\\w+ \\w+);");
+
+    @Test
+    void bothStagesHaveTheSameVaryingsAtPlacesOfTheirOwn() throws IOException {
+        String includes = "assets/vibrancy/shaders/include/";
+        Map<Integer, String> vertex = varyings(List.of(SHADERS.resolve("sodium/block_layer_opaque.vsh"), SHADERS.resolve("include/hooks/ambient_vertex.glsl")));
+        Map<Integer, String> fragment = varyings(List.of(SHADERS.resolve("sodium/block_layer_opaque.fsh"), SHADERS.resolve("include/hooks/ambient.glsl"),
+            VIBRANCY.resolve("resources").resolve(includes + "traced_light.glsl")));
+        assertEquals(vertex, fragment);
+        assertEquals("int v_TracedSection", vertex.get(8));
+    }
+
+    @Test
+    void vibrancyAndTheHookUseTheSameDefine() throws IOException {
+        String terrain = Files.readString(VIBRANCY.resolve("java/com/thenathe/vibrancyvulkanized/ambient/AmbientTerrain.java"));
+        assertTrue(terrain.contains("\"" + AmbientVariants.DEFINE + "\""));
+        for (String hook : List.of("ambient.glsl", "ambient_vertex.glsl")) {
+            assertTrue(Files.readString(SHADERS.resolve("include/hooks").resolve(hook)).contains("defined(" + AmbientVariants.DEFINE + ")"), hook);
+        }
+        assertTrue(terrain.contains("\"" + AmbientVariants.RELIEF_DEFINE + "\""));
+        assertTrue(Files.readString(SHADERS.resolve("include/hooks/relief.glsl")).contains("defined(" + AmbientVariants.RELIEF_DEFINE + ")"));
+    }
+
+    private static Map<Integer, String> varyings(List<Path> files) throws IOException {
+        Map<Integer, String> found = new TreeMap<>();
+        for (Path file : files) {
+            Matcher matcher = VARYING.matcher(Files.readString(file));
+            while (matcher.find()) {
+                // the fragment stage's output, not a varying
+                if (matcher.group(2).equals("vec4 fragColor")) {
+                    continue;
+                }
+                String before = found.put(Integer.parseInt(matcher.group(1)), matcher.group(2));
+                assertTrue(before == null, file + ": location " + matcher.group(1) + " is taken by " + before);
+            }
+        }
+        return found;
+    }
+}

@@ -1,0 +1,26 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.thenathe.headroom.mixin.meshterrain",
+    "plugin": "com.thenathe.headroom.core.RowMixinPlugin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "ChunkBuildOutputMixin",
+        "DefaultChunkRendererMixin",
+        "FrontendRenderPassMixin",
+        "GlslCompilerAccessor",
+        "MultiDrawBatchMixin",
+        "PipelineBuilderMixin",
+        "RenderRegionManagerMixin",
+        "RenderRegionMixin",
+        "RenderSectionManagerMixin",
+        "SodiumWorldRendererAccessor",
+        "VulkanConstMixin",
+        "VulkanDeviceMixin",
+        "VulkanRenderPassMixin",
+        "VulkanRenderPipelineMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

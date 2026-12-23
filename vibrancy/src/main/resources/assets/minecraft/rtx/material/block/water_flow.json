@@ -1,0 +1,17 @@
+{
+  "animated": true,
+  "layers": [
+    {
+      "where": { "brightness": [0, 0.2] },
+      "shine": 97
+    },
+    {
+      "where": { "brightness": [0.2, 0.25] },
+      "shine": 209
+    },
+    {
+      "where": { "brightness": [0.25, 1] },
+      "shine": [114, 142, 169, 238, 228]
+    }
+  ]
+}
