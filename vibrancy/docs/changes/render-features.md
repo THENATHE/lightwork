@@ -64,7 +64,7 @@ The rule is applied to the water sprites of the transmission atlas when it is bu
 |---|---|---|
 | Light on translucent faces | Behaviour of the release and the tip | Drawn after the game's translucent terrain, in place of separate meshes |
 | Specular on/off, strength, exponent | `VibrancyConfig.kt`, `neo/shaders/include/fragment.glsl` (tip) | Uses v6's highlight, so the numbers are not comparable. Defaults look like v6 |
-| Range and neighbours of subtle lights | `block/impl/SubtleLightStorage.kt`, `SubtleLightInfo.kt` (tip) | One falloff for all, no shapes or offsets |
+| Range and neighbours of subtle lights | `block/impl/SubtleLightStorage.kt`, `SubtleLightInfo.kt` (tip) | One falloff for all. Shapes and offsets came later, see below |
 | Flicker of subtle lights and its values | `neo/shaders/include/fragment.glsl` and the light files (tip) | Three sine waves per vertex in place of hashed noise per pixel |
 | Hiding round shadows | `mixin/EntityRenderDispatcherMixin.java` (tip) | No mixin, and only where there is a real shadow |
 
@@ -72,7 +72,7 @@ The rule is applied to the water sprites of the transmission atlas when it is bu
 
 | What | State |
 |---|---|
-| Shapes and offsets of subtle lights | Not adopted, they don't fit a grid of one texel per block |
+| Shapes and offsets of subtle lights | Not adopted at first. Since alpha 3 `SubtleLightFalloff` fits them into the grid of one texel per block, by the distance of each texel from the light's own point |
 | Subtle light on entities | Not in either version, not added |
 | Tinted shadows between two translucent entities | Only the nearest one tints |
 

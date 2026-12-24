@@ -118,12 +118,20 @@ public final class WorldRows {
             .mixins("server.world.RestingTntMixin")
             .build();
 
-    /** Mobs without a player within 64 blocks look for something new to do a quarter as often. */
+    /** An explosion looks each block around it up once, in place of once for every ray that goes through it. */
+    public static final Optimization BLAST_BLOCKS = Optimization.automatic("world.blast_blocks")
+            .side(Optimization.Side.SERVER)
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .givesWay(StandDown.to("lithium", "Lithium"))
+            .mixins("server.world.ServerExplosionMixin")
+            .build();
+
+    /** Mobs without a player within 64 blocks look for something new to do a quarter as often, and those with a brain a third as often. */
     public static final Optimization FAR_MOB_AI = Optimization.onOff("world.far_mob_ai", false)
             .kind(Optimization.Kind.BEHAVIOUR)
             .side(Optimization.Side.SERVER)
             .in(OptimizationGroup.WORLD_AND_MEMORY)
-            .mixins("server.world.FarMobMixin")
+            .mixins("server.world.FarMobMixin", "server.world.FarBrainMixin")
             .build();
 
     /** Dropped items stand still while nobody is in their dimension. */
@@ -165,6 +173,6 @@ public final class WorldRows {
 
     public static void register(HeadroomCore core) {
         core.register(STRUCTURES, LOOKUPS, QUIET_TICKETS, REGION_DEFLATE, EAGER_SAVE_CAP, PLAIN_RANDOM, FAST_TRACKING, INVENTORY_TRIGGER,
-                NEAREST_SORT, RESTING_TNT, FAR_MOB_AI, DIMENSION_ITEMS, BLOCK_SETUP, REGION_REPAIR);
+                NEAREST_SORT, RESTING_TNT, BLAST_BLOCKS, FAR_MOB_AI, DIMENSION_ITEMS, BLOCK_SETUP, REGION_REPAIR);
     }
 }

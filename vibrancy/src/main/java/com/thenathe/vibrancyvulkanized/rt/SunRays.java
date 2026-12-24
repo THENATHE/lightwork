@@ -86,6 +86,9 @@ final class SunRays implements AutoCloseable {
                 flags |= SunRecord.HAS_MOBS;
             }
         }
+        if (VibrancySettings.sunRaysOnlyAtShadowEdges) {
+            flags |= SunRecord.ONLY_EDGES;
+        }
         BlockPos origin = scene.origin();
         SunRecord.write(record.mapped, scene.structures.sceneAddress(), scene.structures.sectionTableAddress(),
                 mobs == null ? 0L : mobs.sceneAddress(), mobs == null ? 0L : mobs.tableAddress(),

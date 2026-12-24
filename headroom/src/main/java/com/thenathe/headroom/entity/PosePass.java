@@ -107,11 +107,14 @@ final class PosePass {
         if (cornersOf == meshes && cornersThere == meshes.corners()) {
             return;
         }
-        int length = meshes.corners() * ModelMeshes.CORNER_WORDS;
-        corners = atLeast(corners, (long) length * Integer.BYTES, VK10.VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        DeviceMemory.Buffer before = corners;
+        corners = atLeast(corners, (long) meshes.corners() * ModelMeshes.CORNER_WORDS * Integer.BYTES, VK10.VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        // new models only add to the end
+        int first = cornersOf == meshes && corners == before ? cornersThere * ModelMeshes.CORNER_WORDS : 0;
+        int length = meshes.corners() * ModelMeshes.CORNER_WORDS - first;
         DeviceMemory.Buffer source = memory.upload((long) length * Integer.BYTES, VK10.VK_BUFFER_USAGE_TRANSFER_SRC_BIT | DeviceMemory.ADDRESSABLE);
-        MemoryUtil.memIntBuffer(source.mapped, length).put(meshes.words(), 0, length);
-        VK10.vkCmdCopyBuffer(commands, source.handle, corners.handle, VkBufferCopy.calloc(1, stack).size(source.size));
+        MemoryUtil.memIntBuffer(source.mapped, length).put(meshes.words(), first, length);
+        VK10.vkCmdCopyBuffer(commands, source.handle, corners.handle, VkBufferCopy.calloc(1, stack).dstOffset((long) first * Integer.BYTES).size((long) length * Integer.BYTES));
         VulkanCommandEncoder.memoryBarrier(commands, stack);
         source.release();
         cornersOf = meshes;

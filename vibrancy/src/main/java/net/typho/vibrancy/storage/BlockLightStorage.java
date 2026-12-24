@@ -1,7 +1,7 @@
 package net.typho.vibrancy.storage;
 
 import com.thenathe.vibrancyvulkanized.air.HiddenLight;
-import com.thenathe.vibrancyvulkanized.render.BlockLightRenderer;
+import com.thenathe.vibrancyvulkanized.air.SectionChange;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -43,7 +43,7 @@ public final class BlockLightStorage implements AutoCloseable {
 
         // might've added, removed, or not changed lights, so check them all
         var lights = new ArrayList<LightBlock>();
-        boolean hasSubtleLights = false;
+        var subtleLights = new SubtleLights.Builder();
         var registry = BlockLightType.Raytraced.registry;
         var subtleRegistry = BlockLightType.Subtle.registry;
         var chunk = level.getChunk(section.getChunkX(), section.getChunkZ());
@@ -66,7 +66,11 @@ public final class BlockLightStorage implements AutoCloseable {
                                 lights.add(new LightBlock(new BlockPos(x + section.getOriginX(), y + section.getOriginY(), z + section.getOriginZ()), state));
                             }
 
-                            hasSubtleLights = hasSubtleLights || subtleRegistry.containsKey(state);
+                            var subtle = maybeSubtle ? subtleRegistry.get(state) : null;
+
+                            if (subtle != null) {
+                                subtleLights.add(x, y, z, subtle);
+                            }
                         }
                     }
                 }
@@ -91,15 +95,14 @@ public final class BlockLightStorage implements AutoCloseable {
         }
 
         old.values().forEach(RaytracedLight::close);
-        SubtleLightStorage.setHasLights(section.getPosition(), hasSubtleLights);
+        SubtleLightStorage.setLights(section.getPosition(), subtleLights.build());
     }
 
     /** Called for sections in this region and next to it. */
-    public void invalidateNear(RenderSection section) {
+    public void updateNear(RenderSection section, SectionChange change) {
         for (RaytracedLight light : raytracedLights.values()) {
             if (light.reaches(section)) {
-                light.collectDirty = true;
-                BlockLightRenderer.invalidate(light);
+                light.onSectionChanged(section, change);
             }
         }
     }

@@ -9,6 +9,7 @@ import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.pipeline.GuardedRenderPass;
+import com.thenathe.litelights.render.pipeline.PassLayouts;
 import com.thenathe.litelights.render.post.PostContext;
 import com.thenathe.litelights.render.post.PostPipelines;
 import com.thenathe.litelights.render.post.PostTexture;
@@ -26,8 +27,8 @@ import org.jspecify.annotations.Nullable;
  * <p>One full-screen pass into a 32-bit float texture, only on frames TAA runs.
  */
 final class TaaOpaqueDepth implements AutoCloseable {
-    static final RenderPipeline PIPELINE = PostPipelines.fullScreen("taa_opaque_depth", "taa_opaque_depth",
-        PostPipelines.samplers("InDepth"), new ColorTargetState(Optional.empty(), PostPipelines.WRITE_RGBA), 0).build();
+    static final RenderPipeline PIPELINE = PassLayouts.drawnInto(PostPipelines.fullScreen("taa_opaque_depth", "taa_opaque_depth",
+        PostPipelines.samplers("InDepth"), new ColorTargetState(Optional.empty(), PostPipelines.WRITE_RGBA), 0).build(), GpuFormat.R32_FLOAT);
 
     private final PostTexture[] copies = {
         new PostTexture("TAA opaque depth A", GpuFormat.R32_FLOAT, 1),

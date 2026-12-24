@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 import com.thenathe.litelights.api.ShadowMethod;
+import com.thenathe.litelights.api.LightSettings;
 import com.thenathe.litelights.api.LightSettings.Part;
 import com.thenathe.litelights.api.LightSettings.PartState;
 import com.thenathe.litelights.config.LightOptions.RoundShadows;
@@ -195,6 +196,30 @@ class VibrancySwitchesTest {
         RequiredMod.pretend(id -> !id.equals(RequiredMod.LAMB_DYNAMIC_LIGHTS.modId()));
         assertTrue(LightOptions.DYNAMIC_SHADOWS.hiddenWithoutItsMod());
         assertTrue(LightOptions.HIDE_OWN_SHADOW.hiddenWithoutItsMod());
+    }
+
+    @Test
+    void heldLightsCanBeDrawnHere() {
+        switches.reads(List.of("lights.dynamic_shadows", "lights.draw_held", "lights.hide_own_shadow"));
+        assertFalse(on("lights.draw_held"), "only when asked for");
+        assertTrue(LightOptions.DRAW_HELD_LIGHTS.active());
+
+        change("lights.draw_held", true);
+        change("lights.dynamic_shadows", false);
+        assertTrue(LightOptions.DRAW_HELD_LIGHTS.get());
+        assertTrue(LightOptions.HIDE_OWN_SHADOW.active(), "they always have shadows");
+        LightOptions.TORCH_SHADOWS.set(false);
+        assertFalse(LightOptions.DRAW_HELD_LIGHTS.active());
+
+        PartState[] state = {new PartState.RestartNeeded("waiting")};
+        switches.report(LightSettings.Part.HELD_LIGHTS, () -> state[0]);
+        assertEquals(new RowState.RestartNeeded("waiting"), LightOptions.DRAW_HELD_LIGHTS.state());
+        assertTrue(LightOptions.DRAW_HELD_LIGHTS.state().editable());
+        state[0] = PartState.READY;
+        assertEquals(RowState.READY, LightOptions.DRAW_HELD_LIGHTS.state());
+
+        RequiredMod.pretend(id -> !id.equals(RequiredMod.LAMB_DYNAMIC_LIGHTS.modId()));
+        assertTrue(LightOptions.DRAW_HELD_LIGHTS.hiddenWithoutItsMod());
     }
 
     @Test

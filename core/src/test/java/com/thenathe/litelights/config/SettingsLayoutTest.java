@@ -79,8 +79,8 @@ class SettingsLayoutTest {
         assertEquals(List.of("shadows_and_light", "rendering", "terrain_and_chunks", "entities", "small_work", "memory_and_loading",
                 "world_and_server", "network", "measuring"), groups.stream().map(Section::id).toList());
         List<Row> rows = groups.stream().flatMap(group -> group.rows().stream()).toList();
-        assertEquals(111, rows.size());
-        assertEquals(26, rows.stream().filter(Row::mirror).count());
+        assertEquals(119, rows.size());
+        assertEquals(29, rows.stream().filter(Row::mirror).count());
         assertEquals(List.of("world_and_server", "network", "measuring"),
                 groups.stream().filter(Section::startsFolded).map(Section::id).toList());
     }

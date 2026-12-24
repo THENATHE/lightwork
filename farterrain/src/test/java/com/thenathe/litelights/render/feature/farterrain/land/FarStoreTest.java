@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -75,6 +76,77 @@ class FarStoreTest {
         assertTrue(again.read(second).sameAs(TestLooks.flatLand(64, 20)), "the untouched tile was read back from disk and kept");
         assertTrue(again.read(first).sameAs(TestLooks.flatLand(64, 30)));
         assertTrue(again.meta(first).revision() > again.meta(second).revision());
+    }
+
+    @Test
+    void aRegionStillFillingUpWaitsForItsQuietEnd(@TempDir Path folder) throws IOException {
+        FarStore store = new FarStore(folder);
+        store.open();
+        long key = TileKey.of(0, 2, 2);
+        store.write(key, TestLooks.flatLand(64, 10), looks);
+        store.flush(60_000L, 60_000L);
+        assertFalse(store.onDisk(key));
+        store.trim(0);
+        assertTrue(store.heldBytes() > 0, "what isn't on disk is kept");
+        store.flush(60_000L, 0L);
+        assertTrue(store.onDisk(key), "the longest wait is over");
+        store.write(key, TestLooks.flatLand(64, 20), looks);
+        assertFalse(store.onDisk(key));
+        store.flush();
+        assertTrue(store.onDisk(key));
+    }
+
+    @Test
+    void tilesStoredWhileARegionIsWrittenAreKept(@TempDir Path folder) throws Exception {
+        FarStore store = new FarStore(folder);
+        store.open();
+        Thread writer = new Thread(() -> {
+            for (int round = 0; round < 8; round++) {
+                for (int i = 0; i < 64; i++) {
+                    store.write(TileKey.of(0, i % 16, i / 16), TestLooks.flatLand(64, 1 + (i + round) % 60), looks);
+                }
+            }
+        });
+        writer.start();
+        while (writer.isAlive()) {
+            store.flush();
+            store.trim(0);
+            for (int i = 0; i < 64; i++) {
+                // Whatever is there reads whole, from memory or from whichever file is in place.
+                store.read(TileKey.of(0, i % 16, i / 16));
+            }
+        }
+        writer.join();
+        store.flush();
+        store.trim(0);
+        FarStore again = new FarStore(folder);
+        again.open();
+        assertEquals(64, again.tileCount());
+        for (int i = 0; i < 64; i++) {
+            long key = TileKey.of(0, i % 16, i / 16);
+            TileVoxels last = TestLooks.flatLand(64, 1 + (i + 7) % 60);
+            assertTrue(store.read(key).sameAs(last));
+            assertTrue(again.read(key).sameAs(last));
+            assertEquals(store.meta(key), again.meta(key));
+        }
+    }
+
+    @Test
+    void aFailedWriteIsTriedAgain(@TempDir Path folder) throws IOException {
+        Path file = folder.resolve("r.0.0.dat");
+        RegionFile region = new RegionFile(file, 0, 0, 0);
+        long key = TileKey.of(0, 1, 1);
+        FarStore made = new FarStore(folder.resolve("made"));
+        FarStore.Prepared tile = made.prepare(key, TestLooks.flatLand(64, 10), looks);
+        region.put(key, tile.meta(), tile.data());
+        assertThrows(IOException.class, () -> region.save(() -> {
+            throw new IOException("disk full");
+        }));
+        assertTrue(region.dirty());
+        assertEquals(0L, region.dropData());
+        region.save();
+        assertTrue(Files.exists(file));
+        assertTrue(region.onDisk());
     }
 
     @Test

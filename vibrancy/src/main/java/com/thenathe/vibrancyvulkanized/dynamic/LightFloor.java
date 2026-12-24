@@ -40,6 +40,11 @@ final class LightFloor {
     private final boolean[] known = new boolean[CELLS];
     private final boolean[] wasKnown = new boolean[CELLS];
 
+    // what the last filling went by, as far as it reaches in here
+    private List<Glow> before = List.of();
+    private List<Glow> after = List.of();
+    private boolean isOutdated;
+
     /** The layers along z lie side by side, as in the texture. */
     static int index(int x, int y, int z) {
         return (y * SIZE + z) * SIZE + x;
@@ -51,11 +56,42 @@ final class LightFloor {
         return farthest <= SIZE / 2.0 - Glow.REACH - 1;
     }
 
+    /** Blocks in this box changed, or the light in them. Both ends are included. */
+    void onChanged(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        isOutdated |= minX < cornerX + SIZE && maxX >= cornerX && minY < cornerY + SIZE && maxY >= cornerY && minZ < cornerZ + SIZE && maxZ >= cornerZ;
+    }
+
+    /** Whether it would come out the same again. Where its own light is in here makes no difference. */
+    boolean isUpToDate(List<Glow> before, List<Glow> after) {
+        return !isOutdated && this.before.equals(reachingIn(before)) && this.after.equals(reachingIn(after));
+    }
+
+    private List<Glow> reachingIn(List<Glow> glows) {
+        return glows.stream().filter(glow -> {
+            double reach = glow.reach();
+            return first(glow.x() - cornerX, reach) <= last(glow.x() - cornerX, reach)
+                    && first(glow.y() - cornerY, reach) <= last(glow.y() - cornerY, reach)
+                    && first(glow.z() - cornerZ, reach) <= last(glow.z() - cornerZ, reach);
+        }).toList();
+    }
+
+    /** The first block along one side whose middle a light can reach, and the last one below. */
+    private static int first(double center, double reach) {
+        return Math.max(Mth.ceil(center - reach - 0.5), 0);
+    }
+
+    private static int last(double center, double reach) {
+        return Math.min(Mth.floor(center + reach - 0.5), SIZE - 1);
+    }
+
     /** {@code before} is the lights that had their turn, {@code after} those that come later. */
     void fill(Glow light, Blocks blocks, List<Glow> before, List<Glow> after) {
         cornerX = Mth.floor(light.x() + 0.5) - SIZE / 2;
         cornerY = Mth.floor(light.y() + 0.5) - SIZE / 2;
         cornerZ = Mth.floor(light.z() + 0.5) - SIZE / 2;
+        this.before = reachingIn(before);
+        this.after = reachingIn(after);
+        isOutdated = false;
 
         for (int y = 0; y < SIZE; y++) {
             for (int z = 0; z < SIZE; z++) {
@@ -69,8 +105,8 @@ final class LightFloor {
             }
         }
 
-        before.forEach(other -> add(other, true));
-        after.forEach(other -> add(other, false));
+        this.before.forEach(other -> add(other, true));
+        this.after.forEach(other -> add(other, false));
 
         for (int layer = 0; layer < FILLED_LAYERS; layer++) {
             fillSolid();
@@ -78,9 +114,16 @@ final class LightFloor {
     }
 
     private void add(Glow other, boolean isShadowed) {
-        for (int y = 0; y < SIZE; y++) {
-            for (int z = 0; z < SIZE; z++) {
-                for (int x = 0; x < SIZE; x++) {
+        double reach = other.reach();
+        int firstX = first(other.x() - cornerX, reach);
+        int lastX = last(other.x() - cornerX, reach);
+        int firstZ = first(other.z() - cornerZ, reach);
+        int lastZ = last(other.z() - cornerZ, reach);
+        int lastY = last(other.y() - cornerY, reach);
+
+        for (int y = first(other.y() - cornerY, reach); y <= lastY; y++) {
+            for (int z = firstZ; z <= lastZ; z++) {
+                for (int x = firstX; x <= lastX; x++) {
                     int index = index(x, y, z);
 
                     if (solid[index]) {

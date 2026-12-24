@@ -1,5 +1,6 @@
 // Block light shadow maps are six 90 degree views side by side: +X, -X, +Y, -Y, +Z, -Z.
-// Depth is reversed like the game's own, 1 at the near plane and 0 at the light's radius.
+// Depth is reversed like the game's own, 0 at the light's radius and 1 at the light. In between it is even, so that 16 bits
+// are enough to tell a quarter of a millimetre apart everywhere: it is how far along the axis of its view something is.
 const float SHADOW_FACE_SIZE = 144.0;
 const float SHADOW_NEAR = 0.05;
 
@@ -37,10 +38,20 @@ vec4 faceSpaceToClip(vec3 faceSpace, float radius) {
 }
 
 float shadowDepthToDistance(float depth, float radius) {
-    return SHADOW_NEAR * radius / (depth * (radius - SHADOW_NEAR) + SHADOW_NEAR);
+    return radius * (1.0 - depth);
 }
 
-// Bilinear filtering done by hand, linear sampling of 32 bit depth is optional in Vulkan. The other positions are relative to
+// The depth of a flat surface isn't even across the map, so between texels it can only be guessed as this, which is. 0 where the
+// map is empty, and more the closer something is to the light.
+vec4 shadowNearness(vec4 depths) {
+    return depths / (1.0 - depths);
+}
+
+float shadowNearnessToDistance(float nearness, float radius) {
+    return radius / (nearness + 1.0);
+}
+
+// Bilinear filtering done by hand, linear sampling of depth is optional in Vulkan. The other positions are relative to
 // origin, which is only added to whole texels. In a large texture the weights would lose digits otherwise.
 vec4 fetchLinear(sampler2D map, vec2 texel, ivec2 minTexel, ivec2 maxTexel, ivec2 origin) {
     vec2 corner = texel - 0.5;

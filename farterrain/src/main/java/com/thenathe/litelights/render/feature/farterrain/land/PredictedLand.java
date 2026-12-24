@@ -69,7 +69,8 @@ import org.jspecify.annotations.Nullable;
  * <p><b>Cost.</b> Tasks go on the mesh pool behind every mesh, at most {@link #allowed} at a time;
  * in single player that falls by half while the integrated server's mean tick is over
  * {@link #BUSY_TICK_MILLIS} and rises by one while it is under {@link #EASY_TICK_MILLIS}, so the
- * game's own server keeps its 20 ticks.
+ * game's own server keeps its 20 ticks. Only one runs while the camera flies fast or many chunks
+ * wait to be stored ({@link FlightHold}).
  *
  * <p><b>Accuracy.</b> As visited land arrives, its columns are compared with what was predicted
  * for them (the ground's top, trees left out on both sides); far off is counted, and if most of
@@ -97,6 +98,13 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     /** How often the plan runs while the camera stays and nothing is wanted. */
     private static final long IDLE_PLAN_MILLIS = 5_000L;
     private static final long FLUSH_MILLIS = 10_000L;
+    /**
+     * A region is written once nothing was predicted into it for this long, or after the longest
+     * wait: the fill comes back to the same regions for a while, and each is written whole. What a
+     * crash loses meanwhile is predicted again.
+     */
+    private static final long FLUSH_QUIET_MILLIS = 5_000L;
+    private static final long FLUSH_LONGEST_MILLIS = 30_000L;
     private static final long HELD_BYTES = 24L << 20;
     /** The children of a parent are one task: this bit on the parent's key. */
     private static final long CHILDREN = 1L << 62;
@@ -174,7 +182,10 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     private final int maxWorkers;
     private final ThreadLocal<TerrainSampler> samplers;
     private final PredictedIds ids = new PredictedIds();
+    /** Held while tiles just made are handed to the store; never while tiles are compressed or the disk is written. */
     private final Object writeLock = new Object();
+    /** One write to disk at a time, the last one of {@link #close} included. */
+    private final Object flushLock = new Object();
     private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
     /** Of those, the refining passes' tasks. */
     private final Set<Long> refiningInFlight = ConcurrentHashMap.newKeySet();
@@ -197,7 +208,7 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     private volatile boolean opened;
     private volatile boolean stopped;
     /** Written to disk for the last time (close); set under {@link #writeLock}, after which nothing is written. */
-    private boolean closed;
+    private volatile boolean closed;
     /** Tiles finished after {@link #close} and so not kept, in every prediction since the game started (QA: should stay 0). */
     private static final AtomicLong WRITTEN_AFTER_CLOSE = new AtomicLong();
     /** How long {@link #close} waits for the tiles being predicted to be written. */
@@ -209,6 +220,9 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     /** The frame back-off on for whole fills, every prediction's: off by default (far-122), on through FarLand.fillBackOffForQa. */
     private static volatile boolean frameBackOff;
     private volatile boolean lastStutter;
+    private final FlightHold flightHold = new FlightHold();
+    /** One worker only for now ({@link FlightHold}). */
+    private volatile boolean heldForFlight;
     private final long[] frameNanos = new long[2048];
     private int frameCount;
     private long lastFrameNanos;
@@ -412,7 +426,8 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
      * hand the most urgent to the workers, as many as are allowed to run.
      */
     void plan(double cameraX, double cameraZ, float farDistance, float reach, float levelDistance, double nearDistance, double serverTickMillis,
-              long now, @Nullable Refining refining) {
+              int chunksWaiting, long now, @Nullable Refining refining) {
+        heldForFlight = flightHold.step(cameraX, cameraZ, chunksWaiting, now);
         stepPressure(serverTickMillis, now);
         stepFrames(now);
         stepRefiningPause(refining, serverTickMillis, now);
@@ -485,6 +500,9 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         // task queued through the half second between plans rather than waiting for the next one
         // (DECISIONS, seedgen-speed-115). The pool's size keeps how many run.
         int workers = Math.min(allowed, frameAllowed);
+        if (heldForFlight) {
+            workers = Math.min(workers, 1);
+        }
         int handOver = workers >= maxWorkers ? workers * 2 : workers;
         // Refining waits for the fill out to the Distance, and runs only as widely as its impact allows.
         boolean fillWanted = false;
@@ -913,17 +931,21 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
      * other tile found already stored is counted as predicted twice.
      */
     private boolean write(Map<Long, TileVoxels> made, boolean withFeatures) {
+        List<FarStore.Prepared> prepared = new ArrayList<>(made.size());
+        for (Map.Entry<Long, TileVoxels> entry : made.entrySet()) {
+            prepared.add(store.prepare(entry.getKey(), entry.getValue(), ids));
+        }
         synchronized (writeLock) {
             if (closed) {
                 WRITTEN_AFTER_CLOSE.addAndGet(made.size());
                 return false;
             }
-            for (Map.Entry<Long, TileVoxels> entry : made.entrySet()) {
-                long tile = entry.getKey();
+            for (FarStore.Prepared ready : prepared) {
+                long tile = ready.key();
                 if (!withFeatures && store.meta(tile) != null && !stale.contains(HashCommon.mix(tile))) {
                     PREDICTED_AGAIN.incrementAndGet();
                 }
-                store.write(tile, entry.getValue(), ids);
+                store.put(ready);
                 stale.remove(HashCommon.mix(tile));
                 int level = TileKey.level(tile);
                 synchronized (perLevel) {
@@ -992,20 +1014,39 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         }
     }
 
+    /** The tiles with features whose land is on disk: one still waiting for it is written next time. */
     private void writeDecorated() throws IOException {
         if (!decoratedChanged) {
             return;
         }
         decoratedChanged = false;
+        List<Long> onDisk = new ArrayList<>(decorated.size());
+        for (long mixed : decorated) {
+            long key = HashCommon.invMix(mixed);
+            if (decoratedOnDisk(key)) {
+                onDisk.add(key);
+            } else {
+                decoratedChanged = true;
+            }
+        }
         Path file = store.folder().resolve(DECORATED_FILE);
         Path written = store.folder().resolve(DECORATED_FILE + ".new");
         Files.createDirectories(store.folder());
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(written)))) {
-            for (long mixed : decorated) {
-                out.writeLong(HashCommon.invMix(mixed));
+            for (long key : onDisk) {
+                out.writeLong(key);
             }
         }
         Files.move(written, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    private boolean decoratedOnDisk(long key) {
+        for (int quadrant = 0; quadrant < 4; quadrant++) {
+            if (!store.onDisk(TileKey.child(key, quadrant))) {
+                return false;
+            }
+        }
+        return store.onDisk(key);
     }
 
     /** Whether the player has seen every column of a tile already, so predicting it is wasted. */
@@ -1030,9 +1071,12 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     }
 
     private void flush() {
-        synchronized (writeLock) {
+        synchronized (flushLock) {
+            if (closed) {
+                return;
+            }
             try {
-                store.flush();
+                store.flush(FLUSH_QUIET_MILLIS, FLUSH_LONGEST_MILLIS);
                 store.trim(HELD_BYTES);
                 writeDecorated();
             } catch (IOException | RuntimeException failure) {
@@ -1598,6 +1642,7 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         state.put("running", running.get());
         state.put("allowed", allowed);
         state.put("frameAllowed", frameAllowed);
+        state.put("heldForFlight", heldForFlight);
         state.put("stuttering", lastStutter);
         state.put("frameBackOff", frameBackOff);
         state.put("maxWorkers", maxWorkers);
@@ -1607,6 +1652,7 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         FillProgress.Reading reading = progress;
         state.put("fillWanted", reading.wanted());
         state.put("fillDone", reading.done());
+        state.put("drawnComplete", reading.drawnComplete());
         state.put("fillNextLevel", reading.nextLevel());
         state.put("fillWorstExcess", reading.worstExcess());
         state.put("fillShareAtDetail", reading.shareWithin(0));
@@ -1662,13 +1708,16 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
                 return;
             }
             closed = true;
-            if (opened) {
-                try {
-                    store.flush();
-                    writeDecorated();
-                } catch (IOException | RuntimeException failure) {
-                    LiteLightsMod.LOG.error("Couldn't write seed generation's land to {}", store.folder(), failure);
-                }
+        }
+        if (!opened) {
+            return;
+        }
+        synchronized (flushLock) {
+            try {
+                store.flush();
+                writeDecorated();
+            } catch (IOException | RuntimeException failure) {
+                LiteLightsMod.LOG.error("Couldn't write seed generation's land to {}", store.folder(), failure);
             }
         }
     }
@@ -1679,6 +1728,8 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         planner.shutdown();
         synchronized (writeLock) {
             closed = true;
+        }
+        synchronized (flushLock) {
             try {
                 store.delete();
             } catch (IOException failure) {

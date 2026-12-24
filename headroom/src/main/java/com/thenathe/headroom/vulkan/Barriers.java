@@ -1,7 +1,6 @@
 package com.thenathe.headroom.vulkan;
 
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.vulkan.EXTMeshShader;
 import org.lwjgl.vulkan.KHRSynchronization2;
 import org.lwjgl.vulkan.VK10;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -14,8 +13,6 @@ public final class Barriers {
     public static final long STAGE_VERTEX = VK10.VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
     public static final long STAGE_FRAGMENT = VK10.VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
     public static final long STAGE_COMPUTE = VK10.VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-    /** Only on a device with mesh shaders. */
-    public static final long STAGE_TASK = EXTMeshShader.VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT;
 
     private Barriers() {
     }

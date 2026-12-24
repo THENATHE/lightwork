@@ -1,10 +1,10 @@
 #ifndef LITELIGHTS_CLOUDS_CLOUD_SHADE_GLSL
 #define LITELIGHTS_CLOUDS_CLOUD_SHADE_GLSL
 
-// The Dynamic clouds' shade on a surface drawn after them (render.feature.clouds.CloudShadeMap,
-// bound as LiteCloudShadow on every pass; white, no shade, with the clouds or their shadows off):
-// the map holds the shade on the plane at the camera's height, and a surface below the clouds finds
-// its own where the sun's line from it crosses that plane. CloudShadeMap.HALF.
+// The Layered clouds' shade on a surface drawn after them, and on the air the sunbeams light
+// (render.feature.clouds.LayeredDraw.drawShadeMap, bound as LiteCloudShadow on every pass; white, no
+// shade, with the clouds or their shadows off): the map holds the shade on the plane at the camera's
+// height, and a point below the clouds finds its own where the sun's line from it crosses that plane.
 const float LITE_CLOUD_SHADE_HALF = 4096.0;
 
 #ifndef LITE_CLOUD_SHADE_MAP_PASS

@@ -79,6 +79,8 @@ public final class VisibleTerrain {
 
         List<TerrainRenderPass> terrainPasses = translucent ? Vibrancy.translucentPasses : Vibrancy.solidPasses;
         Iterator<ChunkRenderList> renderLists = sectionManager.getRenderLists().iterator(translucent);
+        // many regions share one
+        GpuBuffer geometry = null;
 
         while (renderLists.hasNext()) {
             ChunkRenderList sections = renderLists.next();
@@ -104,7 +106,11 @@ public final class VisibleTerrain {
 
                 if (!isSetUp) {
                     setUp.accept(region);
-                    pass.setVertexBuffer(0, resources.getGeometryBuffer().slice());
+
+                    if (geometry != resources.getGeometryBuffer()) {
+                        geometry = resources.getGeometryBuffer();
+                        pass.setVertexBuffer(0, geometry.slice());
+                    }
 
                     if (hasSortedIndices) {
                         pass.setIndexBuffer(resources.getIndexBuffer(), IndexType.INT);

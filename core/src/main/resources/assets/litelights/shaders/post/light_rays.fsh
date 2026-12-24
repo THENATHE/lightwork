@@ -5,6 +5,7 @@
 #include <litelights:loop_caps.glsl>
 #include <litelights:shadow.glsl>
 #include <litelights:post_common.glsl>
+#include <litelights:clouds/cloud_shade.glsl>
 #include <litelights:light_post/ray_pattern.glsl>
 #include <litelights:light_post/rays_composite.glsl>
 
@@ -32,7 +33,7 @@ layout(push_constant) uniform LightRays {
     vec4 Slices;   // x slice count, y first slice distance, z distance ratio between slices, w farthest distance
     vec4 Light;    // x strength of the scattered light, y 1 for quick shadows (one shadow-map texel a sample), w phase asymmetry g
     vec4 Medium;   // x density per block, y absorption per block (under water), z underwater (0 or 1), w isotropic share
-    vec4 Target;   // xy one texel of this texture in texture units, z 1 to interleave the slices (Ultra under TAA), w the frame's parity
+    vec4 Target;   // xy one texel of this texture in texture units, z 1 to interleave the slices (Ultra), w the frame's parity
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -99,8 +100,8 @@ float lite_rays_lit(vec3 ndc) {
 // A texel's line of sight, worked out once: where the eye is and how far a block along the line
 // moves a point, in the world, in the sun map's space and on the pattern's plane.
 struct LiteRayLine {
-    vec2 eyeXZ;
-    vec2 directionXZ;
+    vec3 eye;
+    vec3 direction;
     vec3 shadowAtEye;
     vec3 shadowStep;
     vec2 planeAtEye;
@@ -116,7 +117,7 @@ vec3 lite_rays_slice(LiteRayLine line, float near, float far, float weight) {
     float span = end - near;
     float share = span * weight;
     float sampleDistance = near + span * line.dither;
-    vec2 positionXZ = line.eyeXZ + line.directionXZ * sampleDistance;
+    vec3 position = line.eye + line.direction * sampleDistance;
 
     vec3 shadowPoint = line.shadowAtEye + line.shadowStep * sampleDistance;
     float lit = Light.y > 0.5 ? lite_rays_lit_quick(shadowPoint) : lite_rays_lit(shadowPoint);
@@ -124,13 +125,14 @@ vec3 lite_rays_slice(LiteRayLine line, float near, float far, float weight) {
     // beam it grows nearer instead of a wall of light sliding along ahead. Past the shadow map's reach
     // every point would count as lit; the farthest slice stops short of it, and this makes sure.
     float reach = (1.0 - smoothstep(Slices.w * 0.4, Slices.w, sampleDistance))
-        * (1.0 - smoothstep(LiteShadowParams.w * 0.9, LiteShadowParams.w, length(positionXZ)));
+        * (1.0 - smoothstep(LiteShadowParams.w * 0.9, LiteShadowParams.w, length(position.xz)));
     vec3 added = vec3(0.0, (1.0 - lit) * reach * share, reach * share);
-    // Shaded air scatters nothing, so only lit air needs the pattern and the absorption.
+    // Shaded air scatters nothing, so only lit air needs the pattern, the absorption and the clouds. A
+    // cloud's shade dims the beams without counting as shaded air, which would draw beams on open ground.
     if (lit * reach > 0.0) {
         float pattern = lite_lp_ray_pattern_on_plane(line.planeAtEye + line.planeStep * sampleDistance, line.underwater);
         float transmittance = exp(-Medium.y * sampleDistance);
-        added.x = lit * reach * pattern * transmittance * share;
+        added.x = lit * reach * pattern * transmittance * share * lite_cloud_shade(position).y;
     }
     return added;
 }
@@ -151,8 +153,8 @@ void main() {
     vec3 travel = lite_lp_ray_direction(line.underwater);
     float scatter = mix(phase(dot(direction, -travel), Light.w), 0.08, Medium.w);
     line.dither = dither3(ivec2(gl_FragCoord.xy));
-    line.eyeXZ = eye.xz;
-    line.directionXZ = direction.xz;
+    line.eye = eye;
+    line.direction = direction;
     // The sun map's space and the pattern's plane both follow the line of sight linearly.
     line.shadowAtEye = (LiteSunShadowMatrix * vec4(eye, 1.0)).xyz;
     line.shadowStep = (LiteSunShadowMatrix * vec4(direction, 0.0)).xyz;
@@ -165,12 +167,10 @@ void main() {
     float near = Slices.y;
     vec3 sums = vec3(0.0);
     if (Target.z > 0.5) {
-        // Interleaved (off unless the A/B switch sunbeams.interleave turns it on; LightRaysPass.interleaved): of
-        // each pair of slices this pixel takes the even or the odd one at twice its weight, the
-        // pixels beside it and the next frame the other, so two frames' sums together are the full
-        // walk's (what TAA settles on from them was measured to differ visibly; see
-        // LightRaysPass.interleaved). Every pixel walks the pairs in step, so neighbours taking
-        // different halves still run the same instructions.
+        // Interleaved, for light_rays_gather.fsh to put together: of each pair of slices this pixel takes the
+        // even or the odd one at twice its weight, the pixels beside it and the next frame the other, so
+        // two frames' sums together are the full walk's. Every pixel walks the pairs in step, so
+        // neighbours taking different halves still run the same instructions.
         int taken = (int(gl_FragCoord.x) + int(gl_FragCoord.y) + int(Target.w)) & 1;
         int pairs = count / 2;
         bool stopped = false;

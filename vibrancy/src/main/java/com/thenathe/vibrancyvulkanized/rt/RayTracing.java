@@ -270,7 +270,7 @@ public final class RayTracing {
         }
     }
 
-    /** Called whenever something in a section looks different, which includes its light. */
+    /** When blocks in a section or the light of the sky there changed. */
     public static void sectionChanged(int x, int y, int z) {
         if (scene != null) {
             scene.lightChanged(SectionPos.asLong(x, y, z));

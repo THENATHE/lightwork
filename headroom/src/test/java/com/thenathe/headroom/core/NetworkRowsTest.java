@@ -45,11 +45,11 @@ class NetworkRowsTest {
     }
 
     @Test
-    @DisplayName("Krypton, Moonrise and C2ME keep what they do")
+    @DisplayName("Krypton, Moonrise and C2ME keep what they do, and nothing more")
     void givesWay() {
         start(new FakeMods(folder).with("krypton", 1).with("c2me", 1));
         assertEquals(new RowStatus.HandledBy("Krypton"), NetworkRows.COMPRESSION.status());
-        assertEquals(new RowStatus.HandledBy("Krypton"), NetworkRows.SHARED_CHUNKS.status());
+        assertTrue(NetworkRows.SHARED_CHUNKS.isActive());
         assertEquals(new RowStatus.HandledBy("C2ME"), NetworkRows.CHUNK_ORDER.status());
         assertTrue(NetworkRows.STILL_POSITIONS.isActive());
         start(new FakeMods(folder).with("moonrise", 1));

@@ -13,6 +13,7 @@
 // and vanilla's fog applies.
 
 #include <litelights:skyfog/atmosphere.glsl>
+#include <litelights:emissive.glsl>
 
 #ifdef LITE_SKY_PICTURE
 // Vanilla's sky picture with Improved Fog, for the fragment shaders that define LITE_SKY_PICTURE
@@ -34,8 +35,12 @@ vec4 lite_vanilla_fog(vec4 color, vec3 position, vec3 fogColor, float premultipl
         behind = lite_sky_picture();
         toward = mix(fogColor, behind, max(smoothstep(0.9, 1.0, environmental), renderDistance));
     }
-    color.rgb = mix(color.rgb, toward * premultiply, max(environmental, renderDistance));
+    float fog = max(environmental, renderDistance);
+    color.rgb = mix(color.rgb, toward * premultiply, fog);
     color.rgb = mix(behind * premultiply, color.rgb, visibility);
+    #ifndef OIT_ACCUMULATE
+    color.a = lite_emissive_through_fog(color.a, (1.0 - fog) * visibility);
+    #endif
     return color;
 }
 #endif
@@ -104,9 +109,11 @@ bool lite_fog(inout vec4 color, LiteSurface surface, vec4 vanillaFogColor) {
     float distance = max(length(position), 1.0e-3);
     vec3 direction = position / distance;
 
+    float shown = 1.0;
     if (lite_feature(LITE_FEATURE_HAZE)) {
         vec4 air = lite_air(position, clamp(surface.lightCoord.y / 240.0, 0.0, 1.0));
         color.rgb = mix(color.rgb, air.rgb * premultiply, air.a);
+        shown -= air.a;
     }
 
     // Without a sky, what lies past the render distance is the frame's clear colour, which is
@@ -118,7 +125,13 @@ bool lite_fog(inout vec4 color, LiteSurface surface, vec4 vanillaFogColor) {
     if (edgeFog > 0.0) {
         vec3 edge = lite_fog_edge_color(direction, vanillaFogColor, premultiply);
         color.rgb = mix(color.rgb, edge, edgeFog);
+        shown *= 1.0 - edgeFog;
     }
+    #ifndef OIT_ACCUMULATE
+    if (lite_feature(LITE_FEATURE_BLOOM_MASK)) {
+        color.a = lite_emissive_through_fog(color.a, shown);
+    }
+    #endif
     return true;
 }
 

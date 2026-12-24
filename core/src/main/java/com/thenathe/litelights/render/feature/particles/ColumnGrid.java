@@ -1,16 +1,20 @@
 package com.thenathe.litelights.render.feature.particles;
 
+import com.thenathe.litelights.api.MovingLights;
 import com.thenathe.litelights.render.feature.climate.LocalClimate;
 import java.util.Arrays;
 import java.util.function.IntBinaryOperator;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * A copy of the ground around the camera: for every column, the height rain and snow stop at, what
@@ -51,12 +55,16 @@ public final class ColumnGrid implements Simulation.Ground {
     private boolean hasOrigin;
     private int refreshRow;
     private int climateChanges = LocalClimate.changes();
+    /** The top of the block rain stops at, as a whole block, or {@link #UNKNOWN} or {@link #UNLOADED}. */
     private int[] heights;
+    /** How far under that the block's own shape ends (a slab half a block), 0 for a full block and for water. */
+    private float[] hollows;
     private boolean[] water;
     private byte[] precipitation;
     private byte[] climate;
     private int[] cellLight;
     private int[] scratchHeights;
+    private float[] scratchHollows;
     private boolean[] scratchWater;
     private byte[] scratchPrecipitation;
     private byte[] scratchClimate;
@@ -80,11 +88,13 @@ public final class ColumnGrid implements Simulation.Ground {
         cells = size / CELL;
         refreshTicks = size / ROWS_PER_TICK;
         heights = new int[size * size];
+        hollows = new float[size * size];
         water = new boolean[size * size];
         precipitation = new byte[cells * cells];
         climate = new byte[cells * cells];
         cellLight = new int[cells * cells];
         scratchHeights = new int[size * size];
+        scratchHollows = new float[size * size];
         scratchWater = new boolean[size * size];
         scratchPrecipitation = new byte[cells * cells];
         scratchClimate = new byte[cells * cells];
@@ -156,6 +166,7 @@ public final class ColumnGrid implements Simulation.Ground {
         originZ = Math.floorDiv((int) Math.floor(z), SNAP) * SNAP - half;
         hasOrigin = true;
         Arrays.fill(heights, height);
+        Arrays.fill(hollows, 0.0f);
         Arrays.fill(water, false);
         Arrays.fill(cellLight, LightCoordsUtil.FULL_SKY);
         Arrays.fill(climate, (byte) BiomeClimate.TEMPERATE.ordinal());
@@ -168,6 +179,7 @@ public final class ColumnGrid implements Simulation.Ground {
 
     private void shift(int deltaX, int deltaZ) {
         System.arraycopy(heights, 0, scratchHeights, 0, heights.length);
+        System.arraycopy(hollows, 0, scratchHollows, 0, hollows.length);
         System.arraycopy(water, 0, scratchWater, 0, water.length);
         Arrays.fill(heights, UNKNOWN);
         for (int row = 0; row < size; row++) {
@@ -179,6 +191,7 @@ public final class ColumnGrid implements Simulation.Ground {
                 int oldColumn = column + deltaX;
                 if (oldColumn >= 0 && oldColumn < size) {
                     heights[row * size + column] = scratchHeights[oldRow * size + oldColumn];
+                    hollows[row * size + column] = scratchHollows[oldRow * size + oldColumn];
                     water[row * size + column] = scratchWater[oldRow * size + oldColumn];
                 }
             }
@@ -215,8 +228,19 @@ public final class ColumnGrid implements Simulation.Ground {
         }
         int height = level.getHeight(Heightmap.Types.MOTION_BLOCKING, blockX, blockZ);
         heights[index] = height;
-        FluidState fluid = level.getFluidState(cursor.set(blockX, height - 1, blockZ));
+        BlockState top = level.getBlockState(cursor.set(blockX, height - 1, blockZ));
+        FluidState fluid = top.getFluidState();
         water[index] = fluid.is(FluidTags.WATER);
+        hollows[index] = fluid.isEmpty() ? hollow(level, top) : 0.0f;
+    }
+
+    /** How far under its block's top the shape of the block at the cursor ends: a slab, a path, a layer of snow, a lowered trapdoor. */
+    private float hollow(ClientLevel level, BlockState state) {
+        if (state.isCollisionShapeFullBlock(level, cursor)) {
+            return 0.0f;
+        }
+        VoxelShape shape = state.getShape(level, cursor);
+        return shape.isEmpty() ? 0.0f : (float) Math.clamp(1.0 - shape.max(Direction.Axis.Y), 0.0, 1.0);
     }
 
     private void readCell(ClientLevel level, int cellIndex) {
@@ -231,7 +255,7 @@ public final class ColumnGrid implements Simulation.Ground {
             return;
         }
         cursor.set(blockX, height, blockZ);
-        cellLight[cellIndex] = LightCoordsUtil.getLightCoords(level, cursor);
+        cellLight[cellIndex] = MovingLights.addTo(LightCoordsUtil.getLightCoords(level, cursor), blockX, height, blockZ);
         Holder<Biome> biome = level.getBiome(cursor);
         precipitation[cellIndex] = precipitationByte(LocalClimate.fallAt(level, biome, cursor));
         climate[cellIndex] = (byte) BiomeClimate.of(biome, LocalClimate.temperature(level, biome, cursor)).ordinal();
@@ -268,8 +292,9 @@ public final class ColumnGrid implements Simulation.Ground {
     }
 
     /**
-     * The height rain stops at in this column (the top of the highest block that blocks motion,
-     * water included), or negative infinity where nothing is known, so nothing collides there.
+     * The height rain stops at in this column (the top of the highest block that blocks motion, by
+     * its own shape, water included), or negative infinity where nothing is known, so nothing collides
+     * there.
      */
     @Override
     public double groundHeight(double x, double z) {
@@ -277,7 +302,13 @@ public final class ColumnGrid implements Simulation.Ground {
         if (index < 0 || !known(heights[index])) {
             return Double.NEGATIVE_INFINITY;
         }
-        return heights[index];
+        return heights[index] - hollows[index];
+    }
+
+    /** The whole block height rain stops at in this column, as the game's heightmap has it, or {@code unknown}. */
+    public int rainTop(double x, double z, int unknown) {
+        int index = columnIndex(x, z);
+        return index < 0 || !known(heights[index]) ? unknown : heights[index];
     }
 
     @Override

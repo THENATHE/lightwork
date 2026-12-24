@@ -352,7 +352,7 @@ public final class ParticleSystem {
         HazeField.get().endTick(mist, surroundings);
         totals[FAR_REFUSED] += queue.farRefused();
         if (published.count > 0 || queue.count > 0) {
-            startStep(amount);
+            startStep(amount, WeatherParticles.dropsPerQuad(settings.weather()) > 1);
         }
         countTick(started);
     }
@@ -460,13 +460,14 @@ public final class ParticleSystem {
     }
 
     /** Hands the worker this tick's camera and wind and starts the next simulation step. */
-    private void startStep(RenderSettings.ParticleDensity amount) {
+    private void startStep(RenderSettings.ParticleDensity amount, boolean keepGroups) {
         inputs.cameraX = surroundings.cameraX;
         inputs.cameraY = surroundings.cameraY;
         inputs.cameraZ = surroundings.cameraZ;
         inputs.windX = surroundings.wind[0];
         inputs.windZ = surroundings.wind[1];
         inputs.cap = ParticleBudget.totalCap(amount, capScales);
+        inputs.keepGroups = keepGroups;
         System.arraycopy(rangeScales, 0, inputs.rangeScales, 0, rangeScales.length);
         updateCullBasis();
         worker.launch();

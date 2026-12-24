@@ -47,7 +47,8 @@ import org.lwjgl.system.MemoryStack;
 /**
  * The small shadow map around the player for entities (mobs, the player's own body, item frames,
  * block entities), redrawn every frame. Shaders take the darker of this map and the cached sun map,
- * so the cached map never has to include anything that moves.
+ * so the cached map never has to include anything that moves. Entities outside the picture are among
+ * those draws if their shadow can fall into it ({@link UnseenCasters}).
  *
  * <p>Entities are not drawn again from scratch: the frame's prepared entity draws are replayed
  * through a {@link ShadowCasterPass}, with the projection swapped for the light's. The entity
@@ -126,6 +127,11 @@ public final class MobShadowMap implements AutoCloseable {
 
     public GpuTextureView view() {
         return view;
+    }
+
+    /** Unit vector toward the light the map was last placed for. */
+    Vector3f lightDirection() {
+        return space.lightDirection();
     }
 
     /** The camera-relative-to-clip matrix of the last draw, for the LiteFrame block. */

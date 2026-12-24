@@ -14,7 +14,7 @@ class ParticleReachTest {
         RenderSettings.Weather d = RenderSettings.Weather.DEFAULTS;
         return new RenderSettings.Weather(d.precipitation(), density, d.rainMist(), d.driftingSand(), d.sandDrifts(), d.sandstorms(),
             d.stormAtmosphere(), d.polarLights(), d.meteorNights(), d.farFireworks(), distance, fill, d.rainDrips(), d.wallStreaks(),
-            d.glass(), d.storms(), d.puddles(), d.rainbows(), d.snowyLeaves(), d.visualSnow());
+            d.glass(), d.storms(), d.puddles(), d.rainbows(), d.snowyLeaves(), d.visualSnow(), d.groupedDrops());
     }
 
     private static RenderSettings.Particles particles(SpawnDistance distance, DistanceFill fill) {

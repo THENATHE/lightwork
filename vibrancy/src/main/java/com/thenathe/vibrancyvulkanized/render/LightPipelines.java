@@ -14,10 +14,14 @@ import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.thenathe.vibrancyvulkanized.dynamic.OwnLights;
 import com.thenathe.vibrancyvulkanized.surface.SurfaceShading;
+import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -65,6 +69,9 @@ public final class LightPipelines {
     // Brightens what is there without going past white. Sky light covers most of the screen, and pale blocks in the sun would
     // lose their texture otherwise.
     private static final ColorTargetState SCREEN = new ColorTargetState(new BlendFunction(BlendFactor.ONE_MINUS_DST_COLOR, BlendFactor.ONE));
+
+    private static final RenderPipeline EMPTY_SHADOW_MAP = createEmptyShadowMap(false);
+    private static final RenderPipeline EMPTY_TINT_MAP = createEmptyShadowMap(true);
 
     // the game and Sodium have one object for each format, and comparing two means going through all of their elements
     private static final Map<VertexFormat, Map<Variant, RenderPipeline>> pipelines = new IdentityHashMap<>();
@@ -185,7 +192,17 @@ public final class LightPipelines {
     }
 
     public static RenderPipeline blockLight(LightShadowProvider shadows, @Nullable VertexFormat format, boolean translucent) {
-        Variant variant = surfaceVariant("raytraced_light/render", shadows.getShaderDefine(), translucent, shading(format, translucent));
+        return blockLight(shadows, format, translucent, false);
+    }
+
+    /** The same on terrain for a lamp that moves, which the game's own light has nothing of. See {@link OwnLights}. */
+    public static RenderPipeline heldLight(LightShadowProvider shadows, boolean translucent) {
+        return blockLight(shadows, null, translucent, true);
+    }
+
+    private static RenderPipeline blockLight(LightShadowProvider shadows, @Nullable VertexFormat format, boolean translucent, boolean isHeld) {
+        String type = isHeld ? shadows.getShaderDefine() + "_HELD" : shadows.getShaderDefine();
+        Variant variant = surfaceVariant("raytraced_light/render", type, translucent, shading(format, translucent));
         VertexFormat vertexFormat = orTerrain(format);
         RenderPipeline existing = find(variant, vertexFormat);
 
@@ -202,6 +219,13 @@ public final class LightPipelines {
         }
 
         castShadows(builder, shadows);
+
+        if (isHeld) {
+            builder.withShaderDefine("HELD");
+            builder.withBindGroupLayout(LIGHT_TEXTURE);
+            builder.withBindGroupLayout(OwnLights.getBindGroupLayout());
+            builder.withPushConstantSize((shadows.hasShadowData() ? 6 : 5) * PushConstants.VEC4);
+        }
 
         // the game draws many entity models without culling
         builder.withCull(format == null);
@@ -349,6 +373,7 @@ public final class LightPipelines {
         }
 
         RenderPipeline.Builder builder = start(variant, vertexFormat);
+        builder.withShaderDefine("EVEN_DEPTH");
 
         if (writeColor) {
             builder.withShaderDefine("WRITE_COLOR");
@@ -359,6 +384,28 @@ public final class LightPipelines {
         builder.withDepthStencilState(DepthStencilState.DEFAULT);
         builder.withPushConstantSize(2 * PushConstants.VEC4);
         return add(variant, vertexFormat, builder);
+    }
+
+    /** Draws over a side of a map as if there was nothing in it, with a single triangle and no vertices. */
+    static RenderPipeline emptyShadowMap(boolean hasColor) {
+        return hasColor ? EMPTY_TINT_MAP : EMPTY_SHADOW_MAP;
+    }
+
+    private static RenderPipeline createEmptyShadowMap(boolean hasColor) {
+        RenderPipeline.Builder builder = RenderPipeline.builder()
+                .withLocation(Vibrancy.id("raytraced_light/empty_shadow_map/" + (hasColor ? "color" : "depth")))
+                .withVertexShader(Vibrancy.id("raytraced_light/empty_shadow_map"))
+                .withFragmentShader(Vibrancy.id("raytraced_light/empty_shadow_map"))
+                .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+                .withCull(false)
+                .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, true));
+
+        if (hasColor) {
+            builder.withShaderDefine("WRITE_COLOR");
+            builder.withColorTargetState(ColorTargetState.DEFAULT);
+        }
+
+        return builder.build();
     }
 
     public static RenderPipeline subtleLight(boolean translucent) {
@@ -530,6 +577,23 @@ public final class LightPipelines {
         builder.withColorTargetState(1, new ColorTargetState(BlendFunction.TRANSLUCENT));
         builder.withPushConstantSize(PushConstants.VEC4);
         return add(variant, format, builder);
+    }
+
+    /** What nearly every world lights its terrain with. */
+    public static List<RenderPipeline> usualOnes() {
+        List<RenderPipeline> usual = new ArrayList<>();
+
+        if (VibrancySettings.enabled && VibrancySettings.subtleLightsEnabled) {
+            usual.add(subtleLight(false));
+            usual.add(subtleLight(true));
+        }
+
+        if (VibrancySettings.enabled && VibrancySettings.raytracedLightsEnabled && VibrancySettings.lampsTogether) {
+            usual.add(lampsTogether(null, false, true));
+            usual.add(lampsTogether(null, true, true));
+        }
+
+        return usual;
     }
 
     /** Returns false if the driver rejected the pipeline, in which case whatever needed it is left out. */

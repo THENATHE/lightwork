@@ -7,8 +7,8 @@ import net.minecraft.world.entity.Entity;
 
 /**
  * Leaves out what can't be made out on an entity that is a few pixels tall: the shimmer of its armour, and further away the
- * trim and what it holds. Each of these is drawn as a model of its own. Only in the game's own picture: shadows and lights that
- * draw entities again keep all of them.
+ * trim and what it holds. Each of these is drawn as a model of its own. Not on an entity whose model shadows and lights share
+ * with the game, as they need all of it and would have to build it a second time.
  */
 public final class TinyLayers {
     static final byte SHIMMER = 1;
@@ -63,7 +63,7 @@ public final class TinyLayers {
     }
 
     public static void startEntity(EntityRenderState state) {
-        leftOut = ((DetailHolder) state).headroom$leftOut();
+        leftOut = DrawnModels.isAskedFor(state) ? 0 : ((DetailHolder) state).headroom$leftOut();
     }
 
     public static void endEntity() {
@@ -76,7 +76,6 @@ public final class TinyLayers {
             return false;
         }
         SHIMMERS.add();
-        DrawnModels.leftSomethingOut();
         return true;
     }
 
@@ -86,7 +85,6 @@ public final class TinyLayers {
             return false;
         }
         TRIMS_AND_ITEMS.add();
-        DrawnModels.leftSomethingOut();
         return true;
     }
 }

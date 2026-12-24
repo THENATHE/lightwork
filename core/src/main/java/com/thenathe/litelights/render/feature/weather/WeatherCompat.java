@@ -12,7 +12,7 @@ import net.fabricmc.loader.api.FabricLoader;
  *   <li><b>Immersive Storms</b> brings its own sandstorms, storm fog and wind-blown dust: LiteLights'
  *   sandstorm particles, sand wind, ambient wind grit and Storm atmosphere's fog step aside.</li>
  *   <li><b>Particle Rain</b> also draws water streaks where rain hits a wall: LiteLights' wall
- *   streaks step aside. It has no drips (per its public page, 2026-11-15), so those stay.</li>
+ *   streaks step aside. The drips from ledges stay: its own only end a streak.</li>
  *   <li><b>Weather Glass</b> draws rain, frost, snow, dust and breath on glass: all of LiteLights'
  *   weather on glass steps aside.</li>
  * </ul>

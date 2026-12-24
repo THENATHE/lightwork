@@ -532,7 +532,18 @@ public final class AmbientLight {
         return hasLeftOut;
     }
 
-    /** Called whenever something in a section looks different, which includes its light. */
+    /** The box has the changed blocks in it. The sections of those right beside them are worked out again as well. */
+    public static void blocksChanged(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        for (int x = minX - 1 >> 4; x <= maxX + 1 >> 4; x++) {
+            for (int y = minY - 1 >> 4; y <= maxY + 1 >> 4; y++) {
+                for (int z = minZ - 1 >> 4; z <= maxZ + 1 >> 4; z++) {
+                    sectionChanged(x, y, z);
+                }
+            }
+        }
+    }
+
+    /** When blocks in a section or the light of the sky there changed. */
     public static void sectionChanged(int x, int y, int z) {
         RayTracing.sectionChanged(x, y, z);
 

@@ -35,11 +35,6 @@ public final class MaterialIds {
         return material >= ORE_STONE && material <= ORE_NETHERRACK;
     }
 
-    /** What the wind moves in the terrain shader. */
-    public static boolean sways(int material) {
-        return material == LEAVES || material == PLANT || material == PLANT_UPPER || material == GRASS || material == GRASS_UPPER;
-    }
-
     /** Ores and crystals: hard, plain blocks apart from their glint. */
     public static boolean isOreOrCrystal(int material) {
         return isOre(material) || material == CRYSTAL;

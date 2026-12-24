@@ -12,6 +12,11 @@ vec3 lite_sun_fisheye(vec3 position) {
     return sign(position) * (((1.0 + LITE_SUN_FISHEYE_POWER) * away) / (1.0 + LITE_SUN_FISHEYE_POWER * away));
 }
 
+// The way back, from a place on the map.
+vec3 lite_sun_unfisheye(vec3 mapped) {
+    return mapped / (1.0 + LITE_SUN_FISHEYE_POWER - LITE_SUN_FISHEYE_POWER * abs(mapped));
+}
+
 // How much larger a texel is at this position than one that was spread evenly.
 float lite_sun_fisheye_texel(vec2 position) {
     float stretch = 1.0 + LITE_SUN_FISHEYE_POWER * max(abs(position.x), abs(position.y));

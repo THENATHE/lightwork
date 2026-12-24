@@ -48,7 +48,8 @@ class WeatherPageTest {
         }
         assertEquals(List.of("rain_snow", "storms", "details", "glass", "events"), List.copyOf(sections.keySet()));
         // Mist distance and Mist layers went to the Fog page's Mist section in 1.3.7 (see below).
-        assertEquals(List.of("weather.precipitation", "weather.density", "weather.distance", "weather.distance_fill", "weather.rain_mist"),
+        assertEquals(List.of("weather.precipitation", "weather.density", "weather.grouped_drops", "weather.distance",
+            "weather.distance_fill", "weather.rain_mist"),
             sections.get("rain_snow"));
         List<String> storms = new ArrayList<>(List.of("weather.storm_atmosphere", "weather.cloud_lightning", "weather.branching_lightning"));
         for (String type : new String[] {"rain", "thunderstorm", "snow", "blizzard", "sandstorm", "haboob"}) {

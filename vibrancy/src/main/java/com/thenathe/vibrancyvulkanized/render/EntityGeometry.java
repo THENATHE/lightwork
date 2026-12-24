@@ -24,7 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
-import java.util.function.Predicate;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.StagedVertexBuffer;
@@ -66,10 +66,14 @@ import org.jspecify.annotations.Nullable;
  */
 public final class EntityGeometry {
     private static final int MAX_ENTRIES = 256;
+    /** What is on screen comes first, so that nothing behind the camera takes the light from something in view. */
+    private static final Comparator<Entry> BY_IMPORTANCE = Comparator.comparing((Entry entry) -> !entry.isVisible)
+            .thenComparingDouble(entry -> entry.distanceSquared);
     /** Same as the game's own models. */
     public static final float CUTOUT = 0.1F;
     public static final float TINT_CUTOFF = 0.95F;
     public static final int NO_ENTITY = -1;
+    private static final boolean IS_ENTITY_CULLING_LOADED = FabricLoader.getInstance().isModLoaded("entityculling");
 
     // parts of render type names that are effects rather than something light falls on
     private static final List<String> IGNORED_RENDER_TYPES = List.of(
@@ -82,10 +86,19 @@ public final class EntityGeometry {
     /** Enchanted things are drawn together with their shimmer, which then has a texture of its own. */
     private static final String SHIMMER_TEXTURE = "GlintSampler";
 
+    /** Tells for a box whether anything needs what is in it. */
+    @FunctionalInterface
+    public interface Reach {
+        /** What isn't visible is only needed if its shadow can be in the picture. */
+        boolean reaches(AABB box, boolean isVisible);
+    }
+
     public static final class Entry {
         public final AABB bounds;
-        /** False for what is only there because its shadow might be on screen. */
+        private final double distanceSquared;
+        /** False for what is only there because its shadow might be on screen, whether or not the game draws it for its own maps. */
         public final boolean isVisible;
+        private final boolean isDrawnByGame;
         private final boolean canCastTint;
         /** {@link #NO_ENTITY} for block entities. */
         public final int entityId;
@@ -101,9 +114,11 @@ public final class EntityGeometry {
         private boolean hasTranslucentDraws;
         private boolean castsTint;
 
-        private Entry(AABB bounds, boolean isVisible, boolean canCastTint, int entityId, Object type, Object renderState, BiConsumer<PoseStack, SubmitNodeStorage> submit) {
+        private Entry(AABB bounds, boolean isVisible, boolean isDrawnByGame, boolean canCastTint, int entityId, Object type, Object renderState, BiConsumer<PoseStack, SubmitNodeStorage> submit) {
             this.bounds = bounds;
+            distanceSquared = bounds.distanceToSqr(camera);
             this.isVisible = isVisible;
+            this.isDrawnByGame = isDrawnByGame;
             this.canCastTint = canCastTint;
             this.entityId = entityId;
             this.type = type;
@@ -287,10 +302,10 @@ public final class EntityGeometry {
     /**
      * Takes over what the game extracted, and adds what is close enough to cast a shadow into view but isn't on screen
      * itself. What isn't drawn wherever the camera turns has no shadow either, see {@link EntityVisibility}. {@code reach} tells
-     * for a box if any light that casts entity shadows could reach it. Entities on screen that are closer than
+     * for a box if any light that casts entity shadows could reach it, with a shadow that can be seen. Entities on screen that are closer than
      * {@code litDistance} are wanted anyway.
      */
-    public static void extract(Vec3 camera, int searchDistance, int litDistance, Predicate<AABB> reach) {
+    public static void extract(Vec3 camera, int searchDistance, int litDistance, Reach reach) {
         entries = List.of();
         isBuilt = false;
         DrawnModels.endFrame();
@@ -311,7 +326,7 @@ public final class EntityGeometry {
         }
 
         if (found.size() > MAX_ENTRIES) {
-            found.sort(Comparator.comparingDouble(entry -> entry.bounds.distanceToSqr(camera)));
+            found.sort(BY_IMPORTANCE);
             found = new ArrayList<>(found.subList(0, MAX_ENTRIES));
         }
 
@@ -321,13 +336,13 @@ public final class EntityGeometry {
             Entry entry = entries.get(index);
             entry.index = index;
 
-            if (entry.isVisible) {
+            if (entry.isDrawnByGame) {
                 DrawnModels.ask(entry.renderState);
             }
         }
     }
 
-    private static void extractEntities(Vec3 camera, int searchDistance, int litDistance, Predicate<AABB> reach, List<Entry> output) {
+    private static void extractEntities(Vec3 camera, int searchDistance, int litDistance, Reach reach, List<Entry> output) {
         Minecraft minecraft = Minecraft.getInstance();
         ClientLevel level = minecraft.level;
 
@@ -339,8 +354,9 @@ public final class EntityGeometry {
         extractedEntities.clear();
 
         for (EntityRenderState state : levelRenderState(minecraft).entityRenderStates) {
-            extractedEntities.add(((EntityRenderStateExt) state).vibrancy$getEntityId());
-            addEntity(state, true, camera, litDistance, reach, output);
+            int entityId = ((EntityRenderStateExt) state).vibrancy$getEntityId();
+            extractedEntities.add(entityId);
+            addEntity(state, !EntityVisibility.isDrawnForShadow(entityId), true, camera, litDistance, reach, output);
         }
 
         TickRateManager tickRateManager = level.tickRateManager();
@@ -350,7 +366,7 @@ public final class EntityGeometry {
                     || entity.isSpectator()
                     || !EntityVisibility.castsShadowUnseen(entity, camera)
                     || entity.distanceToSqr(camera) > searchDistance * searchDistance
-                    || !reach.test(entity.getBoundingBox().inflate(0.5))) {
+                    || !reach.reaches(entity.getBoundingBox().inflate(0.5), false)) {
                 continue;
             }
 
@@ -361,15 +377,22 @@ public final class EntityGeometry {
             }
 
             try {
-                addEntity(dispatcher.extractEntity(entity, partialTick), false, camera, litDistance, reach, output);
+                addEntity(dispatcher.extractEntity(entity, partialTick), false, false, camera, litDistance, reach, output);
             } catch (Throwable problem) {
                 offenders.onFailure(entity.getType(), problem);
             }
         }
     }
 
-    private static void addEntity(EntityRenderState state, boolean isVisible, Vec3 camera, int litDistance, Predicate<AABB> reach, List<Entry> output) {
+    private static void addEntity(EntityRenderState state, boolean isVisible, boolean isDrawnByGame, Vec3 camera, int litDistance, Reach reach, List<Entry> output) {
         if (offenders.contains(state.entityType)) {
+            return;
+        }
+
+        int entityId = ((EntityRenderStateExt) state).vibrancy$getEntityId();
+
+        if (entityId == NO_ENTITY && state.boundingBoxWidth == 0.0F && state.boundingBoxHeight == 0.0F) {
+            // Entity Culling puts one of these, with no more than a name, in the place of what it hides
             return;
         }
 
@@ -382,7 +405,7 @@ public final class EntityGeometry {
                 state.y + state.boundingBoxHeight + 0.5,
                 state.z + halfWidth);
 
-        if (!reach.test(bounds) && !(isVisible && bounds.distanceToSqr(camera) <= litDistance * litDistance)) {
+        if (!reach.reaches(bounds, isVisible) && !(isVisible && bounds.distanceToSqr(camera) <= litDistance * litDistance)) {
             return;
         }
 
@@ -391,13 +414,12 @@ public final class EntityGeometry {
         EntityRenderDispatcher dispatcher = minecraft.levelRenderer.entityRenderDispatcher();
         // skins are drawn as translucent too, but hardly ever are
         boolean canCastTint = !(state instanceof AvatarRenderState);
-        int entityId = ((EntityRenderStateExt) state).vibrancy$getEntityId();
 
-        output.add(new Entry(bounds, isVisible, canCastTint, entityId, state.entityType, state, (poseStack, storage) -> dispatcher.submit(
+        output.add(new Entry(bounds, isVisible, isDrawnByGame, canCastTint, entityId, state.entityType, state, (poseStack, storage) -> dispatcher.submit(
                 state, levelState.cameraRenderState, state.x - camera.x, state.y - camera.y, state.z - camera.z, poseStack, storage)));
     }
 
-    private static void extractBlockEntities(Vec3 camera, int searchDistance, Predicate<AABB> reach, List<Entry> output) {
+    private static void extractBlockEntities(Vec3 camera, int searchDistance, Reach reach, List<Entry> output) {
         Minecraft minecraft = Minecraft.getInstance();
         ClientLevel level = minecraft.level;
 
@@ -429,7 +451,7 @@ public final class EntityGeometry {
 
                     if (extractedBlockEntities.contains(pos.asLong())
                             || pos.distToCenterSqr(camera) > searchDistance * searchDistance
-                            || !reach.test(new AABB(pos).inflate(1.0))) {
+                            || !reach.reaches(new AABB(pos).inflate(1.0), false)) {
                         continue;
                     }
 
@@ -439,7 +461,7 @@ public final class EntityGeometry {
         }
     }
 
-    private static void extractBlockEntity(BlockEntityRenderDispatcher dispatcher, BlockEntity blockEntity, float partialTick, Vec3 camera, Predicate<AABB> reach, List<Entry> output) {
+    private static void extractBlockEntity(BlockEntityRenderDispatcher dispatcher, BlockEntity blockEntity, float partialTick, Vec3 camera, Reach reach, List<Entry> output) {
         BlockEntityRenderer<BlockEntity, BlockEntityRenderState> renderer = dispatcher.getRenderer(blockEntity);
 
         if (renderer == null || offenders.contains(blockEntity.getType())) {
@@ -449,6 +471,10 @@ public final class EntityGeometry {
         try {
             BlockEntityRenderState state = dispatcher.tryExtractRenderState(blockEntity, partialTick, null, renderer.shouldRenderOffScreen());
 
+            if (state == null && IS_ENTITY_CULLING_LOADED) {
+                state = extractHidden(renderer, blockEntity, partialTick, camera);
+            }
+
             if (state != null) {
                 addBlockEntity(state, false, camera, reach, output);
             }
@@ -457,11 +483,25 @@ public final class EntityGeometry {
         }
     }
 
-    private static void addBlockEntity(BlockEntityRenderState state, boolean isVisible, Vec3 camera, Predicate<AABB> reach, List<Entry> output) {
+    /**
+     * As the dispatcher does it, which Entity Culling has skip everything that isn't in view. Not for everyone, as other mods
+     * leave out block entities there that are part of the terrain.
+     */
+    private static @Nullable BlockEntityRenderState extractHidden(BlockEntityRenderer<BlockEntity, BlockEntityRenderState> renderer, BlockEntity blockEntity, float partialTick, Vec3 camera) {
+        if (!blockEntity.hasLevel() || !blockEntity.getType().isValid(blockEntity.getBlockState()) || !renderer.shouldRender(blockEntity, camera)) {
+            return null;
+        }
+
+        BlockEntityRenderState state = renderer.createRenderState();
+        renderer.extractRenderState(blockEntity, state, partialTick, camera, null);
+        return state;
+    }
+
+    private static void addBlockEntity(BlockEntityRenderState state, boolean isVisible, Vec3 camera, Reach reach, List<Entry> output) {
         BlockPos pos = state.blockPos;
         AABB bounds = new AABB(pos).inflate(1.0);
 
-        if (!reach.test(bounds) || offenders.contains(state.blockEntityType)) {
+        if (!reach.reaches(bounds, isVisible) || offenders.contains(state.blockEntityType)) {
             return;
         }
 
@@ -469,7 +509,7 @@ public final class EntityGeometry {
         LevelRenderState levelState = levelRenderState(minecraft);
         BlockEntityRenderDispatcher dispatcher = minecraft.levelRenderer.blockEntityRenderDispatcher();
 
-        output.add(new Entry(bounds, isVisible, true, NO_ENTITY, state.blockEntityType, state, (poseStack, storage) -> {
+        output.add(new Entry(bounds, isVisible, isVisible, true, NO_ENTITY, state.blockEntityType, state, (poseStack, storage) -> {
             poseStack.pushPose();
             poseStack.translate(pos.getX() - camera.x, pos.getY() - camera.y, pos.getZ() - camera.z);
             dispatcher.submit(state, poseStack, storage, levelState.cameraRenderState);

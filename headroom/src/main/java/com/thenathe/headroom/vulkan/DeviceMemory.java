@@ -3,7 +3,9 @@ package com.thenathe.headroom.vulkan;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import java.nio.LongBuffer;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.vma.Vma;
@@ -29,6 +31,9 @@ public final class DeviceMemory {
 
     /** Small, since the ray tracing structure for a lit area is a few megabytes and the default is up to 256 MB at a time. */
     private static final long BLOCK_SIZE = 16L << 20;
+
+    /** Every one that isn't closed. Render thread only. */
+    private static final Set<DeviceMemory> OPEN = new HashSet<>();
 
     private final VulkanDevice device;
     private final String user;
@@ -77,6 +82,7 @@ public final class DeviceMemory {
             check(Vma.vmaCreateAllocator(info, pointer), "create the " + user + " memory allocator");
             allocator = pointer.get(0);
         }
+        OPEN.add(this);
     }
 
     public Buffer deviceLocal(long size, int usage) {
@@ -122,11 +128,19 @@ public final class DeviceMemory {
         return liveBytes;
     }
 
+    /** The bytes in use by what they are for. */
+    public static Map<String, Long> live() {
+        Map<String, Long> bytes = new TreeMap<>();
+        OPEN.forEach(memory -> bytes.merge(memory.user, memory.liveBytes, Long::sum));
+        return bytes;
+    }
+
     /**
      * Only once the graphics card has finished every frame that used the buffers. Releases still queued with the game do
      * nothing afterwards.
      */
     public void close() {
+        OPEN.remove(this);
         for (Buffer buffer : Set.copyOf(live)) {
             free(buffer);
         }

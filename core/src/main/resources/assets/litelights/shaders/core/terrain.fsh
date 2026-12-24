@@ -92,6 +92,9 @@ vec4 lite_vanilla_fog(vec4 color, float visibility, float premultiply) {
     #endif
     color.rgb = mix(color.rgb, fogColor * premultiply, fog);
     color.rgb = mix(behind * premultiply, color.rgb, visibility);
+    #if defined(LITELIGHTS_EMISSIVE_GLSL) && !defined(OIT_ACCUMULATE)
+    color.a = lite_emissive_through_fog(color.a, (1.0 - fog) * visibility);
+    #endif
     return color;
 }
 

@@ -52,7 +52,7 @@ public final class FarLandSettings {
         }
     }
 
-    /** The most video memory the quads may take; Auto follows the distance. */
+    /** The most video memory the quads may take; Auto follows the distance and the detail. */
     public enum VideoMemory {
         AUTO(0), MB_256(256), MB_512(512), GB_1(1024), GB_2(2048), GB_4(4096);
 
@@ -164,6 +164,12 @@ public final class FarLandSettings {
 
     public final ChoiceSetting<Distance> distance;
     public final ChoiceSetting<Detail> detail;
+    /**
+     * Detail follows upscaling: with the world drawn smaller than the window, land goes coarser
+     * nearer by the same share, so a voxel still covers the same few drawn pixels. Off by default,
+     * as it changes the picture with an upscaler on; without one it does nothing.
+     */
+    public final ToggleSetting followsUpscaling;
     public final ChoiceSetting<VideoMemory> videoMemory;
     public final ChoiceSetting<Threads> threads;
     public final ToggleSetting lights;
@@ -242,6 +248,8 @@ public final class FarLandSettings {
             .feature(FEATURE).needs(enabled).choice(Distance.class, Distance.KM_4);
         detail = rows.row("far_terrain.detail").at(ModuleSettings.FAR_TERRAIN_PAGE, SECTION).cost(RowCost.MEDIUM)
             .feature(FEATURE).needs(enabled).choice(Detail.class, Detail.MEDIUM);
+        followsUpscaling = rows.row("far_terrain.detail_follows_upscaling").at(ModuleSettings.FAR_TERRAIN_PAGE, SECTION)
+            .feature(FEATURE).needs(enabled).toggle(false);
         videoMemory = rows.row("far_terrain.video_memory").at(ModuleSettings.FAR_TERRAIN_PAGE, SECTION)
             .feature(FEATURE).needs(enabled).choice(VideoMemory.class, VideoMemory.AUTO);
         threads = rows.row("far_terrain.threads").at(ModuleSettings.FAR_TERRAIN_PAGE, SECTION)
@@ -324,16 +332,46 @@ public final class FarLandSettings {
     /** For QA: a video memory budget in place of the setting's, 0 for none (FarLand.videoMemoryForQa). */
     static volatile long budgetForQa;
 
-    /** The video memory the quads may take, in bytes: Auto is 64 MiB per kilometre, at least 256 MiB. */
+    /**
+     * The video memory the quads may take, in bytes: what the row says, or with Auto what the land
+     * takes at this Detail, with Keep refining at the detail its last pass reaches.
+     */
     long videoMemoryBytes() {
         if (budgetForQa > 0) {
             return budgetForQa;
         }
         int megabytes = videoMemory.get().megabytes;
         if (megabytes == 0) {
-            megabytes = Math.max(256, distance.get().blocks / 1024 * 64);
+            float levelDistance = detail.get().levelDistance;
+            if (seedGeneration.on() && refining.on()) {
+                levelDistance = PredictedLand.refinedDistance(levelDistance, refinePasses.get().passes);
+            }
+            return automaticMemory(distance.get().blocks, levelDistance);
         }
         return (long) megabytes << 20;
+    }
+
+    /** What Auto goes up to for finer detail: past it the detail gives way instead (MemoryFit). */
+    private static final long MOST_AUTOMATIC_BYTES = 1024L << 20;
+    /** A tile's mesh over hills and woods, with some room (head-to-head: 1 km of full detail took 240 to 371 MB). */
+    private static final long TILE_BYTES = 128L << 10;
+
+    /**
+     * Auto: 64 MiB per kilometre and at least 256 MiB, or more where the land's tiles at this level
+     * distance take more, up to {@link #MOST_AUTOMATIC_BYTES}; in whole pages.
+     */
+    static long automaticMemory(int distance, float levelDistance) {
+        double tiles = 0.0;
+        double inner = 0.0;
+        for (int level = 0; level <= TileKey.MAX_LEVEL && inner < distance; level++) {
+            double outer = level == TileKey.MAX_LEVEL ? distance : Math.min(distance, (double) levelDistance * (1 << level));
+            double span = TileKey.span(level);
+            tiles += Math.PI * (outer * outer - inner * inner) / (span * span);
+            inner = outer;
+        }
+        long pages = (long) Math.ceil(tiles * TILE_BYTES / FarGpu.PAGE_BYTES);
+        long byDistance = Math.max(256L, distance / 1024 * 64L) << 20;
+        return Math.max(byDistance, Math.min(MOST_AUTOMATIC_BYTES, pages * FarGpu.PAGE_BYTES));
     }
 
     /** Mesh and prediction workers for this machine. */

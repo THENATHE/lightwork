@@ -87,7 +87,8 @@ public final class RenderSettingsFeed {
                 RenderSettings.OreSparkle.valueOf(LiteLightsOptions.ORE_SPARKLE.get().name()),
                 LiteLightsOptions.SUNBEAM_QUICK_EDGES.on(),
                 LiteLightsOptions.SUNBEAM_QUICK_SHADOWS.on(),
-                LiteLightsOptions.LAMP_SHAFTS.on()),
+                LiteLightsOptions.LAMP_SHAFTS.on(),
+                LiteLightsOptions.SUNBEAM_LANDING.on()),
             new RenderSettings.ColorGrading(
                 gradeSchedule(),
                 grade(GradeTime.ALL_DAY),
@@ -201,7 +202,8 @@ public final class RenderSettingsFeed {
                     MatchingMods.snowyLeaves() == LiteLightsOptions.SnowyLeavesLook.TOPS
                         ? RenderSettings.SnowyLeavesLook.TOPS : RenderSettings.SnowyLeavesLook.WHOLE,
                     LiteLightsOptions.SNOWY_GRASS.on(),
-                    LiteLightsOptions.MORE_SNOWFLAKES.on())),
+                    LiteLightsOptions.MORE_SNOWFLAKES.on()),
+                LiteLightsOptions.GROUPED_DROPS.on()),
             new RenderSettings.Outlines(
                 LiteLightsOptions.OUTLINES.on(),
                 RenderSettings.GlowColour.valueOf(LiteLightsOptions.OUTLINE_COLOUR.get().name()),

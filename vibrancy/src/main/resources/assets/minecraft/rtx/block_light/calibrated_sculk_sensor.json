@@ -1,0 +1,16 @@
+{
+  "type": "vibrancy:subtle",
+  "color": "#29DFEB",
+  "brightness": 0.5,
+  "enabled": {
+    "default": false,
+    "entries": [
+      {
+        "matches": {
+          "sculk_sensor_phase": "active"
+        },
+        "value": true
+      }
+    ]
+  }
+}

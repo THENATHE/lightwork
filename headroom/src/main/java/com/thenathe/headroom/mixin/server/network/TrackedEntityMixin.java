@@ -2,6 +2,7 @@ package com.thenathe.headroom.mixin.server.network;
 
 import com.thenathe.headroom.network.NetworkRows;
 import com.thenathe.headroom.network.share.ShareablePacket;
+import com.thenathe.headroom.network.share.Sharing;
 import java.util.Set;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.server.network.ServerPlayerConnection;
@@ -21,7 +22,7 @@ abstract class TrackedEntityMixin {
     @Inject(method = "sendToTrackingPlayers", at = @At("HEAD"))
     private void headroom$shareWithAll(Packet<?> packet, CallbackInfo callback) {
         if (seenBy.size() > 1 && packet instanceof ShareablePacket shareable && NetworkRows.SHARED_ENTITY_PACKETS.isActive()) {
-            shareable.headroom$share(NetworkRows.SHARED_ENTITY_PACKETS);
+            shareable.headroom$share(Sharing.ENTITIES);
         }
     }
 }

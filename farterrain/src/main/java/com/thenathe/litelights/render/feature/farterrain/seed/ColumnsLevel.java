@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -33,6 +34,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkSource;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
@@ -80,6 +82,7 @@ final class ColumnsLevel implements WorldGenLevel {
     private final DifficultyInstance difficulty = new DifficultyInstance(Difficulty.NORMAL, 0L, 0L, 0.0f);
     private final PalettedContainerFactory containers;
     private final Map<Long, ChunkAccess> standIns = new HashMap<>();
+    private final ChunkSource chunkSource = new StandInChunks();
     /** The integrated server's level for this dimension, guarded; null on a server or where the guard doesn't hold. */
     private final @Nullable ServerLevel world;
 
@@ -373,9 +376,66 @@ final class ColumnsLevel implements WorldGenLevel {
         return world.getServer();
     }
 
+    /**
+     * The stand-in chunks as a source: a mod can have every chunk ask its level's source, for its
+     * light above all (ScalableLux as leaves and glow lichen are placed, 2.0.0-alpha.2), and what
+     * it asks of here is as empty as they are.
+     */
     @Override
     public ChunkSource getChunkSource() {
-        throw new UnsupportedOperationException("no chunk source in predicted land");
+        return chunkSource;
+    }
+
+    private final class StandInChunks extends ChunkSource {
+        @Override
+        public ChunkAccess getChunk(int chunkX, int chunkZ, ChunkStatus status, boolean load) {
+            return ColumnsLevel.this.getChunk(chunkX, chunkZ, status, load);
+        }
+
+        /** The stand-ins are no level chunks, so there is none to give. */
+        @Override
+        public @Nullable LevelChunk getChunkNow(int chunkX, int chunkZ) {
+            return null;
+        }
+
+        @Override
+        public @Nullable LevelChunk getChunk(int chunkX, int chunkZ, boolean load) {
+            return null;
+        }
+
+        @Override
+        public ChunkAccess getChunkForLighting(int chunkX, int chunkZ) {
+            return ColumnsLevel.this.getChunk(chunkX, chunkZ, ChunkStatus.EMPTY, true);
+        }
+
+        @Override
+        public boolean hasChunk(int chunkX, int chunkZ) {
+            return ColumnsLevel.this.hasChunk(chunkX, chunkZ);
+        }
+
+        @Override
+        public BlockGetter getLevel() {
+            return ColumnsLevel.this;
+        }
+
+        @Override
+        public LevelLightEngine getLightEngine() {
+            return ColumnsLevel.this.getLightEngine();
+        }
+
+        @Override
+        public void tick(BooleanSupplier hasTime, boolean tickChunks) {
+        }
+
+        @Override
+        public String gatherStats() {
+            return "predicted land";
+        }
+
+        @Override
+        public int getLoadedChunksCount() {
+            return standIns.size();
+        }
     }
 
     @Override

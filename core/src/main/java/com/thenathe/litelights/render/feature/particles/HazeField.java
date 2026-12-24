@@ -32,7 +32,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 /**
  * The Mist field (fog097), how all of LiteLights' mist, dust and haze is drawn since 1.3.7, when the
  * 3D puffs and the Classic billboards went: one low layer of drifting mist, traced through right
- * after the level at half resolution (post/mist_field.fsh, twelve fixed steps, no loop over data),
+ * after the level at half resolution (post/mist_field.fsh, twelve or eighteen fixed steps, no loop over data),
  * then laid over the picture at full resolution with an upsample that keeps the edges of what stands
  * in it (post/mist_field_composite.fsh), lit through the lightmap.
  *

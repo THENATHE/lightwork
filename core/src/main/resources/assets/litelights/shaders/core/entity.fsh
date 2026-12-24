@@ -150,7 +150,7 @@ void main() {
     surface.material = 0;
     surface.kind = LITE_SURFACE_ENTITY;
     surface.facing = lite_light_facing(normal);
-    surface.shadow = lite_world_pass() ? lite_shadow_visibility(shadowPosition, normal) : 1.0;
+    surface.shadow = lite_world_pass() ? lite_solid_shadow_visibility(shadowPosition, normal, 0.0, surface.facing) : 1.0;
 
     #ifdef OIT_ALPHA_ONLY
     executeAlphaOnlyPhase(gl_FragCoord.z, color.a);

@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.particles;
 
+import com.thenathe.litelights.api.MovingLights;
 import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -77,7 +78,7 @@ final class BurnMarks {
         int slot = slots.get(firePosition);
         if (slot >= 0) {
             burning[slot] = true;
-            light[slot] = LightCoordsUtil.getLightCoords(level, cursor.set(firePosition));
+            light[slot] = lightAt(level, cursor.set(firePosition));
             return;
         }
         if (count == MAX_MARKS) {
@@ -95,7 +96,11 @@ final class BurnMarks {
         faces[slot] = (byte) face;
         darkness[slot] = 0.0f;
         burning[slot] = true;
-        light[slot] = LightCoordsUtil.getLightCoords(level, cursor);
+        light[slot] = lightAt(level, cursor);
+    }
+
+    private static int lightAt(ClientLevel level, BlockPos fire) {
+        return MovingLights.addTo(LightCoordsUtil.getLightCoords(level, fire), fire.getX() + 0.5, fire.getY(), fire.getZ() + 0.5);
     }
 
     /** The fire here went out: its mark starts fading. */

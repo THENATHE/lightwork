@@ -28,16 +28,21 @@ import org.lwjgl.vulkan.VkCommandBuffer;
  * camera is there too, for global illumination, and so it is for rays to the sun.
  */
 final class TracedTerrain implements AutoCloseable {
-    /** About 128 KB each, so this is up to 128 MB. Lights that don't fit keep their shadow maps. */
+    /** In generated land 27 to 97 KB each were measured, so this is 30 to 100 MB. Lights that don't fit keep their shadow maps. */
     static final int MAX_SECTIONS = 1024;
 
-    /** Meshes the worker is given at once, so that new changes don't wait behind a long queue. */
-    private static final int MAX_WAITING = 8;
-    private static final int MAX_BUILDS_PER_FRAME = 8;
+    /** Meshes the threads are given at once, so that new changes don't wait behind a long queue. */
+    private static final int MAX_WAITING = 8 * SectionMesher.THREADS;
+    /** What the graphics card builds structures from in one frame. Its work goes by triangles, and a section can have a few or thousands. */
+    private static final int MAX_TRIANGLES_PER_FRAME = 24_000;
+    /** With next to no triangles each still has its own structures. */
+    private static final int MAX_BUILDS_PER_FRAME = 32;
     /** How much further, as a multiple of its margin, the sections around a light that moves are built. */
     private static final int LOOKAHEAD = 5;
     private static final long KEEP_UNUSED = TimeUnit.SECONDS.toNanos(10);
     private static final long KEEP_SCRATCH = TimeUnit.SECONDS.toNanos(5);
+    /** How often to look for sections that nothing needs any more. */
+    private static final long CLEANUP_INTERVAL = TimeUnit.MILLISECONDS.toNanos(250);
 
     /** What meshes are made with. The models are replaced on resource reload, and the texture coordinates in a mesh with them. */
     private record MeshInputs(@Nullable ClientLevel level, Object blockModels, Object fluidModels, Object blockColors, boolean cutoutLeaves,
@@ -135,6 +140,9 @@ final class TracedTerrain implements AutoCloseable {
     private boolean isSunlit;
 
     private int waiting;
+    /** Whether any section could need a mesh that nobody has asked for. Saves going through all of them in every frame. */
+    private boolean mayNeedMeshes = true;
+    private long lastCleanup;
     private long lastVersion;
     private boolean sceneChanged = true;
     private boolean hasSkipped;
@@ -214,6 +222,7 @@ final class TracedTerrain implements AutoCloseable {
             boolean isWanted = selection.sections().contains(entry.key);
             if (entry.isWanted != isWanted) {
                 entry.isWanted = isWanted;
+                mayNeedMeshes = true;
                 entry.lastWanted = now;
                 sceneChanged = sceneChanged || entry.hasStructures();
             }
@@ -263,12 +272,15 @@ final class TracedTerrain implements AutoCloseable {
             return;
         }
         entry.isDirty = true;
+        mayNeedMeshes = true;
         if (surfaces != null) {
             entry.changes = entry.changes == null ? new BoundingBox(pos) : entry.changes.encapsulate(pos);
         }
     }
 
     void chunkLoaded(int chunkX, int chunkZ) {
+        // also for sections that were waiting for their neighbours
+        mayNeedMeshes = true;
         for (Entry entry : entries.values()) {
             if (Math.abs(SectionPos.x(entry.key) - chunkX) <= 1 && Math.abs(SectionPos.z(entry.key) - chunkZ) <= 1) {
                 entry.isDirty = true;
@@ -281,7 +293,7 @@ final class TracedTerrain implements AutoCloseable {
         sceneChanged = true;
     }
 
-    /** Asks for the meshes that are missing. Returns whether {@link #record} has something to do. */
+    /** Asks for the meshes that are missing. Returns whether {@link #record} has something to do or a light may have become ready. */
     boolean update() {
         now = System.nanoTime();
         dropUnused();
@@ -289,11 +301,19 @@ final class TracedTerrain implements AutoCloseable {
         if (now - lastBuild > KEEP_SCRATCH) {
             structures.releaseScratch();
         }
-        return sceneChanged || waiting > 0 || hasSkipped || structures.hasCompactionWaiting();
+        return hasSkipped || needsRecording();
+    }
+
+    boolean needsRecording() {
+        return sceneChanged || mesher.hasFinished() || structures.hasCompactionWaiting();
     }
 
     private void dropUnused() {
         boolean isFull = entries.size() > sectionLimit;
+        if (!isFull && now - lastCleanup < CLEANUP_INTERVAL) {
+            return;
+        }
+        lastCleanup = now;
         entries.values().removeIf(entry -> {
             if (!level.getChunkSource().hasChunk(SectionPos.x(entry.key), SectionPos.z(entry.key))) {
                 sceneChanged = sceneChanged || entry.isWanted && entry.hasStructures();
@@ -313,13 +333,14 @@ final class TracedTerrain implements AutoCloseable {
             buildVersion++;
         }
         entry.release();
+        mayNeedMeshes = true;
         if (surfaces != null) {
             surfaces.remove(entry.key);
         }
     }
 
     private void requestMeshes() {
-        if (waiting >= MAX_WAITING) {
+        if (!mayNeedMeshes || waiting >= MAX_WAITING) {
             return;
         }
         List<Entry> due = new ArrayList<>();
@@ -329,6 +350,7 @@ final class TracedTerrain implements AutoCloseable {
             }
         }
         if (due.isEmpty()) {
+            mayNeedMeshes = false;
             return;
         }
 
@@ -388,7 +410,7 @@ final class TracedTerrain implements AutoCloseable {
 
         List<Entry> built = new ArrayList<>();
         List<SectionMesh> meshes = new ArrayList<>();
-        for (SectionMesher.Result result : mesher.takeFinished(MAX_BUILDS_PER_FRAME)) {
+        for (SectionMesher.Result result : mesher.takeFinished(MAX_TRIANGLES_PER_FRAME / AccelerationStructures.TRIANGLES_PER_QUAD, MAX_BUILDS_PER_FRAME)) {
             Entry entry = entries.get(result.section());
             waiting--;
             if (entry == null || entry.version != result.version()) {
@@ -396,6 +418,8 @@ final class TracedTerrain implements AutoCloseable {
                 continue;
             }
             entry.isWaiting = false;
+            // it can have changed in the meantime
+            mayNeedMeshes = mayNeedMeshes || entry.isDirty;
             built.add(entry);
             meshes.add(result.mesh());
         }

@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  */
 public interface LightSettings {
     /** Parts of the renderer the device may not be able to run, whose state shows on their rows. */
-    enum Part { RAY_TRACING, RAY_TRACED_SUN, RAY_TRACED_MOBS, BOUNCED_LIGHT, RAY_TRACED_BOUNCED_LIGHT, SMOOTH_LIGHT }
+    enum Part { RAY_TRACING, RAY_TRACED_SUN, RAY_TRACED_MOBS, BOUNCED_LIGHT, RAY_TRACED_BOUNCED_LIGHT, SMOOTH_LIGHT, HELD_LIGHTS }
 
     /** How a part does. Texts are translation keys or plain text. */
     sealed interface PartState {
@@ -28,7 +28,7 @@ public interface LightSettings {
         record Unavailable(String reason) implements PartState {
         }
 
-        /** It is on, but only works after the game was started again. */
+        /** It is on, but only works after something the player has to do, such as starting the game again. */
         record RestartNeeded(String text) implements PartState {
         }
 

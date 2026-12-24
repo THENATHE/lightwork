@@ -181,12 +181,12 @@ float lite_mapped_visibility(vec3 pixelLockedPosition, vec3 normal) {
 #include <vibrancy:traced_sun.glsl>
 
 // How much of the last lite_shadow_visibility came from rays, and the colour these found the light to
-// have behind glass. Maps have that colour in a texture of their own (vibrancy:sky_shadow_term.glsl).
+// have behind glass. 0 as well where the map left no doubt and no ray was sent. Maps have that colour in a texture of their own (vibrancy:sky_shadow_term.glsl).
 float lite_tracedSunShare = 0.0;
 vec3 lite_tracedSunTint = vec3(1.0);
 
-float lite_traced_visibility(vec3 pixelLockedPosition, vec3 normal, float sway) {
-    float lit = sunFromRays(pixelLockedPosition, normal, sway, lite_tracedSunTint);
+float lite_traced_visibility(vec3 pixelLockedPosition, vec3 normal, float sway, out bool isFromMap) {
+    float lit = sunFromRays(pixelLockedPosition, normal, sway, lite_tracedSunTint, isFromMap);
     lit = mix(lit, 1.0, lite_shadow_distance_fade(pixelLockedPosition));
     return lit > 0.0 && !raysHaveAllMobs() ? min(lit, lite_mob_shadow(pixelLockedPosition, normal)) : lit;
 }
@@ -199,9 +199,12 @@ float lite_shadow_visibility(vec3 pixelLockedPosition, vec3 normal, float sway) 
 #ifdef LITE_TRACED_SUN
     lite_tracedSunShare = lite_feature(LITE_FEATURE_SHADOWS) ? tracedSunShare(pixelLockedPosition) : 0.0;
     if (lite_tracedSunShare > 0.0) {
-        float traced = lite_traced_visibility(pixelLockedPosition, normal, sway);
-        return lite_tracedSunShare >= 1.0 ? traced
+        bool isFromMap;
+        float traced = lite_traced_visibility(pixelLockedPosition, normal, sway, isFromMap);
+        float visibility = lite_tracedSunShare >= 1.0 ? traced
             : mix(lite_mapped_visibility(pixelLockedPosition, normal), traced, lite_tracedSunShare);
+        lite_tracedSunShare = isFromMap ? 0.0 : lite_tracedSunShare;
+        return visibility;
     }
 #endif
     return lite_mapped_visibility(pixelLockedPosition, normal);
@@ -209,6 +212,17 @@ float lite_shadow_visibility(vec3 pixelLockedPosition, vec3 normal, float sway) 
 
 float lite_shadow_visibility(vec3 pixelLockedPosition, vec3 normal) {
     return lite_shadow_visibility(pixelLockedPosition, normal, 0.0);
+}
+
+// The same for a surface that light doesn't get through, which shows nothing of the sun where facing
+// (lite_light_facing) is 0. With rays only at the edges of shadows none are sent from there.
+float lite_solid_shadow_visibility(vec3 pixelLockedPosition, vec3 normal, float sway, float facing) {
+#ifdef LITE_TRACED_SUN
+    if (facing <= 0.0 && raysOnlyAtSunEdges()) {
+        return 0.0;
+    }
+#endif
+    return lite_shadow_visibility(pixelLockedPosition, normal, sway);
 }
 
 // The position shadows are looked up at: snapped to the texel grid when pixel lock is on for

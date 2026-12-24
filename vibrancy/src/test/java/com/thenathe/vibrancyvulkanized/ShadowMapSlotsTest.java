@@ -106,4 +106,32 @@ class ShadowMapSlotsTest {
         assertTrue(fill(slots, 4096) < fill(new ShadowMapSlots(), LARGE));
         assertNull(new ShadowMapSlots().acquire(1024));
     }
+
+    @Test
+    @DisplayName("the last lights of a large page can move to the smaller ones")
+    void nearlyEmptyPagesCanBeEmptied() {
+        ShadowMapSlots slots = new ShadowMapSlots();
+        java.util.List<Slot> large = new java.util.ArrayList<>();
+        java.util.List<Slot> small = new java.util.ArrayList<>();
+
+        for (int i = 0; i < 32 + 96 + 100; i++) {
+            Slot slot = slots.acquire(LARGE);
+            (slot.page() == 2 ? large : small).add(slot);
+        }
+
+        assertEquals(100, large.size());
+        assertEquals(-1, slots.pageToEmpty());
+        large.subList(5, 100).forEach(slots::release);
+        assertEquals(-1, slots.pageToEmpty(), "the smaller ones are still full");
+        small.subList(0, 40).forEach(slots::release);
+        assertEquals(2, slots.pageToEmpty());
+
+        for (Slot slot : large.subList(0, 5)) {
+            Slot moved = slots.acquireBelow(2);
+            assertTrue(moved.page() < 2);
+            slots.release(slot);
+        }
+
+        assertTrue(slots.canClose(2));
+    }
 }

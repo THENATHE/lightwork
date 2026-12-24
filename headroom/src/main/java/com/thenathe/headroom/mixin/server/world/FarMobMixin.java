@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.thenathe.headroom.core.Counter;
 import com.thenathe.headroom.world.WorldRows;
+import com.thenathe.headroom.world.entity.FarMob;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -20,7 +21,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * what they are doing in between. One that is hurt or after somebody thinks as always.
  */
 @Mixin(Mob.class)
-abstract class FarMobMixin extends LivingEntity {
+abstract class FarMobMixin extends LivingEntity implements FarMob {
     @Unique
     private static final Counter HEADROOM$LEFT_OUT = Counter.of("world.far_mob_ai.left_out");
     @Unique
@@ -50,8 +51,8 @@ abstract class FarMobMixin extends LivingEntity {
         }
     }
 
-    @Unique
-    private boolean headroom$isFar() {
+    @Override
+    public boolean headroom$isFar() {
         if (hurtTime > 0 || getTarget() != null) {
             return false;
         }

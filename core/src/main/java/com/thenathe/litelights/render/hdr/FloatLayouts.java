@@ -9,7 +9,7 @@ import java.util.Map;
 
 /**
  * Render pass layouts name the formats they draw into, and the game's, Sodium's and Lightwork's say
- * RGBA8 for the picture. While HDR draws it in half floats this gives the same layout with that one
+ * RGBA8 for the picture. While it is drawn in half floats this gives the same layout with that one
  * attachment changed. Pipelines are compiled for the layout of the pass they are used in, so they
  * follow by themselves.
  */

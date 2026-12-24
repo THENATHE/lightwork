@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.thenathe.headroom.network.NetworkRows;
 import com.thenathe.headroom.network.share.ShareablePacket;
 import com.thenathe.headroom.network.share.SharedBytes;
+import com.thenathe.headroom.network.share.Sharing;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import net.minecraft.network.PacketEncoder;
@@ -20,7 +21,7 @@ abstract class EntitiesWriteMixin {
     private void headroom$writeOnce(StreamCodec<?, ?> codec, Object output, Object packet, Operation<Void> original,
             @Local(argsOnly = true) ChannelHandlerContext context) {
         SharedBytes shared = packet instanceof ShareablePacket shareable ? shareable.headroom$sharedBytes() : null;
-        if (shared != null && shared.isFor(NetworkRows.SHARED_ENTITY_PACKETS) && NetworkRows.SHARED_ENTITY_PACKETS.isActive()) {
+        if (shared != null && shared.isFor(Sharing.ENTITIES) && NetworkRows.SHARED_ENTITY_PACKETS.isActive()) {
             shared.write(context.channel(), (ByteBuf) output, buffer -> original.call(codec, buffer, packet));
         } else {
             original.call(codec, output, packet);

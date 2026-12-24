@@ -1,20 +1,18 @@
-// Turns one meshlet into triangles. MeshShaderSource puts this behind a terrain vertex shader, whose main() is now
+// Turns up to 32 faces into triangles. MeshShaderSource puts this behind a terrain vertex shader, whose main() is now
 // meshVertexMain(), and adds meshReadVertex() and meshWriteVertex() for that shader's inputs and outputs.
 layout(local_size_x = 128) in;
 layout(triangles, max_vertices = 128, max_primitives = 64) out;
 
-taskPayloadSharedEXT MeshPayload meshPayload;
-
 void main() {
-    uint range = meshMeshletWords[meshPayload.meshlets[gl_WorkGroupID.x] * MESH_MESHLET_WORDS + 4u];
-    uint quadCount = (range >> 24u & 31u) + 1u;
+    uint faces = meshGroups[gl_WorkGroupID.x];
+    uint quadCount = (faces >> 27u) + 1u;
     SetMeshOutputsEXT(quadCount * 4u, quadCount * 2u);
 
     uint self = gl_LocalInvocationIndex;
     if (self >= quadCount * 4u) {
         return;
     }
-    meshReadVertex(meshPayload.baseVertex + (range & 0xFFFFFFu) * 4u + self);
+    meshReadVertex((faces & 0x7FFFFFFu) + self);
     meshVertexMain();
     gl_MeshVerticesEXT[self].gl_Position = meshPosition;
     meshWriteVertex(self);

@@ -33,9 +33,9 @@ class MixinFitTest {
     @ParameterizedTest
     @DisplayName("every mixin fits the game it is built for")
     @ValueSource(strings = {"client.SignTextMixin", "profiler.FrameMixin", "profiler.RenderPassMixin", "vulkan.VulkanFeatureSetsMixin",
-            "meshterrain.ChunkBuildOutputMixin", "meshterrain.DefaultChunkRendererMixin", "meshterrain.FrontendRenderPassMixin",
+            "meshterrain.DefaultChunkRendererAccessor", "meshterrain.DefaultChunkRendererMixin", "meshterrain.FrontendRenderPassMixin",
             "meshterrain.GlslCompilerAccessor", "meshterrain.MultiDrawBatchMixin", "meshterrain.PipelineBuilderMixin",
-            "meshterrain.RenderRegionManagerMixin", "meshterrain.RenderRegionMixin", "meshterrain.VulkanConstMixin", "meshterrain.VulkanDeviceMixin",
+            "meshterrain.RenderRegionMixin", "meshterrain.VulkanConstMixin", "meshterrain.VulkanDeviceMixin",
             "meshterrain.VulkanRenderPassMixin", "meshterrain.VulkanRenderPipelineMixin"})
     void fits(String mixin) {
         assertNull(MixinFit.findProblem(RowMixinPlugin.MIXIN_ROOT + mixin, classes::readClass));

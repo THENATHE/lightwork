@@ -1,0 +1,275 @@
+package com.thenathe.litelights.render.pipeline;
+
+import com.mojang.blaze3d.pipeline.PipelineBuilder;
+import com.mojang.blaze3d.pipeline.PipelineCache;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.ShaderSource;
+import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
+import com.thenathe.litelights.LiteLightsClient;
+import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorldPipelines;
+import com.thenathe.litelights.config.LiteLightsOptions;
+import com.thenathe.litelights.mixin.render.PipelineCacheAccessor;
+import com.thenathe.litelights.render.feature.clouds.LayeredClouds;
+import com.thenathe.litelights.render.feature.lightpost.LightPost;
+import com.thenathe.litelights.render.feature.water.WaterRenderer;
+import com.thenathe.litelights.render.feature.weather.SkyEvents;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Compiles pipelines on workers while a world loads, instead of in the middle of the frame that first draws with each of
+ * them, which held that frame up for as long as the compiler took.
+ *
+ * <p>Which ones comes from two places: what Lightwork's features name themselves, and every pipeline that an
+ * earlier session was drawn with ({@link EarlyPipelineList}), Sodium's and the game's among them. They are told apart by
+ * what they are compiled from ({@link PipelineRecipe}) and not by the object, as many are only made when they are first
+ * drawn with.
+ *
+ * <p>A pipeline that is asked for before its turn is compiled there and then, as the game does it; one that a worker is
+ * busy with is waited for. After a resource reload in a world everything the session has needed is compiled again.
+ */
+public final class EarlyPipelines {
+    private static final int WORKERS = 2;
+    private static final AtomicInteger WORKER_NUMBER = new AtomicInteger();
+    private static final ThreadPoolExecutor POOL = new ThreadPoolExecutor(WORKERS, WORKERS, 5, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), task -> {
+        Thread worker = new Thread(task, "Lightwork pipelines " + WORKER_NUMBER.incrementAndGet());
+        worker.setDaemon(true);
+        worker.setPriority(Thread.MIN_PRIORITY);
+        return worker;
+    });
+
+    /** Sodium's terrain takes by far the longest of all. */
+    private static final List<String> SODIUM_TERRAIN = List.of("sodium:pipeline/terrain_solid", "sodium:pipeline/terrain_cutout", "sodium:pipeline/terrain_translucent");
+    private static final List<Supplier<List<PipelineRecipe>>> EXPECTED = List.of(
+        EarlyPipelines::terrain, LightPost::recipes, SkyEvents::recipes, LayeredClouds::recipes, WaterRenderer::recipes, EarlyPipelines::ofModules);
+    /** What was started for the current pipeline cache and not yet taken, by recipe. */
+    private static final Map<String, Early> EARLY = new ConcurrentHashMap<>();
+    private static final AtomicLong WORKED_NANOS = new AtomicLong();
+    /** Set on a worker while it compiles something nobody has asked for yet. */
+    private static final ThreadLocal<Boolean> AHEAD = ThreadLocal.withInitial(() -> false);
+
+    // Render thread only.
+    private static @Nullable EarlyPipelineList list;
+    /** Everything started or compiled for the current cache, so that nothing is compiled ahead of its time twice. */
+    private static final Set<String> DONE = new HashSet<>();
+    private static @Nullable PipelineCache cache;
+    private static int taken;
+    private static int waitedFor;
+
+    static {
+        POOL.allowCoreThreadTimeOut(true);
+    }
+
+    private EarlyPipelines() {
+    }
+
+    /** One pipeline on its way: whoever claims it first compiles it. */
+    private static final class Early {
+        private final PipelineRecipe recipe;
+        private final AtomicBoolean claimed = new AtomicBoolean();
+        private final CompletableFuture<@Nullable CompiledRenderPipeline> result = new CompletableFuture<>();
+
+        private Early(PipelineRecipe recipe) {
+            this.recipe = recipe;
+        }
+
+        private void compile(PipelineBuilder builder, ShaderSource shaders) {
+            if (!claimed.compareAndSet(false, true)) {
+                return;
+            }
+            long started = System.nanoTime();
+            CompiledRenderPipeline compiled = null;
+            AHEAD.set(true);
+            try {
+                compiled = builder.compilePipeline(recipe.pipeline(), recipe.subpass(), shaders).finishCompile();
+            } catch (RuntimeException failure) {
+                // The game compiles it again when it is needed, and says what is wrong with it.
+                LiteLightsClient.LOG.warn("Couldn't compile {} ahead of its time", recipe.pipeline().getLocation(), failure);
+            } finally {
+                AHEAD.set(false);
+                WORKED_NANOS.addAndGet(System.nanoTime() - started);
+                result.complete(compiled);
+            }
+        }
+    }
+
+    public static void register() {
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> Minecraft.getInstance().execute(EarlyPipelines::start));
+        ClientConfigurationConnectionEvents.INIT.register((listener, client) -> client.execute(EarlyPipelines::start));
+    }
+
+    /**
+     * If this thread compiles a pipeline that nothing is drawn with yet. If that fails, no feature is at fault: the pipeline
+     * may never be needed, and if it is, the game compiles it again.
+     */
+    public static boolean aheadOfItsTime() {
+        return AHEAD.get();
+    }
+
+    private static List<PipelineRecipe> terrain() {
+        return SODIUM_TERRAIN.stream()
+            .flatMap(location -> PipelineVariants.at(location).stream())
+            .filter(pipeline -> !isForImprovedTransparency(pipeline))
+            .map(EarlyPipelines::inLevel)
+            .toList();
+    }
+
+    /** Sodium's translucent terrain for Improved Transparency shares the location of the usual one, but isn't drawn in the level's pass. */
+    static boolean isForImprovedTransparency(RenderPipeline pipeline) {
+        return pipeline.getShaderDefines().flags().contains("OIT");
+    }
+
+    private static List<PipelineRecipe> ofModules() {
+        return WorldPipelines.expected().stream().flatMap(pipelines -> pipelines.get().stream()).map(EarlyPipelines::inLevel).toList();
+    }
+
+    private static PipelineRecipe inLevel(RenderPipeline pipeline) {
+        return new PipelineRecipe(pipeline, PassLayouts.level());
+    }
+
+    /** A resource reload has put a new cache in place. */
+    public static void cacheReplaced(PipelineCache current) {
+        dropUnused();
+        cache = current;
+        DONE.clear();
+        if (Minecraft.getInstance().level != null) {
+            start();
+        }
+    }
+
+    private static void start() {
+        PipelineCache current = cache;
+        if (current == null || VulkanOnly.switchedOff() || !LiteLightsOptions.EARLY_PIPELINES.get()) {
+            return;
+        }
+        PipelineCacheAccessor parts = (PipelineCacheAccessor) current;
+        for (PipelineCache.Key key : parts.litelights$compiled().keySet()) {
+            String line = PipelineRecipe.write(key.pipeline(), key.subpass());
+            if (line != null) {
+                DONE.add(line);
+            }
+        }
+        for (Supplier<List<PipelineRecipe>> feature : EXPECTED) {
+            try {
+                for (PipelineRecipe recipe : feature.get()) {
+                    start(parts, PipelineRecipe.write(recipe.pipeline(), recipe.subpass()), recipe);
+                }
+            } catch (RuntimeException failure) {
+                LiteLightsClient.LOG.warn("Couldn't compile a feature's pipelines ahead of their time", failure);
+            }
+        }
+        for (String line : list().lines()) {
+            if (!DONE.contains(line)) {
+                start(parts, line, PipelineRecipe.read(line));
+            }
+        }
+    }
+
+    private static void start(PipelineCacheAccessor parts, @Nullable String line, @Nullable PipelineRecipe recipe) {
+        ShaderSource shaders = parts.litelights$shaders();
+        if (line == null || recipe == null || !DONE.add(line)
+            || recipe.pipeline().getShaders().entrySet().stream().anyMatch(shader -> shaders.getShader(shader.getValue(), shader.getKey()) == null)) {
+            return;
+        }
+        Early early = new Early(recipe);
+        EARLY.put(line, early);
+        PipelineBuilder builder = parts.litelights$builder();
+        POOL.execute(() -> early.compile(builder, shaders));
+    }
+
+    /**
+     * On the render thread, for a pipeline the cache doesn't have: the one that was compiled ahead, or null if the game has
+     * to compile it now.
+     */
+    public static @Nullable CompiledRenderPipeline take(PipelineBuilder builder, ShaderSource shaders, RenderPipeline pipeline,
+                                                        RenderPassLayout.Subpass subpass) {
+        PipelineCache current = cache;
+        if (current == null || ((PipelineCacheAccessor) current).litelights$shaders() != shaders) {
+            return null;
+        }
+        String line = PipelineRecipe.write(pipeline, subpass);
+        if (line == null) {
+            return null;
+        }
+        if (Minecraft.getInstance().level != null) {
+            list().needed(line);
+        }
+        DONE.add(line);
+        Early early = EARLY.remove(line);
+        if (early == null || early.claimed.compareAndSet(false, true)) {
+            return null;
+        }
+        if (!early.result.isDone()) {
+            waitedFor++;
+        }
+        CompiledRenderPipeline compiled = early.result.join();
+        if (compiled != null) {
+            taken++;
+        }
+        return compiled;
+    }
+
+    /** A cache is about to let go of its pipelines and the shaders' text. A replaced one has nothing under way any more. */
+    public static void closing(PipelineCache closed) {
+        if (closed == cache) {
+            dropUnused();
+            cache = null;
+        }
+    }
+
+    /** Once this returns, no worker reads the current cache's shaders. */
+    private static void dropUnused() {
+        for (Early early : EARLY.values()) {
+            if (!early.claimed.compareAndSet(false, true)) {
+                CompiledRenderPipeline unused = early.result.join();
+                if (unused != null) {
+                    unused.close();
+                }
+            }
+        }
+        EARLY.clear();
+    }
+
+    public static void onWorldLeft() {
+        list().save();
+    }
+
+    /** For the start-up log and QA. */
+    public static String summary() {
+        return taken + " pipelines compiled ahead on workers in " + TimeUnit.NANOSECONDS.toMillis(WORKED_NANOS.get()) + " ms were used so far, "
+            + waitedFor + " of them waited for; " + EARLY.size() + " are left";
+    }
+
+    private static EarlyPipelineList list() {
+        EarlyPipelineList known = list;
+        if (known == null) {
+            Path file = FabricLoader.getInstance().getGameDir().resolve("litelights").resolve("pipelines.txt");
+            String mods = FabricLoader.getInstance().getAllMods().stream()
+                .map(mod -> mod.getMetadata().getId() + " " + mod.getMetadata().getVersion().getFriendlyString())
+                .sorted().collect(Collectors.joining(", "));
+            known = new EarlyPipelineList(file, mods);
+            list = known;
+        }
+        return known;
+    }
+}

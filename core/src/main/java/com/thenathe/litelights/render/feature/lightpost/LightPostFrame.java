@@ -151,7 +151,7 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
     }
 
     private float rayLandingStrength(RenderSettings.Lighting lighting) {
-        if (!overworldSky || sunPower <= 0.0f) {
+        if (!lighting.sunbeamLanding() || !overworldSky || sunPower <= 0.0f) {
             return 0.0f;
         }
         if (underwater) {

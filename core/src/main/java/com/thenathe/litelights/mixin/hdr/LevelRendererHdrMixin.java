@@ -17,6 +17,6 @@ abstract class LevelRendererHdrMixin {
         if (VulkanOnly.switchedOff()) {
             return original;
         }
-        return HdrOutput.active() ? HdrOutput.pictureFormat() : original;
+        return HdrOutput.halfFloats() ? HdrOutput.pictureFormat() : original;
     }
 }

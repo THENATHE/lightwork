@@ -29,7 +29,10 @@ import org.lwjgl.vulkan.VkSwapchainCreateInfoKHR;
  * follows: while it is, the picture is drawn in half floats, where light may pass white, and
  * {@link HdrPicture} turns it into HDR10's signal on the way to the screen.
  *
- * <p>With the setting off, or on a screen without HDR, the swapchain and every texture are the
+ * <p>Soft highlights draws the picture in half floats without HDR: the tonemap pass then brings what is
+ * brighter than white under it, and the window gets an ordinary picture. {@link #halfFloats} covers both.
+ *
+ * <p>With both settings off, or HDR on a screen without it, the swapchain and every texture are the
  * game's own and nothing here draws. The render thread only.
  */
 public final class HdrOutput {
@@ -42,6 +45,8 @@ public final class HdrOutput {
     private static int surfaceFormat = VK10.VK_FORMAT_UNDEFINED;
     private static boolean refused;
     private static boolean active;
+    /** Soft highlights, as it was when the frame began: the picture's format can't change in the middle of one. */
+    private static boolean softHighlights;
     private static boolean announced;
     private static long swapchain;
     private static @Nullable VkDevice device;
@@ -62,9 +67,19 @@ public final class HdrOutput {
         return active;
     }
 
-    /** The format of anything that holds the picture: the game's own, or half floats while HDR is on. */
+    /** Whether the picture is drawn in half floats, so that light may pass white until the tonemap pass at least. */
+    public static boolean halfFloats() {
+        return active || softHighlights;
+    }
+
+    /** Whether what is brighter than white has to be brought under it for a screen without HDR. */
+    public static boolean softensHighlights() {
+        return softHighlights && !active;
+    }
+
+    /** The format of anything that holds the picture: the game's own, or half floats. */
     public static GpuFormat pictureFormat() {
-        return active ? GpuFormat.RGBA16_FLOAT : GpuFormat.RGBA8_UNORM;
+        return halfFloats() ? GpuFormat.RGBA16_FLOAT : GpuFormat.RGBA8_UNORM;
     }
 
     public static HdrLevels levels() {
@@ -143,6 +158,7 @@ public final class HdrOutput {
                 describePicture();
             }
         }
+        softHighlights = LiteLightsOptions.SOFT_HIGHLIGHTS.on() && !VulkanOnly.switchedOff();
         RenderTarget picture = gameRenderer.mainRenderTarget();
         if (picture.getColorTexture() != null && picture.getColorTexture().getFormat() != pictureFormat()) {
             ((RenderTargetAccessor) picture).litelights$setColorFormat(pictureFormat());
@@ -220,6 +236,11 @@ public final class HdrOutput {
             return Component.translatable("litelights.hdr.refused");
         }
         return Component.translatable(surfaceFormat == VK10.VK_FORMAT_UNDEFINED ? "litelights.hdr.no_format" : "litelights.hdr.screen_off");
+    }
+
+    /** The line under the Soft highlights row while HDR does its work, or null. */
+    public static @Nullable Component softHighlightsStatus() {
+        return softHighlights && active ? Component.translatable("litelights.soft_highlights.hdr") : null;
     }
 
     /** The device is closing: whatever comes after it starts without HDR. */

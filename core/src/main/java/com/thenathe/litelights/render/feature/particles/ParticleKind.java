@@ -3,6 +3,7 @@ package com.thenathe.litelights.render.feature.particles;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.IntStream;
 
 /**
  * What a kind of particle looks like and how it moves. Behaviour is plain data read by
@@ -27,12 +28,14 @@ public final class ParticleKind {
     public enum Ground {
         /** Ignores the ground (ambient particles, which also live under roofs). */
         NONE,
-        /** Disappears on reaching the ground or a roof. */
-        DIE,
-        /** Disappears with a splash, and a ripple on water. */
+        /** Blown along: rises over a step of a block, disappears on the ground or against anything higher. */
+        SKIM,
+        /** Disappears with a splash, and a ripple on water; against a wall it only disappears. */
         SPLASH,
-        /** Comes to rest on the ground and melts away soon after. */
-        SETTLE
+        /** Comes to rest on the ground, or against the wall it was blown into, and melts away soon after. */
+        SETTLE,
+        /** Splashes when its life ends, which its spawner timed to where it lands (drips, which fall from under a roof). */
+        SPLASH_AT_END
     }
 
     public enum Frames {
@@ -65,19 +68,20 @@ public final class ParticleKind {
         .layer(Layer.SOFT).nearFade(2.0f).gravity(0.004f).drag(0.95f).wind(0.08f).wander(0.012f, 0.13f).ground(Ground.SETTLE).fade(6, 0.15f).range(36).build();
     public static final ParticleKind SAND = builder("sand", ParticleCategory.WEATHER)
         .sprites("sand_v_0", "sand_v_1", "sand_v_2").hdSprites("sand_hd_0", "sand_hd_1", "sand_hd_2")
-        .gravity(0.003f).drag(0.96f).wind(0.2f).wander(0.02f, 0.4f).ground(Ground.DIE).fade(4, 0.2f).range(32).build();
+        .gravity(0.003f).drag(0.96f).wind(0.2f).wander(0.02f, 0.4f).ground(Ground.SKIM).fade(4, 0.2f).range(32).build();
     // Sandstorm grains race along at well over the wind's speed, drawn as thin streaks along their
     // motion. They are soft particles so the storm's own sandy air covers them as it covers the
     // dust; under vanilla's particle shader they stood out as grey dashes against the haze.
     public static final ParticleKind SANDSTORM_GRAIN = builder("sandstorm_grain", ParticleCategory.WEATHER).sprites("rain_drop")
         .shape(Shape.STREAK).layer(Layer.SOFT).nearFade(2.5f).gravity(0.002f).drag(0.97f).wind(0.2f).windBoost(2.4f).wander(0.02f, 0.4f)
-        .ground(Ground.DIE).fade(3, 0.2f).range(32).build();
+        .ground(Ground.SKIM).fade(3, 0.2f).range(32).build();
     public static final ParticleKind WIND_GRIT = builder("wind_grit", ParticleCategory.WEATHER).sprites("speck", "sand_v_1")
-        .gravity(0.002f).drag(0.97f).wind(0.25f).wander(0.03f, 0.5f).ground(Ground.DIE).fade(5, 0.3f).range(28).build();
+        .gravity(0.002f).drag(0.97f).wind(0.25f).wander(0.03f, 0.5f).ground(Ground.SKIM).fade(5, 0.3f).range(28).build();
     // Rain details (drip and streak ideas by pigcart, Particle Rain; concepts only). A drip swells
-    // under a wet eave, ledge or leaf for a moment, then falls and always splashes where it lands.
+    // under a wet eave, ledge or leaf for a moment, then falls and always splashes where it lands. The
+    // grid only knows the top of what it hangs under, so it brings its landing along (DripFall).
     public static final ParticleKind RAIN_DRIP = builder("rain_drip", ParticleCategory.WEATHER).sprites("drip").nearFade(1.0f)
-        .hang(16).gravity(0.045f).drag(0.98f).ground(Ground.SPLASH).splash(16, 0.7f).fade(4, 0.05f).range(24).build();
+        .hang(16).gravity(0.045f).drag(0.98f).ground(Ground.SPLASH_AT_END).splash(16, 0.7f).fade(4, 0.05f).range(24).build();
     // Water running down a wall in the rain: a short streak drawn like a rain drop, sliding down the face.
     // Its lifetime ends it at the ground in front of the face (RainDetails), not a ground check: a
     // pane's face lies inside the pane's own column, whose top is the pane.
@@ -126,6 +130,13 @@ public final class ParticleKind {
     public static final ParticleKind END_SPECK = builder("end_speck", ParticleCategory.END).sprites("speck").nearFade(2.5f)
         .layer(Layer.GLOW).emissive().drag(0.9f).wander(0.002f, 0.08f).twinkle().fade(20, 0.3f).range(24).build();
 
+    // --- Several drops or flakes on one quad (DropGroups) ---
+    public static final int LARGEST_GROUP = 4;
+    public static final ParticleKind RAIN_PAIR = group("rain_pair", RAIN, 2);
+    public static final ParticleKind RAIN_GROUP = group("rain_group", RAIN, LARGEST_GROUP);
+    public static final ParticleKind SNOW_PAIR = group("snow_pair", SNOW, 2);
+    public static final ParticleKind SNOW_GROUP = group("snow_group", SNOW, LARGEST_GROUP);
+
     public final int id;
     public final String name;
     public final ParticleCategory category;
@@ -172,6 +183,10 @@ public final class ParticleKind {
     public final float splashScale;
     /** A streak's half-length in blocks, whatever its speed; 0 to stretch it with the motion (rain). */
     public final float streakLength;
+    /** How many drops or flakes one particle stands for, and what each of them is once it is alone; 1 and null for other kinds. */
+    public final int groupSize;
+    public final ParticleKind member;
+    private final DropGroupLayout[] layouts;
 
     private ParticleKind(Builder builder) {
         this.id = ALL.size();
@@ -202,7 +217,60 @@ public final class ParticleKind {
         this.splashChance = builder.splashChance;
         this.splashScale = builder.splashScale;
         this.streakLength = builder.streakLength;
+        this.groupSize = 1;
+        this.member = null;
+        this.layouts = null;
         ALL.add(this);
+    }
+
+    /** {@code size} of {@code member} on one quad: they fall, drift and fade as one of them does. */
+    private ParticleKind(String name, ParticleKind member, int size) {
+        this.id = ALL.size();
+        this.name = name;
+        this.category = member.category;
+        this.sprites = variants(name);
+        this.hdSprites = member.hdSprites.equals(member.sprites) ? sprites : variants(name + "_hd");
+        this.shape = member.shape;
+        this.frames = Frames.BY_SEED;
+        this.layer = member.layer;
+        this.ground = member.ground;
+        this.emissive = member.emissive;
+        this.twinkle = member.twinkle;
+        this.gravity = member.gravity;
+        this.drag = member.drag;
+        this.windCoupling = member.windCoupling;
+        this.windBoost = member.windBoost;
+        this.wanderStrength = member.wanderStrength;
+        this.wanderRate = member.wanderRate;
+        this.fadeInTicks = member.fadeInTicks;
+        this.fadeOutShare = member.fadeOutShare;
+        this.growth = member.growth;
+        this.range = member.range;
+        this.fixedRange = member.fixedRange;
+        this.fadeToColor = member.fadeToColor;
+        this.nearFade = member.nearFade;
+        this.hangTicks = member.hangTicks;
+        this.splashChance = member.splashChance;
+        this.splashScale = member.splashScale;
+        this.streakLength = member.streakLength;
+        this.groupSize = size;
+        this.member = member;
+        this.layouts = member.shape == Shape.STREAK ? DropGroupLayout.drops(size) : DropGroupLayout.flakes(size, member.sprites.size());
+        ALL.add(this);
+    }
+
+    private static List<String> variants(String name) {
+        return IntStream.range(0, DropGroupLayout.VARIANTS).mapToObj(variant -> name + "_" + variant).toList();
+    }
+
+    /** How the members of the group with this seed lie on their quad; its sprite of the same number shows them so. */
+    DropGroupLayout layout(int seed) {
+        return layouts[Math.floorMod(seed, layouts.length)];
+    }
+
+    /** Whether the ground under it is asked for every step. */
+    boolean landsOnGround() {
+        return ground != Ground.NONE && ground != Ground.SPLASH_AT_END;
     }
 
     public static List<ParticleKind> all() {
@@ -216,6 +284,10 @@ public final class ParticleKind {
     @Override
     public String toString() {
         return name;
+    }
+
+    private static ParticleKind group(String name, ParticleKind member, int size) {
+        return new ParticleKind(name, member, size);
     }
 
     private static Builder builder(String name, ParticleCategory category) {

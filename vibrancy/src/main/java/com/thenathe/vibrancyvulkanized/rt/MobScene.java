@@ -10,6 +10,8 @@ import com.thenathe.vibrancyvulkanized.render.EntityBatch;
 import com.thenathe.vibrancyvulkanized.render.EntityGeometry;
 import com.thenathe.vibrancyvulkanized.render.LightFrame;
 import com.thenathe.vibrancyvulkanized.rt.MobStructures.Placement;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -230,7 +232,9 @@ public final class MobScene implements AutoCloseable {
 
         masks.clear();
         for (RaytracedLight light : lights) {
-            masks.hide(light.hiddenEntities());
+            if (!light.hiddenEntities().isEmpty()) {
+                masks.hide(light, light.hiddenEntities(), reachedBy(light));
+            }
         }
         List<Placement> placements = new ArrayList<>();
         for (MobModel model : models.present()) {
@@ -276,10 +280,20 @@ public final class MobScene implements AutoCloseable {
             if (lit.size() >= VibrancySettings.maxEntityShadowLights || light.distanceSquared > distance * distance) {
                 break;
             }
-            if (isTraced.test(light) && masks.canHide(light.hiddenEntities()) && hasAllAround(light)) {
+            if (isTraced.test(light) && masks.canHide(light, light.hiddenEntities()) && hasAllAround(light)) {
                 lit.add(light);
             }
         }
+    }
+
+    private static IntSet reachedBy(RaytracedLight light) {
+        IntSet reached = new IntOpenHashSet();
+        for (EntityGeometry.Entry entry : EntityGeometry.getEntries()) {
+            if (entry.isReachedBy(light)) {
+                reached.add(entry.entityId);
+            }
+        }
+        return reached;
     }
 
     private boolean hasAllAround(RaytracedLight light) {
@@ -327,7 +341,7 @@ public final class MobScene implements AutoCloseable {
 
     /** What rays towards a light have to look for, so that they don't meet what it leaves out. */
     int maskFor(RaytracedLight light) {
-        return masks.ofLight(light.hiddenEntities());
+        return masks.ofLight(light);
     }
 
     long sceneAddress() {

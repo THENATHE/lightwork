@@ -19,6 +19,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The settings of LiteLights 1.3.8 all reach what draws, or are known to be read somewhere else. The rows of far terrain
@@ -50,6 +51,11 @@ class RenderSettingsFeedTest {
             }
         }
         assertEquals(new TreeSet<>(READ_ELSEWHERE), unread);
+    }
+
+    @Test
+    void groupingDropsReachesTheSnapshot() {
+        assertTrue(reachesTheSnapshot(LiteLightsConfig.registry().get("weather.grouped_drops")));
     }
 
     private static Set<String> oldLiteLightsSettings() throws IOException {

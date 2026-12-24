@@ -26,6 +26,7 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Tr
 // same as in SunRecord
 const uint SUN_HAS_ALL_MOBS = 1u; // so the map of them isn't needed
 const uint SUN_HAS_MOBS = 2u;
+const uint SUN_ONLY_EDGES = 4u;
 
 // same as in AccelerationStructures
 const uint MASK_SUN_ENTITIES = 8u;
@@ -60,6 +61,11 @@ bool raysHaveAllMobs() {
     return (tracedSun().flags & SUN_HAS_ALL_MOBS) != 0u;
 }
 
+// Whether the map is asked first, and rays only go where it leaves open what is lit
+bool raysOnlyAtSunEdges() {
+    return LiteTracedSun.xy != uvec2(0u) && (tracedSun().flags & SUN_ONLY_EDGES) != 0u;
+}
+
 float lengthInScene(TracedSun sun, vec3 start, vec3 direction) {
     // the sun goes from east to west, so its way has no north or south in it
     direction = mix(direction, vec3(1e-9), lessThan(abs(direction), vec3(1e-9)));
@@ -68,8 +74,13 @@ float lengthInScene(TracedSun sun, vec3 start, vec3 direction) {
 }
 
 // What is left of the light of one point of the sun, 0 if something is in the way
-vec3 lightOfSun(TracedSun sun, vec3 start, vec3 direction) {
+vec3 lightOfSun(TracedSun sun, vec3 start, vec3 direction, bool isPastTerrain) {
     float rayLength = lengthInScene(sun, start, direction);
+    vec3 origin = sun.cameraInScene + start;
+
+    if (isPastTerrain) {
+        return lightPastMobs(sun.mobScene, sun.mobTable, MASK_SUN_ENTITIES, origin, direction, rayLength);
+    }
 
     // What is further away than the scene goes is on the map. That has the same shadow all along the way to the sun, so the edges
     // are as sharp as they would be here.
@@ -78,7 +89,6 @@ vec3 lightOfSun(TracedSun sun, vec3 start, vec3 direction) {
         return vec3(0.0);
     }
 
-    vec3 origin = sun.cameraInScene + start;
     vec3 transmitted = lightAlongRay(sun.scene, sun.sections, MASK_TERRAIN | MASK_PLANTS, origin, direction, rayLength);
 
     if ((sun.flags & SUN_HAS_MOBS) != 0u && transmitted != vec3(0.0)) {
@@ -88,9 +98,119 @@ vec3 lightOfSun(TracedSun sun, vec3 start, vec3 direction) {
     return transmitted;
 }
 
+const int SUN_UNKNOWN = 0;
+const int SUN_SEEN = 1;
+const int SUN_HIDDEN = 2;
+
+// A surface that is seen from the side this much has too few texels to go by.
+const float SUN_STEEPEST = 0.15;
+// Edges on the map can be off by this many blocks, most of all next to the camera: vertices are where they belong, but what is
+// between them is drawn straight on a map that isn't.
+const float SUN_MAP_ERROR = 0.02;
+
+// A surface as the map sees it, across the light (xy) and along it, where less is closer to the sun
+struct SunPlane {
+    vec3 point;
+    vec2 slope;
+    float blocks; // how many one unit is
+    vec2 size; // of the map
+};
+
+SunPlane sunPlane(vec3 start, vec3 facing) {
+    vec3 point = (LiteSunShadowMatrixPrev * vec4(start, 1.0)).xyz;
+    return SunPlane(point, -facing.xy / facing.z, LiteRealtimeSun.w, vec2(textureSize(LiteSunShadowPrev, 0)));
+}
+
+// How many blocks closer to the sun than the surface something on the map is, by its place in texels and its depth. Below 0 where
+// it is behind the surface, or the map empty.
+float gapToSunPlane(SunPlane plane, vec2 texel, float depth) {
+    vec3 seen = lite_sun_unfisheye(vec3(texel / plane.size * 2.0 - 1.0, 1.0 - 2.0 * depth));
+    return (plane.point.z + dot(plane.slope, seen.xy - plane.point.xy) - seen.z) * plane.blocks;
+}
+
+// For a sun that is a point: compares sixteen texels around one with the surface. They are next to each other, or further apart where
+// the map is so fine that its own errors are larger.
+int sunFromMap(SunPlane plane, float margin) {
+    vec2 center = floor((lite_sun_fisheye(plane.point).xy * 0.5 + 0.5) * plane.size + 0.5);
+    float texelBlocks = 2.0 * plane.blocks / plane.size.x * lite_sun_fisheye_texel(plane.point.xy);
+    float spread = max(1.0, floor(SUN_MAP_ERROR / texelBlocks + 0.5));
+    int covered = 0;
+
+    for (int i = 0; i < 4; i++) {
+        vec2 corner = center + vec2((i & 1) * 2 - 1, (i >> 1) * 2 - 1) * spread;
+        vec4 depths = textureGather(LiteSunShadowPrev, corner / plane.size);
+        // in the order of textureGather
+        covered += int(gapToSunPlane(plane, corner + vec2(-0.5, 0.5), depths.x) > margin);
+        covered += int(gapToSunPlane(plane, corner + vec2(0.5, 0.5), depths.y) > margin);
+        covered += int(gapToSunPlane(plane, corner + vec2(0.5, -0.5), depths.z) > margin);
+        covered += int(gapToSunPlane(plane, corner + vec2(-0.5, -0.5), depths.w) > margin);
+    }
+
+    return covered == 0 ? SUN_SEEN : covered == 16 ? SUN_HIDDEN : SUN_UNKNOWN;
+}
+
+// The same for a sun of some size. Something can be in front of a part of it when it is no further to the side than the sun is wide
+// from there, so this looks around in a spiral as far as that goes for the length of a ray.
+int softSunFromMap(SunPlane plane, float margin, float size, float rayLength) {
+    const int PROBES = 32;
+    const float NARROWEST = 0.01;
+    float growth = pow(max(size * rayLength / NARROWEST, 1.0), 1.0 / float(PROBES - 1));
+    float reach = NARROWEST;
+    float narrowestHole = 1e9;
+    float farthest = 0.0;
+    float texelBlocks = 2.0 * plane.blocks / plane.size.x * lite_sun_fisheye_texel(plane.point.xy);
+    float slack = max(texelBlocks, SUN_MAP_ERROR);
+
+    for (int i = 0; i <= PROBES; i++) {
+        // the first is the point itself
+        float offset = i == 0 ? 0.0 : reach;
+        float angle = float(i) * GOLDEN_ANGLE;
+        vec2 place = plane.point.xy + vec2(cos(angle), sin(angle)) * offset / plane.blocks;
+        vec2 texel = clamp(floor((lite_sun_fisheye(vec3(place, 0.0)).xy * 0.5 + 0.5) * plane.size), vec2(0.0), plane.size - 1.0);
+        float gap = gapToSunPlane(plane, texel + 0.5, texelFetch(LiteSunShadowPrev, ivec2(texel), 0).r);
+
+        if (gap <= margin) {
+            narrowestHole = min(narrowestHole, offset);
+        } else if (offset * 0.6 <= size * gap * 1.1 + slack) {
+            // what is between two probes counts for the closer one
+            farthest = max(farthest, gap);
+        }
+
+        if (i > 0) {
+            reach *= growth;
+        }
+    }
+
+    if (farthest <= 0.0) {
+        return SUN_SEEN;
+    }
+
+    return narrowestHole > size * farthest * 1.2 + slack ? SUN_HIDDEN : SUN_UNKNOWN;
+}
+
+// Whether the map leaves no doubt about a point, given where its rays start. It only has terrain in it.
+int knownFromSunMap(TracedSun sun, vec3 start, vec3 normal) {
+    vec3 facing = normalize(mat3(LiteSunShadowMatrixPrev) * normal);
+
+    if (abs(facing.z) < SUN_STEEPEST) {
+        return SUN_UNKNOWN;
+    }
+
+    SunPlane plane = sunPlane(start, facing);
+
+    if (max(abs(plane.point.x), max(abs(plane.point.y), abs(plane.point.z))) > 0.95) {
+        return SUN_UNKNOWN;
+    }
+
+    float margin = SUN_MAP_ERROR * (1.0 + length(plane.slope));
+    return sun.rays == 1u ? sunFromMap(plane, margin)
+        : softSunFromMap(plane, margin, sun.size, lengthInScene(sun, start, LiteShadowLightDirection.xyz));
+}
+
 // How much of the sun can be seen from a point, and in tint what coloured glass on the way makes of its light. Rays of something
-// that sways start as far away from it as it moves, or it would be in its own shadow.
-float sunFromRays(vec3 cameraRelative, vec3 normal, float sway, out vec3 tint) {
+// that sways start as far away from it as it moves, or it would be in its own shadow. isFromMap says that the map was enough to tell,
+// at least about terrain, and the tint is unknown then.
+float sunFromRays(vec3 cameraRelative, vec3 normal, float sway, out vec3 tint, out bool isFromMap) {
     TracedSun sun = tracedSun();
     vec3 axis = LiteShadowLightDirection.xyz;
     // The back of a leaf or a flower is in the same place as its front, and must not be in the shadow of that. What has a volume
@@ -98,6 +218,17 @@ float sunFromRays(vec3 cameraRelative, vec3 normal, float sway, out vec3 tint) {
     bool isTurnedAway = dot(normal, axis) < -SUN_GRAZING;
     float clearance = RAY_OFFSET + sway;
     vec3 start = cameraRelative + normal * (isTurnedAway ? -clearance : clearance);
+
+    int known = (sun.flags & SUN_ONLY_EDGES) != 0u ? knownFromSunMap(sun, start, normal) : SUN_UNKNOWN;
+    isFromMap = known != SUN_UNKNOWN;
+    tint = vec3(1.0);
+
+    if (known == SUN_HIDDEN) {
+        return 0.0;
+    }
+    if (known == SUN_SEEN && (sun.flags & SUN_HAS_MOBS) == 0u) {
+        return 1.0;
+    }
 
     vec3 tangent;
     vec3 bitangent;
@@ -117,7 +248,7 @@ float sunFromRays(vec3 cameraRelative, vec3 normal, float sway, out vec3 tint) {
             continue;
         }
 
-        vec3 transmitted = lightOfSun(sun, start, direction);
+        vec3 transmitted = lightOfSun(sun, start, direction, known == SUN_SEEN);
         count += 1.0;
 
         if (transmitted != vec3(0.0)) {

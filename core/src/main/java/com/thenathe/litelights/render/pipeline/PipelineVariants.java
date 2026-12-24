@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import net.minecraft.client.renderer.ShaderDefines;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
@@ -51,6 +52,9 @@ public final class PipelineVariants {
     /** Set while this class builds a pipeline, so the build hook leaves its shaders alone. */
     private static final ThreadLocal<Boolean> BUILDING_DERIVED = ThreadLocal.withInitial(() -> false);
 
+    /** Set while a pipeline is made only to compile it for another one (PipelineRecipe). */
+    private static final ThreadLocal<Boolean> UNLISTED = ThreadLocal.withInitial(() -> false);
+
     /** Standard depth: the shadow maps clear to 1 and keep the nearest caster. */
     private static final DepthStencilState CASTER_DEPTH = new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, true);
 
@@ -62,7 +66,25 @@ public final class PipelineVariants {
     }
 
     public static void register(RenderPipeline pipeline) {
+        if (UNLISTED.get()) {
+            return;
+        }
         BY_LOCATION.compute(pipeline.getLocation().toString(), (location, known) -> withRegistered(known, pipeline));
+    }
+
+    /** The pipelines made so far at a location. */
+    static List<RenderPipeline> at(String location) {
+        return BY_LOCATION.getOrDefault(location, List.of());
+    }
+
+    /** Makes a pipeline that isn't recorded here, so that nothing takes it for the one at its location. */
+    static RenderPipeline unlisted(Supplier<RenderPipeline> make) {
+        UNLISTED.set(true);
+        try {
+            return make.get();
+        } finally {
+            UNLISTED.set(false);
+        }
     }
 
     /**

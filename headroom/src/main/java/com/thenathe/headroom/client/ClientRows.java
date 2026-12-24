@@ -10,6 +10,7 @@ import java.util.List;
 /** Small savings in what the client draws and remembers. */
 public final class ClientRows {
     private static final StandDown BLINDSPOT = StandDown.to("blindspot", "Blindspot");
+    private static final StandDown IMMEDIATELY_FAST = StandDown.to("immediatelyfast", "ImmediatelyFast");
     /**
      * Only for what Afterburner does without being asked. Of the others it has too, such as the sound limit, both are off
      * until the player picks one.
@@ -47,6 +48,15 @@ public final class ClientRows {
             .givesWay(StandDown.to("polydium", "Polydium"))
             .mixins("client.FontMixin", "client.FontSetMixin", "client.GlyphStateMixin")
             .build();
+    /**
+     * The game puts the letters of all signs in order by their distance in every frame, though the signs are in order already,
+     * and lays out the outline of glowing text eight times over. This leaves out the first and remembers the second.
+     */
+    public static final Optimization SIGN_LETTERS = Optimization.automatic("client.sign_letters")
+            .in(OptimizationGroup.RENDERING)
+            .givesWay(IMMEDIATELY_FAST)
+            .mixins("client.SignOrderMixin", "client.LetterOrderMixin", "client.SignOutlineMixin", "client.SignFontsMixin")
+            .build();
     /** Only what is drawn for the player's eyes. Shadows and lights that draw entities again keep every part. */
     public static final Optimization TINY_LAYERS = Optimization.onOff("entities.tiny_layers", true)
             .kind(Optimization.Kind.VISUAL)
@@ -74,7 +84,7 @@ public final class ClientRows {
             .build();
     public static final Optimization FAST_GUI = Optimization.automatic("client.fast_gui")
             .in(OptimizationGroup.INTERFACE)
-            .givesWay(StandDown.to("immediatelyfast", "ImmediatelyFast"), AFTERBURNER)
+            .givesWay(IMMEDIATELY_FAST, AFTERBURNER)
             .mixins("client.GuiLayersMixin", "client.GuiNodeMixin")
             .build();
     public static final Setting<Integer> UNFOCUSED_LIMIT = Setting.whole("client.unfocused_fps.limit", 30, 5, 120, 5);
@@ -122,7 +132,7 @@ public final class ClientRows {
     }
 
     public static void register(HeadroomCore core) {
-        core.register(SIGN_EMPTY_LINES, TINY_LAYERS, HALF_OUTLINE, LOWRES_BLUR, MENU_FREEZE, SINGLE_CLEAR, UNFOCUSED_FPS, LIGHT_BUDGET);
+        core.register(SIGN_EMPTY_LINES, SIGN_LETTERS, TINY_LAYERS, HALF_OUTLINE, LOWRES_BLUR, MENU_FREEZE, SINGLE_CLEAR, UNFOCUSED_FPS, LIGHT_BUDGET);
         core.register(BOAT_CACHE, FRIENDS_CACHE, SIDEBAR_CACHE, TAB_LIST_CACHE, TEXT_CACHE, FAST_GUI, EXPLOSION_PARTICLES, EXPLOSION_SOUND_CAP);
         core.register(FAST_FILTERING);
     }

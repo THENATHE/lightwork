@@ -158,11 +158,12 @@ public record RenderSettings(
         OreSparkle oreSparkle,
         boolean sunbeamQuickEdges,
         boolean sunbeamQuickShadows,
-        boolean lampShafts
+        boolean lampShafts,
+        boolean sunbeamLanding
     ) {
         public static final Lighting DEFAULTS = new Lighting(
             true, 1.0f, true, true, 2.0f, true, 1.5f, SunbeamQuality.MEDIUM, true, WaterSparkle.GENTLE, true, true, false, true,
-            0.5f, 0.5f, 0.5f, 0.5f, true, true, true, OreSparkle.GENTLE, false, false, true);
+            0.5f, 0.5f, 0.5f, 0.5f, true, true, true, OreSparkle.GENTLE, false, false, true, true);
 
         /** Whether anything glints above water. */
         public boolean landGlint() {
@@ -520,17 +521,20 @@ public record RenderSettings(
      * clouds) only by {@code thickness}, so Dense is a heavy storm rather than a white-out.
      */
     public enum WeatherDensity {
-        LIGHT(1.0f, 1.0f),
-        MEDIUM(2.0f, 1.08f),
-        HEAVY(3.0f, 1.15f),
-        DENSE(4.5f, 1.22f);
+        LIGHT(1.0f, 1.0f, 1),
+        MEDIUM(2.0f, 1.08f, 1),
+        HEAVY(3.0f, 1.15f, 2),
+        DENSE(4.5f, 1.22f, 4);
 
         public final float particles;
         public final float thickness;
+        /** How many rain drops or snowflakes share a quad further from the camera, with Group distant drops and flakes on. */
+        public final int dropsPerQuad;
 
-        WeatherDensity(float particles, float thickness) {
+        WeatherDensity(float particles, float thickness, int dropsPerQuad) {
             this.particles = particles;
             this.thickness = thickness;
+            this.dropsPerQuad = dropsPerQuad;
         }
     }
 
@@ -554,11 +558,12 @@ public record RenderSettings(
         boolean puddles,
         boolean rainbows,
         boolean snowyLeaves,
-        VisualSnow visualSnow
+        VisualSnow visualSnow,
+        boolean groupedDrops
     ) {
         public static final Weather DEFAULTS = new Weather(PrecipitationLook.LITELIGHTS, WeatherDensity.MEDIUM, true, true, true, true, true,
             true, true, true, SpawnDistance.NEAR, DistanceFill.SPREAD, true, true, Glass.DEFAULTS, Storms.DEFAULTS, true, true, true,
-            VisualSnow.DEFAULTS);
+            VisualSnow.DEFAULTS, true);
     }
 
     public enum SnowyLeavesLook { WHOLE, TOPS }

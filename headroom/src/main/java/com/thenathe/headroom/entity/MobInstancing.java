@@ -61,6 +61,8 @@ public final class MobInstancing {
          */
         int headroom$drawFor(RenderType renderType, int from);
 
+        boolean headroom$canReorder();
+
         StagedVertexBuffer.Draw headroom$draw(int index);
 
         PreparedRenderType headroom$preparedType(int index);
@@ -178,7 +180,8 @@ public final class MobInstancing {
         // outlines are drawn into a picture of their own
         if (submitting != null && submitting.canBeDone && !submit.renderType().isOutline()) {
             submitting.canBeDone = canBeDone(submit);
-            submitting.isOnSheet &= submitting.canBeDone && canBeOnSheet(submit);
+            // what looks into render types is only there with the row for the sheet
+            submitting.isOnSheet = submitting.isOnSheet && submitting.canBeDone && canBeOnSheet(submit);
         }
         return submitting;
     }
@@ -200,6 +203,12 @@ public final class MobInstancing {
 
     public static void startGroup(Group group) {
         MobInstancing.group = group;
+    }
+
+    /** Whether {@link #build} is going to do it, so that the game needs no draw of its own for the model. */
+    public static boolean isGoingToBuild(ModelFeatureRenderer.Submit<?> submit) {
+        Mob mob = ((Submit) (Object) submit).headroom$mob();
+        return mob != null && mob.canBeDone && group != null && group.headroom$canReorder() && !submit.renderType().isOutline() && isReady();
     }
 
     /** Leaves room for a model that was just animated. False if the game has to build it. */

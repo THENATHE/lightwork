@@ -29,10 +29,18 @@ import java.util.function.LongConsumer;
  * finer ones already drawn) would otherwise put the coarse tile back in their place until it is
  * meshed, a frame or two of big boxes where the land was drawn at full detail. Its land shows
  * once meshed; it wasn't drawn before either.
+ *
+ * <p>A child past the far distance is neither drawn nor wanted, so no tile waits for one: a coarse
+ * tile reaching across the far distance would never split (2.0.0-alpha.2 left kilometres of slabs
+ * round a player who had travelled). When such a child comes into reach and has no data yet, its
+ * tile stays split while the child is in the far half of the distance ({@link #ARRIVING_SHARE}):
+ * better its land missing at the horizon for a moment than slabs over all the rest.
  */
 public final class FarSelection {
     /** A tile drawn split joins again only past its split distance and this share of it again. */
     static final double DEAD_BAND = 0.1;
+    /** A split tile's child without data keeps it from staying split only nearer than this share of the far distance. */
+    static final double ARRIVING_SHARE = 0.5;
 
     /** What the selection asks about the tiles. */
     public interface Tiles {
@@ -148,7 +156,7 @@ public final class FarSelection {
         double splitDistance = (double) levelDistance * (1 << level);
         boolean split = level > 0 && (distance < splitDistance || (splitBefore.contains(key) && distance < splitDistance * (1.0 + DEAD_BAND)));
         boolean ready = tiles.stored(key) && tiles.ready(key);
-        if (split && (childrenReady(key) || (splitBefore.contains(key) && !childMissing(key)))) {
+        if (split && (childrenReady(key) || (splitBefore.contains(key) && !childMissing(key, farDistance * ARRIVING_SHARE)))) {
             splitNow.add(key);
             for (int quadrant = 0; quadrant < 4; quadrant++) {
                 visit(TileKey.child(key, quadrant));
@@ -161,7 +169,7 @@ public final class FarSelection {
             if (split) {
                 // Drawn coarser for now: get what will be drawn here meshed, so it can split.
                 standIns++;
-                if (childMissing(key)) {
+                if (childMissing(key, farDistance)) {
                     awaitingData++;
                 }
                 if (distance < nearReach) {
@@ -239,27 +247,34 @@ public final class FarSelection {
         return awaitingData;
     }
 
-    /** Every child with data can be drawn, or has no data of its own yet (its own children stand in). */
+    /**
+     * Every child within the far distance that has data can be drawn, or has no data of its own yet
+     * (its own children stand in).
+     */
     private boolean childrenReady(long key) {
-        if (childMissing(key)) {
+        if (childMissing(key, farDistance)) {
             return false;
         }
         for (int quadrant = 0; quadrant < 4; quadrant++) {
             long child = TileKey.child(key, quadrant);
-            if (tiles.present(child) && tiles.stored(child) && !tiles.ready(child)) {
+            if (tiles.present(child) && tiles.stored(child) && !tiles.ready(child) && distance(child) <= farDistance) {
                 return false;
             }
         }
         return true;
     }
 
-    /** A tile covering all its ground with a child that has nothing yet: splitting would leave that quarter empty. */
-    private boolean childMissing(long key) {
+    /**
+     * A tile covering all its ground with a child no further off than {@code reach} that has nothing
+     * yet: splitting would leave that quarter empty.
+     */
+    private boolean childMissing(long key, double reach) {
         if (!tiles.coversWhole(key)) {
             return false;
         }
         for (int quadrant = 0; quadrant < 4; quadrant++) {
-            if (!tiles.present(TileKey.child(key, quadrant))) {
+            long child = TileKey.child(key, quadrant);
+            if (!tiles.present(child) && distance(child) <= reach) {
                 return true;
             }
         }

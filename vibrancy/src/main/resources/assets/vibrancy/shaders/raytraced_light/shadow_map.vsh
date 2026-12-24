@@ -14,6 +14,9 @@ uniform sampler2D u_BlockTex;
 layout(location = 0) flat out float v_AlphaCutoff;
 layout(location = 1) out vec2 v_TexCoord;
 layout(location = 2) out vec4 v_Color;
+#ifdef EVEN_DEPTH
+layout(location = 3) out float v_Depth;
+#endif
 
 #ifdef TERRAIN
 #include <vibrancy:terrain_vertex.glsl>
@@ -50,5 +53,9 @@ void main() {
 #endif
 #endif
 
-    gl_Position = faceSpaceToClip(directionToFaceSpace(position + u_Origin.xyz, int(u_Face.x)), u_Origin.w);
+    vec3 faceSpace = directionToFaceSpace(position + u_Origin.xyz, int(u_Face.x));
+#ifdef EVEN_DEPTH
+    v_Depth = 1.0 - faceSpace.z / u_Origin.w;
+#endif
+    gl_Position = faceSpaceToClip(faceSpace, u_Origin.w);
 }

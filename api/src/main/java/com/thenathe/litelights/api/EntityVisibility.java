@@ -2,6 +2,7 @@ package com.thenathe.litelights.api;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntPredicate;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
@@ -17,13 +18,27 @@ import net.minecraft.world.phys.Vec3;
  * </ul>
  *
  * <p>The game's own drawing asks {@link #isHidden} too (EntityRenderDispatcherMixin in core), so what is
- * hidden here is missing from LiteLights' mob map, which replays the game's draws, and needs no other hook.
+ * hidden here is missing from LiteLights' mob map, which replays the game's draws, and needs no other hook. For that map the
+ * game also draws entities next to the picture whose shadow falls into it. {@link #isDrawnForShadow} tells these from what can
+ * be seen.
  */
 public final class EntityVisibility {
     /** Replaced whole when one is added, so the render thread never sees half a change. */
     private static volatile List<HiddenEntities> hiders = List.of();
 
+    private static volatile IntPredicate drawnForShadows = entityId -> false;
+
     private EntityVisibility() {
+    }
+
+    /** For whoever has the game draw entities only for their shadows: whether an entity is one of them in this frame. */
+    public static void drawnForShadowsBy(IntPredicate isDrawnForShadow) {
+        drawnForShadows = isDrawnForShadow;
+    }
+
+    /** Whether the game draws this entity in this frame although it is out of sight. */
+    public static boolean isDrawnForShadow(int entityId) {
+        return drawnForShadows.test(entityId);
     }
 
     /** Adds a reason to leave entities out, for the rest of the session. */
@@ -55,5 +70,6 @@ public final class EntityVisibility {
     /** For tests: nobody hides anything. */
     static void forget() {
         hiders = List.of();
+        drawnForShadows = entityId -> false;
     }
 }

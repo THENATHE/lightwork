@@ -71,6 +71,8 @@ public final class VibrancySettings {
     public static boolean dynamicLightShadows = true;
     /** Leaves the player's own body out of the shadows of the light it holds. */
     public static boolean hideOwnShadow = true;
+    /** Whether those lights are drawn here as lamps that move, once that mod draws none itself. */
+    public static boolean drawHeldLights;
 
     public static boolean entityShadowsEnabled = true;
     public static boolean blockEntityShadowsEnabled = true;
@@ -104,6 +106,8 @@ public final class VibrancySettings {
     public static int rayTracedLightDistance = 48;
     /** Only sends rays where a light's shadow map leaves open whether a point is lit. */
     public static boolean raysOnlyAtShadowEdges = true;
+    /** The same for the sun and moon, whose map is the one of Realtime. */
+    public static boolean sunRaysOnlyAtShadowEdges = false;
     /** Only a wish as well. The shadows of mobs, and of everything else that isn't terrain, from block lights. */
     public static EntityShadowMethod entityShadowMethod = EntityShadowMethod.SHADOW_MAPS;
     /** 1 gives shadows sharp edges, more make them as soft as {@link #shadowLightSize} says. */

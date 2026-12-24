@@ -70,11 +70,11 @@ final class MeshShaderSource {
     }
 
     /**
-     * {@code vertexShader} went through the preprocessor. {@code shared} and {@code mesh} are {@code shared.glsl} and
+     * {@code vertexShader} went through the preprocessor. {@code buffers} and {@code mesh} are {@code buffers.glsl} and
      * {@code terrain.mesh}.
      */
     static String generate(String vertexShader, List<CreateInfo.AttribBinding> attributes, List<CreateInfo.Uniform> uniforms,
-                           String shared, String mesh) throws Unsupported {
+                           String buffers, String mesh) throws Unsupported {
         MeshShaderSource source = new MeshShaderSource(attributes, uniforms);
         for (String statement : split(source.withoutDirectives(vertexShader))) {
             source.body.append(source.translate(statement)).append('\n');
@@ -82,11 +82,11 @@ final class MeshShaderSource {
 
         StringBuilder whole = new StringBuilder("#version 460\n#extension GL_EXT_mesh_shader : require\n");
         source.extensions.stream().sorted().forEach(line -> whole.append(line).append('\n'));
-        return whole.append(shared)
+        return whole.append(buffers)
                 .append("\nvec4 meshPosition;\n")
                 .append(source.body)
                 .append(source.outputs)
-                .append("\nvoid meshReadVertex(uint vertex) {\n    uint first = vertex * ").append(MeshletBuilder.VERTEX_BYTES / Integer.BYTES).append("u;\n")
+                .append("\nvoid meshReadVertex(uint vertex) {\n    uint first = vertex * ").append(FaceGroups.VERTEX_BYTES / Integer.BYTES).append("u;\n")
                 .append(source.reading)
                 .append("}\n\nvoid meshWriteVertex(uint target) {\n")
                 .append(source.writing)
@@ -193,7 +193,7 @@ final class MeshShaderSource {
     }
 
     private void addOutput(int location, String qualifiers, String type, String name) {
-        outputs.append("layout(location = ").append(location).append(") ").append(qualifiers).append("out ").append(type).append(" meshOut_").append(name).append("[").append(MeshletBuilder.QUADS * 4).append("];\n");
+        outputs.append("layout(location = ").append(location).append(") ").append(qualifiers).append("out ").append(type).append(" meshOut_").append(name).append("[").append(FaceGroups.QUADS * 4).append("];\n");
         writing.append("    meshOut_").append(name).append("[target] = ").append(name).append(";\n");
     }
 

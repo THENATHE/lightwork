@@ -8,6 +8,7 @@ import com.thenathe.litelights.api.LiteLightsApi;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.vibrancyvulkanized.ambient.TerrainShader;
 import com.thenathe.vibrancyvulkanized.compat.SodiumGate;
+import com.thenathe.vibrancyvulkanized.dynamic.DynamicLights;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -63,6 +64,11 @@ public final class VibrancyConfig {
         settings.report(Part.RAY_TRACED_BOUNCED_LIGHT, HardwareRayTracing::forBouncedLight);
         settings.report(Part.BOUNCED_LIGHT, VibrancyConfig::terrainShaderState);
         settings.report(Part.SMOOTH_LIGHT, VibrancyConfig::terrainShaderState);
+        settings.report(Part.HELD_LIGHTS, VibrancyConfig::heldLightsState);
+    }
+
+    private static PartState heldLightsState() {
+        return DynamicLights.isHeldBack() ? new PartState.RestartNeeded("litelights.held_lights.waiting") : PartState.READY;
     }
 
     private static PartState terrainShaderState() {

@@ -1,11 +1,9 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
 
-// The Layered clouds' shade for surfaces drawn after them, water above all
-// (render.feature.clouds.LayeredDraw): the same map the Dynamic clouds make (cloud_shade_map.fsh),
-// LITE_CLOUD_SHADE_HALF blocks round the camera on the plane at its height, bound as
-// LiteCloudShadow, so water finds its shade the same way whichever clouds are drawn. Each texel
-// follows the sun up to the low level's middle and reads the Layered build's shadow map there, as
+// The Layered clouds' shade for what is drawn after them, water and the sunbeams above all
+// (render.feature.clouds.LayeredDraw): LITE_CLOUD_SHADE_HALF blocks round the camera on the plane at
+// its height, bound as LiteCloudShadow (clouds/cloud_shade.glsl). Each texel follows the sun up to the low level's middle and reads the Layered build's shadow map there, as
 // the land's shadows do (layered_shadow.fsh). r the shade as the land takes it, g how much of the
 // sun itself shows.
 

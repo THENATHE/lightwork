@@ -2,6 +2,7 @@ package com.thenathe.vibrancyvulkanized.ambient.mixin;
 
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientLight;
+import com.thenathe.vibrancyvulkanized.dynamic.OwnLights;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.core.BlockPos;
@@ -22,6 +23,7 @@ abstract class BlockEntityRenderStateMixin {
         if (!VulkanOnly.switchedOff() && blockEntity.getLevel() != null) {
             BlockPos pos = blockEntity.getBlockPos();
             state.lightCoords = AmbientLight.lightCoords(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, state.lightCoords);
+            state.lightCoords = OwnLights.lightCoords(blockEntity.getLevel(), pos, state.lightCoords);
         }
     }
 }

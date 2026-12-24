@@ -1,5 +1,7 @@
 package com.thenathe.litelights.render.feature.farterrain.land;
 
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -8,7 +10,9 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * One frame's draws, per quad page: first vertex and vertex count, in both forms {@code multiDraw}
  * takes (separate lists on OpenGL, interleaved pairs on Vulkan). Reused every frame; the buffers
- * grow and are never made again per frame. Render thread only.
+ * grow and are never made again per frame. Tiles are added nearest first, so each page's draws are in
+ * that order, and the pages are drawn by their nearest tile ({@link #order}): what lies behind is
+ * then mostly hidden already and costs no shading. Render thread only.
  */
 final class FarDrawList implements AutoCloseable {
     static final class PageDraws {
@@ -40,8 +44,10 @@ final class FarDrawList implements AutoCloseable {
     }
 
     private final List<PageDraws> pages = new ArrayList<>();
+    private final IntArrayList order = new IntArrayList();
 
     void clear() {
+        order.clear();
         for (PageDraws page : pages) {
             page.draws = 0;
             page.vertices = 0;
@@ -52,11 +58,20 @@ final class FarDrawList implements AutoCloseable {
         while (pages.size() <= page) {
             pages.add(new PageDraws());
         }
-        pages.get(page).add(firstVertex, vertexCount);
+        PageDraws draws = pages.get(page);
+        if (draws.draws == 0) {
+            order.add(page);
+        }
+        draws.add(firstVertex, vertexCount);
     }
 
-    List<PageDraws> pages() {
-        return pages;
+    /** The pages with draws, by index, the one with the nearest tile first. */
+    IntList order() {
+        return order;
+    }
+
+    PageDraws page(int index) {
+        return pages.get(index);
     }
 
     int draws() {
@@ -85,5 +100,6 @@ final class FarDrawList implements AutoCloseable {
             page.free();
         }
         pages.clear();
+        order.clear();
     }
 }

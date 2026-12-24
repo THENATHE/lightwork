@@ -31,7 +31,7 @@ class WorldRowsTest {
     void defaults() {
         start(new FakeMods(folder));
         List.of(WorldRows.STRUCTURES, WorldRows.LOOKUPS, WorldRows.QUIET_TICKETS, WorldRows.REGION_DEFLATE, WorldRows.PLAIN_RANDOM, WorldRows.FAST_TRACKING,
-                WorldRows.BLOCK_SETUP, WorldRows.RESTING_TNT).forEach(row -> assertTrue(row.isActive(), row.id()));
+                WorldRows.BLOCK_SETUP, WorldRows.RESTING_TNT, WorldRows.BLAST_BLOCKS).forEach(row -> assertTrue(row.isActive(), row.id()));
         List.of(WorldRows.EAGER_SAVE_CAP, WorldRows.INVENTORY_TRIGGER, WorldRows.NEAREST_SORT).forEach(row -> {
             assertFalse(row.isActive(), row.id());
             assertTrue(row.isAwaitingNumber(), row.id());

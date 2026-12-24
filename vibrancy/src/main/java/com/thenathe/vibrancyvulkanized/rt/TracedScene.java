@@ -105,10 +105,11 @@ public final class TracedScene implements AutoCloseable {
         }
 
         boolean hasWork = terrain.update();
-        if (surfaces != null && surfaces.needsRecording() || hasWork) {
+        boolean needsRecording = hasWork && terrain.needsRecording();
+        if (surfaces != null && surfaces.needsRecording() || needsRecording) {
             var encoder = device.createCommandEncoder();
             VkCommandBuffer commands = encoder.allocateAndBeginTransientCommandBuffer();
-            if (hasWork) {
+            if (needsRecording) {
                 terrain.record(commands, origin);
             }
             if (surfaces != null) {

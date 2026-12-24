@@ -12,9 +12,12 @@
         "EntityRenderDispatcherMixin",
         "EntityShadowMixin",
         "PipelineBuilderMixin",
+        "PipelineCacheAccessor",
+        "PipelineCacheMixin",
         "FrontendRenderPassMixin",
         "GameRendererMixin",
         "GameRendererScaleMixin",
+        "LevelExtractorMixin",
         "LevelRendererMixin",
         "LevelRendererOutlineAccessor",
         "LevelRendererScaleMixin",
@@ -24,11 +27,13 @@
         "PreparedRenderTypeMixin",
         "ReloadableResourceManagerMixin",
         "RenderPipelineBuilderMixin",
+        "RenderPipelineInvoker",
         "RenderPipelineMixin",
         "RenderSystemMixin",
         "ShaderManagerMixin",
         "SkyRendererMixin",
-        "TextureAtlasMixin"
+        "TextureAtlasMixin",
+        "VertexFormatInvoker"
     ],
     "injectors": {
         "defaultRequire": 1

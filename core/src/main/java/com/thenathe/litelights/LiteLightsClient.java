@@ -35,6 +35,7 @@ import com.thenathe.litelights.render.hdr.HdrOutput;
 import com.thenathe.litelights.render.modules.ModuleHost;
 import com.thenathe.litelights.render.post.LitePostChain;
 import com.thenathe.litelights.render.post.PostTexture;
+import com.thenathe.litelights.render.pipeline.EarlyPipelines;
 import com.thenathe.litelights.render.pipeline.ReloadDefines;
 import com.thenathe.litelights.render.pipeline.ShaderLoopCaps;
 import com.thenathe.litelights.render.pipeline.TerrainParts;
@@ -78,6 +79,7 @@ public final class LiteLightsClient implements ClientModInitializer {
         ShaderLoopCaps.register();
         TerrainParts.register();
         ReloadDefines.registerEvents();
+        EarlyPipelines.register();
         LitePostChain.install();
         LightPost.get().register();
         Upscaler.get().register();
@@ -182,6 +184,7 @@ public final class LiteLightsClient implements ClientModInitializer {
     /** Lets go of the world the player left, and of the GPU memory that only mattered there. */
     private static void onWorldLeft() {
         StartupTrace.stopWatching();
+        EarlyPipelines.onWorldLeft();
         try {
             DimensionGate.onWorldLeft();
             FrameClock.onWorldLeft();

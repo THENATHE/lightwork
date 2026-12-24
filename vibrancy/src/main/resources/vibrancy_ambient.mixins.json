@@ -9,6 +9,7 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "BlockEntityRenderStateMixin",
+    "ClientChunkCacheMixin",
     "DefaultChunkRendererMixin",
     "EntityRendererMixin",
     "LevelExtractorMixin",

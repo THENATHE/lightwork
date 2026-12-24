@@ -28,6 +28,9 @@ uniform sampler2D u_MaterialTex;
 #ifdef TERRAIN
 #include <vibrancy:terrain_colour.glsl>
 #endif
+#ifdef HELD
+#include <vibrancy:held_lights.glsl>
+#endif
 
 layout(location = 0) out vec4 fragColor;
 
@@ -78,9 +81,15 @@ void main() {
     float diffuse = dot(normal, normalize(-v_Position));
     vec3 litNormal = normal;
 
+#if defined(TRANSLUCENT) || defined(HELD)
 #ifdef TRANSLUCENT
+    const bool isLitThrough = true;
+#else
+    // plants are, and the game's light has no sides on anything
+    bool isLitThrough = max(abs(normal.x), max(abs(normal.y), abs(normal.z))) < 0.95;
+#endif
     // seen from the other side, light shines through
-    if (diffuse < 0.0) {
+    if (diffuse < 0.0 && isLitThrough) {
         diffuse = -diffuse;
         litNormal = -normal;
     }
@@ -90,7 +99,7 @@ void main() {
         return;
     }
 
-#ifdef DARKEN
+#if defined(DARKEN) || defined(HELD)
     // far enough in front for the pixels of a shadow map: where light grazes a surface they are long, and mistakes that
     // don't show in the little light that is added there would show in this
     const float offset = 0.05;
@@ -183,6 +192,10 @@ void main() {
     float specular = 0.5 + 2.0 * exp(-specularDistance * u_Surface.z) * material * u_LightColor.w;
 
     vec3 light = (1.0 - distanceToLight / lightRadius) * diffuse * specular * u_LightColor.rgb;
+#ifdef HELD
+    // the game takes the light of a face from the block in front of it
+    light += heldLight(int(u_Held.x), v_ViewPosition + litNormal * 0.5, v_LightCoord) * smoothstep(0.0, 0.1, diffuse) * u_Held.y;
+#endif
     fragColor = vec4(color.rgb * light * color.a * visibility, 0.0);
 #ifdef RELIEF
     fragColor.a = 1.0;

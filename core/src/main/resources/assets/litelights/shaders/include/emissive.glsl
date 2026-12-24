@@ -29,4 +29,11 @@ float lite_emissive_from_alpha(float alpha, bool hasDepth) {
     return clamp(1.0 - (alpha - LITE_EMISSIVE_ALPHA_FLOOR) / (LITE_EMISSIVE_ALPHA_RANGE - LITE_EMISSIVE_ALPHA_FLOOR), 0.0, 1.0);
 }
 
+// A pixel's alpha after fog, of which it still shows this much (0..1): a mark goes with the light the fog
+// hides, so bloom doesn't draw a lamp's shape in the fog's colour. Any other alpha stays as it is.
+float lite_emissive_through_fog(float alpha, float shown) {
+    float glow = lite_emissive_from_alpha(alpha, true);
+    return glow > 0.0 ? lite_emissive_to_alpha(glow * shown) : alpha;
+}
+
 #endif

@@ -24,7 +24,7 @@ abstract class VulkanCommandEncoderMixin {
     private void litelights$convertPicture(VkCommandBuffer commands, long from, int fromLayout, long to, int toLayout, VkImageCopy.Buffer regions,
                                            Operation<Void> original, @Local(argsOnly = true, ordinal = 0) GpuTexture source,
                                            @Local(argsOnly = true, ordinal = 1) GpuTexture destination) {
-        if (VulkanOnly.switchedOff() || !HdrOutput.active() || !PictureCopy.converts(source.getFormat(), destination.getFormat())) {
+        if (VulkanOnly.switchedOff() || !HdrOutput.halfFloats() || !PictureCopy.converts(source.getFormat(), destination.getFormat())) {
             original.call(commands, from, fromLayout, to, toLayout, regions);
             return;
         }

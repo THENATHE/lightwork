@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.LongAdder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SectionBufferBuilderPack;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
@@ -17,9 +19,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Turns chunk sections into quads on one background thread, with the game's own section compiler. The terrain the game
+ * Turns chunk sections into quads on background threads, with the game's own section compiler. The terrain the game
  * (or Sodium) draws is left alone: neither renderer meshes what the camera has not seen, which a shadow needs all the
  * same, and both mesh again for every light change, which a shadow does not.
+ *
+ * <p>The compiler keeps nothing from one section to the next but what it has for each thread, as the game runs it on many
+ * at once too. Only the buffers it writes to have to be a thread's own.
  */
 final class SectionMesher {
     record Result(long section, long version, SectionMesh mesh) {
@@ -27,8 +32,12 @@ final class SectionMesher {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Vibrancy ray tracing");
 
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
-        Thread thread = new Thread(task, "Vibrancy section mesher");
+    /** Enough to fill the surroundings of the camera in a moment, and few enough to leave most of the processor to the game. */
+    static final int THREADS = Math.clamp(Runtime.getRuntime().availableProcessors() / 3, 1, 3);
+
+    private final AtomicInteger startedThreads = new AtomicInteger();
+    private final ExecutorService workers = Executors.newFixedThreadPool(THREADS, task -> {
+        Thread thread = new Thread(task, "Vibrancy section mesher " + startedThreads.incrementAndGet());
         thread.setDaemon(true);
         thread.setPriority(Thread.MIN_PRIORITY + 1);
         return thread;
@@ -37,10 +46,10 @@ final class SectionMesher {
     private final ArrayDeque<Result> finished = new ArrayDeque<>();
     private final SectionCompiler compiler;
     private final @Nullable SurfaceCollector surfaceCollector;
-    /** Only touched on the worker. */
-    private final SectionBufferBuilderPack buffers = new SectionBufferBuilderPack();
-    private volatile long nanoseconds;
-    private volatile int meshed;
+    /** Those that no thread is using, which is also their lock. */
+    private final ArrayDeque<SectionBufferBuilderPack> idleBuffers = new ArrayDeque<>();
+    private final LongAdder nanoseconds = new LongAdder();
+    private final AtomicInteger meshed = new AtomicInteger();
     private volatile boolean closed;
 
     /** {@code collectsSurfaces} is for global illumination, shadows don't need them. */
@@ -52,14 +61,14 @@ final class SectionMesher {
     }
 
     void submit(long section, long version, RenderSectionRegion region) {
-        worker.execute(() -> {
+        workers.execute(() -> {
             if (closed) {
                 return;
             }
             long start = System.nanoTime();
             SectionMesh mesh = mesh(section, region);
-            nanoseconds += System.nanoTime() - start;
-            meshed++;
+            nanoseconds.add(System.nanoTime() - start);
+            meshed.incrementAndGet();
             synchronized (finished) {
                 if (closed) {
                     mesh.free();
@@ -72,6 +81,7 @@ final class SectionMesher {
 
     private SectionMesh mesh(long section, RenderSectionRegion region) {
         SectionCompiler.Results results = null;
+        SectionBufferBuilderPack buffers = takeBuffers();
         try {
             results = compiler.compile(SectionPos.of(section), region, VertexSorting.DISTANCE_TO_ORIGIN, buffers);
             BlockPos origin = SectionPos.of(section).origin();
@@ -91,13 +101,43 @@ final class SectionMesher {
                 results.release();
             }
             buffers.discardAll();
+            giveBack(buffers);
         }
     }
 
-    List<Result> takeFinished(int limit) {
-        List<Result> results = new ArrayList<>();
+    private SectionBufferBuilderPack takeBuffers() {
+        synchronized (idleBuffers) {
+            SectionBufferBuilderPack buffers = idleBuffers.poll();
+            return buffers != null ? buffers : new SectionBufferBuilderPack();
+        }
+    }
+
+    private void giveBack(SectionBufferBuilderPack buffers) {
+        synchronized (idleBuffers) {
+            if (!closed) {
+                idleBuffers.add(buffers);
+                return;
+            }
+        }
+        buffers.close();
+    }
+
+    boolean hasFinished() {
         synchronized (finished) {
-            while (results.size() < limit && !finished.isEmpty()) {
+            return !finished.isEmpty();
+        }
+    }
+
+    /** Takes meshes for as long as they have no more than {@code quads} together, and always one if there is any. */
+    List<Result> takeFinished(int quads, int sections) {
+        List<Result> results = new ArrayList<>();
+        int taken = 0;
+        synchronized (finished) {
+            while (!finished.isEmpty() && results.size() < sections) {
+                taken += finished.peek().mesh().quadsWithPlants();
+                if (!results.isEmpty() && taken > quads) {
+                    break;
+                }
                 results.add(finished.remove());
             }
         }
@@ -105,23 +145,24 @@ final class SectionMesher {
     }
 
     int meshed() {
-        return meshed;
+        return meshed.get();
     }
 
     double averageMilliseconds() {
-        return meshed == 0 ? 0.0 : nanoseconds / 1.0e6 / meshed;
+        return meshed() == 0 ? 0.0 : nanoseconds.sum() / 1.0e6 / meshed();
     }
 
-    /** Returns at once. What is still being meshed is thrown away by the worker, which then ends. */
+    /** Returns at once. What is still being meshed is thrown away by its thread, which then ends. */
     void close() {
         synchronized (finished) {
             closed = true;
             finished.forEach(result -> result.mesh().free());
             finished.clear();
         }
-        if (!worker.isShutdown()) {
-            worker.execute(buffers::close);
-            worker.shutdown();
+        synchronized (idleBuffers) {
+            idleBuffers.forEach(SectionBufferBuilderPack::close);
+            idleBuffers.clear();
         }
+        workers.shutdown();
     }
 }

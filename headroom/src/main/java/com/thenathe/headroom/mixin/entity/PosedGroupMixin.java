@@ -74,6 +74,11 @@ abstract class PosedGroupMixin implements MobInstancing.Group {
     }
 
     @Override
+    public boolean headroom$canReorder() {
+        return canReorder;
+    }
+
+    @Override
     public StagedVertexBuffer.Draw headroom$draw(int index) {
         return draws.get(index);
     }

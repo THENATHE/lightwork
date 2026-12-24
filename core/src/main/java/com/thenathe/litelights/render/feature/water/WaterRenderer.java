@@ -30,12 +30,15 @@ import com.thenathe.litelights.render.frame.DimensionGate;
 import com.thenathe.litelights.render.frame.FrameClock;
 import com.thenathe.litelights.render.frame.FrameFlags;
 import com.thenathe.litelights.render.frame.FrameState;
+import com.thenathe.litelights.render.pipeline.PassLayouts;
 import com.thenathe.litelights.render.pipeline.PipelineOwners;
+import com.thenathe.litelights.render.pipeline.PipelineRecipe;
 import com.thenathe.litelights.render.post.LitePostChain;
 import com.thenathe.litelights.render.post.PostContext;
 import com.thenathe.litelights.render.post.PostSlot;
 import com.thenathe.litelights.util.WorldSeedHash;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -763,6 +766,11 @@ public final class WaterRenderer {
         } else {
             rect.set(sprite.getU0(), sprite.getV0(), sprite.getU1(), sprite.getV1());
         }
+    }
+
+    /** What the water shaders' look at the scene is copied with, to compile it while the world loads. */
+    public static List<PipelineRecipe> recipes() {
+        return List.of(new PipelineRecipe(SceneCopy.PIPELINE, PassLayouts.precompile(SceneCopy.PIPELINE)));
     }
 
     /** The player left the world: forget its columns and the entities being watched for splashes. */

@@ -4,11 +4,13 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.TlsfAllocator;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.thenathe.litelights.api.GraphicsMemoryUse;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.LongSupplier;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.jspecify.annotations.Nullable;
@@ -20,7 +22,9 @@ import org.lwjgl.system.MemoryUtil;
  * its quads point at) and the appearance table (each appearance's sprite in the block atlas).
  * Nothing exists until the first mesh arrives. A freed range or node is handed out again only
  * {@link #REUSE_DELAY_FRAMES} frames later, so no frame still on the GPU reads it while it is
- * rewritten. Render thread only.
+ * rewritten. A page left empty for {@link #EMPTY_PAGE_NANOS} gives its memory back, and a page
+ * nearly empty is emptied by moving its meshes to the others ({@link #pageToEmpty}). Render thread
+ * only.
  */
 final class FarGpu implements AutoCloseable {
     /** 2 million quads a page: well inside every driver's texel buffer limit. */
@@ -28,11 +32,20 @@ final class FarGpu implements AutoCloseable {
     static final int NODE_CAPACITY = 1 << 16;
     static final int APPEARANCE_CAPACITY = 1 << 16;
     private static final int REUSE_DELAY_FRAMES = 4;
+    /** An empty page is kept this long, as land coming and going would open it again. */
+    private static final long EMPTY_PAGE_NANOS = 10_000_000_000L;
+    /** A page holding less than this share of itself is emptied, if the others have room for it twice over. */
+    private static final int NEARLY_EMPTY = 4;
+
+    private static final String QUADS_LABEL = "LiteLights far terrain quads";
 
     static final class Page extends TlsfAllocator.Heap {
         final GpuBuffer buffer;
         final TlsfAllocator allocator;
         final int index;
+        /** The bytes handed out and not free again yet, and since when there have been none. */
+        long usedBytes;
+        long emptySince;
 
         Page(GpuBuffer buffer, int index) {
             super(buffer.size());
@@ -49,10 +62,12 @@ final class FarGpu implements AutoCloseable {
         }
     }
 
-    private record PendingFree(@Nullable Slot slot, int node, long freeAtFrame) {
+    /** A range to free, and its node, or -1 when its mesh was only moved and keeps the node. */
+    private record PendingFree(Slot slot, int node, long freeAtFrame) {
     }
 
-    private final List<Page> pages = new ArrayList<>();
+    /** By {@link Page#index}, which the draws are kept by; null where a page gave its memory back. */
+    private final List<@Nullable Page> pages = new ArrayList<>();
     private final ArrayDeque<Integer> freeNodes = new ArrayDeque<>();
     private final ArrayDeque<PendingFree> pendingFrees = new ArrayDeque<>();
     private @Nullable GpuBuffer nodes;
@@ -63,6 +78,11 @@ final class FarGpu implements AutoCloseable {
     private int appearanceRevision = -1;
     private int atlasGeneration = -1;
     private int appearanceCount;
+    private final LongSupplier used = this::usedBytes;
+
+    FarGpu() {
+        GraphicsMemoryUse.report(QUADS_LABEL, used);
+    }
 
     /** Room for a mesh of this many quads within the budget, or null if there is none. */
     @Nullable Slot allocate(int quads, long budgetBytes) {
@@ -70,30 +90,103 @@ final class FarGpu implements AutoCloseable {
         if (node < 0) {
             return null;
         }
+        Slot slot = allocateIn(null, quads, node);
+        if (slot == null && openPage((long) quads * FarQuad.BYTES, budgetBytes)) {
+            slot = allocateIn(null, quads, node);
+        }
+        if (slot == null) {
+            freeNodes.addFirst(node);
+        }
+        return slot;
+    }
+
+    /** Room in the first page that has it, so the last ones empty first; none in {@code except}. */
+    private @Nullable Slot allocateIn(@Nullable Page except, int quads, int node) {
         long bytes = (long) quads * FarQuad.BYTES;
         for (Page page : pages) {
+            if (page == null || page == except) {
+                continue;
+            }
             TlsfAllocator.Allocation allocation = page.allocator.allocate(bytes, FarQuad.BYTES);
             if (allocation != null) {
+                page.usedBytes += bytes;
                 usedBytes += bytes;
                 return new Slot(page, allocation, quads, node);
             }
         }
-        long pageBytes = Math.max(PAGE_BYTES, bytes + bytes / 4 + 4096);
-        if (reservedBytes() + pageBytes > budgetBytes) {
-            freeNodes.addFirst(node);
+        return null;
+    }
+
+    /** A page more, if the budget has room: it counts the pages alone, or the two tables would cost a whole page. */
+    private boolean openPage(long meshBytes, long budgetBytes) {
+        long pageBytes = Math.max(PAGE_BYTES, meshBytes + meshBytes / 4 + 4096);
+        if (pageBytes() + pageBytes > budgetBytes) {
+            return false;
+        }
+        GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> QUADS_LABEL,
+            GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | GpuBuffer.USAGE_COPY_DST | GpuBuffer.USAGE_COPY_SRC, pageBytes);
+        int index = pages.indexOf(null);
+        if (index < 0) {
+            index = pages.size();
+            pages.add(null);
+        }
+        pages.set(index, new Page(buffer, index));
+        return true;
+    }
+
+    /**
+     * The page to empty so its memory can be given back: the one holding least, if that is under
+     * a quarter of it and the other pages have twice as much room. Null when there is none.
+     */
+    @Nullable Page pageToEmpty() {
+        Page least = null;
+        long room = 0;
+        for (Page page : pages) {
+            if (page == null) {
+                continue;
+            }
+            room += page.buffer.size() - page.usedBytes;
+            if (page.usedBytes > 0 && (least == null || page.usedBytes < least.usedBytes)) {
+                least = page;
+            }
+        }
+        if (least == null || least.usedBytes * NEARLY_EMPTY > least.buffer.size()) {
             return null;
         }
-        GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "LiteLights far terrain quads",
-            GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | GpuBuffer.USAGE_COPY_DST, pageBytes);
-        Page page = new Page(buffer, pages.size());
-        pages.add(page);
-        TlsfAllocator.Allocation allocation = page.allocator.allocate(bytes, FarQuad.BYTES);
-        if (allocation == null) {
-            freeNodes.addFirst(node);
+        long roomElsewhere = room - (least.buffer.size() - least.usedBytes);
+        return roomElsewhere >= least.usedBytes * 2 ? least : null;
+    }
+
+    /** Moves a mesh to another page, keeping its node; null when none has room. The old range is freed a few frames later. */
+    @Nullable Slot move(Slot from) {
+        Slot to = allocateIn(from.page(), from.quads(), from.node());
+        if (to == null) {
             return null;
         }
-        usedBytes += bytes;
-        return new Slot(page, allocation, quads, node);
+        long bytes = (long) from.quads() * FarQuad.BYTES;
+        RenderSystem.getDevice().createCommandEncoder().copyToBuffer(from.page().buffer.slice(from.allocation().getOffsetFromHeap(), bytes),
+            to.page().buffer.slice(to.allocation().getOffsetFromHeap(), bytes));
+        usedBytes -= bytes;
+        pendingFrees.add(new PendingFree(from, -1, frame + REUSE_DELAY_FRAMES));
+        return to;
+    }
+
+    /** Gives back the pages empty for {@link #EMPTY_PAGE_NANOS}. */
+    void closeEmptyPages(long now) {
+        for (int index = 0; index < pages.size(); index++) {
+            Page page = pages.get(index);
+            if (page == null) {
+                continue;
+            }
+            if (page.usedBytes != 0) {
+                page.emptySince = 0;
+            } else if (page.emptySince == 0) {
+                page.emptySince = now;
+            } else if (now - page.emptySince >= EMPTY_PAGE_NANOS) {
+                page.buffer.close();
+                pages.set(index, null);
+            }
+        }
     }
 
     private int takeNode() {
@@ -205,26 +298,42 @@ final class FarGpu implements AutoCloseable {
         frame++;
         while (!pendingFrees.isEmpty() && pendingFrees.peekFirst().freeAtFrame() <= frame) {
             PendingFree free = pendingFrees.pollFirst();
-            if (free.slot() != null) {
-                free.slot().page().allocator.free(free.slot().allocation());
+            Slot slot = free.slot();
+            slot.page().allocator.free(slot.allocation());
+            slot.page().usedBytes -= (long) slot.quads() * FarQuad.BYTES;
+            if (free.node() >= 0) {
+                freeNodes.add(free.node());
             }
-            freeNodes.add(free.node());
         }
     }
 
-    List<Page> pages() {
+    List<@Nullable Page> pages() {
         return pages;
+    }
+
+    int openPages() {
+        int open = 0;
+        for (Page page : pages) {
+            open += page != null ? 1 : 0;
+        }
+        return open;
     }
 
     long usedBytes() {
         return usedBytes;
     }
 
-    long reservedBytes() {
+    /** The memory the pages hold, which is what the Video memory row limits. */
+    private long pageBytes() {
         long bytes = 0;
         for (Page page : pages) {
-            bytes += page.buffer.size();
+            bytes += page != null ? page.buffer.size() : 0;
         }
+        return bytes;
+    }
+
+    long reservedBytes() {
+        long bytes = pageBytes();
         if (nodes != null) {
             bytes += nodes.size();
         }
@@ -239,13 +348,16 @@ final class FarGpu implements AutoCloseable {
     }
 
     boolean exists() {
-        return !pages.isEmpty() || nodes != null || appearanceTable != null;
+        return openPages() > 0 || nodes != null || appearanceTable != null;
     }
 
     @Override
     public void close() {
+        GraphicsMemoryUse.forget(QUADS_LABEL, used);
         for (Page page : pages) {
-            page.buffer.close();
+            if (page != null) {
+                page.buffer.close();
+            }
         }
         pages.clear();
         if (nodes != null) {

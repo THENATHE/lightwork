@@ -6,6 +6,8 @@ package com.thenathe.vibrancyvulkanized.render;
  */
 public final class CubeShadowProjection {
     public static final int FACES = 6;
+    /** A bit for each of them. */
+    public static final int ALL_FACES = (1 << FACES) - 1;
     /** Same as in the shader. */
     public static final int FACE_SIZE = 144;
     public static final int MAP_WIDTH = FACES * FACE_SIZE;

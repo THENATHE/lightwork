@@ -1,79 +1,100 @@
 package com.thenathe.headroom.network.share;
 
 import com.thenathe.headroom.core.CheckMode;
-import com.thenathe.headroom.core.Counter;
-import com.thenathe.headroom.core.Optimization;
+import com.thenathe.headroom.network.link.SharedForm;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
-import io.netty.util.AttributeKey;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
  * What a packet for several players is on the wire. The first connection that writes it leaves its bytes here, before and
- * after compression, and the others copy them. Two connections that write it at the same time each do the work.
+ * after compression, and the others copy them. A connection that comes while another is at it waits for the result, which
+ * takes no longer than doing the same work itself.
  */
 public final class SharedBytes {
-    /** What a connection has just written, for the step that compresses it right after. */
-    private static final AttributeKey<SharedBytes> JUST_WRITTEN = AttributeKey.valueOf("headroom:just_written");
-
-    private final Optimization row;
-    private final Counter reused;
-    private final Counter reusedCompressed;
-    private volatile byte @Nullable [] written;
-    private volatile byte @Nullable [] compressed;
-
-    public SharedBytes(Optimization row) {
-        this.row = row;
-        reused = Counter.of(row.id() + ".reused");
-        reusedCompressed = Counter.of(row.id() + ".reused_compressed");
+    private record Compressed(byte[] bytes, Class<?> compressor) {
     }
 
-    public boolean isFor(Optimization other) {
-        return row == other;
+    private final Sharing sharing;
+    private final Object writing = new Object();
+    private final Object compressing = new Object();
+    private volatile byte @Nullable [] written;
+    private volatile @Nullable Compressed compressed;
+    private @Nullable SharedForm form;
+
+    public SharedBytes(Sharing sharing) {
+        this.sharing = sharing;
+    }
+
+    public boolean isFor(Sharing other) {
+        return sharing == other;
+    }
+
+    /** The same chunk in our own form. Only used on the server's thread. */
+    public SharedForm form() {
+        if (form == null) {
+            form = new SharedForm();
+        }
+        return form;
     }
 
     public void write(Channel channel, ByteBuf output, Consumer<ByteBuf> original) {
         byte[] known = written;
         if (known == null) {
-            int start = output.writerIndex();
-            original.accept(output);
-            written = ByteBufUtil.getBytes(output, start, output.writerIndex() - start);
-        } else {
-            reused.add();
+            synchronized (writing) {
+                known = written;
+                if (known == null) {
+                    int start = output.writerIndex();
+                    original.accept(output);
+                    written = ByteBufUtil.getBytes(output, start, output.writerIndex() - start);
+                }
+            }
+        }
+        if (known != null) {
+            sharing.reused().add();
             if (CheckMode.isOn()) {
                 ByteBuf fresh = Unpooled.buffer(known.length);
                 original.accept(fresh);
-                known = ByteBufUtil.getBytes(CheckMode.compare(row, "the bytes of a packet", Unpooled.wrappedBuffer(known), () -> fresh));
+                known = ByteBufUtil.getBytes(CheckMode.compare(sharing.row(), "the bytes of a packet", Unpooled.wrappedBuffer(known), () -> fresh));
             }
             output.writeBytes(known);
         }
-        channel.attr(JUST_WRITTEN).set(this);
+        SharedCompression.expect(channel, this);
     }
 
-    /** The packet that {@code input} was written for, or null. A mod may have changed the bytes since, and then it is null as well. */
-    public static @Nullable SharedBytes justWritten(Channel channel, ByteBuf input, Optimization row) {
-        SharedBytes shared = channel.attr(JUST_WRITTEN).get();
-        if (shared == null || shared.row != row) {
+    /** False if a mod has changed the bytes since they were written. */
+    boolean isIn(ByteBuf input) {
+        byte[] bytes = written;
+        return bytes != null && Unpooled.wrappedBuffer(bytes).equals(input);
+    }
+
+    /**
+     * What {@code compressor} made of the bytes for another connection, or null after {@code compress} was run for this one.
+     * That gives the result, or null if it can't be used for others.
+     */
+    byte @Nullable [] compressOnce(Class<?> compressor, Supplier<byte @Nullable []> compress) {
+        Compressed known = compressed;
+        if (known == null) {
+            synchronized (compressing) {
+                known = compressed;
+                if (known == null) {
+                    byte[] bytes = compress.get();
+                    if (bytes != null) {
+                        compressed = new Compressed(bytes, compressor);
+                    }
+                    return null;
+                }
+            }
+        }
+        if (known.compressor() != compressor) {
+            compress.get();
             return null;
         }
-        channel.attr(JUST_WRITTEN).set(null);
-        byte[] written = shared.written;
-        return written != null && Unpooled.wrappedBuffer(written).equals(input) ? shared : null;
-    }
-
-    public void compress(ByteBuf input, ByteBuf output, Runnable original) {
-        byte[] known = compressed;
-        if (known == null) {
-            int start = output.writerIndex();
-            original.run();
-            compressed = ByteBufUtil.getBytes(output, start, output.writerIndex() - start);
-        } else {
-            reusedCompressed.add();
-            input.skipBytes(input.readableBytes());
-            output.writeBytes(known);
-        }
+        sharing.reusedCompressed().add();
+        return known.bytes();
     }
 }

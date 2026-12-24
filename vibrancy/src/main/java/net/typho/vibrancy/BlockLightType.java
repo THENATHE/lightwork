@@ -6,6 +6,7 @@ import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
+import com.thenathe.vibrancyvulkanized.render.SubtleLightFalloff;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -28,12 +29,25 @@ public interface BlockLightType {
 
     Codec<Vector3f> colorCodec = intColorCodec.xmap(ARGB::vector3fFromRGB24, color -> ARGB.colorFromFloat(0f, color.x, color.y, color.z));
 
+    /** Where in its block a light is. */
+    Codec<Vector3fc> offsetCodec = ExtraCodecs.VECTOR3F.validate(offset -> {
+        if (isFraction(offset.x()) && isFraction(offset.y()) && isFraction(offset.z())) {
+            return DataResult.success(offset);
+        }
+
+        return DataResult.error(() -> "Offset must be in range [0, 1], got " + offset);
+    });
+
     void beginLoading();
 
     /** Removes the fields it knows from {@code json}. */
     void load(Identifier id, JsonObject json);
 
     void finishLoading();
+
+    private static boolean isFraction(float value) {
+        return value >= 0f && value <= 1f;
+    }
 
     private static <T> StateFunction<T> takeField(JsonObject json, String field, Codec<T> codec, StateDefinition<Block, BlockState> states, T defaultValue) {
         JsonElement value = json.remove(field);
@@ -59,23 +73,12 @@ public interface BlockLightType {
 
         public static final Identifier id = Identifier.fromNamespaceAndPath(Vibrancy.MOD_ID, "raytraced");
         private static final Codec<Float> radiusCodec = Codec.floatRange(0f, RaytracedLight.MAX_LIGHT_RADIUS);
-        private static final Codec<Vector3fc> offsetCodec = ExtraCodecs.VECTOR3F.validate(offset -> {
-            if (isFraction(offset.x()) && isFraction(offset.y()) && isFraction(offset.z())) {
-                return DataResult.success(offset);
-            }
-
-            return DataResult.error(() -> "Offset must be in range [0, 1], got " + offset);
-        });
 
         private static Map<BlockState, Info> loading = new IdentityHashMap<>();
         // replaced as a whole, chunk builder threads read it at any time
         public static volatile Map<BlockState, Info> registry = Collections.emptyMap();
 
         private Raytraced() {
-        }
-
-        private static boolean isFraction(float value) {
-            return value >= 0f && value <= 1f;
         }
 
         @Override
@@ -122,7 +125,15 @@ public interface BlockLightType {
         public static final Subtle INSTANCE = new Subtle();
 
         public static final Identifier id = Identifier.fromNamespaceAndPath(Vibrancy.MOD_ID, "subtle");
+        /** The most a file can ask for. */
+        public static final float MAX_BRIGHTNESS = 4f;
+        /** Glows from every side of its block, instead of from one point in it. */
+        private static final int WHOLE_BLOCK = 0;
+        private static final int ROUND = 1;
+
         private static final Codec<Float> fractionCodec = Codec.floatRange(0f, 1f);
+        private static final Codec<Float> brightnessCodec = Codec.floatRange(0f, MAX_BRIGHTNESS);
+        private static final Codec<Integer> shapeCodec = Codec.intRange(WHOLE_BLOCK, ROUND);
 
         private static Map<BlockState, Info> loading = new IdentityHashMap<>();
         // replaced as a whole, chunk builder threads read it at any time
@@ -147,20 +158,43 @@ public interface BlockLightType {
             BuiltInRegistries.BLOCK.get(key).ifPresent(block -> {
                 var states = block.value().getStateDefinition();
                 var color = takeColor(json, id, intColorCodec, states);
-                var brightness = takeField(json, "brightness", fractionCodec, states, 1f);
+                var brightness = takeField(json, "brightness", brightnessCodec, states, 1f);
                 var enabled = takeField(json, "enabled", Codec.BOOL, states, true);
                 var flicker = takeField(json, "flicker", fractionCodec, states, 0f);
+                var offset = takeField(json, "offset", offsetCodec, states, new Vector3f(0.5f));
+                var shape = takeField(json, "shape", shapeCodec, states, ROUND);
 
                 for (BlockState state : states.getPossibleStates()) {
                     if (enabled.invoke(state)) {
-                        loading.put(state, new Info(ARGB.multiply(color.invoke(state), ARGB.gray(brightness.invoke(state))), flicker.invoke(state)));
+                        loading.put(state, Info.of(
+                                color.invoke(state),
+                                brightness.invoke(state),
+                                flicker.invoke(state),
+                                SubtleLightFalloff.of(offset.invoke(state), shape.invoke(state) == WHOLE_BLOCK)
+                        ));
                     }
                 }
             });
         }
 
-        /** {@code flicker} is how much the brightness changes over time, as a fraction of it. */
-        public record Info(int color, float flicker) {
+        /**
+         * {@code color} is as bright as the light, or as a color can be. {@code gain} is how many times brighter it asked to be
+         * and is 1 for most, more of it is left around such a light. {@code flicker} is how much the brightness changes over
+         * time, as a fraction of it.
+         */
+        public record Info(int color, float gain, float flicker, SubtleLightFalloff falloff) {
+            static Info of(int color, float brightness, float flicker, SubtleLightFalloff falloff) {
+                int strongest = Math.max(Math.max(ARGB.red(color), ARGB.green(color)), ARGB.blue(color));
+                float most = strongest == 0 ? 1f : 255f / strongest;
+                float shown = Math.min(brightness, most);
+                int shownColor = shown <= 1f ? ARGB.multiply(color, ARGB.gray(shown)) : ARGB.scaleRGB(color, shown);
+                return new Info(shownColor, Math.max(brightness / most, 1f), flicker, falloff);
+            }
+
+            /** How much of the color is left at one of the {@link SubtleLightFalloff#BLOCKS}, from 0 to 1. */
+            public float strengthAt(int index) {
+                return Math.min(falloff.strengthAt(index) * gain, 1f);
+            }
         }
     }
 }

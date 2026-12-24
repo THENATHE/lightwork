@@ -3,12 +3,14 @@ package com.thenathe.vibrancyvulkanized;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.thenathe.vibrancyvulkanized.resources.BlockLightFiles;
 import com.thenathe.vibrancyvulkanized.resources.LegacyBlockLight;
+import com.thenathe.vibrancyvulkanized.render.SubtleLightFalloff;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,9 +18,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -30,12 +34,14 @@ import net.minecraft.server.packs.PathPackResources;
 import net.minecraft.server.packs.repository.PackSource;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.typho.vibrancy.BlockLightInfoLoader;
 import net.typho.vibrancy.BlockLightType;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -111,7 +117,28 @@ class BlockLightLoadingTest {
         assertEquals(0.5f, raytraced(Blocks.DIRT).color().y());
         assertEquals(0.1f, raytraced(Blocks.DIRT).flicker());
         assertEquals(0x0000FF, subtle(Blocks.GRAVEL).color() & 0xFFFFFF);
+        assertEquals(2f, subtle(Blocks.GRAVEL).gain(), "brighter than a color can be");
+        assertSame(SubtleLightFalloff.of(new Vector3f(0.5f, 0.2f, 0.5f), false), subtle(Blocks.GRAVEL).falloff());
         assertEquals(0.2f, subtle(Blocks.GRAVEL).flicker());
+    }
+
+    @Test
+    @DisplayName("a light brighter than its color can show lights more of what is around it")
+    void brightLightsReachFurther() throws IOException {
+        load(pack("bright", Map.of(
+                "block_light/stone", """
+                        {"type": "vibrancy:subtle", "color": [0.8, 0.4, 0]}""",
+                "block_light/dirt", """
+                        {"type": "vibrancy:subtle", "color": [0.8, 0.4, 0], "brightness": 2}"""
+        )));
+
+        var plain = subtle(Blocks.STONE);
+        var bright = subtle(Blocks.DIRT);
+        assertEquals(1f, plain.gain());
+        assertEquals(255, ARGB.red(bright.color()));
+        assertEquals(255 / 2f, ARGB.green(bright.color()), 1f, "of the same hue");
+        assertEquals(2 * 0.8f * plain.strengthAt(west()), bright.strengthAt(west()), 0.01f);
+        assertEquals(1f, bright.strengthAt(SubtleLightFalloff.BLOCKS / 2));
     }
 
     @Test
@@ -235,6 +262,79 @@ class BlockLightLoadingTest {
             assertNotNull(light, candle.toString());
             assertEquals(0.2f, light.flicker(), candle.toString());
         }
+    }
+
+    @Test
+    @DisplayName("blocks that give light glow, but for the few left dark on purpose")
+    void blocksThatGiveLightGlow() throws IOException {
+        load(RESOURCES);
+        Set<String> dark = new TreeSet<>();
+
+        for (Block block : BuiltInRegistries.BLOCK) {
+            var states = block.getStateDefinition().getPossibleStates();
+            boolean givesLight = states.stream().anyMatch(state -> state.getLightEmission() > 0);
+
+            if (givesLight && states.stream().noneMatch(state -> BlockLightType.Raytraced.registry.containsKey(state) || BlockLightType.Subtle.registry.containsKey(state))) {
+                dark.add(BuiltInRegistries.BLOCK.getKey(block).getPath());
+            }
+        }
+
+        // a light block can't be seen, and ice crystals have never had a file
+        assertEquals(Set.of("light", "ice_crystal"), dark);
+    }
+
+    @Test
+    @DisplayName("faint blocks glow by the light they give in the game")
+    void faintBlocksGlowByTheirLevel() throws IOException {
+        load(RESOURCES);
+        // how bright the files are, by light level
+        Map<Integer, Float> brightness = Map.of(1, 0.1f, 2, 0.2f, 3, 0.3f, 4, 0.3f);
+        Map<String, Integer> levels = Map.of("brown_mushroom", 1, "dragon_egg", 1, "end_portal_frame", 1, "small_amethyst_bud", 1,
+                "medium_amethyst_bud", 2, "large_amethyst_bud", 4, "candle_cake", 3, "black_candle_cake", 3);
+
+        levels.forEach((name, level) -> {
+            Block block = BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace(name));
+            BlockState state = block.defaultBlockState();
+            state = state.hasProperty(BlockStateProperties.LIT) ? state.setValue(BlockStateProperties.LIT, true) : state;
+            assertEquals(level, state.getLightEmission(), name);
+
+            int color = BlockLightType.Subtle.registry.get(state).color();
+            int strongest = Math.max(ARGB.red(color), Math.max(ARGB.green(color), ARGB.blue(color)));
+            assertTrue(strongest <= 255 * brightness.get(level) + 1 && strongest >= 255 * brightness.get(level) * 0.7f, name + " " + strongest);
+        });
+    }
+
+    @Test
+    @DisplayName("nothing glows in a state in which it gives no light")
+    void blocksGlowOnlyWhileTheyGiveLight() throws IOException {
+        load(RESOURCES);
+
+        for (Block block : List.of(Blocks.TRIAL_SPAWNER, Blocks.VAULT, Blocks.CANDLE_CAKE)) {
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+                assertEquals(state.getLightEmission() > 0, BlockLightType.Subtle.registry.containsKey(state), state.toString());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("a redstone torch is as bright on a wall as on the floor, and leans to it")
+    void redstoneTorchesAreEquallyBright() throws IOException {
+        load(RESOURCES);
+        var onFloor = subtle(Blocks.REDSTONE_TORCH);
+        var onWall = BlockLightType.Subtle.registry.get(Blocks.REDSTONE_WALL_TORCH.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));
+        assertEquals(onFloor.color(), onWall.color());
+
+        // facing east, so the wall is in the west
+        assertTrue(onWall.strengthAt(west()) > onWall.strengthAt(east()));
+        assertEquals(onFloor.strengthAt(west()), onFloor.strengthAt(east()));
+    }
+
+    private static int west() {
+        return SubtleLightFalloff.BLOCKS / 2 - 1;
+    }
+
+    private static int east() {
+        return SubtleLightFalloff.BLOCKS / 2 + 1;
     }
 
     @Test

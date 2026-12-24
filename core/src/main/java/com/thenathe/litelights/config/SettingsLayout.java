@@ -69,7 +69,7 @@ public final class SettingsLayout {
                 .section("compatibility").section("tools");
         plan(Pages.SHADOWS)
                 .section("light_and_shadows", "lighting.mode", "lighting.traced_sun", "lighting.lite_shade", "shadows.light_model",
-                        "lights.torch_shadows", "lights.dynamic_shadows", "lights.hide_own_shadow")
+                        "lights.torch_shadows", "lights.dynamic_shadows", "lights.draw_held", "lights.hide_own_shadow")
                 .section("shadows", "shadows.darkness", "shadows.sun_brightness", "shadows.reach", "shadows.detail",
                         "shadows.custom_size", "shadows.in_water", "shadows.far", "general.pixel_lock.shadows")
                 .section("light", "lights.brightness", "lights.flicker", "lights.small_glow", "lights.sunlight_brightness",
@@ -78,7 +78,7 @@ public final class SettingsLayout {
                 .section("mobs", "shadows.mobs", "shadows.chests", "shadows.mob_distance", "shadows.round",
                         "lights.sunlight_on_mobs", "lights.even_mob_shading")
                 .section("ray_traced", "shadows.rays", "shadows.light_size", "shadows.mobs_traced", "shadows.traced_most",
-                        "shadows.traced_distance", "shadows.rays_at_edges")
+                        "shadows.traced_distance", "shadows.rays_at_edges", "shadows.sun_rays_at_edges")
                 .folded("fine_tuning", "shadows.offset", "shadows.glide", "shadows.redraw", "shadows.redraw_angle",
                         "shadows.redraw_seconds", "lights.most", "lights.skip_hidden", "lights.together", "lights.redraws",
                         "lights.moving_redraws", "shadows.mob_torches",
@@ -90,37 +90,40 @@ public final class SettingsLayout {
                         "lighting.glint_ground_intensity", "lighting.submerged_glint", "general.pixel_lock.glint");
         // far terrain's own rows are registered later than these, by its module
         plan(ModuleSettings.FAR_TERRAIN_PAGE).section("far_land", "far_terrain.enabled", "far_terrain.distance", "far_terrain.detail",
-                "headroom.terrain.long_distance", "far_terrain.video_memory", "far_terrain.threads", "headroom.terrain.far_pacing");
+                "far_terrain.detail_follows_upscaling", "headroom.terrain.long_distance", "far_terrain.video_memory", "far_terrain.threads", "headroom.terrain.far_pacing");
         plan(Pages.PARTICLES).section("particles", "particles.density", "particles.snow_sand_sprites", "particles.distance",
                 "particles.distance_fill", "general.speed_ups.ambient_particle_cache");
         // On the fields' pages the rows are where they always were, so this list only decides their order here.
         plan(Pages.OPTIMIZATIONS)
                 .section("shadows_and_light",
                         "shadows.redraw", "shadows.redraw_angle", "shadows.redraw_seconds", "lights.most", "lights.skip_hidden", "lights.together",
-                        "lights.redraws", "lights.moving_redraws", "shadows.mob_torches", "shadows.rays_at_edges", "shadows.traced_most",
-                        "shadows.traced_distance", "lighting.sunbeam_quick_edges", "lighting.sunbeam_quick_shadows",
+                        "lights.redraws", "lights.moving_redraws", "shadows.mob_torches", "shadows.rays_at_edges", "shadows.sun_rays_at_edges",
+                        "shadows.traced_most", "shadows.traced_distance", "lighting.sunbeam_landing", "lighting.sunbeam_quick_edges",
+                        "lighting.sunbeam_quick_shadows",
                         "headroom.client.light_budget")
                 .section("rendering",
                         "general.upscaling", "general.render_scale", "fog.mist_wisps", "headroom.client.fast_filtering",
                         "headroom.client.single_clear", "headroom.client.half_outline", "headroom.client.lowres_blur",
-                        "headroom.client.menu_freeze", "headroom.client.unfocused_fps", "headroom.client.loading_screen_cap",
+                        "general.speed_ups.clouds_in_view", "general.speed_ups.gathered_sunbeams", "headroom.client.menu_freeze", "headroom.client.unfocused_fps", "headroom.client.loading_screen_cap",
                         "headroom.client.gpu_hint")
                 .section("terrain_and_chunks",
-                        "culling.leaves.mode", "mesh_terrain.mode", "mesh_terrain.occlusion", "far_terrain.threads", "far_terrain.video_memory",
+                        "culling.leaves.mode", "mesh_terrain.mode", "far_terrain.threads", "far_terrain.video_memory",
                         "headroom.terrain.far_pacing", "far_terrain.seed_refine_impact", "far_terrain.seed_refine_pause")
                 .section("entities",
                         "culling.density.mode", "culling.density.tiers", "culling.density.per_type", "culling.density.only_living",
                         "culling.density.keep_named", "culling.density.excluded", "culling.density.margin", "culling.density.update_ticks",
                         "headroom.entities.tiny_layers", "headroom.entities.shared_geometry", "headroom.entities.animation_throttle",
                         "headroom.entities.instancing", "headroom.entities.block_entity_instancing", "headroom.entities.texture_atlas",
-                        "general.speed_ups.renderer_lookup", "headroom.client.sign_empty_lines")
+                        "general.speed_ups.renderer_lookup", "headroom.client.sign_empty_lines", "headroom.client.sign_letters")
                 .section("small_work",
                         "general.speed_ups.ambient_particle_cache", "headroom.client.explosion_particles",
                         "headroom.client.explosion_sound_cap", "general.speed_ups.still_sound_listener", "headroom.client.text_cache",
                         "headroom.client.fast_gui", "headroom.client.sidebar_cache", "headroom.client.tab_list_cache",
                         "headroom.client.friends_cache", "headroom.client.boat_cache")
                 .section("memory_and_loading",
-                        "headroom.client.lazy_shaders", "headroom.client.idle_shader_compiler", "headroom.client.late_models",
+                        "general.speed_ups.early_pipelines", "headroom.client.lazy_shaders", "headroom.client.kept_shaders",
+                        "headroom.client.idle_shader_compiler",
+                        "headroom.client.late_models",
                         "headroom.client.mipmaps", "headroom.client.packed_unifont", "headroom.client.gpu_idle_memory",
                         "headroom.client.sprite_pixels_freed", "headroom.client.texture_cap", "headroom.client.memory_trim",
                         "headroom.client.worker_priority", "headroom.client.server_list")
@@ -130,7 +133,7 @@ public final class SettingsLayout {
                         "headroom.world.structures", "headroom.world.lookups", "headroom.world.quiet_tickets", "headroom.world.region_deflate",
                         "headroom.world.region_deflate.fast", "headroom.world.eager_save_cap",
                         "headroom.world.plain_random", "headroom.world.fast_tracking", "headroom.world.inventory_trigger",
-                        "headroom.world.nearest_sort", "headroom.world.resting_tnt", "headroom.world.far_mob_ai",
+                        "headroom.world.nearest_sort", "headroom.world.resting_tnt", "headroom.world.blast_blocks", "headroom.world.far_mob_ai",
                         "headroom.world.dimension_items", "headroom.world.block_setup")
                 .folded("network",
                         "headroom.network.packet_budget", "headroom.network.accurate_ping", "headroom.network.input_at_press",
@@ -146,6 +149,9 @@ public final class SettingsLayout {
         }
         MOVED.put("general.speed_ups.still_sound_listener", Pages.OPTIMIZATIONS);
         MOVED.put("general.speed_ups.renderer_lookup", Pages.OPTIMIZATIONS);
+        MOVED.put("general.speed_ups.clouds_in_view", Pages.OPTIMIZATIONS);
+        MOVED.put("general.speed_ups.gathered_sunbeams", Pages.OPTIMIZATIONS);
+        MOVED.put("general.speed_ups.early_pipelines", Pages.OPTIMIZATIONS);
     }
 
     private SettingsLayout() {

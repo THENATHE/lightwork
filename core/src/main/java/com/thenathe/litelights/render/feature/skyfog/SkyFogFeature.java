@@ -623,7 +623,7 @@ public final class SkyFogFeature {
     }
 
     /** How much light the moon gives by phase: full 1, quarters 0.5, new 0. */
-    static float moonFullness(int phase) {
+    public static float moonFullness(int phase) {
         return switch (phase & 7) {
             case 0 -> 1.0f;
             case 1, 7 -> 0.8f;

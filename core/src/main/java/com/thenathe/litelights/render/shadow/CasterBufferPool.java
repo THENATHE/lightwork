@@ -3,6 +3,7 @@ package com.thenathe.litelights.render.shadow;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.TlsfAllocator;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.thenathe.litelights.api.GraphicsMemoryUse;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -27,6 +28,7 @@ final class CasterBufferPool implements AutoCloseable {
      */
     static final long PAGE_BYTES = 4L << 20;
     static final int REUSE_DELAY_FRAMES = 4;
+    private static final String LABEL = "LiteLights shadow casters";
 
     /** Creates pages and fills ranges of them; the real one talks to the GPU, tests use a fake. */
     interface Device {
@@ -73,10 +75,10 @@ final class CasterBufferPool implements AutoCloseable {
     }
 
     static CasterBufferPool onGpu() {
-        return new CasterBufferPool(new Device() {
+        CasterBufferPool pool = new CasterBufferPool(new Device() {
             @Override
             public GpuBuffer createPage(long bytes) {
-                return RenderSystem.getDevice().createBuffer(() -> "LiteLights shadow casters",
+                return RenderSystem.getDevice().createBuffer(() -> LABEL,
                     GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST, bytes);
             }
 
@@ -91,6 +93,8 @@ final class CasterBufferPool implements AutoCloseable {
                 }
             }
         });
+        GraphicsMemoryUse.report(LABEL, pool::usedBytes);
+        return pool;
     }
 
     /** Stores the first {@code bytes} bytes of a mesh's vertices and returns where they went. */

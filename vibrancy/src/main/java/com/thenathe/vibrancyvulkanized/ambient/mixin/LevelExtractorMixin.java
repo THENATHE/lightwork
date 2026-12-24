@@ -3,20 +3,43 @@ package com.thenathe.vibrancyvulkanized.ambient.mixin;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientLight;
 import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+/**
+ * Changes of blocks, and of light that comes with a chunk. {@code setSectionDirty}, which all of them end up in, is left alone:
+ * mods with moving lights call it for every section around those many times a second, and nothing in the level is different then.
+ */
 @Mixin(LevelExtractor.class)
 abstract class LevelExtractorMixin {
-    /** Changes to blocks and to light levels both end up here. */
-    @Inject(method = "setSectionDirty(IIIZ)V", at = @At("HEAD"))
-    private void onSectionChanged(int sectionX, int sectionY, int sectionZ, boolean playerChanged, CallbackInfo ci) {
+    @Inject(method = "setBlockDirty(Lnet/minecraft/core/BlockPos;Z)V", at = @At("HEAD"))
+    private void onBlockChanged(BlockPos pos, boolean playerChanged, CallbackInfo ci) {
         if (VulkanOnly.switchedOff()) {
             return;
         }
 
-        AmbientLight.sectionChanged(sectionX, sectionY, sectionZ);
+        AmbientLight.blocksChanged(pos.getX(), pos.getY(), pos.getZ(), pos.getX(), pos.getY(), pos.getZ());
+    }
+
+    @Inject(method = "setBlocksDirty", at = @At("HEAD"))
+    private void onBlocksChanged(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, CallbackInfo ci) {
+        if (VulkanOnly.switchedOff()) {
+            return;
+        }
+
+        AmbientLight.blocksChanged(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    @Inject(method = "setSectionRangeDirty", at = @At("HEAD"))
+    private void onSectionsChanged(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, CallbackInfo ci) {
+        if (VulkanOnly.switchedOff()) {
+            return;
+        }
+
+        SectionPos.betweenClosedStream(minX, minY, minZ, maxX, maxY, maxZ).forEach(pos -> AmbientLight.sectionChanged(pos.x(), pos.y(), pos.z()));
     }
 }

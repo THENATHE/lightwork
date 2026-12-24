@@ -46,6 +46,7 @@ public final class VibrancySwitches implements LightSettings {
             LightOptions.RAYS, List.of("shadows.rays"),
             LightOptions.LIGHT_SIZE, List.of("shadows.light_size"),
             LightOptions.DYNAMIC_SHADOWS, List.of("lights.dynamic_shadows"),
+            LightOptions.DRAW_HELD_LIGHTS, List.of("lights.draw_held"),
             LightOptions.HIDE_OWN_SHADOW, List.of("lights.hide_own_shadow"));
 
     private final OptionRegistry registry;
@@ -66,6 +67,7 @@ public final class VibrancySwitches implements LightSettings {
         softShadows();
         heldLights();
         copied("lights.skip_hidden", LightOptions.SKIP_HIDDEN);
+        copied("shadows.sun_rays_at_edges", LightOptions.SUN_RAYS_AT_EDGES);
         followers();
         registry.addListener(option -> changed());
     }
@@ -137,6 +139,7 @@ public final class VibrancySwitches implements LightSettings {
             case BOUNCED_LIGHT -> LightOptions.BOUNCED_LIGHT_FEATURE;
             case RAY_TRACED_BOUNCED_LIGHT -> LightOptions.TRACED_BOUNCES_FEATURE;
             case SMOOTH_LIGHT -> LightOptions.SMOOTH_LIGHT_FEATURE;
+            case HELD_LIGHTS -> LightOptions.HELD_LIGHTS_FEATURE;
         };
         Feature.of(feature).stateFrom(() -> switch (state.get()) {
             case PartState.Ready ignored -> RowState.READY;
@@ -323,6 +326,7 @@ public final class VibrancySwitches implements LightSettings {
 
     private void heldLights() {
         copied("lights.dynamic_shadows", LightOptions.DYNAMIC_SHADOWS);
+        copied("lights.draw_held", LightOptions.DRAW_HELD_LIGHTS);
         copied("lights.hide_own_shadow", LightOptions.HIDE_OWN_SHADOW);
     }
 

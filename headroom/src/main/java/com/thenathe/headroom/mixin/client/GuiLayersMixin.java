@@ -15,6 +15,6 @@ abstract class GuiLayersMixin {
     @WrapOperation(method = "navigateToAboveHighestElementWithIntersectingBounds", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/state/gui/GuiRenderState;hasIntersection(Lnet/minecraft/client/gui/navigation/ScreenRectangle;Ljava/util/List;)Z"))
     private boolean headroom$searchIfNeeded(GuiRenderState state, ScreenRectangle bounds, List<? extends ScreenArea> layer, Operation<Boolean> original) {
-        return layer != null && !LayerList.isFree(bounds, layer) && original.call(state, bounds, layer);
+        return layer != null && LayerList.isCovered(bounds, layer, () -> original.call(state, bounds, layer));
     }
 }

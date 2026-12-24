@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.particles;
 
+import com.thenathe.litelights.api.MovingLights;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.frame.FrameFlags;
 import net.minecraft.core.BlockPos;
@@ -123,7 +124,7 @@ final class AmbientParticles {
             if (!s.level.getBlockState(cursor).isAir()) {
                 continue;
             }
-            int light = LightCoordsUtil.getLightCoords(s.level, cursor);
+            int light = MovingLights.addTo(LightCoordsUtil.getLightCoords(s.level, cursor), x, y, z);
             int blockLight = LightCoordsUtil.block(light);
             int skyLight = LightCoordsUtil.sky(light);
             boolean keptHere = aboveGround == belowGround

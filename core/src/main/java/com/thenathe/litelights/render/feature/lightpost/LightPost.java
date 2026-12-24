@@ -10,10 +10,13 @@ import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
 import com.thenathe.litelights.render.pipeline.PassLayouts;
 import com.thenathe.litelights.render.pipeline.PipelineOwners;
+import com.thenathe.litelights.render.pipeline.PipelineRecipe;
 import com.thenathe.litelights.render.post.LitePostChain;
 import com.thenathe.litelights.render.post.PostSlot;
 import com.thenathe.litelights.render.post.TemporalResolve;
 import com.thenathe.litelights.render.startup.StartupTrace;
+import java.util.List;
+import java.util.stream.Stream;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.core.BlockPos;
@@ -166,6 +169,16 @@ public final class LightPost {
         readyIf(RenderFeature.HEAT_SHIMMER, "heat_shimmer", HeatShimmer.pipeline());
         StartupTrace.postPipelinesReady(StartupTrace.firstUseCompiles() - compiledBefore, System.nanoTime() - started);
         StartupTrace.endStep(outerStep);
+    }
+
+    /** Everything {@link #checkRowsOnce} asks for, to compile it while the world loads. */
+    public static List<PipelineRecipe> recipes() {
+        return Stream.of(BloomPass.pipelines(), LightRaysPass.pipelines(), new RenderPipeline[] {FxaaPass.pipeline(), HeatShimmer.pipeline()},
+                TaaPass.pipelines(), EnchantmentOutline.pipelines())
+            .flatMap(Stream::of)
+            .distinct()
+            .map(pipeline -> new PipelineRecipe(pipeline, PassLayouts.precompile(pipeline)))
+            .toList();
     }
 
     private static void readyIf(RenderFeature feature, String settingsFeature, RenderPipeline... pipelines) {

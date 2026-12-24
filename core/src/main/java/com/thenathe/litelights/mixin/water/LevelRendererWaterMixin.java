@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -33,7 +34,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * translucent terrain, and lets the modules (far terrain) draw just before that copy
  * (ModuleEvents.BEFORE_TRANSLUCENTS), then the Layered clouds, then the distant fireworks and the
  * rainbow over them (ParticleSystem's sky events), and over the copy just after it
- * (ModuleEvents.AFTER_SCENE_COPY: far water); TAA copies the
+ * (ModuleEvents.AFTER_SCENE_COPY: far water). From over the clouds, the clouds and what goes over
+ * them wait until the translucents are drawn, as water leaves no depth for them to stay behind; TAA copies the
  * opaque depth at the same point (LightPost). With
  * Improved Transparency the solid pass has already closed when the OIT pass starts, so the copy
  * happens there. Without it, vanilla draws solid and translucent terrain
@@ -80,7 +82,9 @@ abstract class LevelRendererWaterMixin {
             // fireworks and the rainbow, which read the depth of both.
             modules.beforeTranslucents(mainTarget);
             layeredClouds.drawBeforeTranslucents(mainTarget);
-            skyEvents.drawSkyEventsBeforeTranslucents(mainTarget);
+            if (!layeredClouds.wantsDrawAfterTranslucents()) {
+                skyEvents.drawSkyEventsBeforeTranslucents(mainTarget);
+            }
             lightPost.beforeTranslucents(mainTarget);
             if (copyScene) {
                 water.copyScene(mainTarget);
@@ -100,6 +104,38 @@ abstract class LevelRendererWaterMixin {
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
                 original.call(chunkSectionsToRender, improvedFogTextures, featureFrame, translucentPass, hasWaterMask);
             }
+            litelights$finishClouds(mainTarget);
+        }
+    }
+
+    /** From over them, the Layered clouds go where the game draws its own: over the water, before the rain and snow. */
+    @Inject(method = "executeClassicTransparency", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/renderer/WeatherEffectRenderer;render(Lnet/minecraft/client/renderer/state/level/WeatherRenderState;Lcom/mojang/renderpearl/api/commands/RenderPass;Lnet/minecraft/client/renderer/oit/OitStage;)V"))
+    private void litelights$drawCloudsOverWater(ChunkSectionsToRender chunkSectionsToRender,
+                                                ChunkSectionsToRender.@Nullable ImprovedFogTextures improvedFogTextures,
+                                                FeatureRenderDispatcher.PreparedFrame featureFrame, RenderPass renderPass, boolean hasWaterMask,
+                                                CallbackInfo callback) {
+        if (!VulkanOnly.switchedOff()) {
+            LayeredClouds.get().drawAfterTranslucents(renderPass);
+        }
+    }
+
+    /** With Improved Transparency everything translucent is one picture by now, which the clouds go over. */
+    @Inject(method = "executeOit", at = @At("RETURN"))
+    private void litelights$drawCloudsOverOit(ChunkSectionsToRender chunkSectionsToRender, FeatureRenderDispatcher.PreparedFrame featureFrame,
+                                              boolean hasWaterMask, CallbackInfo callback) {
+        if (!VulkanOnly.switchedOff()) {
+            litelights$finishClouds(Minecraft.getInstance().gameRenderer.mainRenderTarget());
+        }
+    }
+
+    /** The fireworks and the rainbow read the clouds' depth, so they wait for them. */
+    @Unique
+    private static void litelights$finishClouds(RenderTarget mainTarget) {
+        LayeredClouds clouds = LayeredClouds.get();
+        if (clouds.wantsFinishAfterTranslucents()) {
+            clouds.finishAfterTranslucents(mainTarget);
+            ParticleSystem.get().drawSkyEventsBeforeTranslucents(mainTarget);
         }
     }
 
@@ -112,7 +148,9 @@ abstract class LevelRendererWaterMixin {
         RenderTarget mainTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
         ModuleEvents.BEFORE_TRANSLUCENTS.invoker().beforeTranslucents(mainTarget);
         LayeredClouds.get().drawBeforeTranslucents(mainTarget);
-        ParticleSystem.get().drawSkyEventsBeforeTranslucents(mainTarget);
+        if (!LayeredClouds.get().wantsDrawAfterTranslucents()) {
+            ParticleSystem.get().drawSkyEventsBeforeTranslucents(mainTarget);
+        }
         LightPost.get().beforeTranslucents(mainTarget);
         WaterRenderer water = WaterRenderer.get();
         ModuleEvents.AfterSceneCopy overScene = ModuleEvents.AFTER_SCENE_COPY.invoker();

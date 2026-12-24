@@ -11,6 +11,7 @@
 #include <litelights:shadow.glsl>
 #include <litelights:post_common.glsl>
 #include <litelights:skyfog/atmosphere.glsl>
+#include <litelights:clouds/cloud_shade.glsl>
 #include <litelights:light_post/ray_pattern.glsl>
 #include <litelights:light_post/rays_composite.glsl>
 
@@ -164,7 +165,8 @@ vec3 sunbeams(vec3 eye, vec3 direction, float surface) {
         if (sunlight != vec3(0.0) && reach > 0.0) {
             vec3 world = lite_lp_pattern_position(position);
             float pattern = lite_lp_ray_pattern_on_plane(vec2(dot(world, axes[0]), dot(world, axes[1])), false);
-            light += sunlight * (reach * pattern * scatteringOf(air) * exp(-hidden - extinction * (along - near)) * span);
+            // A cloud's shade dims the beams; it isn't counted as shaded air above (light_rays.fsh).
+            light += sunlight * (reach * lite_cloud_shade(position).y * pattern * scatteringOf(air) * exp(-hidden - extinction * (along - near)) * span);
         }
         hidden += extinction * span;
         near = next;

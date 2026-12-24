@@ -1,5 +1,63 @@
 # Changelog
 
+## 2.0.0-alpha.3+26.4
+
+The third alpha, 2026-12-24. It repairs the faults that a comparison with twenty other mods and a head-to-head run against a shader pack found, makes lamps, mobs and mesh terrain cheaper, and adds soft highlights, held lights that shine like lamps, and grouped distant drops. "Skip hidden terrain" is gone: mesh terrain is as fast as Sodium's without it.
+
+- **Lamps' shadows are only drawn again when something that casts one changed.** Before, a change of light was enough, so every torch and every sunset had them drawn again for nothing. And when something did change, only the sides of a lamp that face it are drawn. The sun's map in Realtime rests in the same cases, and when Sodium moves its chunks in memory.
+- **Shadows follow what you build within a few frames,** also with many lamps around. Before, they could take up to a second in a room full of lamps.
+- **Small lights shine from where their flame is,** as they did before the move to 26.4. Redstone torches, candles and sea pickles light what is beside their flame instead of the middle of their block, and round ones no longer give a square glow. Resource packs can set `offset` and `shape` for them again.
+- **Eight blocks that shine but had no glow have one:** glow lichen, sculk catalyst, calibrated sculk sensor, lava in a cauldron, brewing stand, firefly bush, trial spawner and vault.
+- **Redstone torches on walls are as bright as those on the floor,** and small lights in resource packs can be up to four times as bright as before.
+- **Lamps' shadow maps take half the video memory** with the same picture, and the glow of small lights is worked out beside the frame instead of in it.
+- **Soft highlights,** a new setting on General, off. Light that is brighter than white is kept until the picture is finished and then eased under white, on any screen. Walls, animals and floors among many lamps keep their colour where they turned plain white. The sun and lamps get softer, and snow in full sun a little less bright. It needs more graphics memory.
+- **Candle cakes, brown mushrooms, dragon eggs, end portal frames and amethyst buds glow,** each as faintly as the light it gives.
+- **"Light everything in one go" asks the graphics card how many textures a shader may read,** and leaves lamps to be drawn one by one where that is too few.
+- **Ambient light doesn't look at the air around you again** when only the light of lamps changed.
+- **No more giant slabs in far terrain after a journey.** If you travelled and came back, or looked somewhere new, land near you could stay as blocks of 32 or 64 until the game was restarted. It now gets its detail as it should.
+- **Far terrain fits into its video memory.** When the land needs more than its limit, all of it gets a little coarser with distance. Before, near land was refused, and its meshes were built and thrown away about once a second. Automatic now allows more for finer detail, up to 1 GB; at 1 km with Keep refining, its 256 MB were too little.
+- **Graphics memory is given back.** Far terrain, the shadow maps of lamps and mobs, and the textures of effects you switched off kept the most they had ever needed until you left the world.
+- **Detail follows upscaling,** a new setting of far terrain, off. With FSR on, far land is drawn coarser a little nearer, to match the smaller picture the world is drawn in.
+- **The profiler shows where graphics memory goes:** what each part of the mod has reserved, and how much of it is in use.
+- Filling in far terrain makes way in fast flight and while many chunks wait to be stored: it goes on with one thread until you slow down.
+- Storing far terrain holds up less: land is packed and written without keeping others from reading, and predicted land is written to disk far less often.
+- Trees and plants in far terrain no longer fail beside ScalableLux ("no chunk source in predicted land").
+- **Explosions are quicker on the server.** An explosion looks at each block around it once, where the game looks again for every one of its 1,352 lines. The same blocks break, in the same order. New row Quicker explosions, on by itself; it gives way to Lithium.
+- **Signs are drawn with less work.** Letters on signs aren't sorted when that can't be seen, and the outlines of glowing signs are remembered. New row Faster sign letters, on by itself; it gives way to ImmediatelyFast.
+- **Share chunk packets and Share mob packets work beside Krypton,** and a packet that goes to several players is compressed once, whoever compresses it. Players who also have Lightwork share their compact chunks as well. Faster compression always leaves its work to Krypton, as it could do nothing beside it.
+- **Faster menus and HUD** looks up exactly what a new element would cover, so it also helps on full screens, where it had the game look after all.
+- **Quieter chunk tickets now also works where players are.** Before, it only had an effect in dimensions that nobody was in.
+- **Slower thinking for far mobs** also covers villagers, axolotls, allays and other mobs with a brain. It stays off by default.
+- **Lower priority for background work** no longer holds up the loading of resources.
+- **Descriptions that say more.** Prepare shaders when needed says that it saves little, and Load models later what to do if ModernFix's own version is off.
+- **Shadows of mobs stay when the mob leaves the screen, in Lite too.** The shadow of a mob beside or behind you went away as soon as the mob itself was out of view, though its shadow was still in the picture.
+- **Lamps light the mobs on screen first.** Where more than 256 mobs, chests and the like are near lamps, those behind the camera could take the light from ones in view.
+- Mobs out of view are only prepared for the sun and for lamps when their shadow can be seen.
+- **Chests and banners keep their shadows beside Entity Culling.** They lost the shadow of a lantern when they left the view.
+- **Shadows of held lights: mobs with the glowing effect and lit TNT have them now.** Dropped items and empty hands take less looking up.
+- What stands around a held light is only read again when something there changed, not twice a second.
+- **Held lights can shine like lamps.** With the new setting of that name Lightwork draws the light of what you hold, dropped torches, burning and glowing mobs and lit TNT itself: in the colour of a lamp, with its shadows, also on water and behind glass. It glides with the hand, and no terrain is built again for it. LambDynamicLights is still needed, as it says what glows, but Dynamic Lights has to be Off in its settings. Until then the row says that it waits. Off by default.
+- **More ray traced held lights at once.** Only lights close to each other count towards the six that can leave out who carries them.
+- **Fixed: the game stopped with "Draw mobs of a kind together" on and "One texture for mobs" off.** That was so in 2.0.0-alpha.2 as soon as a mob came into view.
+- Smaller savings: models near lamps are no longer built twice when they are far away, only new corners of mobs are sent to the graphics card, and ray traced mobs keep one byte for a pixel of their textures in memory where it was four.
+- **The Realtime sun has less to draw.** Its map leaves out what no light of the sky gets to, which is caves, and what lies outside of it, and is no longer drawn again when only those change. It goes by Skip hidden light, which is on by default.
+- **Sun rays only at shadow edges** is a new setting for the Ray traced sun, off by default. Rays only go where the Realtime map leaves open whether the sun gets there. It saves a little with soft shadows and hardly anything without, and tiny spots of light under leaves and beside bushes are missing with it.
+- **Rays know the land around you sooner.** It is prepared on up to three threads instead of one, and the graphics card gets an even amount of it in each frame.
+- **Shaders are ready when the world is.** Lightwork's own shaders are prepared while a world loads, on other threads, and remembered from the last time you played. Before, they were prepared on the first frames, and some of them twice. The row Prepare shaders while a world loads, on the Optimizations page (`general.speed_ups.early_pipelines`, on), turns it off.
+- **Translated shaders are kept** (`client.kept_shaders`, Automatic, which is on). The game translates every shader for the graphics card at each start. What came out is stored in the game's `headroom` folder and used again while the shader is the same.
+- **The sea under a cloud is there again when you look down from above.** Water behind a Layered cloud was missing, and you saw what was under it.
+- Sunbeams at Ultra cost less: they look at half as many points each frame and put the last frames together (Sunbeams over two frames, on, `general.speed_ups.gathered_sunbeams`).
+- Layered clouds behind you are no longer drawn (Skip clouds outside the view, on, `general.speed_ups.clouds_in_view`).
+- **Moonlight on the clouds follows the moon.** A new moon lit them as brightly as a full one.
+- **Sunbeams fade in the shade of a cloud.** The ground was in shade while the air above it still glowed. The rays under water fade there too.
+- **Lamps hidden by fog don't glow through it in the fog's colour.**
+- **Rain and snow end where they hit.** Drops blown into the side of a house or a tree no longer splash on its roof, snow clings to the wall for a moment, and splashes lie on slabs and paths instead of floating above them. Drips from eaves and leaves fall to the ground; until now they splashed on top of what they hung from. Blown sand rises over a single block instead of ending there.
+- The light that sunbeams throw on the ground has a switch of its own, Glow where sunbeams land (`lighting.sunbeam_landing`, on).
+- **Mesh shader terrain no longer costs more than Sodium.** It took 0.2 ms of every frame more on the AMD card, for a stage that it now does without. Both are equally fast there now, so it is still a choice and Automatic stays with Sodium. It looks the same in every lighting mode.
+- **Switching mesh shader terrain on or off no longer builds the world again,** as long as the game was started with it on.
+- **The row Skip hidden terrain is gone.** It only did something with mesh shader terrain and cost more than it saved. A config that still has it loads as before.
+- **Heavy rain and snow take less work.** At the Heavy and Dense weather densities, drops and flakes more than about eight blocks away are drawn two or four at a time. As many fall as before, and each still lands by itself. In a Dense blizzard a frame took 23 % less of the processor, in Dense rain 11 %. New row Group distant drops and flakes, on by default. Off, every one falls alone as before.
+
 ## 2.0.0-alpha.2+26.4
 
 The second alpha, 2026-12-24. The eight rows that said "Not built yet" are built, HDR and ray traced sunbeams are new, and lamps cost much less. One fault from testing is not explained: the graphics card was lost once, in a cave with about 285 lamps, right after "Light everything in one go" was switched off and "Skip hidden light" on. It could not be made to happen again.

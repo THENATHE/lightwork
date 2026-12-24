@@ -28,9 +28,6 @@ public final class OptimizationOptions {
     public static final EnumOption<Automatic> MESH_TERRAIN = EnumOption.builder("mesh_terrain.mode", Automatic.class, Automatic.AUTOMATIC)
             .at(Pages.OPTIMIZATIONS, "terrain_and_chunks").needsMod(RequiredMod.SODIUM).note(RowNote.WAITS_FOR_TIMING)
             .notBuilt().register();
-    public static final BoolOption MESH_TERRAIN_OCCLUSION = BoolOption.builder("mesh_terrain.occlusion", false)
-            .at(Pages.OPTIMIZATIONS, "terrain_and_chunks").needsMod(RequiredMod.SODIUM)
-            .enabledWhen(values -> values.get(MESH_TERRAIN) == Automatic.ON).notBuilt().register();
 
     public static final EnumOption<DensityCulling> DENSITY_CULLING = EnumOption.builder("culling.density.mode",
                     DensityCulling.class, DensityCulling.OFF)
@@ -79,6 +76,7 @@ public final class OptimizationOptions {
         onOff("headroom.entities.block_entity_instancing", false, "entities").note(RowNote.WAITS_FOR_TIMING).register();
         onOff("headroom.entities.texture_atlas", false, "entities").note(RowNote.WAITS_FOR_TIMING).register();
         threeStates("headroom.client.sign_empty_lines", Automatic.AUTOMATIC, "entities").register();
+        threeStates("headroom.client.sign_letters", Automatic.AUTOMATIC, "entities").register();
 
         // Particles, sound and text
         threeStates("headroom.client.explosion_particles", Automatic.AUTOMATIC, Pages.PARTICLES, "enhanced").register();
@@ -92,6 +90,7 @@ public final class OptimizationOptions {
 
         // Memory and loading
         threeStates("headroom.client.lazy_shaders", Automatic.AUTOMATIC, "memory_and_loading").register();
+        threeStates("headroom.client.kept_shaders", Automatic.AUTOMATIC, "memory_and_loading").register();
         threeStates("headroom.client.idle_shader_compiler", Automatic.OFF, "memory_and_loading").register();
         threeStates("headroom.client.late_models", Automatic.AUTOMATIC, "memory_and_loading").register();
         threeStates("headroom.client.mipmaps", Automatic.AUTOMATIC, "memory_and_loading").register();
@@ -120,6 +119,7 @@ public final class OptimizationOptions {
         onOff("headroom.world.inventory_trigger", false, "world_and_server").note(RowNote.WAITS_FOR_TIMING).register();
         onOff("headroom.world.nearest_sort", false, "world_and_server").note(RowNote.WAITS_FOR_TIMING).register();
         onOff("headroom.world.resting_tnt", true, "world_and_server").register();
+        threeStates("headroom.world.blast_blocks", Automatic.AUTOMATIC, "world_and_server").register();
         onOff("headroom.world.far_mob_ai", false, "world_and_server").note(RowNote.CHANGES_GAMEPLAY).register();
         onOff("headroom.world.dimension_items", false, "world_and_server").note(RowNote.CHANGES_GAMEPLAY).register();
         onOff("headroom.world.block_setup", true, "world_and_server").register();

@@ -4,7 +4,7 @@
 // The Mist field (fog097; the only way mist is drawn since 1.3.7), first pass, at half resolution: one
 // low layer of drifting mist, dust or haze around the camera (particle.HazeField). Each pixel's
 // line of sight is clipped to the slab the layer can lie in, to the scene behind and to the field's
-// reach over the ground, then stepped through in a fixed twelve steps, finer near and coarser far:
+// reach over the ground, then stepped through in twelve fixed steps (eighteen, FAR_STEPS_FROM), finer near and coarser far:
 // no loop runs on data. The layer lies on the land (fog098): at every step its bottom and top are
 // heights over the ground there, from a small map of the land around the camera (FieldGround), so
 // it fills valleys, climbs hills, gathers thicker and higher in hollows and rises in slow banks. The

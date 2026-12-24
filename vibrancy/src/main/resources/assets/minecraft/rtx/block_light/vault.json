@@ -1,0 +1,25 @@
+{
+  "type": "vibrancy:subtle",
+  "color": {
+    "default": [ 0.95, 0.6, 0.2 ],
+    "entries": [
+      {
+        "matches": {
+          "ominous": "true"
+        },
+        "value": [ 0.48, 1, 1 ]
+      }
+    ]
+  },
+  "brightness": {
+    "default": 0.6,
+    "entries": [
+      {
+        "matches": {
+          "vault_state": "inactive"
+        },
+        "value": 0.3
+      }
+    ]
+  }
+}

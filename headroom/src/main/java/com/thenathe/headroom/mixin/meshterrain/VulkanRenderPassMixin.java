@@ -16,14 +16,6 @@ abstract class VulkanRenderPassMixin implements OpenPass {
     private VkCommandBuffer commandBuffer;
 
     @Shadow
-    @Final
-    private int outputWidth;
-
-    @Shadow
-    @Final
-    private int outputHeight;
-
-    @Shadow
     protected VulkanRenderPipeline pipeline;
 
     @Shadow
@@ -38,16 +30,6 @@ abstract class VulkanRenderPassMixin implements OpenPass {
     @Override
     public @Nullable VulkanRenderPipeline headroom$pipeline() {
         return pipeline;
-    }
-
-    @Override
-    public int headroom$width() {
-        return outputWidth;
-    }
-
-    @Override
-    public int headroom$height() {
-        return outputHeight;
     }
 
     @Override

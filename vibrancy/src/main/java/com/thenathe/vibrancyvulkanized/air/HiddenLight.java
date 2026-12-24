@@ -50,7 +50,7 @@ public final class HiddenLight {
         }
 
         air.set(section.getChunkX(), section.getChunkY(), section.getChunkZ(), contents.air(), contents.tinted());
-        ((RenderRegionExt) section.getRegion()).vibrancy$setSkylit(section.getSectionIndex(), contents.isSkylit());
+        ((RenderRegionExt) section.getRegion()).vibrancy$getContents().put(section.getSectionIndex(), contents);
     }
 
     public static void onSectionRemoved(SectionPos pos) {
@@ -88,11 +88,11 @@ public final class HiddenLight {
             return true;
         }
 
-        RenderRegionExt region = (RenderRegionExt) list.getRegion();
+        RegionContents region = ((RenderRegionExt) list.getRegion()).vibrancy$getContents();
         ByteIterator sections = list.sectionsWithGeometryIterator(false);
 
         while (sections != null && sections.hasNext()) {
-            if (region.vibrancy$isSkylit(sections.nextByteAsInt())) {
+            if (region.isSkylit(sections.nextByteAsInt())) {
                 return true;
             }
         }

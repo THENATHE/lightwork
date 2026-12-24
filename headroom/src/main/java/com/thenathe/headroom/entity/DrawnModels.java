@@ -34,7 +34,6 @@ public final class DrawnModels {
         /** For each part, what tells it from others on a sheet that they share, or null if its texture isn't on one. */
         private final List<@Nullable Object> textures = new ArrayList<>();
         private boolean isSubmitted;
-        private boolean isIncomplete;
 
         private Model() {
         }
@@ -65,13 +64,18 @@ public final class DrawnModels {
         }
     }
 
+    /** Whether somebody needs all of a model, even what can't be made out in the picture. */
+    public static boolean isAskedFor(Object renderState) {
+        return asked.containsKey(renderState);
+    }
+
     /**
      * The parts of a model that was asked for, or null if the game didn't draw all of it. Empty for what has no model,
      * such as invisible entities.
      */
     public static @Nullable List<Part> partsOf(Object renderState) {
         Model model = asked.get(renderState);
-        return model == null || !model.isSubmitted || model.isIncomplete ? null : model.parts;
+        return model == null || !model.isSubmitted ? null : model.parts;
     }
 
     /**
@@ -104,13 +108,6 @@ public final class DrawnModels {
         if (submitting != null) {
             submitting.isSubmitted = true;
             submitting = null;
-        }
-    }
-
-    /** For whatever leaves out a part of the entity that is being submitted because it can't be made out in the picture. */
-    public static void leftSomethingOut() {
-        if (submitting != null) {
-            submitting.isIncomplete = true;
         }
     }
 

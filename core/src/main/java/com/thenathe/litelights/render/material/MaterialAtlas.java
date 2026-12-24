@@ -6,10 +6,8 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.LiteLightsClient;
-import com.thenathe.litelights.api.MovingTextures;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
-import com.thenathe.litelights.render.feature.vegetation.SwingingLanterns;
 import com.thenathe.litelights.render.feature.vegetation.VegetationMaterials;
 import java.io.IOException;
 import java.io.InputStream;
@@ -57,7 +55,7 @@ public final class MaterialAtlas implements AutoCloseable {
     record SpriteArea(int x, int y, int width, int height) {
     }
 
-    record Built(int width, int height, int gridShift, byte[] ids, byte[] motions, float[] oreRocks) {
+    record Built(int width, int height, int gridShift, byte[] ids, float[] oreRocks) {
     }
 
     /** Starts a build on a background thread; the tests hand in one that fails. */
@@ -115,7 +113,6 @@ public final class MaterialAtlas implements AutoCloseable {
         atlasWidth = width;
         atlasHeight = height;
         dirty = true;
-        MovingTextures.set(null);
     }
 
     /** A new level (its block tags come from the server): classify again. */
@@ -161,8 +158,7 @@ public final class MaterialAtlas implements AutoCloseable {
     }
 
     private static Built build(Map<Identifier, SpriteArea> sprites, int atlasWidth, int atlasHeight, BlockStateModelSet models) {
-        Set<Identifier> hanging = new HashSet<>();
-        Map<Identifier, Integer> materialBySprite = classifySprites(sprites, models, hanging);
+        Map<Identifier, Integer> materialBySprite = classifySprites(sprites, models);
         findMetals(materialBySprite, sprites);
         float[] rockUniforms = sortOres(materialBySprite);
         int grid = 16;
@@ -173,23 +169,20 @@ public final class MaterialAtlas implements AutoCloseable {
         int width = Math.max(1, atlasWidth >> shift);
         int height = Math.max(1, atlasHeight >> shift);
         byte[] ids = new byte[width * height];
-        byte[] motions = new byte[width * height];
         for (Map.Entry<Identifier, SpriteArea> entry : sprites.entrySet()) {
             int material = materialBySprite.getOrDefault(entry.getKey(), MaterialIds.DEFAULT);
-            byte motion = hanging.contains(entry.getKey()) ? MovingTextures.HANGS : MaterialIds.sways(material) ? MovingTextures.SWAYS : MovingTextures.STILL;
-            if (material == MaterialIds.DEFAULT && motion == MovingTextures.STILL) {
+            if (material == MaterialIds.DEFAULT) {
                 continue;
             }
             SpriteArea area = entry.getValue();
             for (int y = area.y >> shift; y < (area.y + area.height) >> shift; y++) {
                 for (int x = area.x >> shift; x < (area.x + area.width) >> shift; x++) {
                     ids[x + y * width] = (byte) material;
-                    motions[x + y * width] = motion;
                 }
             }
         }
         LiteLightsClient.LOG.info("Material texture built: {} sprites, {}x{} (grid {})", sprites.size(), width, height, grid);
-        return new Built(width, height, shift, ids, motions, rockUniforms);
+        return new Built(width, height, shift, ids, rockUniforms);
     }
 
     /**
@@ -256,8 +249,7 @@ public final class MaterialAtlas implements AutoCloseable {
         }
     }
 
-    /** Adds the sprites of everything that can swing to {@code hanging}. */
-    private static Map<Identifier, Integer> classifySprites(Map<Identifier, SpriteArea> sprites, BlockStateModelSet models, Set<Identifier> hanging) {
+    private static Map<Identifier, Integer> classifySprites(Map<Identifier, SpriteArea> sprites, BlockStateModelSet models) {
         Map<Identifier, Integer> result = new HashMap<>();
         for (Identifier sprite : sprites.keySet()) {
             int byName = MaterialClassifier.forSpriteName(sprite.getPath());
@@ -283,11 +275,7 @@ public final class MaterialAtlas implements AutoCloseable {
                 }
                 Set<Identifier> users = blockMaterial == MaterialIds.GLOWING ? usedGlowing : usedNotGlowing;
                 claimParts(parts, blockMaterial, users, result);
-                boolean mayHang = SwingingLanterns.MAY_HANG.test(state);
-                if (mayHang) {
-                    claimHanging(parts, hanging);
-                }
-                if (blockMaterial != MaterialIds.DEFAULT || mayHang) {
+                if (blockMaterial != MaterialIds.DEFAULT) {
                     // A state with weighted variants (a resource pack's second and third short grass)
                     // gives one of them a seed: the others' sprites are claimed too, or those plants
                     // went unclassified and kept none of their material's looks (visual-snow-117).
@@ -296,9 +284,6 @@ public final class MaterialAtlas implements AutoCloseable {
                         random.setSeed(seed);
                         models.get(state).collectParts(random, parts);
                         claimParts(parts, blockMaterial, users, result);
-                        if (mayHang) {
-                            claimHanging(parts, hanging);
-                        }
                     }
                 }
             }
@@ -316,15 +301,6 @@ public final class MaterialAtlas implements AutoCloseable {
                 claimSprites(part.getQuads(direction), blockMaterial, users, result);
             }
             claimSprites(part.getQuads(null), blockMaterial, users, result);
-        }
-    }
-
-    private static void claimHanging(List<BlockStateModelPart> parts, Set<Identifier> hanging) {
-        for (BlockStateModelPart part : parts) {
-            for (Direction direction : Direction.values()) {
-                part.getQuads(direction).forEach(quad -> hanging.add(quad.materialInfo().sprite().contents().name()));
-            }
-            part.getQuads(null).forEach(quad -> hanging.add(quad.materialInfo().sprite().contents().name()));
         }
     }
 
@@ -356,7 +332,6 @@ public final class MaterialAtlas implements AutoCloseable {
         }
         gridShift = built.gridShift;
         oreRocks = built.oreRocks;
-        MovingTextures.set(new MovingTextures.Grid(built.width, built.height, built.motions));
     }
 
     private void closeTexture() {

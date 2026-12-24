@@ -10,10 +10,6 @@ public interface OpenPass {
 
     @Nullable VulkanRenderPipeline headroom$pipeline();
 
-    int headroom$width();
-
-    int headroom$height();
-
     /** Binds what the bound pipeline's shaders read, which the game otherwise does with the next draw. */
     void headroom$bindDescriptors();
 }

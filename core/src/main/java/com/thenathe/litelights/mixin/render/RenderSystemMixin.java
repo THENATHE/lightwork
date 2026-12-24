@@ -2,6 +2,7 @@ package com.thenathe.litelights.mixin.render;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.mojang.blaze3d.pipeline.PipelineCache;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.RenderPass;
@@ -12,6 +13,7 @@ import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.feature.water.WaterRenderer;
+import com.thenathe.litelights.render.pipeline.EarlyPipelines;
 import com.thenathe.litelights.render.pipeline.GuardedRenderPass;
 import com.thenathe.litelights.render.pipeline.TracedSunVariants;
 import com.thenathe.litelights.render.shadow.ShadowCasterPass;
@@ -19,6 +21,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Vanilla binds its default uniforms (projection, fog, globals, lighting) on every pass that draws
@@ -47,6 +50,14 @@ abstract class RenderSystemMixin {
             return;
         }
         LiteLightsClient.deviceClosing();
+    }
+
+    /** After every resource reload. */
+    @Inject(method = "setCurrentPipelineCache", at = @At("TAIL"))
+    private static void litelights$followPipelineCache(PipelineCache pipelineCache, CallbackInfoReturnable<PipelineCache> callback) {
+        if (!VulkanOnly.switchedOff()) {
+            EarlyPipelines.cacheReplaced(pipelineCache);
+        }
     }
 
     @Inject(method = "bindDefaultUniforms", at = @At("TAIL"))

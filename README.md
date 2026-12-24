@@ -4,7 +4,7 @@
 
 Lightwork is a Fabric mod for Minecraft 26.4 that adds shadows, coloured light, better water, sky, weather and far terrain while keeping the look of vanilla, together with a large set of optimizations. Every effect has its own setting, so you can use all of it or only the parts you like. It replaces two older mods, LiteLights and Vibrancy: Vulkanized, and includes a third, Headroom, that was never released on its own.
 
-**This is a test build:** the second alpha, `2.0.0-alpha.2+26.4`. It works, but some parts are new, some are marked Experimental, and it has only been tried on one graphics card so far. Back up worlds you care about, and see [Known faults and limits](#known-faults-and-limits) before you install it.
+**This is a test build:** the third alpha, `2.0.0-alpha.3+26.4`. It works, but some parts are new, some are marked Experimental, and it has only been tried on one graphics card so far. Back up worlds you care about, and see [Known faults and limits](#known-faults-and-limits) before you install it.
 
 ## Contents
 
@@ -73,6 +73,7 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 - **Anti-aliasing:** Off, FXAA or TAA. *Off by default.*
 - **Upscaling:** draws the world smaller and brings it up to the size of your window, with the HUD, menus and your hand at full size. The choices are Bilinear, AMD FSR 1 and AMD FSR 3, with a render scale and a sharpness setting. On integrated graphics or an older computer, the first-time setup recommends FSR 1 with FXAA. *Off by default. Experimental.*
 - **HDR:** on a screen that is in HDR, the sun, lava, fire, lamps and lightning can be brighter than white, while menus and the HUD stay as they are. Settings for white brightness, peak brightness and how bright light sources get. On Linux it needs a Wayland desktop with HDR on; where there is no HDR the picture stays as it is and the row says why. *Off by default. Experimental.*
+- **Soft highlights:** keeps light brighter than white until the picture is finished, so walls, animals and floors among many lamps keep their colour instead of turning white. Works on any screen and needs some more graphics memory (about 32 MB at 1080p). *Off by default.*
 - **Modded biome fog colours** and **natural foliage colours**, for softer greens in every biome.
 - **Shader loop safety caps**, which stop a shader from hanging the game when it is given broken data.
 - **Repair damaged world files:** looks for chunks that a damaged world file has lost track of and puts them back, after copying the file. *Off by default.*
@@ -93,19 +94,20 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 
 **Light**
 
-- **Torch shadows:** torches, lanterns and other lamps give coloured light with real shadows. They work in every mode and need Sodium.
-- **Glow of small lights**, such as candles, magma and froglights: coloured light without shadows.
+- **Torch shadows:** torches, lanterns and other lamps give coloured light with real shadows. They work in every mode and need Sodium. Shadows are only redrawn where something changed, follow what you build within a few frames, and take half the video memory they took in the second alpha.
+- **Glow of small lights**, such as candles, magma and froglights: coloured light without shadows, shining from where the flame is. Glow lichen, vaults, trial spawners, brewing stands, candle cakes, amethyst buds, dragon eggs and some other faint blocks glow too.
 - **Coloured sunlight through glass**, and **light on water and glass**.
 - **Smooth torch light**, which smooths the steps in the game's own light. *Off by default.*
 - Settings for torch brightness, flicker, sunlight brightness and sunlight colour. **Sunlight look** chooses between relighting the world from the sun and keeping vanilla's brightness.
-- **Shadows from held lights:** the lights LambDynamicLights adds, such as a torch in your hand, dropped glowstone or a burning mob, cast shadows too. **No shadow of yourself** keeps your own body, and what you wear and hold, out of the light you carry.
+- **Shadows from held lights:** the lights LambDynamicLights adds, such as a torch in your hand, dropped glowstone or a burning mob, cast shadows too. **No shadow of yourself** keeps your own body, and what you wear and hold, out of the light you carry. They also cover mobs with the glowing effect and lit TNT.
+- **Held lights shine like lamps:** Lightwork draws these lights itself. A torch in your hand, a dropped lantern or a burning mob gives coloured light with real shadows that moves smoothly with you, also on water and behind glass, and no terrain is rebuilt for it. LambDynamicLights still says what glows; set its own Dynamic Lights to Off, and the row tells you while it waits for that. At most 16 such lights, up to 64 blocks away. *Off by default.*
 
 **Shadows**
 
 - **Shadow darkness** for every kind of light, and **Extra darkness** for the sun and moon beyond that.
 - **Shadow detail** in five steps from 1024 to 8192 pixels, and **Custom** for a size you type in. *Custom is Experimental.*
 - **Shadow distance**, **shadows in water**, and **far shadows** on the land beyond the shadow distance.
-- **Mob shadows** from the sun and moon, from torches, or both, and shadows of chests, signs and banners. The game's round shadow goes away where there is a real one.
+- **Mob shadows** from the sun and moon, from torches, or both, and shadows of chests, signs and banners. The game's round shadow goes away where there is a real one. In Lite, a mob just outside the picture still casts its shadow into it.
 - **Sunlight on mobs**, and **even shading on mobs**. *Even shading is off by default.*
 - **Gliding shadows**, redraw by the sun's movement or by time, and limits for how many lamps are drawn and redrawn.
 - **Skip hidden light:** lamps in caves and rooms that are sealed off from where you are aren't drawn and need no shadow maps, and with Realtime the sun is left out where the sky can't reach. A lamp around a corner or behind glass still counts. Break the wall and the lamps are lit in the same frame.
@@ -131,7 +133,7 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 - **Bloom** with a strength setting, and **glow heat**, which makes glowing blocks look hot and keeps the dark parts of their textures dark.
 - **Night colour tone:** cool blue nights with warm torches.
 - **Heat shimmer** over lava, fire, campfires, lit furnaces, magma blocks and hot biomes at midday.
-- **Sunbeams** through the air, leaves and past hills, and **underwater sunbeams**. Strength and four quality steps for both.
+- **Sunbeams** through the air, leaves and past hills, and **underwater sunbeams**. Strength and four quality steps for both. Beams fade in the shade of a cloud, under water too, and the glow where they land has a switch of its own.
 - **Ray traced sunbeams:** a fifth quality step above Ultra. Sunlight falls through leaves and bars in beams with sharp edges, takes the colour of stained glass and shows more in haze and mist. It needs the Ray Traced lighting mode; without it you get the Ultra beams. *Medium by default.*
 - **Lamp shafts:** with ray traced sunbeams, torches and lanterns light up the air around them too, with the shadows of whatever stands in the way.
 - **Quick sunbeam edges** and **quick sunbeam shadows**, which cost less and look a little rougher. *Off by default.*
@@ -167,7 +169,7 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 
 - **Sky colours** worked out from the height of the sun with a light tint for each biome, or vanilla's. Lightwork's own sun, moon and stars.
 - **Falling stars** at night.
-- **Clouds:** Off, Flat, Fancy or Layered. *Layered is the default and is Experimental.* Layered clouds fill up to four levels of sky with clumps and tall, billowing clouds, close in under dark storm clouds when it rains, cast shadows on the land and reach up to 8 km or more.
+- **Clouds:** Off, Flat, Fancy or Layered. *Layered is the default and is Experimental.* Layered clouds fill up to four levels of sky with clumps and tall, billowing clouds, close in under dark storm clouds when it rains, cast shadows on the land and reach up to 8 km or more. Moonlight on them follows the moon's phase.
 - Settings for the clouds' height, reach, levels, detail, density, largest size, variation, tall clouds and clear patches.
 
 </details>
@@ -203,6 +205,7 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 - Settings for distance, detail, video memory and background threads, far lights at night, far shading, far water, fading into the fog and grass on all sides of slopes. *Grass on all sides is off by default.*
 - **Seed generation:** shows land you haven't visited yet, worked out on your computer from the seed of the world. *Off by default. Experimental.* On a server it needs the seed: from Lightwork on the server, typed in by you, or from `/seed` if you may use it.
 - **Keep refining:** works that land out more and more finely in the background, with trees and other features. *Off by default. Experimental.*
+- When far land doesn't fit into its video memory, it gets a little coarser with distance instead of going missing; Automatic memory follows the detail setting, up to 1 GB.
 - A progress display in three styles.
 
 </details>
@@ -231,7 +234,7 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 <details>
 <summary><b>Weather</b></summary>
 
-- **Rain and snow:** vanilla's, vanilla's with a layer on top, or Lightwork's own (default). Four densities and four distances.
+- **Rain and snow:** vanilla's, vanilla's with a layer on top, or Lightwork's own (default). Four densities and four distances. Drops, flakes and drips end where they hit: on walls, slabs and paths, not on the roof above.
 - **Storms:** fog and mist for rain, thunderstorms, snow, blizzards, sandstorms and haboobs, each with its own thickness.
 - **Lightning in the clouds** and **branching lightning**.
 - **Puddles**, **rain drips** from roofs and leaves, and **streaks on walls** and windows.
@@ -264,7 +267,7 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 
 This is the Headroom part of the mod. Each optimization has its own switch, and most look and play exactly as before. Ones that change how the game looks, sounds or plays say so in the settings and start off, apart from Leaf culling and "Skip tiny armour and held items".
 
-Many of these rows are set to Automatic. That means on, unless another mod you have already does the same thing or your computer wouldn't gain from it. **What was measured.** Everything was timed on one computer (Ryzen 7 5800X3D, Radeon RX 9070 XT, 1080p, render distance 12), so take the numbers as a guide. In open land a frame takes 0.27 ms with Sodium alone and about 1.3 ms with Lightwork as it installs; with every effect switched off Lightwork adds 0.09 ms. The optimizations that paid most: lit TNT at rest (1.0 instead of 6.4 ms a tick with 1,500 of them), dropped items at rest (6.9 instead of 10.2 ms with 3,000), lighting everything in one go (a frame 10 to 42 % shorter where many lamps are), and upscaling. Most of the small rows made no difference that could be measured on this computer, and do no harm either.
+Many of these rows are set to Automatic. That means on, unless another mod you have already does the same thing or your computer wouldn't gain from it. **What was measured.** Everything was timed on one computer (Ryzen 7 5800X3D, Radeon RX 9070 XT, 1080p, render distance 12), so take the numbers as a guide. In open land a frame takes 0.27 ms with Sodium alone and about 1.3 ms with Lightwork as it installs; with every effect switched off Lightwork adds 0.09 ms. The optimizations that paid most: lighting everything in one go together with leaving out hidden lamps (since the second alpha a frame is 50 to 63 % shorter in a cave full of lamps, 29 to 41 % among 81 torches and 16 to 32 % in a crowd by lamplight), dropped items at rest (6.9 instead of 10.2 ms a tick with 3,000 full stacks), and upscaling. Lit TNT at rest took 1.0 instead of 6.4 ms a tick with 1,500 of them, but that was timed with explosions switched off, so it covers the waiting only. The third alpha's changes were tested for working and mostly not timed yet; where a number is given below, it was measured. Most of the small rows made no difference that could be measured on this computer, and do no harm either.
 
 "No gain measured" in the tables means that it is built and works, but made no measurable difference on that computer, so it stays off.
 
@@ -279,14 +282,13 @@ Many of these rows are set to Automatic. That means on, unless another mod you h
 | Fewer frames in the background | Limits the frame rate while you are in another window | Automatic |
 | Fewer frames while loading | Loading screens at 30 frames a second | Automatic |
 | Graphics card hint | Notes in the log when the game runs on the slower of two graphics cards | Automatic |
-| Skip hidden terrain | With mesh shader terrain: leaves out what is behind other terrain | Off, it cost more than it saved |
 | Skip hidden light | See Lighting and shadows | On |
 | Light everything in one go | See Lighting and shadows | On |
 | Render distance up to 64 | The slider goes to 48 with 4 GB of memory for the game and to 64 with 6 GB. For real chunks that far away; far terrain shows land much further for far less | On |
 | Far terrain keeps to a share of the frame | Spreads far terrain's work over more frames while land fills in | On |
 | Faster block entity lookup | Remembers how chests, signs and banners are drawn | Automatic |
 | Skip empty sign lines | Doesn't prepare the empty lines of signs | Automatic |
-| Mesh shader terrain | Another way to draw terrain with Sodium's data, for cards with mesh shaders | Automatic leaves terrain to Sodium. On the AMD card it was 13 to 27 % slower than Sodium |
+| Mesh shader terrain | Another way to draw terrain with Sodium's data, for cards with mesh shaders | Automatic leaves terrain to Sodium. On the AMD card both are equally fast since the third alpha; switching no longer rebuilds the world |
 | Draw mobs of a kind together | Works out the corners of mobs on the graphics card | Off, gain too small to tell |
 | Draw moving chests together | The same for chests, bells and the like | Off, gain too small to tell |
 | One texture for mobs | With "Draw mobs of a kind together": copies mob textures onto one sheet, so different kinds are drawn in one go as well | Off |
@@ -330,6 +332,15 @@ Many of these rows are set to Automatic. That means on, unless another mod you h
 | Close the shader compiler when idle | Frees its memory after half a minute | Off |
 | Limit texture size | Makes very detailed textures smaller to save graphics memory | Off |
 | Load models later | The title shows before block and item models are ready, and they go on loading behind it. Joining a world waits for them | Automatic |
+| Keep translated shaders | Shaders are translated for the graphics driver once and kept between starts. About 0.4 s less at each start | Automatic |
+| Prepare shaders while a world loads | The shaders your last worlds needed are ready when the world is, so the picture no longer stops the first time you turn around (longest frame 17 ms in place of 177) | On |
+| Faster sign letters | Doesn't sort sign letters when that can't be seen, and remembers the outlines of glowing signs | Automatic, leaves it to ImmediatelyFast |
+| Skip clouds outside the view | Layered clouds behind you are not drawn | On |
+| Sunbeams over two frames | Ultra sunbeams look at half as many points each frame and join the last frames. About 5 % less work for the graphics card | On |
+| Sun rays only at shadow edges | The Ray traced sun only sends rays where the Realtime map can't tell whether a spot is lit. Saves 11 to 14 % with soft shadows and hardly anything without; tiny spots of light under leaves go missing | Off |
+| Group distant drops and flakes | At the Heavy and Dense weather densities, drops and flakes more than about eight blocks away are drawn two or four at a time. Just as many fall, and each still lands by itself. 23 % less processor work for a frame in a Dense blizzard, 11 % in Dense rain | On |
+| Detail follows upscaling | With upscaling on, far land gets coarser a little nearer to you, to match the smaller picture. Bigger steps can show on slopes and trees | Off |
+| Graphics memory given back | Lamp shadow pages, mob shadow maps, far terrain pages and effect textures leave the card when nothing needs them any more (always on, no row) | On |
 | Free idle graphics memory | Large pictures of menus and creatures leave the graphics card when they haven't been drawn for five minutes | On |
 | Free texture copies | Packs the copies of textures the game keeps in memory while nobody reads them. Worth it with large resource packs | Off |
 | Quicker texture filtering | Terrain reads its textures at one size instead of mixing two. Lines can show on the ground | Off, no gain measured |
@@ -348,7 +359,8 @@ These also work on a dedicated server.
 | Faster lookups, Faster block setup | Less work for new chunks and at the start (two rows) | On |
 | Read only the data asked for | Commands that read one field don't prepare the rest | Automatic |
 | Locator bar once a tick | Updates the locator bar once, not at every move | On |
-| Quieter chunk tickets | Counts down only what can run out | Automatic |
+| Quieter chunk tickets | Counts down only what can run out, also in dimensions with players in them | Automatic |
+| Quicker explosions | An explosion looks at each block around it once in place of dozens of times. The same blocks break in the same order | Automatic, leaves it to Lithium |
 | Lighter chunk packing | Keeps the memory for packing chunks between saves | Automatic |
 | Quick region packing | Packs chunks faster, with files about a tenth larger | Automatic (only with one or two processor cores) |
 | Plain random numbers | A simpler source for the variants of sounds | Automatic |
@@ -358,7 +370,7 @@ These also work on a dedicated server.
 | Faster inventory checks | Stops looking at the first missing item | Off, no gain measured |
 | Sort nearby mobs faster | Works out each distance only once | Off, no gain measured |
 | Save players in the background | The world doesn't wait for the disk | Off |
-| Slower thinking for far mobs | Mobs far from every player look for something to do less often. Changes gameplay | Off |
+| Slower thinking for far mobs | Mobs far from every player look for something to do less often, villagers and piglins included. Changes gameplay | Off |
 | Items in other dimensions | Items stand still while nobody is in their dimension. Changes gameplay | Off |
 
 </details>
@@ -372,7 +384,7 @@ These also work on a dedicated server.
 | Act the moment you press | Sends attacks and uses in the frame you click in | On |
 | Remember registries | Joining costs the server less | On |
 | Faster compression | Compresses without copying first | Automatic |
-| Share chunk packets | Prepares a chunk once for everyone who gets it | Automatic |
+| Share chunk packets | Prepares and compresses a chunk once for everyone who gets it, also beside Krypton | Automatic |
 | Pace slow connections | Holds chunks back while a connection is busy | On |
 | Chunk order | Sends the chunks in front of a player first | Automatic |
 | Skip positions that stay | Doesn't repeat where a still mob is | On |
@@ -389,7 +401,7 @@ These also work on a dedicated server.
 <details>
 <summary><b>Measuring</b></summary>
 
-- **Profiler:** writes how long frames and server ticks take to a file once a second. *Off by default.*
+- **Profiler:** writes how long frames and server ticks take to a file once a second, and shows where graphics memory goes, part by part. *Off by default.*
 - **Traffic per player:** writes how many bytes go to and from each player to a file once a second, for servers and singleplayer. *Off by default.*
 - **Check mode:** does some work a second time in the game's own way and compares the two, to find faults. *Off by default.*
 - **Show hidden mobs:** draws outlines around mobs that density culling leaves out. *Off by default.*
@@ -430,7 +442,7 @@ The game starts with any of these. The log has one line about each.
 | Falling Leaves | Falling leaves |
 | ImmediatelyFast | Faster menus and HUD |
 | Immersive Storms | Sandstorms, drifting sand and storm atmosphere |
-| Krypton | Compression, shared chunk and mob packets |
+| Krypton | Compression |
 | Meshelium, Nvidium | Mesh shader terrain |
 | Moonrise | Shared chunk packets, random numbers, entity tracking, quieter chunk tickets, the limit for early saves and the repair of damaged world files |
 | More Culling | Leaf culling |
@@ -461,7 +473,7 @@ Lithium, ScalableLux and C2ME also take over a few rows. Weather Glass is looked
 
 - Only one graphics card: an AMD Radeon RX 9070 XT on Linux with the Mesa driver (RADV). NVIDIA and Intel cards, Windows and AMD's own drivers have not been tried. Reports from them are very welcome.
 - Performance has been measured on that one computer only. The older mods, LiteLights and Vibrancy: Vulkanized, were not timed against it.
-- **The graphics card was lost once in testing** (`VK_ERROR_DEVICE_LOST`), in a cave with about 285 lamps, a second after "Light everything in one go" was switched off and "Skip hidden light" on in the same moment. Four tries to make it happen again, with 480 such switches, stayed clean, so the cause is not known. If the game closes this way for you, please report it with the log.
+- Nothing has been timed yet while the sun or the player moves, with a held light, in rain (apart from grouped drops), or beside Lithium. The server rows for packets were timed by the tick only, on a flat world.
 - HDR was checked by reading back the signal. Nobody has looked at it on an HDR screen yet. If highlights look flat, set Peak brightness by hand.
 - Lightwork has not been run on a Mac.
 
@@ -469,8 +481,12 @@ Lithium, ScalableLux and C2ME also take over a few rows. Weather Glass is looked
 
 - In Lite, snow in full sunlight is close to white and shows little of its texture.
 - Lights that LambDynamicLights makes for particles, beams (guardians, beacons, end gateways) and other mods' special cases have no shadows.
-- Water and glass stay lit where a held light has a shadow.
-- At most seven held or burning lights can leave their own carrier out of ray traced shadows. From the eighth on, shadow maps are used around them.
+- Water and glass stay lit where a held light has a shadow, unless "Held lights shine like lamps" is on. With that on, the beams, fireflies and other special lights of LambDynamicLights are gone while its own lights are off, and far terrain gets none of the held light.
+- Held or burning lights that stand close together share six places for leaving their own carrier out of ray traced shadows; lights that can't reach each other's carriers share a place. Past that, shadow maps are used around them.
+- In Lite, a mob hidden behind a wall inside the picture casts no shadow, and neither does your own body in first person.
+- In Realtime with "Skip hidden light" on, something standing free in a very wide hall (about 46 blocks or more) that the sky doesn't light can lose its sun shadow while a low sun shines in through an open side. A hole in the roof, or a higher sun, brings it back.
+- Among very many lamps (about a hundred torches close together) floors, walls and animals turn white. "Soft highlights" eases that.
+- With Entity Culling installed, it saves less near lamps, because Lightwork still needs the mobs whose shadows show.
 - With the terrain shader of another mod, smooth torch light and bounced light switch off. The log and the settings say so.
 - Shiny surfaces don't show on far land. Far water and ice do reflect.
 - "Lite's shade underneath" gives the sun two shadows. It exists for players who had both older mods on.
@@ -489,7 +505,8 @@ Lithium, ScalableLux and C2ME also take over a few rows. Weather Glass is looked
 
 - Ocean waves are only a picture. They don't lift boats, and they reach about 120 blocks.
 - Weather on glass follows the weather where you stand, so frost can follow you across a biome border for some seconds.
-- Heavy and Dense weather cost noticeably more.
+- Heavy and Dense weather cost noticeably more. A Dense blizzard with grouped flakes still has more particles than Medium.
+- With Improved Transparency, seen from above the clouds, a cloud covers glass or particles that lie between you and the cloud.
 - Overlays do nothing until Continuity has a 26.4 build.
 - The progress display of far terrain can stop at 99% although the land is there.
 - At a render distance of 64 the outermost ring of far terrain's height field is missing.

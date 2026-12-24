@@ -1,6 +1,7 @@
 package com.thenathe.litelights.render.feature.clouds;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.thenathe.layeredclouds.FairClouds;
 import com.thenathe.layeredclouds.LayeredBuild;
 import com.thenathe.layeredclouds.LayeredBuilder;
@@ -22,6 +23,7 @@ import com.thenathe.litelights.clouds.field.VanillaWeatherSky;
 import com.thenathe.litelights.clouds.field.WeatherForecast;
 import com.thenathe.litelights.config.DimensionOptions.Aspect;
 import com.thenathe.litelights.config.LiteLightsOptions;
+import com.thenathe.litelights.config.LiteLightsOptions.Clouds;
 import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.LiteMath;
 import com.thenathe.litelights.render.RenderSettings;
@@ -31,12 +33,15 @@ import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
 import com.thenathe.litelights.render.feature.climate.LocalClimate;
 import com.thenathe.litelights.render.feature.climate.RegionalRain;
+import com.thenathe.litelights.render.feature.skyfog.SkyFogFeature;
 import com.thenathe.litelights.render.feature.water.CameraWaterBody;
 import com.thenathe.litelights.render.frame.DimensionGate;
 import com.thenathe.litelights.render.frame.FrameFlags;
 import com.thenathe.litelights.render.frame.FrameState;
 import com.thenathe.litelights.render.frame.WeatherPreview;
+import com.thenathe.litelights.render.pipeline.PassLayouts;
 import com.thenathe.litelights.render.pipeline.PipelineOwners;
+import com.thenathe.litelights.render.pipeline.PipelineRecipe;
 import com.thenathe.litelights.util.WorldSeedHash;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -52,6 +57,7 @@ import net.minecraft.util.ARGB;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.saveddata.WeatherData;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -210,6 +216,9 @@ public final class LayeredClouds {
     private @Nullable CompletableFuture<Void> windSummed;
     private @Nullable ClientLevel builtLevel;
     private boolean drawThisFrame;
+    /** Got ready before the translucents, still to be drawn after them (the camera is over the clouds). */
+    private boolean drawAfterTranslucents;
+    private boolean rainAfterTranslucents;
     private long lastChosenNanos;
     private int shownReach;
     // The render thread's own cost and the workers', for QA.
@@ -232,6 +241,18 @@ public final class LayeredClouds {
 
     public static LayeredClouds get() {
         return INSTANCE;
+    }
+
+    /** What a sky with these clouds is drawn with, to compile it while the world loads. */
+    public static List<PipelineRecipe> recipes() {
+        if (LiteLightsOptions.CLOUDS.get() != Clouds.LAYERED) {
+            return List.of();
+        }
+        return List.of(
+            new PipelineRecipe(LayeredDraw.DEPTH, PassLayouts.level()),
+            new PipelineRecipe(LayeredDraw.COLOUR, PassLayouts.level()),
+            new PipelineRecipe(LayeredDraw.SHADOWS, PassLayouts.precompile(LayeredDraw.SHADOWS)),
+            new PipelineRecipe(LayeredDraw.SHADE_MAP, PassLayouts.precompile(LayeredDraw.SHADE_MAP)));
     }
 
     /** From LiteLightsClient, after sky-fog, so the veil inside a cloud joins the storm fog sky-fog has just worked out. */
@@ -534,11 +555,12 @@ public final class LayeredClouds {
 
     /** The clouds' colour for the time of day alone; each face darkens by its own storminess (layered.vsh). */
     private void clearColour(int vanilla) {
-        float daylight = LiteMath.smoothstep(0.0f, 1.0f, LiteLightsRenderer.get().frame().sunColor.w);
+        FrameState frame = LiteLightsRenderer.get().frame();
+        float daylight = LiteMath.smoothstep(0.0f, 1.0f, frame.sunColor.w);
         colourRed = LiteMath.lerp(NIGHT_RED, 1.0f, daylight);
         colourGreen = LiteMath.lerp(NIGHT_GREEN, 1.0f, daylight);
         colourBlue = LiteMath.lerp(NIGHT_BLUE, 1.0f, daylight);
-        moonlight = 1.0f;
+        moonlight = SkyFogFeature.moonFullness(Math.round(frame.skyInfo.x));
         if (ARGB.alpha(vanilla) == 0) {
             colourRed = colourGreen = colourBlue = 0.0f;
             moonlight = 0.0f;
@@ -704,12 +726,17 @@ public final class LayeredClouds {
         return drawThisFrame;
     }
 
-    /** Draws the shadows and the clouds into the main target, after the solid world and far terrain and before translucents. */
+    /**
+     * Draws the shadows and the clouds into the main target, after the solid world and far terrain and before translucents;
+     * from over the clouds only the shadows, with the clouds left for {@link #drawAfterTranslucents}.
+     */
     public void drawBeforeTranslucents(RenderTarget mainTarget) {
         if (!drawThisFrame) {
             return;
         }
         drawThisFrame = false;
+        drawAfterTranslucents = false;
+        rainAfterTranslucents = false;
         LayeredBuild build = shown;
         if (build == null || shownPlacement == null || draw == null) {
             return;
@@ -737,7 +764,66 @@ public final class LayeredClouds {
             rain.update(regional && !WeatherPreview.active() ? storms.storms() : List.of(), skyTick, cameraX, cameraY, cameraZ,
                 (float) (floor - cameraY), shownReach);
             float waterOverEye = CameraWaterBody.get().waterOverEye(Minecraft.getInstance().gameRenderer.mainCamera());
-            draw.draw(mainTarget, frame, leavingFrame, shadows, rain, shownReach, waterOverEye);
+            Matrix4fc view = LiteLightsOptions.CLOUDS_IN_VIEW.get() ? LiteLightsRenderer.get().frame().viewProjection : null;
+            if (!draw.prepare(mainTarget, build, frame, old, leavingFrame, shadows, view, waterOverEye)) {
+                return;
+            }
+            // Water writes no depth before the clouds do, so a cloud drawn first would hide the sea under it for good. From
+            // over the clouds they go after the water; from under them the order is the other way round.
+            if (cameraAboveFloor > 0.0) {
+                drawAfterTranslucents = true;
+                return;
+            }
+            draw.drawClouds(mainTarget);
+            drawRain(mainTarget);
+        } catch (RuntimeException error) {
+            RenderFeatureStatus.failed(RenderFeature.LAYERED_CLOUDS, error);
+        }
+    }
+
+    private void drawRain(RenderTarget mainTarget) {
+        if (rain.count() > 0) {
+            draw.drawRain(mainTarget, rain, shownReach);
+        }
+    }
+
+    /** Whether the clouds are still to come after this frame's translucent terrain ({@link #drawBeforeTranslucents} leaves them for later). */
+    public boolean wantsDrawAfterTranslucents() {
+        return drawAfterTranslucents;
+    }
+
+    /** Whether {@link #finishAfterTranslucents} has something to do. */
+    public boolean wantsFinishAfterTranslucents() {
+        return drawAfterTranslucents || rainAfterTranslucents;
+    }
+
+    /** Draws them where the game draws its own clouds, in its pass: over the water, before the rain round the camera. */
+    public void drawAfterTranslucents(RenderPass pass) {
+        if (!drawAfterTranslucents || draw == null) {
+            return;
+        }
+        drawAfterTranslucents = false;
+        rainAfterTranslucents = true;
+        try {
+            draw.drawClouds(pass);
+        } catch (RuntimeException error) {
+            RenderFeatureStatus.failed(RenderFeature.LAYERED_CLOUDS, error);
+        }
+    }
+
+    /** What is left once the translucent half's pass has closed: the clouds, if nothing drew them in it, and the distant rain. */
+    public void finishAfterTranslucents(RenderTarget mainTarget) {
+        if (draw == null || !wantsFinishAfterTranslucents()) {
+            return;
+        }
+        boolean cloudsDrawn = !drawAfterTranslucents;
+        drawAfterTranslucents = false;
+        rainAfterTranslucents = false;
+        try {
+            if (!cloudsDrawn) {
+                draw.drawClouds(mainTarget);
+            }
+            drawRain(mainTarget);
         } catch (RuntimeException error) {
             RenderFeatureStatus.failed(RenderFeature.LAYERED_CLOUDS, error);
         }
@@ -910,9 +996,14 @@ public final class LayeredClouds {
         return shown;
     }
 
-    /** How many faces are drawn. */
+    /** How many faces there are to draw. */
     public int drawnFaces() {
-        return draw != null ? draw.drawnFaces() : 0;
+        return draw != null ? draw.faces() : 0;
+    }
+
+    /** How many of them were in view in the last frame. */
+    public int facesInView() {
+        return draw != null ? draw.facesInView() : 0;
     }
 
     /** The last build's wall time on the workers, in milliseconds. */

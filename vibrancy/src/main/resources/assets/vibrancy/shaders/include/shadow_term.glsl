@@ -51,7 +51,19 @@ ShadowMapSample locateInEntityMaps(vec3 lightToFrag, LightMaps maps) {
 }
 
 bool isBehind(sampler2D map, ShadowMapSample location, float radius) {
-    float occluder = shadowDepthToDistance(fetchLinear(map, location.texel, location.minTexel, location.maxTexel, location.origin).r, radius);
+    vec2 corner = location.texel - 0.5;
+    ivec2 base = ivec2(floor(corner));
+    vec2 weight = corner - vec2(base);
+    ivec2 a = location.origin + clamp(base, location.minTexel, location.maxTexel);
+    ivec2 b = location.origin + clamp(base + 1, location.minTexel, location.maxTexel);
+    vec4 nearness = shadowNearness(vec4(
+        texelFetch(map, a, 0).r,
+        texelFetch(map, ivec2(b.x, a.y), 0).r,
+        texelFetch(map, ivec2(a.x, b.y), 0).r,
+        texelFetch(map, b, 0).r
+    ));
+    vec2 rows = mix(nearness.xz, nearness.yw, weight.x);
+    float occluder = shadowNearnessToDistance(mix(rows.x, rows.y, weight.y), radius);
     return location.self > occluder * 1.0005 + 1e-3;
 }
 

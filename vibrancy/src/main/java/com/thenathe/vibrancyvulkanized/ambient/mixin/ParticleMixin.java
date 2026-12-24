@@ -1,6 +1,7 @@
 package com.thenathe.vibrancyvulkanized.ambient.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.thenathe.litelights.api.MovingLights;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientLight;
 import net.minecraft.client.particle.Particle;
@@ -19,6 +20,6 @@ abstract class ParticleMixin {
 
     @ModifyReturnValue(method = "getLightCoords", at = @At("RETURN"))
     private int addAmbientLight(int coords) {
-        return VulkanOnly.switchedOff() ? coords : AmbientLight.lightCoords(x, y, z, coords);
+        return VulkanOnly.switchedOff() ? coords : MovingLights.addTo(AmbientLight.lightCoords(x, y, z, coords), x, y, z);
     }
 }

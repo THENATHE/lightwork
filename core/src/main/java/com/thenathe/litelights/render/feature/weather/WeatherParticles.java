@@ -5,6 +5,7 @@ import com.thenathe.litelights.render.LiteMath;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.feature.particles.BiomeClimate;
 import com.thenathe.litelights.render.feature.particles.ColumnGrid;
+import com.thenathe.litelights.render.feature.particles.DropGroups;
 import com.thenathe.litelights.render.feature.particles.HazeField;
 import com.thenathe.litelights.render.feature.particles.ParticleBudget;
 import com.thenathe.litelights.render.feature.particles.ParticleCategory;
@@ -21,7 +22,8 @@ import net.minecraft.util.RandomSource;
  * the view it left; a little upwind so the wind carries particles through the view rather than out
  * of it. The weather density multiplies single particles strongly and the mist and dust only
  * lightly. The Weather distance widens the circle (and the height rain and snow fall from) by its
- * reach; with Fill the rates grow with the area so the weather stays as thick as at Near.
+ * reach; with Fill the rates grow with the area so the weather stays as thick as at Near. At the
+ * Heavy and Dense densities several drops or flakes further away share a quad ({@link DropGroups}).
  *
  * <p>The mist in rain and snow, the low drifts of dust over sand and a sandstorm's dust go to the
  * Mist field ({@link #offerMist}), each with a row of its own, whatever the particles amount. Each
@@ -68,6 +70,7 @@ public final class WeatherParticles {
     /** Share of the weather budget rain and snow leave free for sand and grit. */
     private static final float RESERVE_SHARE = 0.18f;
 
+    private static final float RAIN_SIZE = 0.026f;
     private static final int RAIN_COLOR = 0x98C4D2EC;
     /** Rain over pale gardens falls dark (storm atmosphere). */
     private static final int DARK_RAIN_COLOR = 0xB83E3A46;
@@ -200,13 +203,24 @@ public final class WeatherParticles {
         // A blizzard carries its intensity in the flakes (fog098): larger, and a shade greyer, as
         // flakes look against a white-out, so they show against the storm fog instead of melting into it.
         int snowColor = LiteMath.mixRgb(SNOW_COLOR, BLIZZARD_SNOW_COLOR, 0.8f * s.storm.blizzard()) | (SNOW_COLOR & 0xFF000000);
+        int perQuad = custom ? dropsPerQuad(weather) : 1;
         // Interleaved, so where both fall and the cap is reached neither is left out.
         for (int i = 0; i < Math.max(rainAttempts, snowAttempts) && queue.roomInCap(ParticleCategory.WEATHER) > reserve; i++) {
             if (i < rainAttempts && fallSpot(random, grid, centerX, centerZ, radius, spread, ColumnGrid.PRECIPITATION_RAIN)) {
-                drop(s, queue, grid, SPOT[0], s.cameraY + 5.0 + random.nextFloat() * rainHeight, SPOT[2]);
+                double y = s.cameraY + 5.0 + random.nextFloat() * rainHeight;
+                if (perQuad == 1 || !DropGroups.farEnough(SPOT[0] - s.cameraX, SPOT[2] - s.cameraZ)) {
+                    drop(s, queue, grid, SPOT[0], y, SPOT[2]);
+                } else if (random.nextInt(perQuad) == 0) {
+                    dropGroup(s, queue, grid, SPOT[0], y, SPOT[2], perQuad == 2 ? ParticleKind.RAIN_PAIR : ParticleKind.RAIN_GROUP);
+                }
             }
             if (i < snowAttempts && fallSpot(random, grid, centerX, centerZ, radius, spread, ColumnGrid.PRECIPITATION_SNOW)) {
-                flake(s, queue, grid, SPOT[0], s.cameraY + 1.0 + random.nextFloat() * snowHeight, SPOT[2], snowColor);
+                double y = s.cameraY + 1.0 + random.nextFloat() * snowHeight;
+                if (perQuad == 1 || !DropGroups.farEnough(SPOT[0] - s.cameraX, SPOT[2] - s.cameraZ)) {
+                    flake(s, queue, grid, SPOT[0], y, SPOT[2], snowColor);
+                } else if (random.nextInt(perQuad) == 0) {
+                    flakeGroup(s, queue, grid, SPOT[0], y, SPOT[2], snowColor, perQuad == 2 ? ParticleKind.SNOW_PAIR : ParticleKind.SNOW_GROUP);
+                }
             }
         }
     }
@@ -236,18 +250,60 @@ public final class WeatherParticles {
         return previewedFall(grid.precipitationAt(SPOT[0], SPOT[2])) == wanted;
     }
 
+    /**
+     * How many drops or flakes fall as one particle further from the camera: 1, each by itself, with Group
+     * distant drops and flakes off, at the lower densities, and beside vanilla's own rain and snow.
+     */
+    public static int dropsPerQuad(RenderSettings.Weather weather) {
+        return weather.groupedDrops() && ownRain(weather) && DropGroups.ready() ? weather.density().dropsPerQuad : 1;
+    }
+
     /** A raindrop starting at (x, y, z), unless the land there is above it (under a roof, or underground). */
     private static void drop(Surroundings s, SpawnQueue queue, ColumnGrid grid, double x, double y, double z) {
         double ground = grid.groundHeight(x, z);
         if (ground == Double.NEGATIVE_INFINITY || ground > y) {
             return;
         }
-        RandomSource random = s.random;
-        boolean dark = s.storm.atmosphere() && grid.climateAt(x, z) == BiomeClimate.PALE_GARDEN;
+        addDrop(s, queue, grid, ParticleKind.RAIN, x, y, z, dropSpeed(s), s.random.nextInt());
+    }
+
+    private static float dropSpeed(Surroundings s) {
         // Thunderstorm rain falls harder: faster, so its streaks are longer (0.2 before fog098).
-        float fallSpeed = -(0.7f + random.nextFloat() * 0.3f) * (1.0f + 0.35f * s.thunder);
-        queue.add(ParticleKind.RAIN, x, y, z, s.wind[0] * 1.5f, fallSpeed, s.wind[1] * 1.5f, 0.026f,
-            60, dark ? DARK_RAIN_COLOR : RAIN_COLOR, grid.lightAt(x, z), random.nextInt());
+        return -(0.7f + s.random.nextFloat() * 0.3f) * (1.0f + 0.35f * s.thunder);
+    }
+
+    private static void addDrop(Surroundings s, SpawnQueue queue, ColumnGrid grid, ParticleKind kind, double x, double y, double z,
+                                float fallSpeed, int seed) {
+        boolean dark = s.storm.atmosphere() && grid.climateAt(x, z) == BiomeClimate.PALE_GARDEN;
+        queue.add(kind, x, y, z, s.wind[0] * 1.5f, fallSpeed, s.wind[1] * 1.5f, RAIN_SIZE,
+            60, dark ? DARK_RAIN_COLOR : RAIN_COLOR, grid.lightAt(x, z), seed);
+    }
+
+    /** Several raindrops on one quad around (x, y, z), or one by one where some of them would start in a roof or a hill. */
+    private static void dropGroup(Surroundings s, SpawnQueue queue, ColumnGrid grid, double x, double y, double z, ParticleKind kind) {
+        float fallSpeed = dropSpeed(s);
+        int seed = s.random.nextInt();
+        if (placeInTheOpen(s, grid, kind, seed, RAIN_SIZE, s.wind[0] * 1.5f, fallSpeed, s.wind[1] * 1.5f, x, y, z)) {
+            addDrop(s, queue, grid, kind, x, y, z, fallSpeed, seed);
+            return;
+        }
+        for (int member = 0; member < kind.groupSize; member++) {
+            drop(s, queue, grid, x + MEMBERS.x(member), y + MEMBERS.y(member), z + MEMBERS.z(member));
+        }
+    }
+
+    /** Works out where a new group's members start, into MEMBERS, and whether all of them are over the land. */
+    private static boolean placeInTheOpen(Surroundings s, ColumnGrid grid, ParticleKind kind, int seed, float size,
+                                          float speedX, float speedY, float speedZ, double x, double y, double z) {
+        MEMBERS.place(kind, seed, 0.0f, size, speedX, speedY, speedZ,
+            (float) (x - s.cameraX), (float) (y - s.cameraY), (float) (z - s.cameraZ));
+        for (int member = 0; member < kind.groupSize; member++) {
+            double ground = grid.groundHeight(x + MEMBERS.x(member), z + MEMBERS.z(member));
+            if (ground == Double.NEGATIVE_INFINITY || ground > y + MEMBERS.y(member)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** A snowflake starting at (x, y, z), unless the land there is above it. */
@@ -256,12 +312,37 @@ public final class WeatherParticles {
         if (ground == Double.NEGATIVE_INFINITY || ground > y) {
             return;
         }
-        RandomSource random = s.random;
-        float blizzard = s.storm.blizzard();
-        float fallSpeed = -(0.05f + random.nextFloat() * 0.05f) * (1.0f + 0.8f * blizzard);
-        float size = (0.07f + random.nextFloat() * 0.05f) * (1.0f + 0.5f * blizzard);
-        queue.add(ParticleKind.SNOW, x, y, z, s.wind[0], fallSpeed, s.wind[1], size,
-            150 + random.nextInt(80), color, grid.lightAt(x, z), random.nextInt());
+        float fallSpeed = flakeSpeed(s);
+        float size = flakeSize(s);
+        addFlake(s, queue, grid, ParticleKind.SNOW, x, y, z, fallSpeed, size, 150 + s.random.nextInt(80), color, s.random.nextInt());
+    }
+
+    private static float flakeSpeed(Surroundings s) {
+        return -(0.05f + s.random.nextFloat() * 0.05f) * (1.0f + 0.8f * s.storm.blizzard());
+    }
+
+    private static float flakeSize(Surroundings s) {
+        return (0.07f + s.random.nextFloat() * 0.05f) * (1.0f + 0.5f * s.storm.blizzard());
+    }
+
+    private static void addFlake(Surroundings s, SpawnQueue queue, ColumnGrid grid, ParticleKind kind, double x, double y, double z,
+                                 float fallSpeed, float size, int lifetime, int color, int seed) {
+        queue.add(kind, x, y, z, s.wind[0], fallSpeed, s.wind[1], size, lifetime, color, grid.lightAt(x, z), seed);
+    }
+
+    /** Several snowflakes on one quad around (x, y, z), or one by one where some of them would start in a roof or a hill. */
+    private static void flakeGroup(Surroundings s, SpawnQueue queue, ColumnGrid grid, double x, double y, double z, int color,
+                                   ParticleKind kind) {
+        float fallSpeed = flakeSpeed(s);
+        float size = flakeSize(s);
+        int seed = s.random.nextInt();
+        if (placeInTheOpen(s, grid, kind, seed, size, s.wind[0], fallSpeed, s.wind[1], x, y, z)) {
+            addFlake(s, queue, grid, kind, x, y, z, fallSpeed, size, 150 + s.random.nextInt(80), color, seed);
+            return;
+        }
+        for (int member = 0; member < kind.groupSize; member++) {
+            flake(s, queue, grid, x + MEMBERS.x(member), y + MEMBERS.y(member), z + MEMBERS.z(member), color);
+        }
     }
 
     /** Mist puffs' size on average over their life (5 to 8 blocks, growing by 1.3), and their lifetime: the field's calibration. */
@@ -520,6 +601,7 @@ public final class WeatherParticles {
     }
 
     private static final double[] SPOT = new double[3];
+    private static final DropGroups.Spots MEMBERS = new DropGroups.Spots();
 
     /**
      * A random open spot on the ground around the camera, upwind, or null where the ground isn't

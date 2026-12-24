@@ -4,6 +4,9 @@
 layout(location = 0) flat in float v_AlphaCutoff;
 layout(location = 1) in vec2 v_TexCoord;
 layout(location = 2) in vec4 v_Color;
+#ifdef EVEN_DEPTH
+layout(location = 3) in float v_Depth;
+#endif
 
 uniform sampler2D u_BlockTex;
 
@@ -17,6 +20,10 @@ void main() {
     if (color.a < v_AlphaCutoff) {
         discard;
     }
+
+#ifdef EVEN_DEPTH
+    gl_FragDepth = v_Depth;
+#endif
 
 #ifdef WRITE_COLOR
 #ifdef TERRAIN

@@ -18,8 +18,6 @@ import com.thenathe.litelights.render.post.PostPipelines;
 import com.thenathe.litelights.render.post.PostTexture;
 import java.nio.ByteBuffer;
 import java.util.Optional;
-import net.minecraft.client.Minecraft;
-import org.joml.Vector3d;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 
@@ -47,8 +45,6 @@ final class LightShaftsPass {
     private static final float NEW_FRAME_WEIGHT = 0.08f;
     /** The noise repeats after this many frames, which keeps its numbers small enough to be exact. */
     private static final int NOISE_FRAMES = 1024;
-    /** A camera that moved further than this in one frame was teleported. */
-    private static final double CAMERA_JUMP_BLOCKS = 6.0;
 
     private final PostTexture shafts = new PostTexture("light shafts", GpuFormat.RGBA16_FLOAT, DIVISOR);
     private final PostTexture[] histories = {
@@ -56,10 +52,8 @@ final class LightShaftsPass {
         new PostTexture("light shafts history B", GpuFormat.RGBA16_FLOAT, DIVISOR)
     };
     private final Vector4f slices = new Vector4f();
-    private final Vector3d lastCamera = new Vector3d();
+    private final FrameTrail trail = new FrameTrail();
     private int currentHistory;
-    private long lastFrame = Long.MIN_VALUE;
-    private Object lastLevel;
 
     /** Whether the frame that is about to be drawn is to have them, as far as the settings go. */
     static boolean wanted(RenderSettings.Lighting lighting) {
@@ -84,16 +78,16 @@ final class LightShaftsPass {
         try {
             int width = context.width();
             int height = context.height();
-            boolean hasHistory = followsOn(context) && histories[currentHistory].width() == Math.max(1, width / DIVISOR)
+            boolean hasHistory = trail.followsOn(context) && histories[currentHistory].width() == Math.max(1, width / DIVISOR)
                 && histories[currentHistory].height() == Math.max(1, height / DIVISOR);
             march(context, rays, lamps, sunStrength, farthest);
             smooth(context, hasHistory);
             composite(context);
-            lastFrame = FrameClock.frameNumber();
+            trail.drawn();
             RenderFeatureStatus.succeeded(RenderFeature.LIGHT_SHAFTS);
             return true;
         } catch (RuntimeException error) {
-            lastFrame = Long.MIN_VALUE;
+            trail.forget();
             RenderFeatureStatus.failed(RenderFeature.LIGHT_SHAFTS, error);
             return false;
         }
@@ -152,23 +146,9 @@ final class LightShaftsPass {
         }
     }
 
-    /** Whether the last frame had them too, from about the same place. Remembers this frame's for the next. */
-    private boolean followsOn(PostContext context) {
-        FrameState state = context.frame();
-        double cameraX = state.cameraBlockX + state.cameraFraction.x;
-        double cameraY = state.cameraBlockY + state.cameraFraction.y;
-        double cameraZ = state.cameraBlockZ + state.cameraFraction.z;
-        Object level = Minecraft.getInstance().level;
-        boolean followsOn = level == lastLevel && lastFrame == FrameClock.frameNumber() - 1
-            && lastCamera.distance(cameraX, cameraY, cameraZ) < CAMERA_JUMP_BLOCKS;
-        lastLevel = level;
-        lastCamera.set(cameraX, cameraY, cameraZ);
-        return followsOn;
-    }
-
     /** The world was left, which isn't kept. */
     void onWorldLeft() {
-        lastLevel = null;
+        trail.forget();
     }
 
     static RenderPipeline[] pipelines() {

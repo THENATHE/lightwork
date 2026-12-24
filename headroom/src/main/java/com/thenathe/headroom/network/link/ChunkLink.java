@@ -4,6 +4,9 @@ import com.thenathe.headroom.core.CheckMode;
 import com.thenathe.headroom.core.Counter;
 import com.thenathe.headroom.core.Optimization;
 import com.thenathe.headroom.network.NetworkRows;
+import com.thenathe.headroom.network.share.ShareablePacket;
+import com.thenathe.headroom.network.share.SharedBytes;
+import com.thenathe.headroom.network.share.Sharing;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
@@ -37,6 +40,7 @@ import org.slf4j.LoggerFactory;
 public final class ChunkLink {
     private static final Logger LOGGER = LoggerFactory.getLogger("Headroom");
     private static final Counter SENT = Counter.of("network.chunk_link.sent");
+    private static final Counter SHARED = Counter.of("network.chunk_link.shared");
     private static final Counter READ = Counter.of("network.chunk_link.read");
     private static final Counter MISSING = Counter.of("network.chunk_cache.missing");
     private static final Counter GAME_BYTES = Counter.of("network.chunk_link.game_bytes_compressed");
@@ -77,11 +81,28 @@ public final class ChunkLink {
     }
 
     public static Packet<?> whole(ServerGamePacketListenerImpl listener, ClientboundLevelChunkWithLightPacket packet) {
+        SharedForm shared = formOf(packet);
+        if (shared != null && shared.whole != null) {
+            SENT.add();
+            SHARED.add();
+            return shared.whole;
+        }
         List<byte[]> pieces = split(packet, listener.player.registryAccess(), NetworkRows.CHUNK_LINK);
         if (pieces == null || pieces.stream().mapToInt(piece -> piece.length + 5).sum() > ChunkPayload.MOST_BYTES) {
             return packet;
         }
-        return packed(ChunkPayload.WHOLE, packet, listener.player.registryAccess(), output -> PieceWriter.writeWhole(pieces, output));
+        Packet<?> whole = packed(ChunkPayload.WHOLE, packet, listener.player.registryAccess(), output -> PieceWriter.writeWhole(pieces, output));
+        if (shared != null && whole instanceof ShareablePacket shareable) {
+            shareable.headroom$share(Sharing.CHUNKS);
+            shared.whole = whole;
+        }
+        return whole;
+    }
+
+    /** Null if only one player gets the chunk. */
+    private static @Nullable SharedForm formOf(ClientboundLevelChunkWithLightPacket packet) {
+        SharedBytes shared = (Object) packet instanceof ShareablePacket shareable ? shareable.headroom$sharedBytes() : null;
+        return shared == null ? null : shared.form();
     }
 
     private static Packet<?> packed(ChunkPayload.Type<ChunkPayload> type, ClientboundLevelChunkWithLightPacket packet, RegistryAccess registries,
@@ -102,6 +123,17 @@ public final class ChunkLink {
     }
 
     private static @Nullable List<byte[]> split(ClientboundLevelChunkWithLightPacket packet, RegistryAccess registries, Optimization row) {
+        SharedForm shared = formOf(packet);
+        if (shared == null) {
+            return splitAnew(packet, registries, row);
+        }
+        if (shared.pieces == null) {
+            shared.pieces = splitAnew(packet, registries, row);
+        }
+        return shared.pieces;
+    }
+
+    private static @Nullable List<byte[]> splitAnew(ClientboundLevelChunkWithLightPacket packet, RegistryAccess registries, Optimization row) {
         RegistryFriendlyByteBuf blocks = new RegistryFriendlyByteBuf(Unpooled.buffer(1 << 16), registries);
         ByteBuf light = Unpooled.buffer(1 << 16);
         try {

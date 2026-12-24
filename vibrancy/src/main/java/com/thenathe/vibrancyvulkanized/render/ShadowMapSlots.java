@@ -48,6 +48,52 @@ public final class ShadowMapSlots {
         return ROWS[page];
     }
 
+    /** A page with no more than this share of its places taken is worth emptying. */
+    private static final int NEARLY_EMPTY = 8;
+
+    /**
+     * The largest page that only has a few lights left while the others have room for those and more, so that it can be closed
+     * once they have moved. -1 if there is none.
+     */
+    public int pageToEmpty() {
+        for (int page = PAGES - 1; page >= 0; page--) {
+            if (taken[page] == null || taken[page].isEmpty() || taken[page].cardinality() * NEARLY_EMPTY > capacities[page]) {
+                continue;
+            }
+
+            // the smaller ones only, or two pages could go on passing their lights to each other
+            if (freeOutside(page, page) >= taken[page].cardinality() + SPARE) {
+                return page;
+            }
+        }
+
+        return -1;
+    }
+
+    /** Room in a page that is open already and smaller than {@code page}, or null. */
+    public @Nullable Slot acquireBelow(int page) {
+        for (int other = 0; other < page; other++) {
+            if (taken[other] != null && taken[other].cardinality() < capacities[other]) {
+                return take(other);
+            }
+        }
+
+        return null;
+    }
+
+    /** The free places in the first {@code count} pages, without those in {@code page}. */
+    private int freeOutside(int page, int count) {
+        int free = 0;
+
+        for (int other = 0; other < count; other++) {
+            if (other != page && taken[other] != null) {
+                free += capacities[other] - taken[other].cardinality();
+            }
+        }
+
+        return free;
+    }
+
     /** {@code maxTextureSize} is what the device can do, pages that are larger are left out. */
     public @Nullable Slot acquire(int maxTextureSize) {
         for (int page = 0; page < PAGES; page++) {
@@ -83,15 +129,7 @@ public final class ShadowMapSlots {
             return false;
         }
 
-        int free = 0;
-
-        for (int other = 0; other < PAGES; other++) {
-            if (other != page && taken[other] != null) {
-                free += capacities[other] - taken[other].cardinality();
-            }
-        }
-
-        return free >= SPARE;
+        return freeOutside(page, PAGES) >= SPARE;
     }
 
     /** Forgets a page and everything in it. */

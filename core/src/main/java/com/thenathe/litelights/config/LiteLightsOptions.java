@@ -154,6 +154,10 @@ public final class LiteLightsOptions {
             .choiceFeature(AntiAliasing.TAA, "taa")
             .register();
 
+    /** The picture in half floats without HDR; the tonemap pass brings light above white under it (render.hdr.HdrOutput). */
+    public static final BoolOption SOFT_HIGHLIGHTS = BoolOption.builder("general.soft_highlights", false)
+            .at(Pages.GENERAL, "image").cost(Cost.LOW).detail(HdrOutput::softHighlightsStatus).register();
+
     // Upscaling: the world drawn smaller than the window and brought up to its size (docs/FSR-DESIGN.md).
     public static final EnumOption<Upscaling> UPSCALING = EnumOption.builder("general.upscaling", Upscaling.class, Upscaling.OFF)
             .at(Pages.GENERAL, "upscaling").feature("upscaling")
@@ -203,6 +207,13 @@ public final class LiteLightsOptions {
             .at(Pages.GENERAL, "speed_ups").register();
     public static final EnumOption<Automatic> RENDERER_LOOKUP = EnumOption.builder("general.speed_ups.renderer_lookup",
                     Automatic.class, Automatic.AUTOMATIC)
+            .at(Pages.GENERAL, "speed_ups").register();
+
+    public static final BoolOption CLOUDS_IN_VIEW = BoolOption.builder("general.speed_ups.clouds_in_view", true)
+            .at(Pages.GENERAL, "speed_ups").register();
+    public static final BoolOption GATHERED_SUNBEAMS = BoolOption.builder("general.speed_ups.gathered_sunbeams", true)
+            .at(Pages.GENERAL, "speed_ups").register();
+    public static final BoolOption EARLY_PIPELINES = BoolOption.builder("general.speed_ups.early_pipelines", true)
             .at(Pages.GENERAL, "speed_ups").register();
 
     // Read by each resource reload, not per frame (render.pipeline.ShaderLoopCaps).
@@ -349,6 +360,10 @@ public final class LiteLightsOptions {
     public static final BoolOption LAMP_SHAFTS = BoolOption.builder("lighting.lamp_shafts", true)
             .at(Pages.LIGHTING, "light_rays").feature("light_shafts").cost(Cost.MEDIUM).needsMod(RequiredMod.SODIUM)
             .enabledWhen(values -> values.get(SUNBEAM_QUALITY) == SunbeamQuality.RAY_TRACED && lampShaftsPossible(values)).register();
+    /** The warm glow of a sunlit spot with shade around it, and the light moving over the floor under water. */
+    public static final BoolOption SUNBEAM_LANDING = BoolOption.builder("lighting.sunbeam_landing", true)
+            .at(Pages.LIGHTING, "light_rays").feature("light_rays")
+            .enabledWhen(LiteLightsOptions::anySunbeams).register();
     /** A plain filter in place of the depth-aware one that blends sunbeams in (sunbeams-high-121); off keeps the look. */
     public static final BoolOption SUNBEAM_QUICK_EDGES = BoolOption.builder("lighting.sunbeam_quick_edges", false)
             .at(Pages.LIGHTING, "light_rays").feature("light_rays")
@@ -581,6 +596,11 @@ public final class LiteLightsOptions {
                     WeatherDensity.class, WeatherDensity.MEDIUM)
             .at(Pages.WEATHER, "rain_snow").cost(Cost.MEDIUM).choiceCost(WeatherDensity.LIGHT, Cost.LOW)
             .choiceCost(WeatherDensity.HEAVY, Cost.HIGH).choiceCost(WeatherDensity.DENSE, Cost.HIGH).register();
+    /** Several drops or flakes on one quad further away (render.feature.particles.DropGroups). */
+    public static final BoolOption GROUPED_DROPS = BoolOption.builder("weather.grouped_drops", true)
+            .at(Pages.WEATHER, "rain_snow").alsoOnOptimizations("small_work").feature("weather.precipitation")
+            .note(RowNote.CHANGES_LOOK).lockedTag("litelights.tag.heavy_dense_rain_only")
+            .enabledWhen(LiteLightsOptions::groupsDrops).register();
     public static final EnumOption<SpawnDistance> WEATHER_DISTANCE = distance("weather.distance", Pages.WEATHER, "rain_snow");
     public static final EnumOption<DistanceFill> WEATHER_DISTANCE_FILL = distanceFill("weather.distance_fill", Pages.WEATHER,
             "rain_snow", WEATHER_DISTANCE);
@@ -987,6 +1007,11 @@ public final class LiteLightsOptions {
     /** Foam motion moves the edge foam and the foam where falling water lands, so it matters while either is on. */
     private static boolean anyFoam(OptionValues values) {
         return values.on(EDGE_FOAM) || values.on(ENHANCED_WATER);
+    }
+
+    private static boolean groupsDrops(OptionValues values) {
+        return values.get(PRECIPITATION) == PrecipitationLook.LITELIGHTS && particlesOn(values)
+            && values.get(WEATHER_DENSITY).ordinal() >= WeatherDensity.HEAVY.ordinal();
     }
 
     private static boolean particlesOn(OptionValues values) {

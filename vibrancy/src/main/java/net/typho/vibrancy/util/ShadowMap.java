@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -17,19 +18,29 @@ public final class ShadowMap implements AutoCloseable {
     // (1, 1, 1, 0) leaves light as it is, since the equation is mix(light.rgb * tint.rgb, light.rgb, tint.a)
     private static final Vector4f NO_TINT = new Vector4f(1f, 1f, 1f, 0f);
 
+    private static final RenderPassLayout HALF_DEPTH = RenderPassLayout.simple("Vibrancy shadow map", GpuFormat.D16_UNORM);
+    private static final RenderPassLayout COLOR_HALF_DEPTH = RenderPassLayout.simple("Vibrancy tint map", GpuFormat.RGBA8_UNORM, GpuFormat.D16_UNORM);
+
     private static int count;
     private static @Nullable ShadowMap empty;
 
     public final int width;
     public final int height;
     public final boolean hasColor;
+    private final boolean hasHalfDepth;
     private final TextureTarget target;
 
     public ShadowMap(int width, int height, boolean hasColor, String name) {
+        this(width, height, hasColor, false, name);
+    }
+
+    /** {@code hasHalfDepth} is for 16 bits instead of 32, which takes an even scale. */
+    public ShadowMap(int width, int height, boolean hasColor, boolean hasHalfDepth, String name) {
         this.width = width;
         this.height = height;
         this.hasColor = hasColor;
-        target = new TextureTarget(name, width, height, hasColor ? GpuFormat.RGBA8_UNORM : null, GpuFormat.D32_FLOAT);
+        this.hasHalfDepth = hasHalfDepth;
+        target = new TextureTarget(name, width, height, hasColor ? GpuFormat.RGBA8_UNORM : null, hasHalfDepth ? GpuFormat.D16_UNORM : GpuFormat.D32_FLOAT);
         count++;
     }
 
@@ -63,24 +74,38 @@ public final class ShadowMap implements AutoCloseable {
         update(label, NO_TINT, draw);
     }
 
-    /** Clears a part of the map and draws into it. The rest stays as it is. */
-    public void update(Supplier<String> label, RenderPass.RenderArea area, Consumer<RenderPass> draw) {
-        update(label, NO_TINT, area, draw);
-    }
-
     public void update(Supplier<String> label, Vector4f clearColor, Consumer<RenderPass> draw) {
-        update(label, clearColor, new RenderPass.RenderArea(0, 0, width, height), draw);
-    }
-
-    private void update(Supplier<String> label, Vector4f clearColor, RenderPass.RenderArea area, Consumer<RenderPass> draw) {
-        var descriptor = RenderPassDescriptor.builder(label, hasColor ? RenderPassLayouts.COLOR_DEPTH : RenderPassLayouts.DEPTH_ONLY);
+        var descriptor = RenderPassDescriptor.builder(label, layout());
 
         if (hasColor) {
             descriptor.withAttachment(getColor(), clearColor);
         }
 
         descriptor.withAttachment(getDepth(), 0f);
+        draw(descriptor, new RenderPass.RenderArea(0, 0, width, height), draw);
+    }
 
+    /** Draws on top of what is there. Nothing outside of {@code area} can be reached. */
+    public void add(Supplier<String> label, RenderPass.RenderArea area, Consumer<RenderPass> draw) {
+        var descriptor = RenderPassDescriptor.builder(label, layout());
+
+        if (hasColor) {
+            descriptor.withAttachment(getColor());
+        }
+
+        descriptor.withAttachment(getDepth());
+        draw(descriptor, area, draw);
+    }
+
+    private RenderPassLayout layout() {
+        if (hasHalfDepth) {
+            return hasColor ? COLOR_HALF_DEPTH : HALF_DEPTH;
+        }
+
+        return hasColor ? RenderPassLayouts.COLOR_DEPTH : RenderPassLayouts.DEPTH_ONLY;
+    }
+
+    private static void draw(RenderPassDescriptor.Builder descriptor, RenderPass.RenderArea area, Consumer<RenderPass> draw) {
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build(area))) {
             draw.accept(pass);
         }

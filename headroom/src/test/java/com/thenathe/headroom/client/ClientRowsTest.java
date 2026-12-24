@@ -32,22 +32,21 @@ class ClientRowsTest {
     private static final Map<String, List<String>> LEFT_TO = Map.ofEntries(
             Map.entry("blindspot", List.of("client.friends_cache", "client.boat_cache", "client.sidebar_cache", "client.tab_list_cache")),
             Map.entry("polydium", List.of("client.text_cache")),
-            Map.entry("immediatelyfast", List.of("client.fast_gui")),
+            Map.entry("immediatelyfast", List.of("client.fast_gui", "client.sign_letters")),
             Map.entry("afterburner", List.of("client.sign_empty_lines", "client.explosion_particles", "client.fast_gui", "client.unfocused_fps",
                     "client.lazy_shaders", "client.late_models", "client.mipmaps", "client.packed_unifont", "client.memory_trim",
                     "client.loading_screen_cap", "client.worker_priority", "client.server_list", "client.gpu_hint", "server.structure_search")),
             Map.entry("modernfix", List.of("client.late_models")),
             Map.entry("asynclocator", List.of("server.structure_search")),
             Map.entry("bellows", List.of("server.selective_data")),
-            Map.entry("krypton", List.of("network.compression", "network.shared_chunks")),
             Map.entry("moonrise", List.of("network.shared_chunks", "world.plain_random", "world.fast_tracking")),
             Map.entry("c2me", List.of("network.chunk_order", "world.quiet_tickets", "world.region_deflate")),
+            Map.entry("lithium", List.of("world.blast_blocks")),
             Map.entry("structure_layout_optimizer", List.of("world.structures")));
     /** Rows that start off, have no Automatic or have modes of their own, with what a player would pick to have them work. */
     private static final Map<String, List<String>> LEFT_TO_WHEN_PICKED = Map.ofEntries(
             Map.entry("client.light_budget", List.of("scalablelux")),
             Map.entry("network.light_same_skip", List.of("scalablelux")),
-            Map.entry("network.shared_entity_packets", List.of("krypton")),
             Map.entry("world.eager_save_cap", List.of("c2me")),
             Map.entry("terrain.long_distance", List.of("c2me")),
             Map.entry("client.idle_shader_compiler", List.of("afterburner")),
@@ -57,6 +56,8 @@ class ClientRowsTest {
             Map.entry("culling.leaves.mode", List.of("sodium_leaf_culling", "moreculling", "afterburner")),
             Map.entry("culling.density.mode", List.of("sodium_density_culling")),
             Map.entry("mesh_terrain.mode", List.of("meshelium", "nvidium")));
+    /** Rows that have nothing to do beside a mod, whatever the player picks. */
+    private static final Map<String, List<String>> ALWAYS_LEFT_TO = Map.of("krypton", List.of("network.compression"));
     /** Rows that can't work beside a mod, whatever the player picks. */
     private static final Map<String, List<String>> UNAVAILABLE_BESIDE = Map.of(
             "crankshaft", List.of("entities.shared_geometry", "entities.animation_throttle", "entities.instancing", "entities.block_entity_instancing",
@@ -105,6 +106,22 @@ class ClientRowsTest {
     }
 
     @Test
+    @DisplayName("a row that would do nothing beside a mod says so, also with On")
+    @SuppressWarnings("unchecked")
+    void staysLeftToTheOther(@TempDir Path folder) {
+        ALWAYS_LEFT_TO.forEach((mod, ids) -> {
+            HeadroomCore beside = StartedRows.withMods(folder, mod);
+            for (String id : ids) {
+                Optimization row = beside.row(id);
+                ((Setting<Switch>) row.setting()).set(Switch.ON);
+                assertFalse(row.isActive(), id + " beside " + mod);
+                assertTrue(row.status() instanceof RowStatus.HandledBy, id + " beside " + mod + ": " + row.status().describe());
+                row.setting().reset();
+            }
+        });
+    }
+
+    @Test
     @DisplayName("a row that clashes with a mod is unavailable beside it, also with On, and says why")
     @SuppressWarnings("unchecked")
     void staysOffBesideAClash(@TempDir Path folder) {
@@ -127,6 +144,7 @@ class ClientRowsTest {
         Set<String> tested = new TreeSet<>();
         LEFT_TO.forEach((mod, ids) -> ids.forEach(id -> tested.add(id + " " + mod)));
         LEFT_TO_WHEN_PICKED.forEach((id, others) -> others.forEach(mod -> tested.add(id + " " + mod)));
+        ALWAYS_LEFT_TO.forEach((mod, ids) -> ids.forEach(id -> tested.add(id + " " + mod)));
         UNAVAILABLE_BESIDE.forEach((mod, ids) -> ids.forEach(id -> tested.add(id + " " + mod)));
         Set<String> declared = new TreeSet<>();
         for (Optimization row : StartedRows.withMods(folder).rows()) {

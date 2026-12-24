@@ -58,6 +58,10 @@ final class SectionMesh {
         return opaqueQuads + otherQuads;
     }
 
+    int quadsWithPlants() {
+        return quads() + (plants == null ? 0 : plants.quads());
+    }
+
     long positions() {
         return positions;
     }

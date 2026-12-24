@@ -40,7 +40,7 @@ public final class SharedChunks {
         if (sent == null) {
             MADE.add();
             sent = make.get();
-            ((ShareablePacket) (Object) sent).headroom$share(NetworkRows.SHARED_CHUNKS);
+            ((ShareablePacket) (Object) sent).headroom$share(Sharing.CHUNKS);
             SENT.put(chunk, sent);
             return sent;
         }

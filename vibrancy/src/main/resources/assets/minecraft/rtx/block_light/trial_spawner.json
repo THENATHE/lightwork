@@ -1,0 +1,42 @@
+{
+  "type": "vibrancy:subtle",
+  "color": {
+    "default": [ 0.95, 0.6, 0.2 ],
+    "entries": [
+      {
+        "matches": {
+          "ominous": "true"
+        },
+        "value": [ 0.48, 1, 1 ]
+      }
+    ]
+  },
+  "brightness": {
+    "default": 0.5,
+    "entries": [
+      {
+        "matches": {
+          "trial_spawner_state": "waiting_for_players"
+        },
+        "value": 0.25
+      }
+    ]
+  },
+  "enabled": {
+    "default": true,
+    "entries": [
+      {
+        "matches": {
+          "trial_spawner_state": "inactive"
+        },
+        "value": false
+      },
+      {
+        "matches": {
+          "trial_spawner_state": "cooldown"
+        },
+        "value": false
+      }
+    ]
+  }
+}

@@ -3,20 +3,23 @@ package com.thenathe.vibrancyvulkanized.rt;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 
-/** The colours of a mob's texture, to tell the parts that stop all light from those that rays have to look at. */
+/** How opaque a mob's texture is where, to tell the parts that stop all light from those that rays have to look at. */
 final class MobTexels {
     private static final float ROUNDING = 0.01F;
 
     final int width;
     final int height;
-    /** Red in the lowest byte, alpha in the highest. */
-    final int[] colors;
+    private final byte[] alphas;
     private final Long2IntMap alphaRanges = new Long2IntOpenHashMap();
 
+    /** {@code colors} have red in the lowest byte and alpha in the highest. */
     MobTexels(int width, int height, int[] colors) {
         this.width = width;
         this.height = height;
-        this.colors = colors;
+        alphas = new byte[colors.length];
+        for (int i = 0; i < colors.length; i++) {
+            alphas[i] = (byte) (colors[i] >>> 24);
+        }
         alphaRanges.defaultReturnValue(-1);
     }
 
@@ -43,7 +46,7 @@ final class MobTexels {
             int greatest = 0;
             for (int y = minY; y <= maxY; y++) {
                 for (int x = minX; x <= maxX; x++) {
-                    int alpha = colors[y * width + x] >>> 24;
+                    int alpha = alphas[y * width + x] & 0xFF;
                     least = Math.min(least, alpha);
                     greatest = Math.max(greatest, alpha);
                 }

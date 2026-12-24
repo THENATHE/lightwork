@@ -9,6 +9,7 @@ final class SunRecord {
 
     static final int HAS_ALL_MOBS = 1;
     static final int HAS_MOBS = 2;
+    static final int ONLY_EDGES = 4;
 
     private SunRecord() {
     }

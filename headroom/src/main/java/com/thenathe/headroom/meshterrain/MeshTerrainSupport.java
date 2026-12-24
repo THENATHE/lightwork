@@ -6,7 +6,6 @@ import com.mojang.renderpearl.backend.vulkan.init.VulkanFeature;
 import com.mojang.renderpearl.backend.vulkan.init.VulkanPNextStruct;
 import com.thenathe.headroom.core.Optimization;
 import com.thenathe.headroom.vulkan.OptionalFeatures;
-import com.thenathe.litelights.api.MovingTextures;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.minecraft.client.Minecraft;
@@ -31,7 +30,6 @@ public final class MeshTerrainSupport {
     private static FeatureSet createFeatureSet() {
         VulkanPNextStruct meshShader = new VulkanPNextStruct(VkPhysicalDeviceMeshShaderFeaturesEXT.class);
         return new FeatureSet("Headroom mesh shaders", Set.of("VK_EXT_mesh_shader"), Set.of(
-                new VulkanFeature(meshShader, "taskShader"),
                 new VulkanFeature(meshShader, "meshShader"),
                 // which DeviceMemory needs for every buffer
                 new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT, "bufferDeviceAddress")));
@@ -42,12 +40,11 @@ public final class MeshTerrainSupport {
         FEATURES.register();
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> check());
         // it can change on any thread, and in the middle of a frame when an error turns it off
-        ROW.onActiveChange(() -> Minecraft.getInstance().execute(MeshTerrainSupport::follow));
-        MovingTextures.onChange(() -> {
-            if (ROW.isActive()) {
-                MeshTerrain.followTextures();
+        ROW.onActiveChange(() -> Minecraft.getInstance().execute(() -> {
+            if (!ROW.isActive()) {
+                MeshTerrain.release();
             }
-        });
+        }));
     }
 
     private static void check() {
@@ -60,15 +57,6 @@ public final class MeshTerrainSupport {
         } else {
             LOGGER.warn("Mesh terrain is not available, Sodium draws all terrain: {}", reason);
             ROW.setUnavailable(reason);
-        }
-    }
-
-    private static void follow() {
-        if (!ROW.isActive()) {
-            MeshTerrain.release();
-        } else if (Minecraft.getInstance().level != null) {
-            // sections that were built while it was off have no meshlets
-            Minecraft.getInstance().levelExtractor.allChanged();
         }
     }
 }

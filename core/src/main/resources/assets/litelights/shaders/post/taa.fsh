@@ -38,7 +38,7 @@ uniform sampler2D PreviousOpaqueDepthSampler;
 layout(push_constant) uniform Taa {
     vec4 Screen;   // xy one pixel in texture units, z 1 when the history is usable, w weight of the new frame
     vec4 Jitter;   // xy this frame's jitter in texture units, z sharpen strength, w 1 when OpaqueDepthSampler is this frame's copy
-    vec4 Limits;   // x depth tolerance (relative), y weight of the new frame behind translucent surfaces, z 1 when last frame's opaque depth is usable, w the brightest colour the picture holds: 1, or more in HDR
+    vec4 Limits;   // x depth tolerance (relative), y weight of the new frame behind translucent surfaces, z 1 when last frame's opaque depth is usable, w the brightest colour the picture holds: 1, or more in half floats
     vec4 Motion;   // x weight of the new frame at speed, y movement (pixels a frame) that reaches it, z history sharpen while moving, w unused
 };
 

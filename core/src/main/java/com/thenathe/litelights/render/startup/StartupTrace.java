@@ -4,10 +4,12 @@ import com.mojang.renderpearl.api.device.DeviceInfo;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.thenathe.litelights.LiteLightsClient;
+import com.thenathe.litelights.render.pipeline.EarlyPipelines;
 import com.thenathe.litelights.render.pipeline.ShaderLoopCaps;
 import com.thenathe.litelights.render.pipeline.TerrainParts;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.client.Minecraft;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -34,6 +36,11 @@ public final class StartupTrace {
     private static final Logger LOG = LiteLightsClient.LOG;
     /** Holds the first world frame's set-up this long, to try the watch (QA only; 0 in play). */
     private static final long DEBUG_SLOW_FIRST_FRAME_MILLIS = Long.getLong("litelights.debug.slowFirstFrameSeconds", 0L) * 1000L;
+    /**
+     * QA only: with {@code -Dlitelights.debug.stallMillis=20} every frame that took this long is written to the log for the whole
+     * session, and every pipeline that is compiled outside a reload with how long it took and on which thread.
+     */
+    private static final long DEBUG_STALL_MILLIS = Long.getLong("litelights.debug.stallMillis", 0L);
 
     // Read by the watch thread.
     private static volatile boolean finished;
@@ -44,6 +51,8 @@ public final class StartupTrace {
 
     // Render thread only.
     private static boolean stallEndShown;
+    private static long debugFrameNanos;
+    private static final AtomicLong DEBUG_FRAME_COMPILES = new AtomicLong();
     private static long worldJoinedNanos;
     private static long framesWhileJoining;
     private static long firstFrameStartNanos;
@@ -158,7 +167,15 @@ public final class StartupTrace {
                 RELOAD_COMPILES.add(pipeline, linkNanos, liteLights);
             }
             lastReloadLinkNanos = System.nanoTime();
-        } else if (!finished) {
+            return;
+        }
+        if (DEBUG_STALL_MILLIS > 0) {
+            if (Thread.currentThread() == renderThread) {
+                DEBUG_FRAME_COMPILES.addAndGet(sinceRequestNanos);
+            }
+            LOG.info("Lightwork: compiled {} in {} ms on {}", pipeline.getLocation(), millis(sinceRequestNanos), Thread.currentThread().getName());
+        }
+        if (!finished && Thread.currentThread() == renderThread) {
             // Compiled on first use, on the render thread: the whole wait counts, the translation
             // to the driver's shading language included.
             synchronized (FIRST_USE_COMPILES) {
@@ -178,6 +195,9 @@ public final class StartupTrace {
 
     /** First thing in every frame (GameRenderer.render): the heartbeat the watch thread listens to. */
     public static void frameStarting() {
+        if (DEBUG_STALL_MILLIS > 0) {
+            reportSlowFrame();
+        }
         if (finished) {
             return;
         }
@@ -203,9 +223,20 @@ public final class StartupTrace {
             }
             LOG.info("Lightwork: first world frame done in {} ms; {}", millis(now - firstFrameStartNanos), firstUse);
             step = "the first frames after the world appeared";
+            LOG.info("Lightwork: first world frame: {}", EarlyPipelines.summary());
         } else if (now - firstFrameDoneNanos > WATCH_AFTER_FIRST_FRAME_NANOS) {
             finished = true;
+            LOG.info("Lightwork: {} s into the world: {}", TimeUnit.NANOSECONDS.toSeconds(WATCH_AFTER_FIRST_FRAME_NANOS), EarlyPipelines.summary());
         }
+    }
+
+    private static void reportSlowFrame() {
+        long now = System.nanoTime();
+        long compiling = DEBUG_FRAME_COMPILES.getAndSet(0);
+        if (Minecraft.getInstance().level != null && now - debugFrameNanos >= TimeUnit.MILLISECONDS.toNanos(DEBUG_STALL_MILLIS)) {
+            LOG.info("Lightwork: a frame took {} ms, {} of them for pipelines", millis(now - debugFrameNanos), millis(compiling));
+        }
+        debugFrameNanos = now;
     }
 
     private static void waitForFirstWorldFrame(long now) {

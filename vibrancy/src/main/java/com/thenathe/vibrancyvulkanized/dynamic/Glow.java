@@ -16,6 +16,11 @@ record Glow(double x, double y, double z, double fromX, double fromY, double fro
         return Math.max(luminance - (float) distance(atX - x, atY - y, atZ - z) * FALLOFF, 0.0F);
     }
 
+    /** How many blocks away nothing is left of it. */
+    double reach() {
+        return luminance / (double) FALLOFF;
+    }
+
     float distanceTo(Glow other) {
         return (float) distance(other.x - x, other.y - y, other.z - z);
     }

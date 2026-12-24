@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.thenathe.litelights.config.LiteLightsOptions;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
@@ -15,7 +16,6 @@ import com.thenathe.litelights.render.post.PostContext;
 import com.thenathe.litelights.render.post.PostPass;
 import com.thenathe.litelights.render.post.PostPipelines;
 import com.thenathe.litelights.render.post.PostTexture;
-import com.thenathe.litelights.render.post.TemporalResolve;
 import com.thenathe.litelights.render.timing.AbTiming;
 import java.nio.ByteBuffer;
 import java.util.Optional;
@@ -38,6 +38,11 @@ final class LightRaysPass implements PostPass {
         PostPipelines.samplers("DepthSampler"), PostPipelines.HALF_FLOAT, 64).build();
     private static final RenderPipeline COMPOSITE = PostPipelines.fullScreen("light_rays_composite", "light_rays_composite",
         PostPipelines.samplers("RaysSampler", "DepthSampler"), PostPipelines.MAIN_TARGET_SCREEN, 32).build();
+
+    private static final RenderPipeline GATHER = PostPipelines.fullScreen("light_rays_gather", "light_rays_gather",
+        PostPipelines.samplers("RaysSampler", "HistorySampler"), PostPipelines.HALF_FLOAT, 16).build();
+    /** Weight of the new frame among those gathered. */
+    private static final float NEW_FRAME_WEIGHT = 0.1f;
 
     /**
      * In air the slices reach as far as the sun shadow map does (fog098; they stopped at 72 blocks),
@@ -66,6 +71,14 @@ final class LightRaysPass implements PostPass {
     /** Made again only when the quality's resolution changes. */
     private PostTexture rays = new PostTexture("light rays", GpuFormat.RGBA16_FLOAT, RenderSettings.SunbeamQuality.MEDIUM.divisor());
     private int raysDivisor = RenderSettings.SunbeamQuality.MEDIUM.divisor();
+    private final PostTexture[] histories = {
+        new PostTexture("light rays history A", GpuFormat.RGBA16_FLOAT, 1),
+        new PostTexture("light rays history B", GpuFormat.RGBA16_FLOAT, 1)
+    };
+    private int currentHistory;
+    private final FrameTrail trail = new FrameTrail();
+    /** The walk itself, or what was gathered from it. */
+    private GpuTextureView shown;
     private final Vector4f slices = new Vector4f();
     private final Vector4f light = new Vector4f();
     private final Vector4f lightColour = new Vector4f();
@@ -103,6 +116,12 @@ final class LightRaysPass implements PostPass {
             // The two quick settings (sunbeams-high-121), both off by default: off is the usual look.
             light.y = context.settings().lighting().sunbeamQuickShadows() ? 1.0f : 0.0f;
             quickEdges = context.settings().lighting().sunbeamQuickEdges();
+            boolean gathers = gathers(quality);
+            if (!gathers) {
+                // Two textures of the screen's size that nothing reads now.
+                histories[0].close();
+                histories[1].close();
+            }
             GpuTextureView target = texture(quality.divisor()).ensure(context.width(), context.height());
             // Every texel is written, so the texture needs no clear.
             try (RenderPass pass = GuardedRenderPass.open(() -> "LiteLights light rays", target, Optional.empty());
@@ -117,11 +136,12 @@ final class LightRaysPass implements PostPass {
                 // The same texel size the composite gets, so both find a texel's centre alike.
                 push.putFloat(48, 1.0f / rays.width());
                 push.putFloat(52, 1.0f / rays.height());
-                push.putFloat(56, interleaved(context, quality) ? 1.0f : 0.0f);
+                push.putFloat(56, gathers ? 1.0f : 0.0f);
                 push.putFloat(60, FrameClock.frameNumber() & 1);
                 pass.pushConstants(push);
                 pass.draw(3, 1, 0, 0);
             }
+            shown = gathers ? gather(context) : target;
             drawnThisFrame = true;
             if (!fxaa.willRun(context.settings())) {
                 composite(context);
@@ -134,18 +154,31 @@ final class LightRaysPass implements PostPass {
     }
 
     /**
-     * The interleaved walk (sunbeams-ultra-121, sunbeams-high-121), off: High and Ultra under a
-     * temporal pass could walk one of each pair of their slices per pixel, the other in the pixels
-     * beside them and in the next frame, at twice the weight, for about half the march. Compared in
-     * one session against the full walk under TAA, what TAA settled on differed visibly: faint
-     * streaks in the haze and patches of glow up to 10 to 25 levels lighter or darker, against
-     * under 2 levels between two pictures of the full walk. So High and Ultra walk every slice, and
-     * the interleave stays here behind the A/B switch {@code sunbeams.interleave}, which turns it on
-     * (under a temporal pass only) for timing and for working out what TAA does with it.
+     * Whether Ultra walks every second slice of a view line this frame and the others the next, and
+     * gathers the two (post/light_rays_gather.fsh). High has too few slices to win anything by it.
      */
-    private static boolean interleaved(PostContext context, RenderSettings.SunbeamQuality quality) {
-        boolean fullResolution = quality == RenderSettings.SunbeamQuality.HIGH || quality == RenderSettings.SunbeamQuality.ULTRA;
-        return fullResolution && AbTiming.flipped("sunbeams.interleave") && TemporalResolve.thisFrame(context.settings());
+    private static boolean gathers(RenderSettings.SunbeamQuality quality) {
+        return quality == RenderSettings.SunbeamQuality.ULTRA && LiteLightsOptions.GATHERED_SUNBEAMS.get() != AbTiming.flipped("sunbeams.gather");
+    }
+
+    /** Takes the walk just drawn into the history. Returns what the beams are drawn from. */
+    private GpuTextureView gather(PostContext context) {
+        PostTexture before = histories[currentHistory];
+        boolean hasHistory = trail.followsOn(context) && before.width() == rays.width() && before.height() == rays.height();
+        GpuTextureView beforeView = before.ensure(context.width(), context.height());
+        currentHistory = 1 - currentHistory;
+        GpuTextureView next = histories[currentHistory].ensure(context.width(), context.height());
+        try (RenderPass pass = context.openFullScreen(() -> "LiteLights light rays gathering", GATHER, next);
+             MemoryStack stack = MemoryStack.stackPush()) {
+            pass.setUniform("RaysSampler", rays.view(), PostContext.nearestSampler());
+            pass.setUniform("HistorySampler", beforeView, PostContext.linearSampler());
+            ByteBuffer push = stack.malloc(16);
+            push.putFloat(0, hasHistory ? 1.0f : 0.0f).putFloat(4, NEW_FRAME_WEIGHT).putFloat(8, 0.0f).putFloat(12, 0.0f);
+            pass.pushConstants(push);
+            pass.draw(3, 1, 0, 0);
+        }
+        trail.drawn();
+        return next;
     }
 
     private PostTexture texture(int divisor) {
@@ -217,7 +250,7 @@ final class LightRaysPass implements PostPass {
     private void composite(PostContext context) {
         try (RenderPass pass = context.openFullScreen(() -> "LiteLights light rays composite", COMPOSITE, context.sceneColor());
              MemoryStack stack = MemoryStack.stackPush()) {
-            pass.setUniform("RaysSampler", rays.view(), PostContext.nearestSampler());
+            pass.setUniform("RaysSampler", shown, PostContext.nearestSampler());
             pass.setUniform("DepthSampler", context.sceneDepth(), PostContext.nearestSampler());
             ByteBuffer push = stack.malloc(32);
             push.putFloat(0, 1.0f / rays.width());
@@ -233,6 +266,7 @@ final class LightRaysPass implements PostPass {
     /** The world was left: nothing of it is kept. */
     void onWorldLeft() {
         shafts.onWorldLeft();
+        trail.forget();
     }
 
     /** In air, rays show only along view lines that pass through shade (see light_rays.fsh). */
@@ -251,7 +285,7 @@ final class LightRaysPass implements PostPass {
     }
 
     GpuTextureView raysView() {
-        return rays.view();
+        return shown;
     }
 
     /** The colour the scattered light takes when added to the level. */
@@ -268,6 +302,6 @@ final class LightRaysPass implements PostPass {
     }
 
     static RenderPipeline[] pipelines() {
-        return new RenderPipeline[] {MARCH, COMPOSITE};
+        return new RenderPipeline[] {MARCH, GATHER, COMPOSITE};
     }
 }

@@ -12,14 +12,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 16 by 16 tiles of one level in one file. The header lists every tile's {@link TileMeta} and the
  * length of its data, so opening a store reads headers only; a tile's data is read when first
  * needed and kept. Written whole, through a temporary file, so a crash mid-write leaves the old
- * file whole. Thread-safe (every method holds the region's lock).
+ * file whole. Thread-safe: every method holds the region's lock, but the file is written without
+ * it ({@link Saving}), so tiles can be stored and read meanwhile.
  *
  * <pre>
  * int    magic 'LLFR'
@@ -50,6 +54,11 @@ public final class RegionFile {
     private final int regionZ;
     private final Map<Integer, Entry> entries = new TreeMap<>();
     private boolean dirty;
+    /** When the oldest change not on disk was made, and the newest (System.nanoTime), while dirty. */
+    private long dirtySince;
+    private long lastPut;
+    /** Between {@link #startSaving} and its end: the data being written isn't on disk yet. */
+    private boolean saving;
     private long lastUsed;
 
     public RegionFile(Path file, int level, int regionX, int regionZ) {
@@ -141,16 +150,16 @@ public final class RegionFile {
             return null;
         }
         if (entry.data == null) {
-            entry.data = readData(entry);
+            entry.data = readData(entry.offset, entry.length);
         }
         return entry.data;
     }
 
-    private byte[] readData(Entry entry) throws IOException {
-        byte[] data = new byte[entry.length];
+    private byte[] readData(long offset, int length) throws IOException {
+        byte[] data = new byte[length];
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
             ByteBuffer buffer = ByteBuffer.wrap(data);
-            long position = entry.offset;
+            long position = offset;
             while (buffer.hasRemaining()) {
                 int read = channel.read(buffer, position);
                 if (read < 0) {
@@ -164,6 +173,10 @@ public final class RegionFile {
 
     public synchronized void put(long key, TileMeta meta, byte[] data) {
         lastUsed = System.nanoTime();
+        lastPut = lastUsed;
+        if (!dirty) {
+            dirtySince = lastUsed;
+        }
         Entry entry = entries.computeIfAbsent(indexOf(key), index -> new Entry());
         entry.meta = meta;
         entry.data = data;
@@ -175,55 +188,131 @@ public final class RegionFile {
         return dirty;
     }
 
-    /** Writes the whole region if anything changed. */
-    public synchronized void save() throws IOException {
+    /** Whether a change waits for the disk that was made {@code longest} ago, or nothing has changed for {@code quiet} since. */
+    synchronized boolean due(long now, long quietNanos, long longestNanos) {
+        return dirty && (now - lastPut >= quietNanos || now - dirtySince >= longestNanos);
+    }
+
+    /** Whether every tile stored here is on disk. */
+    synchronized boolean onDisk() {
+        return !dirty && !saving;
+    }
+
+    /** Writes the whole region if anything changed. One thread at a time. */
+    public void save() throws IOException {
+        save(() -> { });
+    }
+
+    /** As {@link #save()}, with {@code first} done once what goes into the file is settled and before it is written. */
+    void save(DiskWork first) throws IOException {
+        Saving started = startSaving();
+        if (started != null) {
+            started.write(first);
+        }
+    }
+
+    /** Something written to disk. */
+    @FunctionalInterface
+    interface DiskWork {
+        void run() throws IOException;
+    }
+
+    /**
+     * What the region holds now, to be written with {@link Saving#write}; null when all of it is on
+     * disk. What is stored after this waits for the next save.
+     */
+    private synchronized @Nullable Saving startSaving() {
         if (!dirty) {
-            return;
+            return null;
         }
-        for (Entry entry : entries.values()) {
-            if (entry.data == null) {
-                entry.data = readData(entry);
-            }
-        }
-        Files.createDirectories(file.getParent());
-        Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-        try (OutputStream stream = Files.newOutputStream(temporary);
-             DataOutputStream out = new DataOutputStream(new BufferedOutputStream(stream, 65536))) {
-            out.writeInt(MAGIC);
-            out.writeShort(VERSION);
-            out.writeByte(level);
-            out.writeInt(regionX);
-            out.writeInt(regionZ);
-            out.writeInt(entries.size());
-            for (Map.Entry<Integer, Entry> each : entries.entrySet()) {
-                Entry entry = each.getValue();
-                out.writeShort(each.getKey());
-                out.writeShort(entry.meta.lowestRow());
-                out.writeShort(entry.meta.highestRow());
-                out.writeLong(entry.meta.revision());
-                for (int edge = 0; edge < 4; edge++) {
-                    for (int i = 0; i < TileVoxels.SIZE; i++) {
-                        out.writeShort(entry.meta.edges().top(edge, i));
-                    }
-                }
-                out.writeInt(entry.data.length);
-            }
-            for (Entry entry : entries.values()) {
-                out.write(entry.data);
-            }
-        }
-        Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        long offset = headerBytes(entries.size());
-        for (Entry entry : entries.values()) {
-            entry.offset = offset;
-            offset += entry.length;
+        List<Saved> tiles = new ArrayList<>(entries.size());
+        for (Map.Entry<Integer, Entry> each : entries.entrySet()) {
+            Entry entry = each.getValue();
+            tiles.add(new Saved(each.getKey(), entry, entry.meta, entry.data, entry.offset, entry.length));
         }
         dirty = false;
+        saving = true;
+        return new Saving(tiles);
+    }
+
+    /** A tile as it was when its region's save began; its data null when only the file has it. */
+    private record Saved(int index, Entry entry, TileMeta meta, byte @Nullable [] data, long offset, int length) {
+    }
+
+    /** One save of the region's file, from what it held when the save began. */
+    private final class Saving {
+        private final List<Saved> tiles;
+
+        private Saving(List<Saved> tiles) {
+            this.tiles = tiles;
+        }
+
+        void write(DiskWork first) throws IOException {
+            boolean written = false;
+            try {
+                first.run();
+                Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
+                Files.createDirectories(file.getParent());
+                writeTo(temporary);
+                putInPlace(temporary);
+                written = true;
+            } finally {
+                synchronized (RegionFile.this) {
+                    saving = false;
+                    if (!written && !dirty) {
+                        dirty = true;
+                        dirtySince = System.nanoTime();
+                    }
+                }
+            }
+        }
+
+        private void writeTo(Path temporary) throws IOException {
+            try (OutputStream stream = Files.newOutputStream(temporary);
+                 DataOutputStream out = new DataOutputStream(new BufferedOutputStream(stream, 65536))) {
+                out.writeInt(MAGIC);
+                out.writeShort(VERSION);
+                out.writeByte(level);
+                out.writeInt(regionX);
+                out.writeInt(regionZ);
+                out.writeInt(tiles.size());
+                for (Saved tile : tiles) {
+                    out.writeShort(tile.index);
+                    out.writeShort(tile.meta.lowestRow());
+                    out.writeShort(tile.meta.highestRow());
+                    out.writeLong(tile.meta.revision());
+                    for (int edge = 0; edge < 4; edge++) {
+                        for (int i = 0; i < TileVoxels.SIZE; i++) {
+                            out.writeShort(tile.meta.edges().top(edge, i));
+                        }
+                    }
+                    out.writeInt(tile.length);
+                }
+                for (Saved tile : tiles) {
+                    // Only a save replaces the file, so what it holds stays where it was until then.
+                    out.write(tile.data != null ? tile.data : readData(tile.offset, tile.length));
+                }
+            }
+        }
+
+        /** The new file takes the old one's place, and the tiles not stored again meanwhile are found in it. */
+        private void putInPlace(Path temporary) throws IOException {
+            synchronized (RegionFile.this) {
+                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                long offset = headerBytes(tiles.size());
+                for (Saved tile : tiles) {
+                    if (tile.entry.meta == tile.meta) {
+                        tile.entry.offset = offset;
+                    }
+                    offset += tile.length;
+                }
+            }
+        }
     }
 
     /** Lets go of tile data that is safely on disk; it is read again when needed. Returns the bytes let go. */
     public synchronized long dropData() {
-        if (dirty) {
+        if (dirty || saving) {
             return 0;
         }
         long freed = 0;

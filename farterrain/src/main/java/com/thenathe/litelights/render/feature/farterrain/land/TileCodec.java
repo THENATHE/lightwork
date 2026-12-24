@@ -1,11 +1,10 @@
 package com.thenathe.litelights.render.feature.farterrain.land;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
-import java.util.zip.InflaterInputStream;
 
 /**
  * A tile's voxels on disk. Every tile starts with the format version, so a later format can read
@@ -35,13 +34,30 @@ public final class TileCodec {
     /** Fast Deflate: the runs have already taken out most of what it would find. */
     private static final int COMPRESSION = 2;
 
+    /** Each thread's compressor and the array it builds tiles in, and the same for reading, kept from one tile to the next. */
+    private static final ThreadLocal<Encoder> ENCODERS = ThreadLocal.withInitial(Encoder::new);
+
+    private static final ThreadLocal<Decoder> DECODERS = ThreadLocal.withInitial(Decoder::new);
+
     private TileCodec() {
+    }
+
+    private static final class Decoder {
+        byte[] body = new byte[64 * 1024];
+        final Inflater inflater = new Inflater();
+    }
+
+    private static final class Encoder {
+        final Body body = new Body(64 * 1024);
+        final Deflater deflater = new Deflater(COMPRESSION);
     }
 
     public static byte[] encode(TileVoxels tile) {
         // The body is built in a plain array and compressed in one go: streams written a byte at a
         // time cost several times the work itself.
-        Body body = new Body(64 * 1024);
+        Encoder encoder = ENCODERS.get();
+        Body body = encoder.body;
+        body.length = 0;
         for (long word : tile.known) {
             body.writeLong(word);
         }
@@ -54,30 +70,27 @@ public final class TileCodec {
         for (int column = 0; column < TileVoxels.COLUMNS; column++) {
             writeLightRuns(body, tile, column);
         }
-        Deflater deflater = new Deflater(COMPRESSION);
-        try {
-            deflater.setInput(body.bytes, 0, body.length);
-            deflater.finish();
-            byte[] out = new byte[HEADER_BYTES + body.length / 4 + 64];
-            out[0] = (byte) VERSION;
-            out[1] = (byte) tile.level;
-            out[2] = (byte) (tile.minY >>> 24);
-            out[3] = (byte) (tile.minY >>> 16);
-            out[4] = (byte) (tile.minY >>> 8);
-            out[5] = (byte) tile.minY;
-            out[6] = (byte) (tile.height >>> 8);
-            out[7] = (byte) tile.height;
-            int length = HEADER_BYTES;
-            while (!deflater.finished()) {
-                if (length == out.length) {
-                    out = Arrays.copyOf(out, out.length * 2);
-                }
-                length += deflater.deflate(out, length, out.length - length);
+        Deflater deflater = encoder.deflater;
+        deflater.reset();
+        deflater.setInput(body.bytes, 0, body.length);
+        deflater.finish();
+        byte[] out = new byte[HEADER_BYTES + body.length / 4 + 64];
+        out[0] = (byte) VERSION;
+        out[1] = (byte) tile.level;
+        out[2] = (byte) (tile.minY >>> 24);
+        out[3] = (byte) (tile.minY >>> 16);
+        out[4] = (byte) (tile.minY >>> 8);
+        out[5] = (byte) tile.minY;
+        out[6] = (byte) (tile.height >>> 8);
+        out[7] = (byte) tile.height;
+        int length = HEADER_BYTES;
+        while (!deflater.finished()) {
+            if (length == out.length) {
+                out = Arrays.copyOf(out, out.length * 2);
             }
-            return Arrays.copyOf(out, length);
-        } finally {
-            deflater.end();
+            length += deflater.deflate(out, length, out.length - length);
         }
+        return Arrays.copyOf(out, length);
     }
 
     private static void writeStateRuns(Body out, TileVoxels tile, int column) {
@@ -168,14 +181,7 @@ public final class TileCodec {
         }
         TileVoxels tile = new TileVoxels(level, minY, height);
         tile.hasInsets = version >= VERSION;
-        byte[] body;
-        Inflater inflater = new Inflater();
-        try (InflaterInputStream inflating = new InflaterInputStream(new ByteArrayInputStream(data, 8, data.length - 8), inflater, 16384)) {
-            body = inflating.readAllBytes();
-        } finally {
-            inflater.end();
-        }
-        Reader in = new Reader(body);
+        Reader in = inflate(data);
         for (int i = 0; i < tile.known.length; i++) {
             tile.known[i] = in.readLong();
         }
@@ -207,6 +213,30 @@ public final class TileCodec {
         return tile;
     }
 
+    /** The tile's body, in this thread's own array until its next tile. */
+    private static Reader inflate(byte[] data) throws IOException {
+        Decoder decoder = DECODERS.get();
+        Inflater inflater = decoder.inflater;
+        inflater.reset();
+        inflater.setInput(data, HEADER_BYTES, data.length - HEADER_BYTES);
+        int length = 0;
+        try {
+            while (!inflater.finished()) {
+                if (length == decoder.body.length) {
+                    decoder.body = Arrays.copyOf(decoder.body, length * 2);
+                }
+                int read = inflater.inflate(decoder.body, length, decoder.body.length - length);
+                if (read == 0 && !inflater.finished()) {
+                    throw new IOException("Far terrain tile ends early");
+                }
+                length += read;
+            }
+        } catch (DataFormatException damaged) {
+            throw new IOException("Far terrain tile is damaged", damaged);
+        }
+        return new Reader(decoder.body, length);
+    }
+
     private static int readRun(Reader in, int room) throws IOException {
         int run = in.readVarInt();
         if (run <= 0 || run > room) {
@@ -218,14 +248,16 @@ public final class TileCodec {
     /** Reads the body big-endian, as DataInputStream would, straight from the array. */
     private static final class Reader {
         private final byte[] bytes;
+        private final int length;
         private int position;
 
-        Reader(byte[] bytes) {
+        Reader(byte[] bytes, int length) {
             this.bytes = bytes;
+            this.length = length;
         }
 
         int readByte() throws IOException {
-            if (position >= bytes.length) {
+            if (position >= length) {
                 throw new IOException("Far terrain tile ends early");
             }
             return bytes[position++] & 0xFF;

@@ -1,7 +1,6 @@
 package net.typho.vibrancy.storage;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.minecraft.core.SectionPos;
 import org.jspecify.annotations.Nullable;
@@ -11,7 +10,8 @@ public final class SubtleLightStorage {
     /** How many sections {@link #neighbor} counts through. */
     public static final int NEIGHBORS = 27;
 
-    private static final LongOpenHashSet emitters = new LongOpenHashSet();
+    /** The lights of all sections that have any. */
+    private static final Long2ObjectOpenHashMap<SubtleLights> emitters = new Long2ObjectOpenHashMap<>();
     public static final Long2ObjectOpenHashMap<SubtleLightSection> sections = new Long2ObjectOpenHashMap<>();
     /** The same by region, so that one lookup is enough for all that Sodium draws of it. */
     private static final Long2ObjectOpenHashMap<SubtleLightRegion> regions = new Long2ObjectOpenHashMap<>();
@@ -19,11 +19,11 @@ public final class SubtleLightStorage {
     private SubtleLightStorage() {
     }
 
-    public static void setHasLights(SectionPos pos, boolean hasLights) {
-        boolean changed = hasLights ? emitters.add(pos.asLong()) : emitters.remove(pos.asLong());
+    /** Called for every new mesh, most of which only have other light. */
+    public static void setLights(SectionPos pos, SubtleLights lights) {
+        SubtleLights before = lights.isEmpty() ? emitters.remove(pos.asLong()) : emitters.put(pos.asLong(), lights);
 
-        // what kind of lights and where they are can change as well
-        if (changed || hasLights) {
+        if (!lights.equals(before == null ? SubtleLights.NONE : before)) {
             updateAround(pos);
         } else if (!sections.containsKey(pos.asLong()) && hasEmitterAround(pos)) {
             // it was unloaded and came back, while the section with the lights stayed
@@ -32,7 +32,7 @@ public final class SubtleLightStorage {
     }
 
     public static void onSectionRemoved(SectionPos pos) {
-        if (emitters.remove(pos.asLong())) {
+        if (emitters.remove(pos.asLong()) != null) {
             updateAround(pos);
         }
 
@@ -41,7 +41,7 @@ public final class SubtleLightStorage {
 
     public static void onRegionRemoved(RenderRegion region) {
         // sections next to the region can belong to none, so nothing else would remove them
-        for (long pos : emitters.toLongArray()) {
+        for (long pos : emitters.keySet().toLongArray()) {
             if (isInRegion(pos, region)) {
                 onSectionRemoved(SectionPos.of(pos));
             }
@@ -124,8 +124,13 @@ public final class SubtleLightStorage {
         return false;
     }
 
-    public static boolean isEmitter(SectionPos pos) {
-        return emitters.contains(pos.asLong());
+    static SubtleLights getLights(SectionPos pos) {
+        SubtleLights lights = emitters.get(pos.asLong());
+        return lights == null ? SubtleLights.NONE : lights;
+    }
+
+    private static boolean isEmitter(SectionPos pos) {
+        return emitters.containsKey(pos.asLong());
     }
 
     /** One of the {@link #NEIGHBORS} sections around {@code pos}, which include {@code pos} itself. */

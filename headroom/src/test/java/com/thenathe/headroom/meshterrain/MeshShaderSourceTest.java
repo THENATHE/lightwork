@@ -88,7 +88,7 @@ class MeshShaderSourceTest {
 
     private static String generate(String vertexShader) throws MeshShaderSource.Unsupported {
         return MeshShaderSource.generate(vertexShader, SODIUMS_VERTEX, uniformsOf(vertexShader),
-                ShaderCompiler.read("meshterrain/shared.glsl"), ShaderCompiler.read("meshterrain/terrain.mesh"));
+                ShaderCompiler.read("meshterrain/buffers.glsl"), ShaderCompiler.read("meshterrain/terrain.mesh"));
     }
 
     private static void compile(String name, String mesh) {

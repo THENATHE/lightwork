@@ -1,7 +1,7 @@
 package net.typho.vibrancy.mixin.storage;
 
 import com.thenathe.litelights.api.VulkanOnly;
-import java.util.BitSet;
+import com.thenathe.vibrancyvulkanized.air.RegionContents;
 import net.caffeinemc.mods.sodium.client.gpu.arena.ArenaAggregator;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
@@ -21,7 +21,7 @@ public abstract class RenderRegionMixin implements RenderRegionExt {
     @Unique
     private int vibrancy$geometryVersion;
     @Unique
-    private final BitSet vibrancy$skylitSections = new BitSet(RenderRegion.REGION_SIZE);
+    private final RegionContents vibrancy$contents = new RegionContents(RenderRegion.REGION_SIZE);
 
     @Inject(
             method = "<init>",
@@ -51,13 +51,8 @@ public abstract class RenderRegionMixin implements RenderRegionExt {
     }
 
     @Override
-    public boolean vibrancy$isSkylit(int sectionIndex) {
-        return vibrancy$skylitSections.get(sectionIndex);
-    }
-
-    @Override
-    public void vibrancy$setSkylit(int sectionIndex, boolean isSkylit) {
-        vibrancy$skylitSections.set(sectionIndex, isSkylit);
+    public RegionContents vibrancy$getContents() {
+        return vibrancy$contents;
     }
 
     @Inject(
@@ -70,6 +65,7 @@ public abstract class RenderRegionMixin implements RenderRegionExt {
         }
 
         vibrancy$blockLightStorage.close();
+        vibrancy$contents.clear();
         vibrancy$geometryVersion++;
     }
 
@@ -113,6 +109,7 @@ public abstract class RenderRegionMixin implements RenderRegionExt {
         }
 
         vibrancy$geometryVersion++;
+        vibrancy$contents.remove(section.getSectionIndex());
         vibrancy$blockLightStorage.onSectionRemoved(section);
     }
 }

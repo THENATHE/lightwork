@@ -4,16 +4,13 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-import java.util.List;
+import net.typho.vibrancy.BlockLightType;
 import net.typho.vibrancy.storage.RaytracedLight;
 
 /** Turns a block light written for 4.3.8 into the format of v6. */
 public final class LegacyBlockLight {
     private static final String RAYTRACED = "vibrancy:raytraced";
     private static final String SUBTLE = "vibrancy:subtle";
-
-    /** Fields of subtle lights that this renderer has no use for. */
-    private static final List<String> UNUSED_BY_SUBTLE = List.of("shape", "offset");
 
     private LegacyBlockLight() {
     }
@@ -33,8 +30,8 @@ public final class LegacyBlockLight {
                 limit(json, "offset", 0f, 1f);
             }
             case SUBTLE -> {
-                UNUSED_BY_SUBTLE.forEach(json::remove);
-                limit(json, "brightness", 0f, 1f);
+                limit(json, "brightness", 0f, BlockLightType.Subtle.MAX_BRIGHTNESS);
+                limit(json, "offset", 0f, 1f);
                 limit(json, "flicker", 0f, 1f);
             }
             default -> {

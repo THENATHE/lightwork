@@ -27,12 +27,15 @@ import com.thenathe.layeredclouds.LayeredLevels;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.pipeline.GuardedRenderPass;
+import com.thenathe.litelights.render.pipeline.PassLayouts;
 import com.thenathe.litelights.render.post.PostPipelines;
+import it.unimi.dsi.fastutil.ints.IntList;
 import java.nio.ByteBuffer;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.MappableRingBuffer;
+import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -78,9 +81,9 @@ final class LayeredDraw implements AutoCloseable {
         .withBindGroupLayout(BindGroupLayouts.FOG)
         .build();
     /** The shade for water and whatever else is drawn after the clouds (LiteCloudShadow). */
-    static final RenderPipeline SHADE_MAP = PostPipelines.fullScreen("layered_cloud_shade_map", LiteLightsClient.id("clouds/layered_shade_map"),
+    static final RenderPipeline SHADE_MAP = PassLayouts.drawnInto(PostPipelines.fullScreen("layered_cloud_shade_map", LiteLightsClient.id("clouds/layered_shade_map"),
             PostPipelines.samplers("ShadowMap"), new ColorTargetState(Optional.empty(), PostPipelines.WRITE_RGBA), 32)
-        .build();
+        .build(), GpuFormat.RGBA8_UNORM);
     /** The rain under Almanac's distant storms, over the picture after the clouds; alpha kept. */
     private static final BlendFunction OVER_KEEP_ALPHA = new BlendFunction(BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendFactor.ZERO,
         BlendFactor.ONE);
@@ -107,6 +110,13 @@ final class LayeredDraw implements AutoCloseable {
     private @Nullable ByteBuffer staging;
     private @Nullable LayeredBuild pending;
     private int uploadedFaces;
+    private final LayeredView frontView = new LayeredView();
+    private final LayeredView leavingView = new LayeredView();
+    /** This frame's, from {@link #prepare} to {@link #drawClouds}. */
+    private IntList frontRuns = IntList.of();
+    private IntList leavingRuns = IntList.of();
+    private boolean bothSides;
+    private @Nullable GpuBuffer indexBuffer;
     private @Nullable GpuTexture shadowTexture;
     private @Nullable GpuTextureView shadowView;
     private LayeredBuild.@Nullable ShadowMap shownShadow;
@@ -273,44 +283,57 @@ final class LayeredDraw implements AutoCloseable {
     }
 
     /**
-     * Draws the shadows (when asked for), the clouds, then the rain under distant storms (when
-     * there are any) into the main target, before translucent terrain.
+     * Draws the shadows (when asked for), before translucent terrain, and gets the clouds ready for {@link #drawClouds}
+     * later in the frame. False when there are none.
      *
-     * @param waterOverEye how far the water's surface lies over the eye while the camera is under
-     *                     water (CameraWaterBody.waterOverEye), 0 in the air
+     * @param shown         the build {@code frame} is for, and {@code old} the one {@code leaving} is for
+     * @param viewProjection to leave out the faces that aren't in view, or null to draw them all
+     * @param waterOverEye  how far the water's surface lies over the eye while the camera is under
+     *                      water (CameraWaterBody.waterOverEye), 0 in the air
      */
-    void draw(RenderTarget mainTarget, Frame frame, @Nullable Frame leaving, @Nullable ShadowPlace shadows, RainCurtains rain,
-              float reach, float waterOverEye) {
-        GpuBuffer faces = front;
-        if (faces == null || frontFaces == 0 || mainTarget.getDepthTextureView() == null) {
-            return;
+    boolean prepare(RenderTarget mainTarget, LayeredBuild shown, Frame frame, @Nullable LayeredBuild old, @Nullable Frame leaving,
+                    @Nullable ShadowPlace shadows, @Nullable Matrix4fc viewProjection, float waterOverEye) {
+        if (front == null || frontFaces == 0 || mainTarget.getDepthTextureView() == null) {
+            return false;
         }
         if (shadows != null && shadowView != null && shownShadow != null) {
             drawShadows(mainTarget, shadows);
             drawShadeMap(shadows);
         }
-        boolean drawLeaving = leaving != null && leavingFaces > 0 && back != null;
+        bothSides = frame.bothSides();
         writeInfo(info, frame, waterOverEye);
-        if (drawLeaving) {
+        frontRuns = runs(frontView, shown, frame, viewProjection, frontFaces);
+        leavingRuns = IntList.of();
+        if (old != null && leaving != null && leavingFaces > 0 && back != null) {
             writeInfo(leavingInfo, leaving, waterOverEye);
+            leavingRuns = runs(leavingView, old, leaving, viewProjection, leavingFaces);
         }
-        RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-        // Large enough since begin; this makes sure of it before the pass opens, as a buffer can't be replaced in one.
-        GpuBuffer indexBuffer = indices.getBuffer(indexCount(Math.max(frontFaces, drawLeaving ? leavingFaces : 0)));
+        // Large enough since begin; this makes sure of it before a pass opens, as a buffer can't be replaced in one.
+        indexBuffer = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).getBuffer(indexCount(Math.max(frontFaces, leavingFaces)));
+        return true;
+    }
+
+    private static IntList runs(LayeredView view, LayeredBuild build, Frame frame, @Nullable Matrix4fc viewProjection, int faceCount) {
+        return viewProjection == null ? view.all(faceCount)
+            : view.inView(build, viewProjection, frame.originX(), frame.floorY(), frame.originZ());
+    }
+
+    /** Draws the clouds {@link #prepare} got ready in a pass of their own. */
+    void drawClouds(RenderTarget mainTarget) {
         try (RenderPass pass = GuardedRenderPass.open(() -> "LiteLights layered clouds", mainTarget.getColorTextureView(), Optional.empty(),
                 mainTarget.getDepthTextureView(), OptionalDouble.empty())) {
             RenderSystem.bindDefaultUniforms(pass);
-            LiteLightsRenderer.get().bindWorldUniforms(pass);
-            GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy());
-            // The two builds show on complementary pixels, so neither covers the other and the order doesn't matter.
-            if (drawLeaving) {
-                drawFaces(pass, transforms, indexBuffer, indices.type(), frame.bothSides(), leavingInfo, back, leavingFaces);
-            }
-            drawFaces(pass, transforms, indexBuffer, indices.type(), frame.bothSides(), info, faces, frontFaces);
+            drawClouds(pass);
         }
-        if (rain.count() > 0) {
-            drawRain(mainTarget, rain, reach);
-        }
+    }
+
+    /** The same in a pass that is open already, which has the picture and its depth. */
+    void drawClouds(RenderPass pass) {
+        LiteLightsRenderer.get().bindWorldUniforms(pass);
+        GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy());
+        // The two builds show on complementary pixels, so neither covers the other and the order doesn't matter.
+        drawFaces(pass, transforms, leavingInfo, back, leavingRuns);
+        drawFaces(pass, transforms, info, front, frontRuns);
     }
 
     private void writeInfo(MappableRingBuffer ring, Frame frame, float waterOverEye) {
@@ -327,8 +350,11 @@ final class LayeredDraw implements AutoCloseable {
         }
     }
 
-    private static void drawFaces(RenderPass pass, GpuBufferSlice transforms, GpuBuffer indexBuffer, IndexType indexType, boolean bothSides,
-                                  MappableRingBuffer ring, GpuBuffer faces, int count) {
+    private void drawFaces(RenderPass pass, GpuBufferSlice transforms, MappableRingBuffer ring, @Nullable GpuBuffer faces, IntList runs) {
+        if (faces == null || indexBuffer == null || runs.isEmpty()) {
+            return;
+        }
+        IndexType indexType = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).type();
         for (RenderPipeline pipeline : bothSides ? new RenderPipeline[] {DEPTH_BOTH_SIDES, COLOUR_BOTH_SIDES}
                 : new RenderPipeline[] {DEPTH, COLOUR}) {
             pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
@@ -337,11 +363,14 @@ final class LayeredDraw implements AutoCloseable {
             pass.setVertexBuffer(0, null);
             pass.setUniform("LayeredCloudInfo", ring.currentBuffer());
             pass.setUniform("LayeredCloudFaces", faces);
-            pass.drawIndexed(indexCount(count), 1, 0, 0, 0);
+            for (int run = 0; run < runs.size(); run += 2) {
+                pass.drawIndexed(indexCount(runs.getInt(run + 1)), 1, indexCount(runs.getInt(run)), 0, 0);
+            }
         }
     }
 
-    private void drawRain(RenderTarget mainTarget, RainCurtains rain, float reach) {
+    /** The rain under distant storms, over the clouds. */
+    void drawRain(RenderTarget mainTarget, RainCurtains rain, float reach) {
         GpuTextureView depthView = mainTarget.getDepthTextureView();
         GpuTextureView colourView = mainTarget.getColorTextureView();
         if (depthView == null || colourView == null) {
@@ -441,8 +470,13 @@ final class LayeredDraw implements AutoCloseable {
         return LayeredLevels.grid(grid).bottom();
     }
 
-    int drawnFaces() {
+    int faces() {
         return (front != null ? frontFaces : 0) + leavingFaces;
+    }
+
+    /** How many of them the last frame drew. */
+    int facesInView() {
+        return LayeredView.faces(frontRuns) + LayeredView.faces(leavingRuns);
     }
 
     @Override

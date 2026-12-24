@@ -34,6 +34,9 @@ public final class ItemRest {
     private final Counter full;
     private final Counter woken;
 
+    /** Those of the level the item is in. */
+    private @Nullable ServerLevel level;
+    private @Nullable SolidEntities solidEntities;
     private int settled;
     private @Nullable Vec3 position;
     private @Nullable Vec3 movement;
@@ -109,11 +112,19 @@ public final class ItemRest {
     private boolean isUntouched(Entity item, ServerLevel level) {
         // both are new objects whenever anybody sets them, also to the same values
         boolean isSame = item.position() == position && item.getDeltaMovement() == movement && lies(item) && areBlocksSame(level)
-                && !SolidEntities.mayBeNear(level, item.blockPosition()) && level.getWorldBorder().isWithinBounds(item.getBoundingBox().inflate(1));
+                && !solidEntitiesOf(level).mayBeNear(item.blockPosition()) && level.getWorldBorder().isWithinBounds(item.getBoundingBox().inflate(1));
         if (!isSame) {
             settled = 0;
         }
         return isSame;
+    }
+
+    private SolidEntities solidEntitiesOf(ServerLevel level) {
+        if (this.level != level) {
+            this.level = level;
+            solidEntities = SolidEntities.in(level);
+        }
+        return solidEntities;
     }
 
     private static boolean lies(Entity item) {

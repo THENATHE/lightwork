@@ -12,10 +12,16 @@ import net.minecraft.client.renderer.state.level.QuadParticleRenderState;
  * <p>Two changes from vanilla's quads, both in {@link #renderRotatedQuad}: corners are worked out
  * without allocating, and a negative scale marks a streak, a quad stretched along a direction and
  * turned to face the camera around it (rain). For a streak the rotation slots carry the half-length
- * axis (x, y, z) and the half width (w) instead of a quaternion.
+ * axis (x, y, z) and the half width (w) instead of a quaternion. Another marks a group of snowflakes
+ * ({@link DropGroups.Spots#face}): the slots carry its half width and half height and how far it leans
+ * sideways and up and down.
  */
 final class ParticleBatch extends QuadParticleRenderState {
     static final float STREAK = -1.0f;
+    static final float GROUP = -2.0f;
+
+    /** For the slice that fills this batch, and for its vertices after that. */
+    final DropGroups.Spots spots = new DropGroups.Spots();
 
     /** Render-thread time vanilla's particle renderer spends building this batch's vertices, summed. */
     private long buildNanos;
@@ -42,7 +48,15 @@ final class ParticleBatch extends QuadParticleRenderState {
         float upX;
         float upY;
         float upZ;
-        if (scale < 0.0f) {
+        if (scale == GROUP) {
+            spots.face(x, y, z, xRot, yRot, zRot, wRot);
+            rightX = spots.rightX;
+            rightY = spots.rightY;
+            rightZ = spots.rightZ;
+            upX = spots.upX;
+            upY = spots.upY;
+            upZ = spots.upZ;
+        } else if (scale < 0.0f) {
             // Up along the streak; right across it, perpendicular to the line of sight (the camera is at
             // 0,0,0). Right is (position x up), so right x up points back at the camera and the quad
             // winds the same way as a billboard: particle pipelines cull back faces.

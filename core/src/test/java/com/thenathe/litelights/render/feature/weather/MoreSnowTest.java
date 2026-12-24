@@ -12,7 +12,7 @@ class MoreSnowTest {
         RenderSettings.Weather d = RenderSettings.Weather.DEFAULTS;
         return new RenderSettings.Weather(d.precipitation(), d.density(), d.rainMist(), d.driftingSand(), d.sandDrifts(), d.sandstorms(),
             d.stormAtmosphere(), d.polarLights(), d.meteorNights(), d.farFireworks(), d.distance(), d.distanceFill(), d.rainDrips(),
-            d.wallStreaks(), d.glass(), d.storms(), d.puddles(), d.rainbows(), d.snowyLeaves(), visual);
+            d.wallStreaks(), d.glass(), d.storms(), d.puddles(), d.rainbows(), d.snowyLeaves(), visual, d.groupedDrops());
     }
 
     @Test

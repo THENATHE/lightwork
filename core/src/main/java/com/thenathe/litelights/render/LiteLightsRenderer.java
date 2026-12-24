@@ -35,7 +35,9 @@ import com.thenathe.litelights.render.material.MaterialAtlas;
 import com.thenathe.litelights.render.pipeline.TracedSunVariants;
 import com.thenathe.litelights.render.pipeline.UniformBinder;
 import com.thenathe.litelights.render.compat.SodiumSupport;
+import com.thenathe.litelights.render.post.PostTexture;
 import com.thenathe.litelights.render.shadow.MobShadowMap;
+import com.thenathe.litelights.render.shadow.UnseenCasters;
 import com.thenathe.litelights.render.shadow.ShadowCasterStore;
 import com.thenathe.litelights.render.shadow.ShadowDepth;
 import com.thenathe.litelights.render.shadow.ShadowRedrawRules;
@@ -47,9 +49,11 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -58,6 +62,7 @@ import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.material.FogType;
@@ -112,6 +117,7 @@ public final class LiteLightsRenderer {
     private @Nullable ShadowCasterStore casters;
     private @Nullable SunShadowMap sunMap;
     private @Nullable MobShadowMap mobMap;
+    private final UnseenCasters unseenCasters = new UnseenCasters();
     /** The size the sun map was made for (the chosen one, even when a smaller tier stands in); 0 for none. */
     private int sunMapWantedSize;
     private @Nullable String detailFallbackReason;
@@ -630,6 +636,16 @@ public final class LiteLightsRenderer {
         return lightRule;
     }
 
+    /** While the game picks what it draws: starts looking for entities it leaves out whose shadow is in the picture. */
+    public void beginUnseenCasters(Camera camera) {
+        unseenCasters.begin(camera, mobShadowsActive ? mobMap : null);
+    }
+
+    /** Whether the game should draw an entity that isn't in the picture, for its shadow. */
+    public boolean wantsUnseen(Entity entity, Frustum frustum, float partialTick) {
+        return unseenCasters.wants(entity, frustum, partialTick);
+    }
+
     private void updateMobShadowPlacement() {
         if (!mobShadowsActive) {
             return;
@@ -677,6 +693,7 @@ public final class LiteLightsRenderer {
         StartupTrace.levelDrawn();
         LiteRenderEvents.AFTER_LEVEL.invoker().afterLevel(gameRenderer.mainRenderTarget(), frame);
         StartupTrace.postChainDone();
+        PostTexture.closeIdle();
     }
 
     private void fillFrame(GameRenderer gameRenderer, @Nullable ClientLevel currentLevel, float rain, float thunder,

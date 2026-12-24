@@ -51,8 +51,9 @@ class ProfilerTest {
     @Test
     @DisplayName("the file has a line for each stage and the difference for each counter")
     void writesLines() {
-        assertEquals(List.of("1.5,stage,frame,2,7.000,5.000", "1.5,counter,draws,7,,", "1.5,counter,new,3,,"),
-                Profiler.rows(1.5, Map.of("frame", new Stage.Times(2, 7_000_000, 5_000_000)), Map.of("draws", 10L, "new", 3L), Map.of("draws", 3L)));
-        assertEquals(6, Profiler.HEADER.split(",").length);
+        assertEquals(List.of("1.5,stage,frame,2,7.000,5.000,,", "1.5,counter,draws,7,,,,", "1.5,counter,new,3,,,,", "1.5,memory,far land,2,,,64.00,12.50"),
+                Profiler.rows(1.5, Map.of("frame", new Stage.Times(2, 7_000_000, 5_000_000)), Map.of("draws", 10L, "new", 3L), Map.of("draws", 3L),
+                        List.of(new MemoryLine("far land", 2, 64L << 20, 25L << 19))));
+        assertEquals(8, Profiler.HEADER.split(",").length);
     }
 }

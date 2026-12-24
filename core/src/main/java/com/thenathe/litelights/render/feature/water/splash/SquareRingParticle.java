@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.water.splash;
 
+import com.thenathe.litelights.api.MovingLights;
 import com.thenathe.litelights.render.LiteMath;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -92,7 +93,7 @@ final class SquareRingParticle extends SingleQuadParticle {
     @Override
     protected int getLightCoords(float partialTick) {
         BlockPos above = BlockPos.containing(x, y + 1.0, z);
-        return level.hasChunkAt(above) ? LightCoordsUtil.getLightCoords(level, above) : 0;
+        return level.hasChunkAt(above) ? MovingLights.addTo(LightCoordsUtil.getLightCoords(level, above), x, y, z) : 0;
     }
 
     @Override

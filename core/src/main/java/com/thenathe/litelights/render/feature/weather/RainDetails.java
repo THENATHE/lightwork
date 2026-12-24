@@ -16,6 +16,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * Small things the rain does (drip and streak ideas by pigcart, Particle Rain; concepts only): water
@@ -45,9 +46,13 @@ final class RainDetails {
     private static final float LEAF_DRIP_SHARE = 0.35f;
     private static final int DRIP_COLOR = 0xC8C4D2EC;
     private static final int STREAK_COLOR = 0x90C4D2EC;
+    /** How far down a drip's landing is looked for; over a deeper drop nothing drips. */
+    private static final int DEEPEST_FALL = 32;
     private static final Direction[] SIDES = {Direction.EAST, Direction.WEST, Direction.SOUTH, Direction.NORTH};
     /** One view for every tick (client thread only). */
     private static final BlockView VIEW = new BlockView();
+    private static final SearchRest DRIP_REST = new SearchRest();
+    private static final SearchRest STREAK_REST = new SearchRest();
 
     private RainDetails() {
     }
@@ -58,10 +63,11 @@ final class RainDetails {
         SurfaceWeather surfaces = GlassWeather.get().surfaces();
         BlockView view = VIEW.use(s, grid);
         float thickness = weather.density().thickness;
-        if (weather.rainDrips() && surfaces.wetness() > 0.02f) {
+        if (weather.rainDrips() && surfaces.wetness() > 0.02f && DRIP_REST.searchNow(s.cameraX, s.cameraZ)) {
             drips(s, queue, grid, view, surfaces, scale * thickness);
         }
-        if (weather.wallStreaks() && !WeatherCompat.wallStreaksHandledElsewhere() && surfaces.falling() > 0.05f) {
+        if (weather.wallStreaks() && !WeatherCompat.wallStreaksHandledElsewhere() && surfaces.falling() > 0.05f
+            && STREAK_REST.searchNow(s.cameraX, s.cameraZ)) {
             streaks(s, queue, grid, view, surfaces, scale * thickness);
         }
     }
@@ -90,11 +96,17 @@ final class RainDetails {
             // At an edge the drip hangs just inside the rim, toward the open side; under leaves anywhere.
             double dripX = blockX + edgeOffset(spot.towardX(), random);
             double dripZ = blockZ + edgeOffset(spot.towardZ(), random);
-            double dripY = spot.underside() - 0.04;
-            queue.add(ParticleKind.RAIN_DRIP, dripX, dripY, dripZ, 0.0f, 0.0f, 0.0f, 0.06f + random.nextFloat() * 0.015f,
-                80, DRIP_COLOR, s.lightAt(dripX, dripY - 0.5, dripZ), random.nextInt());
+            double dripY = view.underside(blockX, spot.y(), blockZ) - 0.04;
+            double landing = view.landing(blockX, spot.y() - 1, blockZ, DEEPEST_FALL);
+            if (Double.isNaN(landing)) {
+                continue;
+            }
+            DripFall fall = DripFall.over(dripY - landing);
+            queue.add(ParticleKind.RAIN_DRIP, dripX, dripY, dripZ, 0.0f, fall.startSpeed(), 0.0f, 0.06f + random.nextFloat() * 0.015f,
+                fall.lifetime(), DRIP_COLOR, s.lightAt(dripX, dripY - 0.5, dripZ), random.nextInt());
             formed++;
         }
+        DRIP_REST.searched(attempts, formed);
     }
 
     private static double edgeOffset(int toward, RandomSource random) {
@@ -153,6 +165,7 @@ final class RainDetails {
                 formed++;
             }
         }
+        STREAK_REST.searched(attempts, formed);
     }
 
     /**
@@ -189,8 +202,27 @@ final class RainDetails {
 
         @Override
         public int rainTop(int x, int z) {
-            double top = grid.groundHeight(x + 0.5, z + 0.5);
-            return top == Double.NEGATIVE_INFINITY ? RainDetailRules.UNKNOWN : (int) top;
+            return grid.rainTop(x + 0.5, z + 0.5, RainDetailRules.UNKNOWN);
+        }
+
+        /** Where the block's own shape ends below: a slab's in the upper half ends in the middle of its block. */
+        double underside(int x, int y, int z) {
+            VoxelShape shape = s.level.getBlockState(cursor.set(x, y, z)).getShape(s.level, cursor);
+            return shape.isEmpty() ? y : y + shape.min(Direction.Axis.Y);
+        }
+
+        /** The height something falling down the column from block {@code y} lands at, or NaN with nothing to land on within {@code reach}. */
+        double landing(int x, int y, int z, int reach) {
+            for (int down = 0; down < reach; down++) {
+                BlockState state = s.level.getBlockState(cursor.set(x, y - down, z));
+                float fluid = state.getFluidState().getHeight(s.level, cursor);
+                VoxelShape shape = state.getCollisionShape(s.level, cursor);
+                if (fluid > 0.0f || !shape.isEmpty()) {
+                    double top = shape.isEmpty() ? 0.0 : Math.min(1.0, shape.max(Direction.Axis.Y));
+                    return y - down + Math.max(top, fluid);
+                }
+            }
+            return Double.NaN;
         }
 
         @Override

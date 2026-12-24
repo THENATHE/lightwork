@@ -24,8 +24,10 @@ import com.thenathe.litelights.render.frame.FrameState;
 import com.thenathe.litelights.render.pipeline.GuardedRenderPass;
 import com.thenathe.litelights.render.pipeline.PassLayouts;
 import com.thenathe.litelights.render.pipeline.PipelineOwners;
+import com.thenathe.litelights.render.pipeline.PipelineRecipe;
 import com.thenathe.litelights.render.post.PostPipelines;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import net.minecraft.client.renderer.BindGroupLayouts;
@@ -236,12 +238,20 @@ public final class SkyEvents {
         return fireworksOn ? show : null;
     }
 
+    /** For compiling them while the world loads, in the passes they are drawn in ({@link #compilePipelines}). */
+    public static List<PipelineRecipe> recipes() {
+        return List.of(
+            new PipelineRecipe(AURORA_PIPELINE, PassLayouts.level()),
+            new PipelineRecipe(SPARKS_PIPELINE, PassLayouts.precompile(SPARKS_PIPELINE)),
+            new PipelineRecipe(SPARK_DEPTH_PIPELINE, PassLayouts.precompile(SPARK_DEPTH_PIPELINE)),
+            new PipelineRecipe(RAINBOW_PIPELINE, PassLayouts.precompile(RAINBOW_PIPELINE)));
+    }
+
     /** Compiles the pipelines now, so a shader problem shows on the first frame rather than on the first event night. */
     public void compilePipelines() {
-        RenderSystem.getCompiledPipeline(AURORA_PIPELINE, PassLayouts.precompile(AURORA_PIPELINE));
-        RenderSystem.getCompiledPipeline(SPARKS_PIPELINE, PassLayouts.precompile(SPARKS_PIPELINE));
-        RenderSystem.getCompiledPipeline(SPARK_DEPTH_PIPELINE, PassLayouts.precompile(SPARK_DEPTH_PIPELINE));
-        RenderSystem.getCompiledPipeline(RAINBOW_PIPELINE, PassLayouts.precompile(RAINBOW_PIPELINE));
+        for (PipelineRecipe recipe : recipes()) {
+            RenderSystem.getCompiledPipeline(recipe.pipeline(), recipe.subpass());
+        }
     }
 
     /** A sky-event shader that fails to compile is reported on the aurora row, the sky events' lead. */

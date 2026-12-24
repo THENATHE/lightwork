@@ -1,6 +1,7 @@
 package com.thenathe.vibrancyvulkanized.render;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
@@ -26,16 +27,18 @@ import net.typho.vibrancy.storage.SubtleLightStorage;
  * there are thousands of glowing sections in the Nether, and all of a region goes out in one draw.
  */
 public final class SubtleLightRenderer {
-    /** Sections updated per frame, nearest first. */
-    private static final int UPDATES_PER_FRAME = 16;
-    /** After this many nanoseconds the rest waits for the next frame. One full of lava takes most of a millisecond. */
-    private static final long UPDATE_TIME = 2_000_000L;
+    /** Sections that workers have at once, nearest first. One full of lava takes most of a millisecond. */
+    private static final int MOST_AT_WORK = 64;
+    /** Sections per frame that get what was worked out, which is a copy of 23 KB for each. */
+    private static final int UPDATES_PER_FRAME = 32;
 
     private static final FrameDraws solidDraws = new FrameDraws();
     private static final FrameDraws translucentDraws = new FrameDraws();
 
     private static final List<VisibleRegion> visible = new ArrayList<>();
     private static final List<SubtleLightSection> dirty = new ArrayList<>();
+    /** Those that a worker has, whether they are still on screen or not. */
+    private static final List<SubtleLightSection> atWork = new ArrayList<>();
     private static final List<RegionDraw> draws = new ArrayList<>();
 
     private static int visibleSections;
@@ -83,7 +86,8 @@ public final class SubtleLightRenderer {
         visibleSections = 0;
 
         findVisible(sectionManager);
-        updateNearest(frame.camera);
+        finishUpdates();
+        startUpdates(frame.camera);
         collectDraws(frame.camera);
 
         solidDraws.upload();
@@ -111,7 +115,7 @@ public final class SubtleLightRenderer {
                 if (section != null) {
                     sections.add(section);
 
-                    if (section.updateDirty) {
+                    if (section.updateDirty && !section.isWorkedOn()) {
                         dirty.add(section);
                     }
                 }
@@ -123,18 +127,27 @@ public final class SubtleLightRenderer {
         }
     }
 
-    private static void updateNearest(CameraTransform camera) {
+    private static void finishUpdates() {
+        for (Iterator<SubtleLightSection> sections = atWork.iterator(); sections.hasNext() && updated < UPDATES_PER_FRAME; ) {
+            if (sections.next().finishUpdate()) {
+                sections.remove();
+                updated++;
+            }
+        }
+    }
+
+    private static void startUpdates(CameraTransform camera) {
+        int count = Math.min(dirty.size(), MOST_AT_WORK - atWork.size());
+
+        if (count <= 0) {
+            return;
+        }
+
         dirty.sort(Comparator.comparingDouble(section -> section.distanceSquared(camera)));
 
-        long start = System.nanoTime();
-
-        for (SubtleLightSection section : dirty.subList(0, Math.min(dirty.size(), UPDATES_PER_FRAME))) {
-            section.update();
-            updated++;
-
-            if (System.nanoTime() - start > UPDATE_TIME) {
-                break;
-            }
+        for (SubtleLightSection section : dirty.subList(0, count)) {
+            section.startUpdate();
+            atWork.add(section);
         }
     }
 
@@ -232,6 +245,7 @@ public final class SubtleLightRenderer {
         QuadIndices.bind(pass);
         pass.setUniform("u_Tiles", SubtleLightTiles.getBuffer());
         SubtleLightAtlas.Page page = null;
+        GpuBuffer geometry = null;
 
         for (RegionDraw draw : draws) {
             int count = translucent ? draw.translucentCount : draw.solidCount;
@@ -247,7 +261,12 @@ public final class SubtleLightRenderer {
             }
 
             pushRegion(pass, frame, draw.region);
-            pass.setVertexBuffer(0, resources.getGeometryBuffer().slice());
+
+            // many regions share one
+            if (geometry != resources.getGeometryBuffer()) {
+                geometry = resources.getGeometryBuffer();
+                pass.setVertexBuffer(0, geometry.slice());
+            }
 
             if (translucent) {
                 translucentDraws.draw(pass, draw.firstTranslucent, count);

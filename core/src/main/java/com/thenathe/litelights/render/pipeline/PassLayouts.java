@@ -6,6 +6,8 @@ import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.thenathe.litelights.render.hdr.HdrOutput;
+import com.thenathe.litelights.render.post.PostPipelines;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -25,6 +27,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class PassLayouts {
     private static final Map<List<GpuFormat>, RenderPassLayout> LAYOUTS = new ConcurrentHashMap<>();
+    private static final Map<RenderPipeline, List<GpuFormat>> OWN_FORMATS = new ConcurrentHashMap<>();
 
     private PassLayouts() {
     }
@@ -57,17 +60,35 @@ public final class PassLayouts {
         return RenderPassDescriptor.builder(label, ofAll(first, more));
     }
 
+    /** The layout of a pass whose targets have these formats (colour targets in order, depth last if any). */
+    public static RenderPassLayout ofFormats(List<GpuFormat> formats) {
+        GpuFormat[] more = formats.subList(1, formats.size()).toArray(GpuFormat[]::new);
+        return LAYOUTS.computeIfAbsent(List.copyOf(formats), key -> RenderPassLayout.simple("LiteLights " + key, key.getFirst(), more));
+    }
+
     public static RenderPassLayout color(GpuFormat color) {
         return LAYOUTS.computeIfAbsent(List.of(color), formats -> RenderPassLayout.simple("LiteLights " + color, color));
     }
 
     /**
-     * The subpass a pipeline is compiled for ahead of its first use, to find shader problems at
-     * start-up: as many 8-bit colour targets as the pipeline writes, and the game's depth format if it
-     * tests depth. A pipeline whose pass has other formats (a 16-bit float target, say) is compiled
-     * again for it on first use, so this only has to match in the number of targets.
+     * Names the formats a pipeline's own pass has, for {@link #precompile}, where they don't follow from the pipeline:
+     * neither the picture's nor a {@link PostPipelines#HALF_FLOAT} working texture's.
+     */
+    public static RenderPipeline drawnInto(RenderPipeline pipeline, GpuFormat... formats) {
+        OWN_FORMATS.put(pipeline, List.of(formats));
+        return pipeline;
+    }
+
+    /**
+     * The subpass of the pass LiteLights draws a pipeline in, to compile it ahead of its first use: half floats for the
+     * targets built that way, the picture's format for the others, and the game's depth format if it tests depth. With
+     * other formats than the pass has, it would be compiled a second time in the frame that first draws with it.
      */
     public static RenderPassLayout.Subpass precompile(RenderPipeline pipeline) {
+        List<GpuFormat> own = OWN_FORMATS.get(pipeline);
+        if (own != null) {
+            return only(ofFormats(own));
+        }
         List<GpuFormat> formats = new ArrayList<>();
         List<@Nullable ColorTargetState> colorTargets = pipeline.getColorTargetStates();
         int colorCount = 0;
@@ -77,17 +98,20 @@ public final class PassLayouts {
             }
         }
         for (int i = 0; i < colorCount; i++) {
-            formats.add(GpuFormat.RGBA8_UNORM);
+            formats.add(colorTargets.get(i) == PostPipelines.HALF_FLOAT ? GpuFormat.RGBA16_FLOAT : HdrOutput.pictureFormat());
         }
         if (pipeline.getDepthStencilState() != null) {
             formats.add(GpuFormat.D32_FLOAT);
         }
         if (formats.isEmpty()) {
-            formats.add(GpuFormat.RGBA8_UNORM);
+            formats.add(HdrOutput.pictureFormat());
         }
-        GpuFormat first = formats.getFirst();
-        GpuFormat[] more = formats.subList(1, formats.size()).toArray(GpuFormat[]::new);
-        return only(LAYOUTS.computeIfAbsent(List.copyOf(formats), key -> RenderPassLayout.simple("LiteLights " + key, first, more)));
+        return only(ofFormats(formats));
+    }
+
+    /** The subpass of the game's pass that draws the level, the sky included, for pipelines drawn there. */
+    public static RenderPassLayout.Subpass level() {
+        return only(ofFormats(List.of(HdrOutput.pictureFormat(), GpuFormat.D32_FLOAT)));
     }
 
     /** The one subpass of a single-subpass layout, for compiling a pipeline before its pass is open. */

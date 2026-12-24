@@ -10,10 +10,11 @@ import org.junit.jupiter.api.Test;
 
 class FarSelectionTest {
     /** Land seen everywhere within a square, every level stored, meshed where {@code meshed} says. */
-    private static final class Land implements FarSelection.Tiles {
+    private static class Land implements FarSelection.Tiles {
         final int radiusBlocks;
         final Set<Long> notMeshed = new HashSet<>();
         final Set<Long> notStored = new HashSet<>();
+        final Set<Long> missing = new HashSet<>();
         boolean coarseStored = true;
 
         Land(int radiusBlocks) {
@@ -22,6 +23,9 @@ class FarSelectionTest {
 
         @Override
         public boolean present(long key) {
+            if (missing.contains(key)) {
+                return false;
+            }
             int span = TileKey.span(TileKey.level(key));
             int x = TileKey.originX(key);
             int z = TileKey.originZ(key);
@@ -197,6 +201,61 @@ class FarSelectionTest {
         }
         assertEquals(0, nearLevel);
         assertTrue(farLevel >= 3, "far land is level " + farLevel);
+    }
+
+    /** Whole coarse tiles over everything, as land predicted past the far distance leaves them once the player has travelled. */
+    private static Land predictedLand() {
+        return new Land(8192) {
+            @Override
+            public boolean coversWhole(long key) {
+                return TileKey.level(key) == TileKey.MAX_LEVEL;
+            }
+        };
+    }
+
+    @Test
+    void quartersPastTheFarDistanceDontKeepACoarseTile() {
+        // Nothing past the far distance is meshed, as nothing there is ever asked for.
+        Land land = predictedLand();
+        for (int z = -2; z < 2; z++) {
+            for (int x = -2; x < 2; x++) {
+                land.notMeshed.add(TileKey.of(TileKey.MAX_LEVEL - 1, x * 2 + 1, z));
+                land.notMeshed.add(TileKey.of(TileKey.MAX_LEVEL - 1, x * 2, z));
+            }
+        }
+        FarSelection selection = new FarSelection();
+        // Meshes arrive for all that is wanted, over a few walks.
+        for (int walk = 0; walk < 4; walk++) {
+            selection.select(land, EVERYTHING, 700, 65, 700, 1024, 256, (key, visible) -> { }, land.notMeshed::remove);
+        }
+        assertEquals(0, selection.standIns());
+        assertFalse(land.notMeshed.isEmpty(), "the rest was never wanted");
+        // The same for quarters that aren't even predicted yet.
+        Land unpredicted = predictedLand();
+        Set<Long> far = Set.copyOf(land.notMeshed);
+        unpredicted.missing.addAll(far);
+        Set<Long> drawn = new HashSet<>();
+        new FarSelection().select(unpredicted, EVERYTHING, 700, 65, 700, 1024, 256, (key, visible) -> drawn.add(key), key -> { });
+        assertTrue(drawn.stream().noneMatch(key -> TileKey.level(key) == TileKey.MAX_LEVEL));
+    }
+
+    @Test
+    void aTileStaysSplitWhileAQuarterComingIntoReachIsPredicted() {
+        Land land = predictedLand();
+        long quarter = TileKey.of(TileKey.MAX_LEVEL - 1, 1, 0);
+        land.missing.add(quarter);
+        FarSelection selection = new FarSelection();
+        assertEquals(0, coarsestDrawn(selection, land, 900));
+        assertEquals(0, coarsestDrawn(selection, land, 1100), "in reach, far off: the rest stays as it is");
+        assertTrue(coarsestDrawn(selection, land, 1700) > 0, "near by: the coarse tile covers the hole");
+        assertTrue(coarsestDrawn(new FarSelection(), land, 1100) > 0, "a first look waits for all of it");
+    }
+
+    /** How many tiles of the coarsest level are drawn from x, with a far distance of 1,024. */
+    private static long coarsestDrawn(FarSelection selection, Land land, double x) {
+        Set<Long> drawn = new HashSet<>();
+        selection.select(land, EVERYTHING, x, 65, 1500, 1024, 256, (key, visible) -> drawn.add(key), key -> { });
+        return drawn.stream().filter(key -> TileKey.level(key) == TileKey.MAX_LEVEL).count();
     }
 
     @Test

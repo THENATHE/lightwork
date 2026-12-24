@@ -124,11 +124,17 @@ void main() {
 #ifdef SHEEN_ONLY
     vec3 shadow = vec3(0.0); // looked up where there is a highlight
 #else
-#ifdef TERRAIN
-    float seen = lite_shadow_visibility(lockedPosition, normal, lite_material_sway(lite_material(v_TexCoord)));
+#ifdef TRANSLUCENT
+    float facing = 1.0;
 #else
-    float seen = lite_shadow_visibility(lockedPosition, normal);
+    float facing = lite_light_facing(normal);
 #endif
+#ifdef TERRAIN
+    float sway = lite_material_sway(lite_material(v_TexCoord));
+#else
+    float sway = 0.0;
+#endif
+    float seen = lite_solid_shadow_visibility(lockedPosition, normal, sway, facing);
     vec3 tint = skyLightTint(lite_sun_fisheye((LiteSunShadowMatrixPrev * vec4(lockedPosition, 1.0)).xyz) * 0.5 + 0.5, int(u_Origin.w));
 #ifdef LITE_TRACED_SUN
     tint = mix(tint, lite_tracedSunTint, lite_tracedSunShare);

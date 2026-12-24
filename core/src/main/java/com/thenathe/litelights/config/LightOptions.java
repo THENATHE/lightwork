@@ -21,6 +21,7 @@ public final class LightOptions {
     static final String BOUNCED_LIGHT_FEATURE = "bounced_light";
     static final String TRACED_BOUNCES_FEATURE = "ray_traced_bounced_light";
     static final String SMOOTH_LIGHT_FEATURE = "smooth_light";
+    static final String HELD_LIGHTS_FEATURE = "held_lights";
 
     static {
         Feature.of(TRACED_SUNBEAMS_FEATURE).stateFrom(() -> {
@@ -95,9 +96,13 @@ public final class LightOptions {
     public static final BoolOption DYNAMIC_SHADOWS = onOff("lights.dynamic_shadows", true)
             .at(Pages.SHADOWS, "light_and_shadows").cost(Cost.MEDIUM)
             .needsMod(RequiredMod.LAMB_DYNAMIC_LIGHTS).enabledWhen(LightingPlan::torchShadows).notBuilt().register();
+    /** Has Vibrancy draw the lights itself. LambDynamicLights only says what glows, once the player has switched its lights off. */
+    public static final BoolOption DRAW_HELD_LIGHTS = onOff("lights.draw_held", false)
+            .at(Pages.SHADOWS, "light_and_shadows").feature(HELD_LIGHTS_FEATURE).cost(Cost.MEDIUM)
+            .needsMod(RequiredMod.LAMB_DYNAMIC_LIGHTS).enabledWhen(LightingPlan::torchShadows).notBuilt().register();
     public static final BoolOption HIDE_OWN_SHADOW = onOff("lights.hide_own_shadow", true)
             .at(Pages.SHADOWS, "light_and_shadows").needsMod(RequiredMod.LAMB_DYNAMIC_LIGHTS)
-            .needs(DYNAMIC_SHADOWS).enabledWhen(LightOptions::heldLightsShadeMobs).notBuilt().register();
+            .enabledWhen(LightOptions::heldLightsShadeMobs).notBuilt().register();
 
     // Lamps, and the light of the Realtime sun
 
@@ -175,6 +180,9 @@ public final class LightOptions {
     /** Only where a shadow map leaves open whether a spot is lit. */
     public static final BoolOption RAYS_AT_EDGES = onOff("shadows.rays_at_edges", true)
             .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).enabledWhen(LightOptions::rayTraced).register();
+    /** The same for the sun and moon, by the map that Realtime draws. */
+    public static final BoolOption SUN_RAYS_AT_EDGES = onOff("shadows.sun_rays_at_edges", false)
+            .at(Pages.SHADOWS, "ray_traced").feature(TRACED_SUN_FEATURE).enabledWhen(LightOptions::tracedSun).register();
 
     // Fine tuning
 
@@ -238,12 +246,17 @@ public final class LightOptions {
     static void init() {
     }
 
+    private static boolean tracedSun(OptionValues values) {
+        return rayTraced(values) && values.get(TRACED_SUN) == TracedSun.RAY_TRACED;
+    }
+
     private static boolean rayTraced(OptionValues values) {
         return values.get(LiteLightsOptions.LIGHTING_MODE) == LightingMode.RAY_TRACED;
     }
 
     private static boolean heldLightsShadeMobs(OptionValues values) {
-        return LightingPlan.torchShadows(values) && LightingPlan.mobsByTorches(values);
+        return LightingPlan.torchShadows(values) && LightingPlan.mobsByTorches(values)
+                && (values.on(DYNAMIC_SHADOWS) || values.on(DRAW_HELD_LIGHTS));
     }
 
     private static boolean anyLampOrGlow(OptionValues values) {

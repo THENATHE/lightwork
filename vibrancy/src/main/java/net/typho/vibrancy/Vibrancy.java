@@ -11,10 +11,13 @@ import com.thenathe.headroom.culling.FaceCulling;
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.RoundShadows;
 import com.thenathe.litelights.api.LightShafts;
+import com.thenathe.litelights.api.ShadowsInView;
 import com.thenathe.litelights.api.SunLight;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorldPipelines;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.air.HiddenLight;
+import com.thenathe.vibrancyvulkanized.air.SectionChange;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientLight;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientTerrain;
 import com.thenathe.vibrancyvulkanized.ambient.EntityIllumination;
@@ -43,6 +46,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
+import net.caffeinemc.mods.sodium.client.render.chunk.LocalSectionIndex;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
@@ -58,6 +62,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.fabric.api.resource.v1.reloader.ResourceReloaderKeys;
+import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.core.registries.BuiltInClientRegistries;
@@ -114,6 +119,10 @@ public final class Vibrancy implements ClientModInitializer {
 
     /** Only there while a frame is lit, so never on OpenGL (VulkanOnly), and nothing is drawn without it. */
     private static @Nullable LightFrame frame;
+    /** What the camera sees of the shadows of this frame's entities. */
+    private static final ShadowsInView view = new ShadowsInView();
+    /** In blocks. With the sun low, those of mobs on a mountain get far. */
+    private static final double SUN_SHADOW_LENGTH = 256.0;
     /** What the translucent half of this frame is drawn with, see {@link #beginTranslucent}. */
     private static @Nullable RenderPass translucentPass;
 
@@ -238,29 +247,46 @@ public final class Vibrancy implements ClientModInitializer {
     public static void onSectionAdded(RenderSection section) {
         sectionsChangedThisFrame++;
         HiddenLight.onSectionAdded(section);
-        invalidateLightsNear(section);
+        // there is no mesh yet, but the lights have to know whose it will be
+        updateLightsNear(section, SectionChange.NONE);
     }
 
+    /** Before the section with the block in it is meshed again. */
+    public static void onChangedByPlayer(RenderSectionManager sectionManager, int x, int y, int z) {
+        RenderRegion region = sectionManager.regions.getForChunk(x, y, z);
+
+        if (region != null) {
+            ((RenderRegionExt) region).vibrancy$getContents().markByPlayer(LocalSectionIndex.pack(x, y, z));
+        }
+    }
+
+    /** When it has a new mesh, which is most often because its light changed. */
     public static void onSectionChanged(RenderSection section) {
         sectionsChangedThisFrame++;
 
-        if (section.getRegion() != null) {
-            ((RenderRegionExt) section.getRegion()).vibrancy$onGeometryChanged();
-            blockLightStorage(section.getRegion()).updateLights(section);
+        if (section.getRegion() == null) {
+            return;
         }
 
-        invalidateLightsNear(section);
+        RenderRegionExt region = (RenderRegionExt) section.getRegion();
+        region.vibrancy$onGeometryChanged();
+        region.vibrancy$getBlockLightStorage().updateLights(section);
+        SectionChange change = region.vibrancy$getContents().takeChange(section.getSectionIndex());
+
+        if (!change.isNone()) {
+            updateLightsNear(section, change);
+        }
     }
 
     /** Lights reach at most one section further than their own, so only regions that contain neighbours are looked at. */
-    private static void invalidateLightsNear(RenderSection section) {
+    private static void updateLightsNear(RenderSection section, SectionChange change) {
         var sectionManager = getSectionManager();
 
         if (sectionManager == null) {
             return;
         }
 
-        DynamicLights.onSectionChanged(section, BlockLightRenderer.getShadowMaps());
+        DynamicLights.onSectionChanged(section, change);
         var seen = new ArrayList<RenderRegion>();
 
         for (int i = 0; i < SubtleLightStorage.NEIGHBORS; i++) {
@@ -269,7 +295,7 @@ public final class Vibrancy implements ClientModInitializer {
 
             if (region != null && !seen.contains(region)) {
                 seen.add(region);
-                blockLightStorage(region).invalidateNear(section);
+                blockLightStorage(region).updateNear(section, change);
             }
         }
     }
@@ -289,10 +315,13 @@ public final class Vibrancy implements ClientModInitializer {
         );
     }
 
-    private static void extractEntities(Vec3 camera) {
+    private static void extractEntities(Camera from) {
         if (!VibrancySettings.enabled) {
             return;
         }
+
+        Vec3 camera = from.position();
+        view.look(from.getViewRotationProjectionMatrix(new Matrix4f()), camera);
 
         int skyDistance = SkyLight.hasShadows() ? VibrancySettings.skyLightEntityShadowDistance : 0;
         int blockLightDistance = BlockLightRenderer.getVisible().isEmpty() ? 0 : VibrancySettings.entityShadowDistance + RaytracedLight.MAX_LIGHT_RADIUS;
@@ -302,7 +331,9 @@ public final class Vibrancy implements ClientModInitializer {
                 camera,
                 Math.max(skyDistance, blockLightDistance),
                 litDistance,
-                box -> box.distanceToSqr(camera) <= skyDistance * skyDistance || BlockLightRenderer.reaches(box)
+                (box, isVisible) -> box.distanceToSqr(camera) <= skyDistance * skyDistance
+                        && (isVisible || view.seesSunShadow(box, SkyLight.getLightDirection(), SUN_SHADOW_LENGTH))
+                        || (isVisible ? BlockLightRenderer.reaches(box) : BlockLightRenderer.castsIntoView(box, view))
         );
     }
 
@@ -436,6 +467,7 @@ public final class Vibrancy implements ClientModInitializer {
         SunLight.offer(new WorldSunShadows());
         SunLight.offer(new TracedSunShadows());
         LightShafts.offer(new TracedLightShafts());
+        WorldPipelines.expect(LightPipelines::usualOnes);
         FaceCulling.keepBeside(state -> BlockLightType.Raytraced.registry.containsKey(state));
 
         ClientTickEvents.END_CLIENT_TICK.register(minecraft -> {
@@ -481,7 +513,7 @@ public final class Vibrancy implements ClientModInitializer {
     private static void registerRenderEvents() {
         LevelRenderEvents.END_EXTRACTION.register(context -> {
             if (!VulkanOnly.switchedOff()) {
-                extractEntities(context.camera().position());
+                extractEntities(context.camera());
             }
         });
         LevelRenderEvents.BEFORE_RENDER_PASS.register(context -> {

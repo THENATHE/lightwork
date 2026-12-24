@@ -28,7 +28,7 @@ abstract class RenderPassDescriptorBuilderMixin {
 
     @Inject(method = "withAttachment(Lcom/mojang/renderpearl/api/commands/RenderPassDescriptor$Attachment;)V", at = @At("HEAD"))
     private void litelights$fitToPicture(RenderPassDescriptor.Attachment attachment, CallbackInfo callback) {
-        if (VulkanOnly.switchedOff() || !HdrOutput.active()) {
+        if (VulkanOnly.switchedOff() || !HdrOutput.halfFloats()) {
             return;
         }
         layout = FloatLayouts.fitting(layout, attachments.size(), attachment.textureView().texture().getFormat());

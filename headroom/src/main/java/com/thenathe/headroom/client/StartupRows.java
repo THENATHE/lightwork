@@ -20,6 +20,10 @@ public final class StartupRows {
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.PipelineUseMixin", "client.PrecompiledPipelinesMixin", "client.RenderPipelineMixin")
             .build();
+    public static final Optimization KEPT_SHADERS = Optimization.automatic("client.kept_shaders")
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .mixins("client.KeptShadersMixin")
+            .build();
     public static final Optimization IDLE_SHADER_COMPILER = (hasLittleMemory()
             ? Optimization.automatic("client.idle_shader_compiler") : Optimization.automaticButOff("client.idle_shader_compiler"))
             .in(OptimizationGroup.WORLD_AND_MEMORY)
@@ -67,11 +71,11 @@ public final class StartupRows {
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.LoadingLimitMixin")
             .build();
-    /** Threads get their priority as they are made. */
+    /** Threads get their priority as they are made, and a higher one while resources are loaded. */
     public static final Optimization WORKER_PRIORITY = Optimization.automatic("client.worker_priority")
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)
-            .mixins("client.WorkerThreadsMixin")
+            .mixins("client.WorkerThreadsMixin", "client.WorkerThreadsLoadingMixin")
             .needsRestart()
             .build();
     public static final Optimization SERVER_LIST = Optimization.automatic("client.server_list")
@@ -95,7 +99,7 @@ public final class StartupRows {
     }
 
     public static void register(HeadroomCore core) {
-        core.register(LAZY_SHADERS, IDLE_SHADER_COMPILER, MIPMAPS, PACKED_UNIFONT, TEXTURE_CAP, MEMORY_TRIM, LOADING_SCREEN_CAP, WORKER_PRIORITY,
+        core.register(LAZY_SHADERS, KEPT_SHADERS, IDLE_SHADER_COMPILER, MIPMAPS, PACKED_UNIFONT, TEXTURE_CAP, MEMORY_TRIM, LOADING_SCREEN_CAP, WORKER_PRIORITY,
                 SERVER_LIST, GPU_HINT);
         core.register(LATE_MODELS, GPU_IDLE_MEMORY, SPRITE_PIXELS_FREED);
     }

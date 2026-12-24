@@ -79,8 +79,7 @@ public final class SwingingLanterns {
     /** Something under a hanging sign that reaches this close to its top touches the board, which then can't swing. */
     private static final double TOUCHING = 0.9;
 
-    /** What can be part of a column that swings, for everything that has to know which faces may move. */
-    public static final Predicate<BlockState> MAY_HANG = state -> isHangingLantern(state) || isVerticalChain(state)
+    private static final Predicate<BlockState> MAY_HANG = state -> isHangingLantern(state) || isVerticalChain(state)
         || state.getBlock() instanceof CeilingHangingSignBlock || state.getBlock() instanceof WallHangingSignBlock;
 
     /** One hanging column, packed as the frame block holds it (see HangingSwing). */

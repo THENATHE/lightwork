@@ -164,36 +164,102 @@ class SimulationTest {
     }
 
     @Test
-    void dripsHangThenFallAndAlwaysSplash() {
+    void dripsHangThenFallAndSplashWhenTheirLifeEnds() {
+        // Under the roof of its own column, whose top is far over it: the drip still falls, and splashes where it got to.
+        Simulation.Ground roof = blocks(80.0, 80.0);
         ParticleState a = new ParticleState(64);
         ParticleState b = new ParticleState(64);
+        int fallTicks = 6;
         for (int seed = 0; seed < 16; seed++) {
-            a.append(ParticleKind.RAIN_DRIP, -1 - seed * 0.1, 66.0, 0, 0, 0, 0, 0.05f, 80, -1, 0, seed);
+            a.append(ParticleKind.RAIN_DRIP, -1 - seed * 0.1, 66.0, 0, 0, 0, 0, 0.05f, ParticleKind.RAIN_DRIP.hangTicks + fallTicks + 1, -1, 0, seed);
         }
-        for (int tick = 0; tick < ParticleKind.RAIN_DRIP.hangTicks; tick++) {
-            Simulation.step(a, b, emptyQueue(), FLAT, inputs(64));
+        double lowest = 66.0;
+        for (int tick = 0; tick < ParticleKind.RAIN_DRIP.hangTicks + fallTicks; tick++) {
+            Simulation.step(a, b, emptyQueue(), roof, inputs(64));
             ParticleState swap = a;
             a = b;
             b = swap;
+            if (tick < ParticleKind.RAIN_DRIP.hangTicks) {
+                assertEquals(66.0, a.y[0], "still hanging where it formed");
+            }
+            assertEquals(16, a.categoryCounts[ParticleCategory.WEATHER.ordinal()]);
+            assertEquals(ParticleKind.RAIN_DRIP.id, a.kind[0]);
+            lowest = a.y[0];
         }
-        assertEquals(16, a.count);
-        assertEquals(66.0, a.y[0], "still hanging where it formed");
-        for (int tick = 0; tick < 40; tick++) {
-            Simulation.step(a, b, emptyQueue(), FLAT, inputs(64));
+        assertTrue(lowest < 65.5, "it fell: " + lowest);
+        Simulation.step(a, b, emptyQueue(), roof, inputs(64));
+        assertEquals(16, b.count);
+        for (int i = 0; i < b.count; i++) {
+            assertEquals(ParticleKind.RAIN_SPLASH.id, b.kind[i], "every drip leaves a splash");
+            assertEquals(lowest, b.y[i], 0.2);
+        }
+    }
+
+    /** Ground at {@code west} for negative x and at {@code east} from x = 0 on. */
+    private static Simulation.Ground blocks(double west, double east) {
+        return new Simulation.Ground() {
+            @Override
+            public double groundHeight(double x, double z) {
+                return x < 0 ? west : east;
+            }
+
+            @Override
+            public boolean isWaterSurface(double x, double z) {
+                return false;
+            }
+        };
+    }
+
+    @Test
+    void rainBlownIntoAWallEndsWithoutASplashOnItsRoof() {
+        ParticleState a = new ParticleState(64);
+        ParticleState b = new ParticleState(64);
+        for (int seed = 0; seed < 32; seed++) {
+            a.append(ParticleKind.RAIN, -0.1, 66.0, 0, 0.4f, -1.0f, 0, 0.03f, 60, -1, 0, seed);
+        }
+        Simulation.Inputs windy = inputs(64);
+        windy.windX = 0.4f;
+        Simulation.step(a, b, emptyQueue(), blocks(60.0, 70.0), windy);
+        assertEquals(0, b.count, "the drops hit the wall four blocks under the roof");
+        Simulation.step(a, b, emptyQueue(), blocks(60.0, 65.6), windy);
+        assertTrue(b.count > 0, "the same drops over a lower roof come down on it");
+        assertEquals(65.6, b.y[0], 0.2);
+    }
+
+    @Test
+    void snowBlownIntoAWallClingsToItAndMelts() {
+        ParticleState a = new ParticleState(16);
+        ParticleState b = new ParticleState(16);
+        a.append(ParticleKind.SNOW, -0.1, 66.0, 0, 0.4f, -0.05f, 0, 0.08f, 500, -1, 0, 3);
+        Simulation.Inputs windy = inputs(16);
+        windy.windX = 0.4f;
+        for (int tick = 0; tick < 5; tick++) {
+            Simulation.step(a, b, emptyQueue(), blocks(60.0, 70.0), windy);
             ParticleState swap = a;
             a = b;
             b = swap;
-            if (a.count > 0 && a.kind[0] == ParticleKind.RAIN_SPLASH.id) {
-                break;
-            }
+            assertEquals(1, a.count);
+            assertTrue(a.x[0] < 0.0 && a.x[0] > -0.15, "at the wall: " + a.x[0]);
+            assertTrue(a.y[0] < 66.1, "not up on the roof: " + a.y[0]);
         }
-        int splashes = 0;
-        for (int i = 0; i < a.count; i++) {
-            if (a.kind[i] == ParticleKind.RAIN_SPLASH.id) {
-                splashes++;
-            }
-        }
-        assertEquals(16, splashes, "every drip leaves a splash on dry ground");
+        assertTrue(a.lifetime[0] < 30, "melts soon after");
+    }
+
+    @Test
+    void blownSandRisesOverABlockButNotOverAWall() {
+        ParticleState a = new ParticleState(16);
+        ParticleState b = new ParticleState(16);
+        a.append(ParticleKind.SAND, -0.1, 64.3, 0, 0.4f, 0, 0, 0.1f, 60, -1, 0, 1);
+        Simulation.Inputs windy = inputs(16);
+        windy.windX = 0.4f;
+        Simulation.step(a, b, emptyQueue(), blocks(64.0, 65.0), windy);
+        assertEquals(1, b.count);
+        assertTrue(b.x[0] > 0.0 && b.y[0] > 65.0 && b.y[0] < 65.1, "lifted over the step: " + b.y[0]);
+        Simulation.step(a, b, emptyQueue(), blocks(64.0, 66.0), windy);
+        assertEquals(0, b.count, "two blocks stop it");
+        a.append(ParticleKind.SAND, -5.0, 64.001, 0, 0, -0.1f, 0, 0.1f, 60, -1, 0, 1);
+        Simulation.step(a, b, emptyQueue(), blocks(64.0, 66.0), inputs(16));
+        assertEquals(0, b.count, "and so does the ground it comes down on");
     }
 
     @Test

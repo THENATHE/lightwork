@@ -50,6 +50,11 @@ public class RenderSectionManagerMixin {
         }
 
         HiddenLight.onBlocksChanged(x, y, z);
+
+        // which Sodium takes from the game, and that only says so for what the player does
+        if (isImportant) {
+            Vibrancy.onChangedByPlayer((RenderSectionManager) (Object) this, x, y, z);
+        }
     }
 
     @Inject(

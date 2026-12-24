@@ -405,6 +405,40 @@ public final class ColourGradeMath {
         }
     }
 
+    /** Up to here a colour keeps its brightness with Soft highlights, linear. */
+    static final float SOFTEN_KNEE = 0.9f;
+    /** The brightness that becomes white with Soft highlights, linear. A wall among fifty torches gets to about half of it. */
+    static final float SOFTEN_BRIGHTEST = 16.0f;
+    /** How much of the way down keeps a colour's hue. All of it left the setting sun a flat orange, none a wall by many lamps white. */
+    static final float SOFTEN_HUE_KEPT = 0.25f;
+
+    /**
+     * Brings one linear colour under {@code white}, in place: the shader's soften, for Soft highlights. Up to
+     * {@link #SOFTEN_KNEE} it stays as it is. Above, it levels off channel by channel, which turns it paler the
+     * brighter it is, with {@link #SOFTEN_HUE_KEPT} of its own hue mixed in.
+     */
+    static void soften(float white, float[] rgb) {
+        float brightest = Math.max(rgb[0], Math.max(rgb[1], rgb[2])) / white;
+        if (brightest <= SOFTEN_KNEE) {
+            return;
+        }
+        float dimmed = levelOff(brightest) / brightest;
+        for (int channel = 0; channel < 3; channel++) {
+            float alone = levelOff(rgb[channel] / white) * white;
+            rgb[channel] = alone + (rgb[channel] * dimmed - alone) * SOFTEN_HUE_KEPT;
+        }
+    }
+
+    private static float levelOff(float value) {
+        if (value <= SOFTEN_KNEE) {
+            return value;
+        }
+        float room = 1.0f - SOFTEN_KNEE;
+        float over = (Math.min(value, SOFTEN_BRIGHTEST) - SOFTEN_KNEE) / room;
+        float most = (SOFTEN_BRIGHTEST - SOFTEN_KNEE) / room;
+        return SOFTEN_KNEE + room * over * (1.0f + over / (most * most)) / (1.0f + over);
+    }
+
     /** Stretches the brightest tones back out: identity near black, {@code white / (1 - expansion)} at white. */
     static float expand(float value, float expansion, float white) {
         float clamped = Math.clamp(value, 0.0f, white);

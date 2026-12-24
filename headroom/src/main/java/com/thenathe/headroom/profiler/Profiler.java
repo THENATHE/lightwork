@@ -18,10 +18,11 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Adds up every {@link Stage} and {@link Counter} and writes them to {@code headroom/profile-<time>.csv} in the game folder,
- * once a second. Time on the graphics card is not part of it, the mod has timers of its own for that.
+ * once a second, with what is on the graphics card. Time on the graphics card is not part of it, the mod has timers of its own
+ * for that.
  */
 public final class Profiler {
-    static final String HEADER = "seconds,kind,name,count,total_ms,longest_ms";
+    static final String HEADER = "seconds,kind,name,count,total_ms,longest_ms,reserved_mb,used_mb";
     private static final Logger LOGGER = LoggerFactory.getLogger("Headroom");
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
     private static final long INTERVAL_NANOS = 1_000_000_000L;
@@ -32,6 +33,8 @@ public final class Profiler {
     private static long lastWriteNanos;
     private static Map<String, Long> lastCounts = Map.of();
     private static List<String> latest = List.of();
+    /** Read by the client's render thread, so there are none on a dedicated server. */
+    private static volatile List<MemoryLine> memory = List.of();
 
     private Profiler() {
     }
@@ -63,7 +66,7 @@ public final class Profiler {
         }
         lastWriteNanos = now;
         Map<String, Long> counts = Counter.all();
-        latest = rows((now - startNanos) / 1e9, Stage.takeAll(), counts, lastCounts);
+        latest = rows((now - startNanos) / 1e9, Stage.takeAll(), counts, lastCounts, memory);
         lastCounts = counts;
         try {
             if (!Files.exists(file)) {
@@ -78,13 +81,19 @@ public final class Profiler {
     }
 
     /** Counters only ever go up, so what is written is the difference to the time before. */
-    static List<String> rows(double seconds, Map<String, Stage.Times> stages, Map<String, Long> counts, Map<String, Long> before) {
+    static List<String> rows(double seconds, Map<String, Stage.Times> stages, Map<String, Long> counts, Map<String, Long> before,
+            List<MemoryLine> memory) {
         List<String> rows = new ArrayList<>();
-        stages.forEach((name, times) -> rows.add(String.format(Locale.ROOT, "%.1f,stage,%s,%d,%.3f,%.3f",
+        stages.forEach((name, times) -> rows.add(String.format(Locale.ROOT, "%.1f,stage,%s,%d,%.3f,%.3f,,",
                 seconds, name, times.count(), times.totalNanos() / 1e6, times.longestNanos() / 1e6)));
-        new TreeMap<>(counts).forEach((name, count) -> rows.add(String.format(Locale.ROOT, "%.1f,counter,%s,%d,,",
+        new TreeMap<>(counts).forEach((name, count) -> rows.add(String.format(Locale.ROOT, "%.1f,counter,%s,%d,,,,",
                 seconds, name, Math.max(count - before.getOrDefault(name, 0L), 0))));
+        memory.forEach(line -> rows.add(line.row(seconds)));
         return rows;
+    }
+
+    public static void setMemory(List<MemoryLine> lines) {
+        memory = lines;
     }
 
     /** What was written last, for an overlay. */

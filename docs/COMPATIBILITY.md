@@ -60,9 +60,9 @@ here said "Handled by" (or why they can't be used, for CrankShaft, Polymer and A
 | Distant Horizons (`distanthorizons`), Voxy (`voxy`) | No row; the Far Terrain page says why it is off | Far terrain and Far shadows stay off. Voxy has no 26.4 build yet |
 | Dynamic Overlays (`dynamic_overlays`) | No row; the Overlays page says why it is off | The overlays module is the same mod |
 | Falling Leaves (`fallingleaves`) | Falling leaves | |
-| ImmediatelyFast (`immediatelyfast`) | Faster menus and HUD | |
+| ImmediatelyFast (`immediatelyfast`) | Faster menus and HUD, Faster sign letters | |
 | Immersive Storms (`immersive-storms`) | Sandstorms, their dust and fog, drifting sand, sand drifts, Storm atmosphere | 2.0.0 is `immersive_storms` and still provides the old id |
-| Krypton (`krypton`) | Faster compression, Share chunk packets, and Share mob packets, which starts off | |
+| Krypton (`krypton`) | Faster compression, also with On | It puts a compressor of its own in the place of the game's. Share chunk packets and Share mob packets go on, as it does neither, and use its compressor once for all players who get the same |
 | Meshelium (`meshelium`), Nvidium (`nvidium`) | Mesh shader terrain, also with On | Both replace Sodium's terrain drawing. Meshelium has no 26.4 build yet, and Nvidium needs an NVIDIA card |
 | ModernFix (`modernfix`) | Load models later | The version of the stand-in is made up |
 | Moonrise (`moonrise`) | Share chunk packets, Plain random numbers, Faster entity tracking; also with On: Quieter chunk tickets, Limit early saves, Repair damaged world files, Render distance up to 64 | It has methods of its own where the last four would patch the game's, which ended the game as soon as a world was opened. They say "Unavailable" with that as the reason |
@@ -89,14 +89,14 @@ All of these ran with Lightwork on 26.4, unless it says otherwise.
 | Mod (id) | Version | What is different with it |
 |---|---|---|
 | Sodium (`sodium`) | 0.9.4+mc26.4 | Needed for Realtime and Ray Traced light, leaf culling and mesh shader terrain; those rows say so without it |
-| Lithium (`lithium`) | 0.27.1+mc26.4 | It has the ambient particles of biomes |
+| Lithium (`lithium`) | 0.27.1+mc26.4 | It has the ambient particles of biomes, and explosions that look each block up once |
 | ScalableLux (`scalablelux`) | 0.3.0-alpha.0.11+26.4.1 | It has the limit on light updates and Leave out light that is the same, two rows that start off |
 | FerriteCore (`ferritecore`) | 9.0.0 | Nothing |
 | C2ME (`c2me`) | 0.4.2-alpha.0.172+26.4.1 | Far terrain builds its structures on several threads. It has Chunk order, Quieter chunk tickets, Lighter chunk packing, Limit early saves and Render distance up to 64 |
 | Better Block Entities (`betterblockentities`) | 1.5.0+mc26.4 | Its chests, signs and beds get Lightwork's shading and shadows |
 | Joinery (`joinery`) | 0.8.0+26.4 | Every block of a shared space casts its shadow |
 | Vanilla+ Features (`vanilla_plus_features`) | 1.3.1+26.4 | Nothing |
-| LambDynamicLights (`lambdynlights`) | 4.14.1+26.4 | See the README |
+| LambDynamicLights (`lambdynlights`) | 4.14.1+26.4 | See the README. "Held lights shine like lamps" waits until Dynamic Lights is Off in its settings, which are read from `config/lambdynlights.toml` and never written |
 | LambdaBetterGrass (`lambdabettergrass`) | 2.10.0 | See the README |
 | Mod Menu, Continuity 3.0.1 or newer, Visuality, Subtle Effects | not run here | See the README. Continuity has no 26.4 build yet |
 
@@ -124,7 +124,7 @@ above.
 |---|---|---|
 | ImmediatelyFast | 1.18.0+26.4 | Runs. Faster menus and HUD steps aside |
 | More Culling, with Cloth Config 26.4.173 | 1.10.0-beta.1 | Runs. Leaf culling steps aside |
-| Krypton | 0.3.3 | Runs. Faster compression and Share chunk packets step aside |
+| Krypton | 0.3.3 | Runs. Faster compression steps aside. Share chunk packets did too until 2.0.0-alpha.3; since then see "a3-server" in QA.md |
 | Distant Horizons | 3.4.1 | Runs. Far terrain is off |
 | BadOptimizations | 3.0.2 | Runs. Faster block entity lookup steps aside |
 | Moonrise | 1.3.0+359e7c2 | Runs since this round. Before, opening a world ended the game (the three rows above), and a world never finished closing, as far terrain went on asking for saved chunks |

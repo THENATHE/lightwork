@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.particles;
 
+import com.thenathe.litelights.api.MovingLights;
 import com.thenathe.litelights.config.DimensionOptions.Aspect;
 import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.RenderSettings;
@@ -116,7 +117,7 @@ public final class Surroundings {
 
     /** Vanilla's packed light at a position (block and sky), for tinting a particle spawned there. */
     public int lightAt(double x, double y, double z) {
-        return LightCoordsUtil.getLightCoords(level, cursor.set(x, y, z));
+        return MovingLights.addTo(LightCoordsUtil.getLightCoords(level, cursor.set(x, y, z)), x, y, z);
     }
 
     public static Camera camera() {

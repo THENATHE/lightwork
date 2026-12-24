@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.farterrain.land;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.thenathe.litelights.api.FarTerrainState;
 import com.thenathe.litelights.api.FeatureStates;
@@ -18,6 +19,7 @@ import com.thenathe.litelights.api.WorkProgress;
 import com.thenathe.litelights.api.WorldIdentity;
 import com.thenathe.litelights.render.feature.farterrain.FarLandSnow;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
@@ -88,6 +90,15 @@ public final class FarLand implements FarTerrainState {
 
     public static FarLand get() {
         return INSTANCE;
+    }
+
+    /** What the far land is drawn with when a world appears, by the settings as they are. */
+    public static List<RenderPipeline> firstPipelines() {
+        FarLandSettings settings = INSTANCE.settings;
+        if (settings == null || !settings.enabled.on()) {
+            return List.of();
+        }
+        return List.of(FarLandPass.OPEN, FarLandPass.SEAM, FarLandPass.CARDS, FarLandPass.WATER, FarLandPass.LIGHTS);
     }
 
     /** Declares the rows and listens to the world. Called once, as the far terrain module starts. */
@@ -402,6 +413,9 @@ public final class FarLand implements FarTerrainState {
         try {
             timings.beginTiming(RenderPasses.TimedSection.FAR_LAND);
             pass.useSnow(snow);
+            // Chosen by from the next frame on: the size changes only with the window or a setting. The window's own size, as
+            // the game's main target is the smaller one as well while the level is drawn (WorldScale).
+            open.pictureShare((float) mainTarget.height / Math.max(1, Minecraft.getInstance().getWindow().getHeight()));
             open.draw(mainTarget, pass, LiteLightsApi.frame().camera(), LiteLightsApi.nearTerrain());
             timings.endTiming(RenderPasses.TimedSection.FAR_LAND);
             passes++;

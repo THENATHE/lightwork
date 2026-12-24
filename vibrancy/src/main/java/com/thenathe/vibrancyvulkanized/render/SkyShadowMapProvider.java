@@ -11,6 +11,9 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.api.ShadowMethod;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.vibrancyvulkanized.air.HiddenLight;
+import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -36,7 +39,10 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * One map around the camera that gets coarser with distance. Terrain is only drawn again when the light turned, the camera
- * left the block the map is centred on, or terrain changed; entities are in a map of their own.
+ * left the block the map is centred on, or terrain on the map changed; entities are in a map of their own.
+ *
+ * <p>With {@link HiddenLight#isLeftOut} sections in which no face has light of the sky are left out. Sunlight that gets to one
+ * has come more than 14 blocks under something else, and what it lights behind that is dark as well.
  */
 public final class SkyShadowMapProvider implements SkyShadowProvider {
     private static final int FLAG_DYNAMIC = 1;
@@ -50,7 +56,13 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
 
     private static final List<TerrainRenderPass> TRANSLUCENT_PASSES = List.of(DefaultTerrainRenderPasses.TRANSLUCENT);
 
-    private record RegionDraws(int version, @Nullable DrawList solid, @Nullable DrawList translucent) {
+    /**
+     * @param contentVersion what the region looked like
+     * @param geometryVersion where Sodium had its geometry
+     * @param isDarkLeftOut whether they are without the sections that the sky doesn't reach
+     * @param darkSections the ones that were left out for that
+     */
+    private record RegionDraws(int contentVersion, int geometryVersion, boolean isDarkLeftOut, int sections, BitSet darkSections, @Nullable DrawList solid, @Nullable DrawList translucent) {
         void close() {
             if (solid != null) {
                 solid.close();
@@ -62,7 +74,10 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         }
     }
 
+    /** Also has regions that have left the map. Their draws can be outdated. */
     private final Map<RenderRegion, RegionDraws> drawsByRegion = new IdentityHashMap<>();
+    /** The loaded regions that were on the map when it was last drawn. */
+    private final List<RenderRegion> mappedRegions = new ArrayList<>();
     private final BindGroupLayout tintLayout = tintLayout(BindGroupLayout.builder());
     private final BindGroupLayout bindGroupLayout = tintLayout(BindGroupLayout.builder()
             .withUniform("u_ShadowTex", UniformType.COMBINED_IMAGE_SAMPLER)
@@ -102,6 +117,27 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
 
     public int getUpdates() {
         return updates;
+    }
+
+    /** How many regions and sections the map was last drawn with, for tests. */
+    public Counts getCounts() {
+        int sections = 0;
+        int darkSections = 0;
+
+        for (RenderRegion region : mappedRegions) {
+            RegionDraws draws = drawsByRegion.get(region);
+
+            if (draws != null) {
+                sections += draws.sections;
+                darkSections += draws.darkSections.cardinality();
+            }
+        }
+
+        return new Counts(mappedRegions.size(), loadedRegions().size(), sections, darkSections);
+    }
+
+    /** {@code darkSections} are those that were left out. Sections without geometry don't count. */
+    public record Counts(int mappedRegions, int loadedRegions, int sections, int darkSections) {
     }
 
     /** For the debug screen. */
@@ -216,25 +252,51 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         return sectionManager == null ? List.of() : sectionManager.regions.getLoadedRegions();
     }
 
-    private boolean isUpToDate(RenderRegion region) {
-        RegionDraws draws = drawsByRegion.get(region);
-        return draws != null && draws.version == ((RenderRegionExt) region).vibrancy$getGeometryVersion();
+    private boolean isOnMap(RenderRegion region) {
+        return SunMapArea.isTouchedBy(
+                drawnMatrix,
+                region.getOriginX() - centerX, region.getOriginY() - centerY, region.getOriginZ() - centerZ,
+                RenderRegion.REGION_WIDTH_M, RenderRegion.REGION_HEIGHT_M, RenderRegion.REGION_LENGTH_M);
     }
 
+    /** Changes with anything that casts a shadow, or tints one. */
+    private static int contentVersion(RenderRegion region) {
+        return ((RenderRegionExt) region).vibrancy$getContents().getCasterVersion();
+    }
+
+    /** Changes as well when Sodium only moves geometry, after which its draws have to be collected again. */
+    private static int geometryVersion(RenderRegion region) {
+        return ((RenderRegionExt) region).vibrancy$getGeometryVersion();
+    }
+
+    private boolean looksAsDrawn(RenderRegion region) {
+        RegionDraws draws = drawsByRegion.get(region);
+        return draws != null && draws.contentVersion == contentVersion(region) && draws.isDarkLeftOut == HiddenLight.isLeftOut()
+                && (draws.geometryVersion == geometryVersion(region) || draws.darkSections.equals(darkSections(region)));
+    }
+
+    private boolean canBeDrawnAgain(RenderRegion region) {
+        return looksAsDrawn(region) && drawsByRegion.get(region).geometryVersion == geometryVersion(region);
+    }
+
+    /** Whether the map would look different. What isn't on it can change as it likes. */
     private boolean hasTerrainChanged() {
-        Collection<RenderRegion> regions = loadedRegions();
+        int onMap = 0;
 
-        if (regions.size() != drawsByRegion.size()) {
-            return true;
-        }
+        for (RenderRegion region : loadedRegions()) {
+            if (!isOnMap(region)) {
+                continue;
+            }
 
-        for (RenderRegion region : regions) {
-            if (!isUpToDate(region)) {
+            if (!looksAsDrawn(region)) {
                 return true;
             }
+
+            onMap++;
         }
 
-        return false;
+        // regions that were unloaded
+        return onMap != mappedRegions.size();
     }
 
     private void drawTerrain() {
@@ -251,19 +313,24 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
             return true;
         });
 
+        mappedRegions.clear();
+
         for (RenderRegion region : regions) {
-            if (isUpToDate(region)) {
+            if (!isOnMap(region)) {
                 continue;
             }
 
-            RegionDraws old = drawsByRegion.get(region);
+            mappedRegions.add(region);
+
+            if (canBeDrawnAgain(region)) {
+                continue;
+            }
+
+            RegionDraws old = drawsByRegion.put(region, collectDraws(region));
 
             if (old != null) {
                 old.close();
             }
-
-            int version = ((RenderRegionExt) region).vibrancy$getGeometryVersion();
-            drawsByRegion.put(region, new RegionDraws(version, collectDraws(region, Vibrancy.solidPasses), collectDraws(region, TRANSLUCENT_PASSES)));
         }
 
         QuadIndices.upload();
@@ -276,8 +343,8 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
     }
 
     private boolean hasTranslucentDraws() {
-        for (RegionDraws draws : drawsByRegion.values()) {
-            if (draws.translucent != null) {
+        for (RenderRegion region : mappedRegions) {
+            if (drawsByRegion.get(region).translucent != null) {
                 return true;
             }
         }
@@ -285,7 +352,48 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         return false;
     }
 
-    private static @Nullable DrawList collectDraws(RenderRegion region, List<TerrainRenderPass> passes) {
+    private static RegionDraws collectDraws(RenderRegion region) {
+        BitSet darkSections = darkSections(region);
+        List<RenderSection> sections = new ArrayList<>();
+
+        for (RenderSection section : ((RenderRegionAccessor) region).vibrancy$sections()) {
+            if (section != null && hasGeometry(region, section.getSectionIndex()) && !darkSections.get(section.getSectionIndex())) {
+                sections.add(section);
+            }
+        }
+
+        return new RegionDraws(contentVersion(region), geometryVersion(region), HiddenLight.isLeftOut(), sections.size(), darkSections,
+                collectDraws(region, sections, Vibrancy.solidPasses), collectDraws(region, sections, TRANSLUCENT_PASSES));
+    }
+
+    /** Those with geometry that is left out, as the sky doesn't reach it. A roof that opens changes this without changing what is below. */
+    private static BitSet darkSections(RenderRegion region) {
+        BitSet dark = new BitSet(RenderRegion.REGION_SIZE);
+
+        if (HiddenLight.isLeftOut()) {
+            for (int section = 0; section < RenderRegion.REGION_SIZE; section++) {
+                if (!((RenderRegionExt) region).vibrancy$getContents().isSkylit(section) && hasGeometry(region, section)) {
+                    dark.set(section);
+                }
+            }
+        }
+
+        return dark;
+    }
+
+    private static boolean hasGeometry(RenderRegion region, int section) {
+        for (TerrainRenderPass pass : DefaultTerrainRenderPasses.ALL) {
+            SectionRenderDataStorage storage = region.getStorage(pass);
+
+            if (storage != null && SectionRenderDataUnsafe.getSliceMask(storage.getDataPointer(section)) != 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static @Nullable DrawList collectDraws(RenderRegion region, List<RenderSection> sections, List<TerrainRenderPass> passes) {
         for (TerrainRenderPass pass : passes) {
             SectionRenderDataStorage storage = region.getStorage(pass);
 
@@ -293,11 +401,7 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
                 continue;
             }
 
-            for (RenderSection section : ((RenderRegionAccessor) region).vibrancy$sections()) {
-                if (section == null) {
-                    continue;
-                }
-
+            for (RenderSection section : sections) {
                 long pMeshData = storage.getDataPointer(section.getSectionIndex());
                 int mask = SectionRenderDataUnsafe.getSliceMask(pMeshData);
 
@@ -325,9 +429,9 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
                 RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
         QuadIndices.bind(pass);
 
-        for (Map.Entry<RenderRegion, RegionDraws> entry : drawsByRegion.entrySet()) {
-            RenderRegion region = entry.getKey();
-            DrawList draws = isTranslucent ? entry.getValue().translucent : entry.getValue().solid;
+        for (RenderRegion region : mappedRegions) {
+            RegionDraws regionDraws = drawsByRegion.get(region);
+            DrawList draws = isTranslucent ? regionDraws.translucent : regionDraws.solid;
             RenderRegion.DeviceResources resources = region.getResources();
 
             if (draws == null || resources == null) {
@@ -475,5 +579,6 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         closeMaps();
         drawsByRegion.values().forEach(RegionDraws::close);
         drawsByRegion.clear();
+        mappedRegions.clear();
     }
 }

@@ -12,6 +12,7 @@ import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
 import com.thenathe.litelights.render.pipeline.AmbientVariants;
+import com.thenathe.litelights.render.pipeline.EarlyPipelines;
 import com.thenathe.litelights.render.pipeline.PipelineOwners;
 import com.thenathe.litelights.render.pipeline.PipelineVariants;
 import com.thenathe.litelights.render.pipeline.TracedSunVariants;
@@ -27,7 +28,8 @@ import org.spongepowered.asm.mixin.Mixin;
  * their feature checks for a missing pipeline and stays off. Either way the feature is tried again
  * ({@link RenderFeatureStatus#compileFailed}), and every resource reload starts afresh. Vibrancy's
  * variants of the terrain pipelines are left to Vibrancy ({@link AmbientVariants}), and those with rays
- * to the sun go back to the pipeline without ({@link TracedSunVariants}).
+ * to the sun go back to the pipeline without ({@link TracedSunVariants}). One that fails on a worker before
+ * anything is drawn with it ({@link EarlyPipelines}) isn't reported either: the game compiles it again when it needs it.
  *
  * <p>Every compile is also timed for the start-up log ({@link StartupTrace}); the pipeline it
  * returns is the same.
@@ -53,6 +55,9 @@ abstract class PipelineBuilderMixin {
         CompiledRenderPipeline.Pending pending = original.call(pipeline, subpass, shaderSource);
         if (pending != CompiledRenderPipeline.Pending.NULL) {
             return StartupTrace.timed(pipeline, pending, requested);
+        }
+        if (EarlyPipelines.aheadOfItsTime()) {
+            return pending;
         }
         RenderFeature owner = PipelineOwners.ownerOf(pipeline);
         if (owner == null || AmbientVariants.isOne(pipeline) || TracedSunVariants.isOne(pipeline)) {

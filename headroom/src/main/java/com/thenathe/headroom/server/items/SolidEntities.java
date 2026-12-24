@@ -48,12 +48,12 @@ final class SolidEntities {
         ServerTickEvents.START_LEVEL_TICK.register(level -> in(level).update());
     }
 
-    static boolean mayBeNear(ServerLevel level, BlockPos pos) {
-        LongSet sections = in(level).sections;
+    boolean mayBeNear(BlockPos pos) {
         return !sections.isEmpty() && sections.contains(SectionPos.asLong(pos));
     }
 
-    private static SolidEntities in(ServerLevel level) {
+    /** One for each level and always the same, so whoever asks in every tick can keep it. */
+    static SolidEntities in(ServerLevel level) {
         return LEVELS.computeIfAbsent(level, added -> new SolidEntities());
     }
 

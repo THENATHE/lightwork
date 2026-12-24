@@ -108,9 +108,8 @@ public final class NetworkRows {
     public static final Optimization SHARED_ENTITY_PACKETS = Optimization.automaticButOff("network.shared_entity_packets")
             .side(Optimization.Side.SERVER)
             .in(OptimizationGroup.NETWORK)
-            .givesWay(StandDown.to("krypton", "Krypton"), StandDown.clashesWith("polymer-core", "Polymer", POLYMER))
-            .mixins("server.network.TrackedEntityMixin", "server.network.ShareableEntityPacketMixin", "server.network.EntitiesWriteMixin",
-                    "server.network.EntitiesCompressMixin")
+            .givesWay(StandDown.clashesWith("polymer-core", "Polymer", POLYMER))
+            .mixins("server.network.TrackedEntityMixin", "server.network.ShareableEntityPacketMixin", "server.network.EntitiesWriteMixin")
             .awaitingNumber()
             .build();
 
@@ -118,11 +117,14 @@ public final class NetworkRows {
     public static final Setting<Boolean> FAST_COMPRESSION = Setting.toggle("network.compression.fast", false);
     public static final int FAST_LEVEL = 2;
 
-    /** Compresses packets without copying them first. The bytes are the same, unless the faster level is chosen. */
+    /**
+     * Compresses packets without copying them first. The bytes are the same, unless the faster level is chosen. Krypton puts a
+     * compressor of its own in the place of the game's, so there is nothing for this to do beside it, also with On.
+     */
     public static final Optimization COMPRESSION = Optimization.automatic("network.compression")
             .side(Optimization.Side.BOTH)
             .in(OptimizationGroup.NETWORK)
-            .givesWay(StandDown.to("krypton", "Krypton"))
+            .givesWay(StandDown.to("krypton", "Krypton").always())
             .with(FAST_COMPRESSION)
             .mixins("server.network.CompressionMixin")
             .build();
@@ -131,10 +133,10 @@ public final class NetworkRows {
     public static final Optimization SHARED_CHUNKS = Optimization.automatic("network.shared_chunks")
             .side(Optimization.Side.SERVER)
             .in(OptimizationGroup.NETWORK)
-            .givesWay(StandDown.to("krypton", "Krypton"), StandDown.to("moonrise", "Moonrise"),
+            .givesWay(StandDown.to("moonrise", "Moonrise"),
                     StandDown.clashesWith("polymer-core", "Polymer", POLYMER), StandDown.clashesWith("antixray", "AntiXray", ANTI_XRAY))
             .mixins("server.network.ShareChunkMixin", "server.network.SendChunksMixin", "server.network.ChunkHolderMixin",
-                    "server.network.ShareableChunkPacketMixin", "server.network.ChunksWriteMixin", "server.network.ChunksCompressMixin")
+                    "server.network.ShareableChunkPacketMixin", "server.network.ChunksWriteMixin")
             .build();
 
     /**

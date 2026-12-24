@@ -16,6 +16,7 @@ import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.RenderSettingsAccess;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
+import com.thenathe.litelights.render.pipeline.PassLayouts;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -81,17 +82,17 @@ public final class OutlineMarkers {
         .buildSnippet();
 
     /** In the game's passes: nothing reaches the screen, and nothing is written. */
-    static final RenderPipeline HIDDEN = RenderPipeline.builder(SNIPPET)
+    static final RenderPipeline HIDDEN = PassLayouts.drawnInto(RenderPipeline.builder(SNIPPET)
         .withLocation(LiteLightsClient.id("pipeline/outline_marker"))
         .withColorTargetState(new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_NONE))
-        .build();
+        .build(), GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
     /** In the outline's mask: the marker's colour, and its depth in the level's convention (larger is nearer). */
-    static final RenderPipeline MASK = RenderPipeline.builder(SNIPPET)
+    static final RenderPipeline MASK = PassLayouts.drawnInto(RenderPipeline.builder(SNIPPET)
         .withLocation(LiteLightsClient.id("pipeline/outline_marker_mask"))
         .withShaderDefine("LITE_OUTLINE_MASK")
         .withColorTargetState(ColorTargetState.DEFAULT)
         .withDepthStencilState(DepthStencilState.DEFAULT)
-        .build();
+        .build(), GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
     /** The mask's depth where nothing was drawn: the far end of {@link #MASK}'s depth. */
     static final float MASK_CLEAR_DEPTH = 0.0f;
 

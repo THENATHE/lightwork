@@ -262,6 +262,8 @@ public final class Fsr3Upscaler {
         }
         histories[0].ensure(windowWidth, windowHeight);
         histories[1].ensure(windowWidth, windowHeight);
+        // Made afresh after FSR 3 was off for a while (PostTexture.closeIdle).
+        emptyMaskCleared &= emptyMask.isOpen();
         emptyMask.ensure(1, 1);
         if (!emptyMaskCleared) {
             clear(emptyMask.texture());

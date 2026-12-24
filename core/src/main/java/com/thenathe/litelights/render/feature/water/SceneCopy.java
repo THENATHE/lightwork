@@ -33,10 +33,10 @@ import org.jspecify.annotations.Nullable;
  * copy was taken this frame instead.
  */
 final class SceneCopy implements AutoCloseable {
-    static final RenderPipeline PIPELINE = PostPipelines.fullScreen("water_scene_copy", LiteLightsClient.id("water/scene_copy"),
+    static final RenderPipeline PIPELINE = PassLayouts.drawnInto(PostPipelines.fullScreen("water_scene_copy", LiteLightsClient.id("water/scene_copy"),
             PostPipelines.samplers("InColor", "InDepth"), PostPipelines.HALF_FLOAT, 0)
         .withColorTargetState(1, new ColorTargetState(Optional.empty(), PostPipelines.WRITE_RGBA))
-        .build();
+        .build(), GpuFormat.RGBA16_FLOAT, GpuFormat.R8_UNORM);
 
     private @Nullable GpuTexture texture;
     private @Nullable GpuTextureView view;

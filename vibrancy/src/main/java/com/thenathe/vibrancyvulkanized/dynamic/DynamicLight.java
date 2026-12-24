@@ -12,15 +12,25 @@ import com.thenathe.vibrancyvulkanized.render.PushConstants;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import net.typho.vibrancy.BlockLightType;
 import net.typho.vibrancy.storage.RaytracedLight;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
 /**
- * The light of something that moves, which another mod adds to the game's own. That is on screen already, so nothing is added
- * here: drawing this takes the light away again where something is in its way, down to what the place has without it.
+ * The light of something that moves. Either another mod adds it to the game's own, so that it is on screen already and nothing
+ * is added here: drawing this takes the light away again where something is in its way, down to what the place has without it.
+ * Or that mod draws none, and this is a lamp that moves, see {@link #isOwn}.
  */
 public final class DynamicLight extends RaytracedLight {
     /** The hand with a torch is not where the light is brightest, which is at the eyes. */
@@ -45,18 +55,80 @@ public final class DynamicLight extends RaytracedLight {
     private final IntSet hiddenEntities = new IntOpenHashSet();
     /** What glows beside it and has no light of its own for that reason. */
     final IntSet neighbors = new IntOpenHashSet();
+    private final boolean isOwn;
+    /** Which one it is in the list of {@link OwnLights}. */
+    int number;
+    private final Sight entitySight = new Sight();
+    private final Sight blockSight = new Sight();
     private float strength;
     private int framesBehind;
     private double collectedX;
     private double collectedY;
     private double collectedZ;
 
+    /** The light of another mod. */
     DynamicLight(int entityId, int row, Glow glow) {
-        super(BlockPos.ZERO, Blocks.AIR.defaultBlockState(), INFO);
+        this(entityId, row, glow, INFO, false);
+    }
+
+    /** One that is drawn here, and looks like {@code info}. */
+    DynamicLight(int entityId, int row, Glow glow, BlockLightType.Raytraced.Info info) {
+        this(entityId, row, glow, info, true);
+    }
+
+    private DynamicLight(int entityId, int row, Glow glow, BlockLightType.Raytraced.Info info, boolean isOwn) {
+        super(BlockPos.ZERO, Blocks.AIR.defaultBlockState(), info);
         this.entityId = entityId;
+        this.isOwn = isOwn;
         this.row = row;
         this.glow = glow;
         moveTo(glow.fromX(), glow.fromY(), glow.fromZ());
+    }
+
+    /** Whether it is drawn like a lamp, instead of only taking away from what another mod draws. */
+    public boolean isOwn() {
+        return isOwn;
+    }
+
+    /** For one that takes the place of another, so that it doesn't fade in again. */
+    void startAt(DynamicLight before) {
+        strength = before.strength;
+    }
+
+    /** What it gives the place it is at in this frame, in levels. */
+    float shownLevel() {
+        return glow.luminance() * strength * getLimitFade();
+    }
+
+    /** How bright it makes a place that nothing keeps it from. */
+    float shownLevelAt(Vec3 place) {
+        double distance = Math.sqrt(place.distanceToSqr(glow.fromX(), glow.fromY(), glow.fromZ()));
+        return Math.max(shownLevel() - (float) distance * Glow.FALLOFF, 0.0F);
+    }
+
+    /** Whether it gets to an entity, from 0 to 1. */
+    float sightOf(Entity entity, Vec3 place) {
+        return entitySight.to(entity.getId(), place, partialTick(), to -> isClear(entity.level(), to, null));
+    }
+
+    float sightOf(Level level, BlockPos pos, Vec3 place) {
+        return blockSight.to(pos.asLong(), place, partialTick(), to -> isClear(level, to, pos));
+    }
+
+    void tickSight(Level level) {
+        entitySight.tick(to -> isClear(level, to, null));
+        blockSight.tick(to -> isClear(level, to, BlockPos.containing(to)));
+    }
+
+    private static float partialTick() {
+        return Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+    }
+
+    /** {@code target} isn't in its own way. */
+    private boolean isClear(Level level, Vec3 to, @Nullable BlockPos target) {
+        Vec3 from = new Vec3(glow.fromX(), glow.fromY(), glow.fromZ());
+        BlockHitResult hit = level.clip(new ClipContext(from, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, CollisionContext.empty()));
+        return hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(target);
     }
 
     Glow glow() {
@@ -146,12 +218,23 @@ public final class DynamicLight extends RaytracedLight {
 
     @Override
     protected boolean drawsEveryFace() {
-        return true;
+        return !isOwn;
     }
 
     @Override
     protected boolean drawsTranslucent() {
-        return false;
+        return isOwn;
+    }
+
+    /** It keeps its rhythm while it moves. */
+    @Override
+    protected int flickerSeed() {
+        return entityId;
+    }
+
+    @Override
+    public Vector3f color(LightFrame frame, float share) {
+        return isOwn ? super.color(frame, share * strength) : super.color(frame, share);
     }
 
     @Override
@@ -159,13 +242,17 @@ public final class DynamicLight extends RaytracedLight {
         return hiddenEntities;
     }
 
-    /** Whether there is anything to draw. Without a floor nobody knows how dark its shadows are. */
+    /** Whether there is anything to draw. Without a floor nobody knows how dark the shadows of another mod's light are. */
     public boolean isShown() {
-        return hasFloor && strength > 0.0F;
+        return (isOwn || hasFloor) && strength > 0.0F;
     }
 
     @Override
     protected PushConstants terrainConstants(RenderRegion region, LightFrame frame, int flags, float share) {
+        if (isOwn) {
+            return super.terrainConstants(region, frame, flags, share).vec4(number, share, 0.0F, 0.0F);
+        }
+
         PushConstants constants = PushConstants.begin()
                 .vec4(
                         region.getOriginX() - frame.camera.intX,
@@ -184,6 +271,10 @@ public final class DynamicLight extends RaytracedLight {
 
     @Override
     protected PushConstants entityConstants(LightFrame frame, int flags, float share, float layers) {
+        if (isOwn) {
+            return super.entityConstants(frame, flags, share, layers);
+        }
+
         PushConstants constants = PushConstants.begin()
                 .vec4(0.0F, 0.0F, 0.0F, info.radius())
                 .vec4(
@@ -210,11 +301,11 @@ public final class DynamicLight extends RaytracedLight {
 
     @Override
     protected RenderPipeline entityPipeline(LightShadowProvider shadows, VertexFormat format, boolean translucent) {
-        return LightPipelines.dynamicLight(shadows, format);
+        return isOwn ? super.entityPipeline(shadows, format, translucent) : LightPipelines.dynamicLight(shadows, format);
     }
 
     @Override
     protected boolean canDraw(EntityBatch batch) {
-        return batch.hasLightLevel();
+        return isOwn || batch.hasLightLevel();
     }
 }

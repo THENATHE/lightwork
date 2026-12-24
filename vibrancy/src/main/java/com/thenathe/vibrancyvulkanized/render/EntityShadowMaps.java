@@ -27,6 +27,8 @@ public final class EntityShadowMaps {
     private static final int FLAG_ENTITIES = 1;
     private static final int FLAG_TINT = 4;
     private static final int FIRST_ROWS = 4;
+    private static final String SOLID_NAME = "Light entity shadow maps";
+    private static final String TINT_NAME = "Light entity tint maps";
 
     private static final BindGroupLayout BIND_GROUP_LAYOUT = BindGroupLayout.builder()
             .withUniform("u_EntityShadowTex", UniformType.COMBINED_IMAGE_SAMPLER)
@@ -37,6 +39,8 @@ public final class EntityShadowMaps {
     private static @Nullable ShadowMap solidMaps;
     /** Created when there are slimes or other translucent models near a light. */
     private static @Nullable ShadowMap tintMaps;
+
+    private static final RecentPeak recentRows = new RecentPeak();
 
     /** The lights that have a map in this frame, by row. */
     private static final List<RaytracedLight> lit = new ArrayList<>();
@@ -66,16 +70,19 @@ public final class EntityShadowMaps {
         ShadowMap.getEmpty(); // has to exist before the render pass that binds it
         forgetLights();
         findLitEntries(lights, Math.min(limit, mostRows()));
+        int recent = recentRows.step(lit.size(), System.nanoTime());
+        solidMaps = shrunk(solidMaps, recent);
+        tintMaps = shrunk(tintMaps, recent);
 
         if (lit.isEmpty()) {
             return;
         }
 
-        solidMaps = withRows(solidMaps, lit.size(), false, "Light entity shadow maps");
+        solidMaps = withRows(solidMaps, lit.size(), false, SOLID_NAME);
         draw(solidMaps, frame);
 
         if (hasTint()) {
-            tintMaps = withRows(tintMaps, lit.size(), true, "Light entity tint maps");
+            tintMaps = withRows(tintMaps, lit.size(), true, TINT_NAME);
             draw(tintMaps, frame);
         }
     }
@@ -141,6 +148,35 @@ public final class EntityShadowMaps {
     /** Twice the {@code current} rows if that is enough for {@code needed}, so that a growing crowd doesn't need a new texture every frame. */
     public static int grownRows(int current, int needed, int most) {
         return Math.max(needed, Math.min(Math.max(current * 2, FIRST_ROWS), most));
+    }
+
+    /** How many rows a texture of {@code current} keeps when no more than {@code recent} were needed lately: half as many again and again, while that leaves room for twice those. */
+    public static int shrunkRows(int current, int recent) {
+        int rows = recent == 0 ? 0 : current;
+
+        while (rows / 2 >= Math.max(recent + recent / 2, FIRST_ROWS)) {
+            rows /= 2;
+        }
+
+        return rows;
+    }
+
+    /** A smaller texture in place of {@code maps} when most of it is no longer used, or none. Everything in it is drawn again in every frame anyway. */
+    private static @Nullable ShadowMap shrunk(@Nullable ShadowMap maps, int recent) {
+        if (maps == null) {
+            return null;
+        }
+
+        int current = maps.height / CubeShadowProjection.FACE_SIZE;
+        int rows = shrunkRows(current, recent);
+
+        if (rows == current) {
+            return maps;
+        }
+
+        maps.close();
+        return rows == 0 ? null : new ShadowMap(
+                CubeShadowProjection.MAP_WIDTH, rows * CubeShadowProjection.FACE_SIZE, maps.hasColor, maps.hasColor ? TINT_NAME : SOLID_NAME);
     }
 
     /** Returns {@code maps} if it is large enough, or else a new texture in its place. */

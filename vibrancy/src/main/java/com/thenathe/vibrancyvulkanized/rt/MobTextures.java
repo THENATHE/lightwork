@@ -56,6 +56,8 @@ final class MobTextures {
         private boolean isRequested;
         private boolean isClosed;
         private @Nullable MobTexels texels;
+        /** What the shader gets, only here until it is on its way. */
+        private int @Nullable [] colors;
         private DeviceMemory.@Nullable Buffer buffer;
         private long lastUsed;
 
@@ -141,6 +143,7 @@ final class MobTextures {
                     data.asIntBuffer().get(colors);
                 }
                 entry.texels = new MobTexels(width, height, colors);
+                entry.colors = colors;
             }
             result.close();
         });
@@ -148,7 +151,7 @@ final class MobTextures {
 
     boolean hasArrived() {
         for (Entry entry : entries.values()) {
-            if (entry.texels != null && entry.buffer == null) {
+            if (entry.colors != null) {
                 return true;
             }
         }
@@ -158,10 +161,11 @@ final class MobTextures {
     /** Copies what has been read to where the shader can. */
     void upload(VkCommandBuffer commands) {
         for (Entry entry : entries.values()) {
-            MobTexels texels = entry.texels;
-            if (texels != null && entry.buffer == null) {
-                entry.buffer = memory.deviceLocal((long) texels.colors.length * Integer.BYTES, DeviceMemory.STORAGE | DeviceCopies.TARGET);
-                DeviceCopies.write(commands, memory, entry.buffer, target -> MemoryUtil.memIntBuffer(target, texels.colors.length).put(texels.colors));
+            int[] colors = entry.colors;
+            if (colors != null) {
+                entry.buffer = memory.deviceLocal((long) colors.length * Integer.BYTES, DeviceMemory.STORAGE | DeviceCopies.TARGET);
+                DeviceCopies.write(commands, memory, entry.buffer, target -> MemoryUtil.memIntBuffer(target, colors.length).put(colors));
+                entry.colors = null;
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.thenathe.vibrancyvulkanized.render;
 
+import com.google.common.base.Supplier;
+import com.google.common.base.Suppliers;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -12,6 +14,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.dynamic.DynamicLight;
+import com.thenathe.vibrancyvulkanized.rt.RayTracingSupport;
 import com.thenathe.vibrancyvulkanized.surface.SurfaceShading;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -43,6 +46,9 @@ final class LampsTogether {
     private static final int SECTION_MASK_INTS = RenderRegion.REGION_SIZE / Integer.SIZE;
 
     private static final BindGroupLayout BIND_GROUP_LAYOUT = createLayout();
+
+    /** What the device can bind for one shader, unsigned. Set by hand only to try out the way without. */
+    private static final Supplier<Integer> MOST_TEXTURES = Suppliers.memoize(() -> Integer.getInteger("vibrancy.debug.maxTextures", RayTracingSupport.maxSamplersPerStage()));
 
     private final ShadowMapProvider shadowMaps;
     private final LampGrid grid = new LampGrid();
@@ -100,6 +106,10 @@ final class LampsTogether {
             return;
         }
 
+        if (!isWithinLimits(LightPipelines.lampsTogether(null, false, false)) || !isWithinLimits(LightPipelines.lampsTogether(null, true, false))) {
+            return;
+        }
+
         for (RaytracedLight light : visible) {
             if (!(light instanceof DynamicLight) && share.applyAsDouble(light) > 0.0) {
                 drawn.add(light);
@@ -113,6 +123,25 @@ final class LampsTogether {
         writeLamps(share, frame);
         drawn.forEach(this::addLitSections);
         isActive = true;
+    }
+
+    /**
+     * Vulkan only promises 16 textures in a shader, which the maps alone are more than. A driver doesn't have to refuse a
+     * shader with too many, so it can't be left to that.
+     */
+    private static boolean isWithinLimits(RenderPipeline pipeline) {
+        int textures = 0;
+
+        for (BindGroupLayout layout : pipeline.getBindGroupLayouts()) {
+            for (var uniform : layout.uniforms()) {
+                // buffers that are read by texel count as well
+                if (uniform.type() == UniformType.COMBINED_IMAGE_SAMPLER || uniform.type() == UniformType.TEXEL_BUFFER) {
+                    textures++;
+                }
+            }
+        }
+
+        return Integer.compareUnsigned(textures, MOST_TEXTURES.get()) <= 0;
     }
 
     /** Returns false if the device can't have buffers that large. */
@@ -280,8 +309,10 @@ final class LampsTogether {
                 boolean isFirst = format == null;
                 format = batch.key.format();
 
+                RenderPipeline pipeline = LightPipelines.lampsTogether(format, translucent, isEightBits);
+
                 // one shader for all formats, so either none of them works or all do
-                if (!EntityGeometry.usePipeline(pass, LightPipelines.lampsTogether(format, translucent, isEightBits))) {
+                if (!isWithinLimits(pipeline) || !EntityGeometry.usePipeline(pass, pipeline)) {
                     QuadDraws.clear();
                     isBroken = true;
                     return !isFirst;

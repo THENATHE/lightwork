@@ -28,7 +28,7 @@ const float FAINT = 3.0 / 255.0;
 // Compares 4x4 texels around a point with the plane of the surface it is on. Returns how many are covered by something in
 // front of it: 0 means that nothing near the point casts a shadow on it, 16 that all of it is in shadow. The least depth that
 // counts as in front changes linearly across the map: limit is the one at center, where four texels meet, slope the change
-// from one texel to the next. Raises nearest to the depth of what is closest to the light among it.
+// from one texel to the next. Raises nearest to the nearness of what is closest to the light among it.
 int countCovered(sampler2D map, ivec2 origin, vec2 center, float limit, vec2 slope, inout float nearest) {
     // in the order of textureGather
     vec4 limits = limit + vec4(slope.y - slope.x, slope.x + slope.y, slope.x - slope.y, -slope.x - slope.y) * 0.5;
@@ -39,9 +39,9 @@ int countCovered(sampler2D map, ivec2 origin, vec2 center, float limit, vec2 slo
     for (int i = 0; i < 4; i++) {
         vec2 offset = vec2((i & 1) * 2 - 1, (i >> 1) * 2 - 1);
         // the map is 0 where it is empty
-        vec4 depths = textureGather(map, (inTexture + offset) / size);
-        bvec4 isCovered = greaterThan(depths, max(limits + dot(slope, offset), 0.0));
-        nearest = max(nearest, max(max(depths.x, depths.y), max(depths.z, depths.w)));
+        vec4 nearness = shadowNearness(textureGather(map, (inTexture + offset) / size));
+        bvec4 isCovered = greaterThan(nearness, max(limits + dot(slope, offset), 0.0));
+        nearest = max(nearest, max(max(nearness.x, nearness.y), max(nearness.z, nearness.w)));
         covered += int(isCovered.x) + int(isCovered.y) + int(isCovered.z) + int(isCovered.w);
     }
 
@@ -57,18 +57,17 @@ bool isKnownFromShadowMap(vec3 lightToFrag, vec3 normal, float radius, float bri
     // stays on this face, where the texels next to it are on another
     vec2 center = clamp(floor(texel + 0.5), 2.0, SHADOW_FACE_SIZE - 2.0);
 
-    // the inverse distance of a plane changes linearly across the map, and so does its depth
+    // the inverse distance of a plane changes linearly across the map, and so does its nearness
     vec3 plane = directionToFaceSpace(normal, face) / dot(normal, lightToFrag);
-    float toDepth = SHADOW_NEAR / (radius - SHADOW_NEAR);
-    float limit = (dot(plane, vec3(center / SHADOW_FACE_SIZE * 2.0 - 1.0, 1.0)) * MIN_GAP * radius - 1.0) * toDepth;
-    vec2 slope = plane.xy * (2.0 / SHADOW_FACE_SIZE * MIN_GAP * radius * toDepth);
+    float limit = (dot(plane, vec3(center / SHADOW_FACE_SIZE * 2.0 - 1.0, 1.0)) * MIN_GAP * radius - 1.0);
+    vec2 slope = plane.xy * (2.0 / SHADOW_FACE_SIZE * MIN_GAP * radius);
 
     center.x += float(face) * SHADOW_FACE_SIZE;
     float nearest = 0.0;
     int covered = countCovered(u_ShadowTex, shadowMapOrigin(maps.solid), center, limit, slope, nearest);
     bool isTinted = covered < 16 && (maps.flags & FLAG_TRANSLUCENT) != 0 && countCovered(u_TranslucentDepthTex, shadowMapOrigin(maps.tint), center, limit, slope, nearest) > 0;
 
-    clearance = shadowDepthToDistance(nearest, radius) / faceSpace.z;
+    clearance = shadowNearnessToDistance(nearest, radius) / faceSpace.z;
     isLit = covered < 8;
     return !isTinted && (covered == 0 || covered == 16 || brightness < FAINT);
 }

@@ -1,7 +1,6 @@
 {
   "type": "vibrancy:subtle",
   "color": [ 1, 0, 0 ],
-  "brightness": 0.2,
   "flicker": 0.05,
   "enabled": {
     "default": false,
@@ -11,6 +10,35 @@
           "lit": "true"
         },
         "value": true
+      }
+    ]
+  },
+  "offset": {
+    "default": [ 0.5, 0.5625, 0.5 ],
+    "entries": [
+      {
+        "matches": {
+          "facing": "east"
+        },
+        "value": [ 0.25, 0.8125, 0.5 ]
+      },
+      {
+        "matches": {
+          "facing": "west"
+        },
+        "value": [ 0.75, 0.8125, 0.5 ]
+      },
+      {
+        "matches": {
+          "facing": "south"
+        },
+        "value": [ 0.5, 0.8125, 0.25 ]
+      },
+      {
+        "matches": {
+          "facing": "north"
+        },
+        "value": [ 0.5, 0.8125, 0.75 ]
       }
     ]
   }

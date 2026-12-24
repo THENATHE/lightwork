@@ -37,7 +37,7 @@ public sealed interface RowState {
     record Forced(String tagKey) implements RowState {
     }
 
-    /** The setting can be used, but the game has to be started again before it does anything. {@code text} says so. */
+    /** The setting can be used, but the player has to do something before it works, mostly start the game again. {@code text} says what. */
     record RestartNeeded(String text) implements RowState {
     }
 

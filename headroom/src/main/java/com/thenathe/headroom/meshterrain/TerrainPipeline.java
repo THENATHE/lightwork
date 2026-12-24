@@ -2,7 +2,6 @@ package com.thenathe.headroom.meshterrain;
 
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline.CreateInfo;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
@@ -55,13 +54,6 @@ public record TerrainPipeline(CreateInfo info, String vertexShader, int fragment
         DepthStencilState depth = info.depthStencilState();
         return info.pushConstantsSize() == SODIUMS_PUSH_CONSTANTS && depth != null && depth.writeDepth()
                 && !info.colorTargetStates().isEmpty() && info.colorTargetStates().stream().noneMatch(TerrainPipeline::blends);
-    }
-
-    /** With the game's depth, where closer is more. */
-    boolean isHiddenByCloser() {
-        DepthStencilState depth = info.depthStencilState();
-        return depth != null && (depth.depthTest() == CompareOp.GREATER_THAN || depth.depthTest() == CompareOp.GREATER_THAN_OR_EQUAL
-                || depth.depthTest() == CompareOp.EQUAL);
     }
 
     /** What Sodium pushes for each region. */

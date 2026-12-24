@@ -5,6 +5,7 @@
     "plugin": "com.thenathe.headroom.core.RowMixinPlugin",
     "compatibilityLevel": "JAVA_25",
     "client": [
+        "DeviceMixin",
         "FrameMixin",
         "RenderPassMixin"
     ],

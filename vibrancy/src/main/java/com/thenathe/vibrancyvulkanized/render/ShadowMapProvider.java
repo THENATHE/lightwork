@@ -17,14 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
-import net.caffeinemc.mods.sodium.client.render.chunk.DefaultChunkRenderer;
-import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
-import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
-import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataUnsafe;
-import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRenderPasses;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
-import net.minecraft.client.Minecraft;
 import net.typho.vibrancy.Vibrancy;
 import net.typho.vibrancy.storage.RaytracedLight;
 import net.typho.vibrancy.util.ShadowMap;
@@ -44,35 +38,54 @@ public final class ShadowMapProvider implements LightShadowProvider {
     /** Lights beyond those that can be drawn whose maps are kept, so that a small step or turn needs no new ones. */
     private static final int SPARE_LIGHTS = 64;
 
+    /** How many times more lights than in other frames can be drawn right after the player changed a block. */
+    private static final int PLAYER_BUDGET = 4;
+    /** After this many nanoseconds the rest of them waits as well. */
+    private static final long PLAYER_TIME = 2_000_000L;
+
     private static final List<TerrainRenderPass> TRANSLUCENT_PASSES = List.of(DefaultTerrainRenderPasses.TRANSLUCENT);
 
     private static final class Maps {
         ShadowMapSlots.@Nullable Slot solid;
         ShadowMapSlots.@Nullable Slot translucent;
-        boolean solidDirty = true;
-        boolean translucentDirty = true;
+        /** The sides that have to be drawn again, one bit each. */
+        int solidDirty = CubeShadowProjection.ALL_FACES;
+        int translucentDirty = CubeShadowProjection.ALL_FACES;
+        /** The sides with anything translucent in them. */
+        int tinted;
         long lastAnimated = Long.MIN_VALUE;
 
         boolean isDirty() {
-            return solidDirty || translucentDirty;
+            return (solidDirty | translucentDirty) != 0;
         }
-    }
 
-    private record FaceDraws(RenderRegion region, int face, DrawList list) {
+        void invalidate() {
+            solidDirty = CubeShadowProjection.ALL_FACES;
+            translucentDirty = CubeShadowProjection.ALL_FACES;
+        }
     }
 
     private final Map<RaytracedLight, Maps> mapsByLight = new IdentityHashMap<>();
     private final ShadowMapPages solidPages = new ShadowMapPages(false, "Light shadow maps");
     private final ShadowMapPages translucentPages = new ShadowMapPages(true, "Light tint maps");
+    private final FrameDraws commands = new FrameDraws();
+    private final ShadowMapDraws solidDraws = new ShadowMapDraws(solidPages, commands, Vibrancy.solidPasses, true, "Update light solid shadow maps");
+    private final ShadowMapDraws translucentDraws = new ShadowMapDraws(translucentPages, commands, TRANSLUCENT_PASSES, false, "Update light translucent shadow maps");
     private final BindGroupLayout bindGroupLayout = BindGroupLayout.builder()
             .withUniform("u_ShadowTex", UniformType.COMBINED_IMAGE_SAMPLER)
             .withUniform("u_TranslucentColorTex", UniformType.COMBINED_IMAGE_SAMPLER)
             .withUniform("u_TranslucentDepthTex", UniformType.COMBINED_IMAGE_SAMPLER)
             .build();
 
+    /** How often to look for pages that could be closed, and how many lights to move out of one at a time. */
+    private static final long TIDY_NANOS = 1_000_000_000L;
+    private static final int MOVED_LIGHTS = 4;
+
+    private long lastTidied;
     private int solidChanges;
     private boolean ignoreBudget;
     private int updatedMaps;
+    private int updatedFaces;
 
     // lights next to each other in the list are mostly in the same textures, and every change is another descriptor set
     private @Nullable ShadowMap boundSolid;
@@ -81,6 +94,11 @@ public final class ShadowMapProvider implements LightShadowProvider {
 
     public int getUpdatedMaps() {
         return updatedMaps;
+    }
+
+    /** How many sides of maps that was, those with only a part of the blocks around the light changed need fewer. */
+    public int getUpdatedFaces() {
+        return updatedFaces;
     }
 
     @Override
@@ -107,6 +125,7 @@ public final class ShadowMapProvider implements LightShadowProvider {
     public void update(List<RaytracedLight> lights, List<RaytracedLight> visible, LightFrame frame) {
         ShadowMap.getEmpty(); // has to exist before the render pass that binds it
         updatedMaps = 0;
+        updatedFaces = 0;
 
         int kept = Math.min(lights.size(), HiddenLight.isLeftOut() ? VibrancySettings.maxRaytracedLights + SPARE_LIGHTS : VibrancySettings.maxRaytracedLights * 2);
 
@@ -122,6 +141,8 @@ public final class ShadowMapProvider implements LightShadowProvider {
             }
         }
 
+        updateChangedByPlayer(visible);
+
         // the visible ones first, the rest gets what is left so that turning around doesn't show unlit places
         int budget = VibrancySettings.shadowMapUpdatesPerFrame;
 
@@ -133,6 +154,41 @@ public final class ShadowMapProvider implements LightShadowProvider {
         int left = updateDirty(visible, visible.size(), budget);
         updateDirty(lights, kept, left);
         updateAnimated(visible, frame);
+        tidyPages(System.nanoTime());
+        drawUpdated();
+    }
+
+    /** All that was found to be out of date in this frame. */
+    private void drawUpdated() {
+        commands.upload();
+        QuadIndices.upload();
+        solidDraws.draw();
+        translucentDraws.draw();
+        commands.clear();
+    }
+
+    /**
+     * What the player just built or dug has to have its shadow at once, where that of a chunk that loads can wait. The lights
+     * are sorted by distance.
+     */
+    private void updateChangedByPlayer(List<RaytracedLight> visible) {
+        int left = VibrancySettings.shadowMapUpdatesPerFrame * PLAYER_BUDGET;
+        long start = System.nanoTime();
+
+        for (RaytracedLight light : visible) {
+            Maps maps = light.isChangedByPlayer() ? mapsByLight.get(light) : null;
+
+            if (maps == null || !maps.isDirty()) {
+                continue;
+            }
+
+            updateStatic(light, maps);
+            left--;
+
+            if (left <= 0 || System.nanoTime() - start > PLAYER_TIME) {
+                return;
+            }
+        }
     }
 
     /** Goes through the first {@code count} lights and returns what is left of the {@code budget}. */
@@ -157,11 +213,69 @@ public final class ShadowMapProvider implements LightShadowProvider {
         return left;
     }
 
-    /** For a light that moved, right away and whatever else there is to do in this frame. */
+    /** Gives the memory of pages back that are empty, and empties those that nearly are. */
+    private void tidyPages(long now) {
+        if (now - lastTidied < TIDY_NANOS) {
+            return;
+        }
+
+        lastTidied = now;
+        moveLights(solidPages, false);
+        moveLights(translucentPages, true);
+        solidPages.closeUnused(now);
+        translucentPages.closeUnused(now);
+    }
+
+    /** Draws the maps of a few lights in a smaller page, in place of those they have. */
+    private void moveLights(ShadowMapPages pages, boolean isTint) {
+        int page = pages.pageToEmpty();
+
+        if (page < 0) {
+            return;
+        }
+
+        ShadowMapDraws draws = isTint ? translucentDraws : solidDraws;
+        int moved = 0;
+
+        for (Map.Entry<RaytracedLight, Maps> entry : mapsByLight.entrySet()) {
+            Maps maps = entry.getValue();
+            ShadowMapSlots.Slot from = isTint ? maps.translucent : maps.solid;
+
+            if (from == null || from.page() != page || maps.isDirty()) {
+                continue;
+            }
+
+            ShadowMapSlots.Slot to = pages.acquireBelow(page);
+
+            if (to == null) {
+                return;
+            }
+
+            if (isTint) {
+                maps.translucent = to;
+                maps.translucentDirty = CubeShadowProjection.ALL_FACES;
+            } else {
+                maps.solid = to;
+                maps.solidDirty = CubeShadowProjection.ALL_FACES;
+                solidChanges++;
+            }
+
+            updateStatic(entry.getKey(), maps);
+            // it can have been collected in this very frame, and its page may close now
+            draws.forget(from);
+            pages.release(from);
+            moved++;
+
+            if (moved == MOVED_LIGHTS) {
+                return;
+            }
+        }
+    }
+
+    /** For a light that moved, with the next {@link #update} and whatever else there is to do in that. */
     public void redraw(RaytracedLight light) {
         Maps maps = mapsByLight.computeIfAbsent(light, unknown -> new Maps());
-        maps.solidDirty = true;
-        maps.translucentDirty = true;
+        maps.invalidate();
         updateStatic(light, maps);
     }
 
@@ -180,145 +294,73 @@ public final class ShadowMapProvider implements LightShadowProvider {
             }
 
             maps.lastAnimated = frame.gameTime;
-            maps.solidDirty = light.getAnimatedCutout();
-            maps.translucentDirty = true;
+            maps.solidDirty = light.getAnimatedCutout() ? CubeShadowProjection.ALL_FACES : 0;
+            maps.translucentDirty = CubeShadowProjection.ALL_FACES;
             updateStatic(light, maps);
             budget--;
         }
     }
 
+    /** Collects what is out of date, to be drawn with that of all other lights in {@link #drawUpdated}. */
     private void updateStatic(RaytracedLight light, Maps maps) {
-        if (maps.solidDirty) {
-            List<FaceDraws> draws = collectDraws(light, Vibrancy.solidPasses, true);
-
-            if (maps.solid == null) {
-                maps.solid = solidPages.acquire();
-                solidChanges++;
-            }
-
-            draw(light, solidPages, maps.solid, draws, "solid");
-            maps.solidDirty = maps.solid == null;
-        }
-
-        if (maps.translucentDirty) {
-            List<FaceDraws> draws = light.isTinted() ? collectDraws(light, TRANSLUCENT_PASSES, false) : List.of();
-
-            if (draws.isEmpty()) {
-                if (maps.translucent != null) {
-                    translucentPages.release(maps.translucent);
-                    maps.translucent = null;
-                }
-            } else {
-                if (maps.translucent == null) {
-                    maps.translucent = translucentPages.acquire();
-                }
-
-                draw(light, translucentPages, maps.translucent, draws, "translucent");
-            }
-
-            maps.translucentDirty = false;
-        }
-
-        light.numUpdates++;
+        updatedFaces += Integer.bitCount(maps.solidDirty | maps.translucentDirty);
+        updateSolid(light, maps);
+        updateTranslucent(light, maps);
+        light.onMapsUpdated();
         updatedMaps++;
     }
 
-    /** What each of the six views can see. */
-    private static List<FaceDraws> collectDraws(RaytracedLight light, List<TerrainRenderPass> passes, boolean cullFacings) {
-        List<FaceDraws> draws = new ArrayList<>();
-
-        for (Map.Entry<RenderRegion, List<RenderSection>> entry : light.getSections().entrySet()) {
-            RenderRegion region = entry.getKey();
-
-            for (int face = 0; face < CubeShadowProjection.FACES; face++) {
-                for (TerrainRenderPass pass : passes) {
-                    SectionRenderDataStorage storage = region.getStorage(pass);
-
-                    if (storage == null) {
-                        continue;
-                    }
-
-                    for (RenderSection section : entry.getValue()) {
-                        long pMeshData = storage.getDataPointer(section.getSectionIndex());
-                        int mask = SectionRenderDataUnsafe.getSliceMask(pMeshData);
-
-                        if (cullFacings) {
-                            mask &= DefaultChunkRenderer.getVisibleFaces(
-                                    light.pos.getX(), light.pos.getY(), light.pos.getZ(), section.getChunkX(), section.getChunkY(), section.getChunkZ());
-                        }
-
-                        if (mask != 0 && isInFace(light, section, face)) {
-                            DrawList.Builder.add(pMeshData, mask);
-                        }
-                    }
-                }
-
-                DrawList list = DrawList.Builder.build();
-
-                if (list != null) {
-                    draws.add(new FaceDraws(region, face, list));
-                }
-            }
-        }
-
-        return draws;
-    }
-
-    /** With one block of slack for models that reach out of their section. */
-    private static boolean isInFace(RaytracedLight light, RenderSection section, int face) {
-        return CubeShadowProjection.isInFace(
-                face,
-                section.getOriginX() - 1 - light.x,
-                section.getOriginY() - 1 - light.y,
-                section.getOriginZ() - 1 - light.z,
-                section.getOriginX() + 17 - light.x,
-                section.getOriginY() + 17 - light.y,
-                section.getOriginZ() + 17 - light.z);
-    }
-
-    /** Does nothing without a {@code slot}, for when there is no room left. */
-    private static void draw(RaytracedLight light, ShadowMapPages pages, ShadowMapSlots.@Nullable Slot slot, List<FaceDraws> draws, String type) {
-        QuadIndices.upload();
-
-        if (slot != null) {
-            pages.update(slot, () -> "Update light " + type + " shadow map", pass -> drawFaces(pass, light, slot, pages.page(slot).hasColor, draws));
-        }
-
-        for (FaceDraws draw : draws) {
-            draw.list.close();
-        }
-    }
-
-    private static void drawFaces(RenderPass pass, RaytracedLight light, ShadowMapSlots.Slot slot, boolean hasColor, List<FaceDraws> draws) {
-        if (!LightPipelines.use(pass, LightPipelines.blockLightShadowMap(hasColor, null))) {
+    private void updateSolid(RaytracedLight light, Maps maps) {
+        if (maps.solidDirty == 0) {
             return;
         }
 
-        pass.setUniform(
-                "u_BlockTex",
-                Minecraft.getInstance().getTextureManager().getTexture(Vibrancy.transmissionAtlasLocation).textureView(),
-                RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-        QuadIndices.bind(pass);
+        if (maps.solid == null) {
+            maps.solid = solidPages.acquire();
 
-        for (FaceDraws draw : draws) {
-            RenderRegion region = draw.region;
-            RenderRegion.DeviceResources resources = region.getResources();
-
-            if (resources == null) {
-                continue;
+            if (maps.solid == null) {
+                return;
             }
 
-            pass.setViewport(slot.x() + draw.face * CubeShadowProjection.FACE_SIZE, slot.y(), CubeShadowProjection.FACE_SIZE, CubeShadowProjection.FACE_SIZE);
-            PushConstants.begin()
-                    .vec4(
-                            (float) (region.getOriginX() - light.x),
-                            (float) (region.getOriginY() - light.y),
-                            (float) (region.getOriginZ() - light.z),
-                            light.info.radius())
-                    .vec4(draw.face, 0.0F, 0.0F, 0.0F)
-                    .push(pass);
-            pass.setVertexBuffer(0, resources.getGeometryBuffer().slice());
-            draw.list.draw(pass);
+            // whatever was in there last is still in it
+            maps.solidDirty = CubeShadowProjection.ALL_FACES;
+            solidChanges++;
+        }
+
+        solidDraws.find(light, maps.solidDirty);
+        solidDraws.add(maps.solid, maps.solidDirty);
+        maps.solidDirty = 0;
+    }
+
+    private void updateTranslucent(RaytracedLight light, Maps maps) {
+        if (maps.translucentDirty == 0) {
+            return;
+        }
+
+        int faces = maps.translucent == null ? CubeShadowProjection.ALL_FACES : maps.translucentDirty;
+        int tinted = translucentDraws.find(light, light.isTinted() ? faces : 0);
+        maps.tinted = maps.tinted & ~faces | tinted;
+        maps.translucentDirty = 0;
+
+        if (maps.tinted == 0) {
+            releaseTranslucent(maps);
+            return;
+        }
+
+        if (maps.translucent == null) {
+            maps.translucent = translucentPages.acquire();
+        }
+
+        if (maps.translucent != null) {
+            translucentDraws.add(maps.translucent, faces);
+        }
+    }
+
+    private void releaseTranslucent(Maps maps) {
+        if (maps.translucent != null) {
+            translucentDraws.forget(maps.translucent);
+            translucentPages.release(maps.translucent);
+            maps.translucent = null;
         }
     }
 
@@ -437,8 +479,17 @@ public final class ShadowMapProvider implements LightShadowProvider {
         Maps maps = mapsByLight.get(light);
 
         if (maps != null) {
-            maps.solidDirty = true;
-            maps.translucentDirty = true;
+            maps.invalidate();
+        }
+    }
+
+    /** Only for the views with any of the changed blocks, one bit for each. */
+    public void invalidate(RaytracedLight light, int solidFaces, int translucentFaces) {
+        Maps maps = mapsByLight.get(light);
+
+        if (maps != null) {
+            maps.solidDirty |= solidFaces;
+            maps.translucentDirty |= translucentFaces;
         }
     }
 
@@ -472,13 +523,12 @@ public final class ShadowMapProvider implements LightShadowProvider {
         }
 
         if (maps.solid != null) {
+            solidDraws.forget(maps.solid);
             solidPages.release(maps.solid);
             solidChanges++;
         }
 
-        if (maps.translucent != null) {
-            translucentPages.release(maps.translucent);
-        }
+        releaseTranslucent(maps);
     }
 
     @Override
@@ -486,5 +536,6 @@ public final class ShadowMapProvider implements LightShadowProvider {
         List.copyOf(mapsByLight.keySet()).forEach(this::release);
         solidPages.close();
         translucentPages.close();
+        commands.delete();
     }
 }

@@ -6,8 +6,10 @@
 // The one full-resolution tonemap pass: bloom added as light, then the colour grade, then the
 // tone curve (the highlight roll-off, or one of the film curves), back to sRGB with alpha 1 (which
 // also clears bloom's emissive mask). With grading off, the Vanilla-friendly curve and no bloom
-// near a pixel, the pixel comes out exactly as it went in. The grade's and curves' steps match
-// ColourGradeMath.applyGrade and applyCurve; change both together.
+// near a pixel, the pixel comes out exactly as it went in. With Soft highlights the picture comes in
+// half floats with light above white, which is brought under it between the grade and the curve. The
+// grade's, softening's and curves' steps match ColourGradeMath.applyGrade, soften and applyCurve;
+// change both together.
 
 uniform sampler2D SceneSampler;
 uniform sampler2D BloomNearSampler;
@@ -33,6 +35,7 @@ const int CURVE_AGX = 2;
 const int CURVE_HABLE = 3;
 const int FLAG_HAND = 64;        // bit 6: a hand was drawn this frame, HandDepthSampler is its depth
 const int FLAG_HDR = 128;        // bit 7: light may pass white, and the screen's peak is where it levels off (hdr_encode.fsh)
+const int FLAG_SOFTEN = 256;     // bit 8: light may pass white in the picture that comes in, but not in the one that goes out
 const float HAND_DEPTH_CLEAR = 0.0;   // BloomPass.HAND_DEPTH_CLEAR
 
 layout(location = 0) in vec2 texCoord;
@@ -59,6 +62,29 @@ float rolloff(float value) {
     float t = (value - knee) / span;
     float s = (maxInput - knee) / span;
     return knee + span * (t * (1.0 + t / (s * s)) / (1.0 + t));
+}
+
+const float SOFTEN_KNEE = 0.9;       // ColourGradeMath.SOFTEN_KNEE
+const float SOFTEN_BRIGHTEST = 16.0; // ColourGradeMath.SOFTEN_BRIGHTEST
+const float SOFTEN_HUE_KEPT = 0.25;  // ColourGradeMath.SOFTEN_HUE_KEPT
+
+vec3 levelOff(vec3 value) {
+    const float room = 1.0 - SOFTEN_KNEE;
+    const float most = (SOFTEN_BRIGHTEST - SOFTEN_KNEE) / room;
+    vec3 over = max(min(value, vec3(SOFTEN_BRIGHTEST)) - SOFTEN_KNEE, vec3(0.0)) / room;
+    return min(value, vec3(SOFTEN_KNEE)) + room * over * (1.0 + over / (most * most)) / (1.0 + over);
+}
+
+// Brings light above white under it, channel by channel, so it gets paler the brighter it is, with
+// some of its own hue mixed in.
+vec3 soften(vec3 color, float white) {
+    vec3 value = color / white;
+    float brightest = max(value.r, max(value.g, value.b));
+    if (brightest <= SOFTEN_KNEE) {
+        return color;
+    }
+    vec3 inItsHue = value * (levelOff(vec3(brightest)).r / brightest);
+    return mix(levelOff(value), inItsHue, SOFTEN_HUE_KEPT) * white;
 }
 
 // Stretches the brightest tones back out before a film curve: identity near black, white / (1 - y) at white.
@@ -138,7 +164,8 @@ vec3 toneCurve(vec3 color, int curve) {
     return mix(plain, clamp(curved * Curve.z, 0.0, 1.0), Curve.w);
 }
 
-// Interleaved gradient noise (Jimenez 2014), -0.5 to 0.5: hides banding where a curve stretches tones.
+// Interleaved gradient noise (Jimenez 2014), -0.5 to 0.5: hides banding where a curve stretches tones
+// and where half floats are rounded to the screen's 8 bits.
 float dither(vec2 pixel) {
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) - 0.5;
 }
@@ -166,6 +193,11 @@ void main() {
     vec3 scene = sceneWithAlpha.rgb;
     int flags = int(Extra.w + 0.5);
     bool hdr = (flags & FLAG_HDR) != 0;
+    bool softens = (flags & FLAG_SOFTEN) != 0;
+    if (softens) {
+        // Half floats can hold what 8 bits never could: a colour below black, or no number at all.
+        scene = mix(clamp(scene, vec3(0.0), vec3(64.0)), vec3(0.0), isnan(scene));
+    }
     if ((flags & FLAG_SHOW_ALPHA) != 0) {
         float alpha = sceneWithAlpha.a;
         fragColor = vec4(alpha < LITE_EMISSIVE_ALPHA_LIMIT ? vec3(1.0, 0.2, 0.0) : vec3(alpha * 0.5), 1.0);
@@ -182,10 +214,13 @@ void main() {
         && sceneWithAlpha.a >= LITE_EMISSIVE_ALPHA_LIMIT;
     if ((flags & FLAG_BLOOM) != 0 && !handCovers) {
         vec3 bloom = (texture(BloomNearSampler, texCoord).rgb * 0.6 + texture(BloomWideSampler, texCoord).rgb * 0.4) * Extra.z;
-        color += clamp(bloom, 0.0, 1.0) * (hdr ? vec3(1.0) : 1.0 - color);
+        color += clamp(bloom, 0.0, 1.0) * (hdr ? vec3(1.0) : max(1.0 - color, vec3(0.0)));
     }
     if ((flags & FLAG_GRADE) != 0) {
         color = grade(color);
+    }
+    if (softens) {
+        color = soften(color, max(Extra.y, 1.0));
     }
     int curve = (flags >> 4) & 3;
     if (!hdr) {
@@ -196,7 +231,7 @@ void main() {
         color = toneCurve(color / overWhite, curve) * overWhite;
     }
     vec3 encoded = lite_linear_to_srgb(color);
-    if (curve != 0) {
+    if (curve != 0 || softens) {
         encoded = clamp(encoded + dither(gl_FragCoord.xy) / 255.0, 0.0, hdr ? 64.0 : 1.0);
     }
     fragColor = vec4(encoded, 1.0);

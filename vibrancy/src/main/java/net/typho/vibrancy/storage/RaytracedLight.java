@@ -7,6 +7,7 @@ import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.air.HiddenLight;
 import com.thenathe.vibrancyvulkanized.air.LampAir;
 import com.thenathe.vibrancyvulkanized.air.LampReach;
+import com.thenathe.vibrancyvulkanized.air.SectionChange;
 import com.thenathe.vibrancyvulkanized.dynamic.DynamicLight;
 import com.thenathe.vibrancyvulkanized.render.BlockLightRenderer;
 import com.thenathe.vibrancyvulkanized.render.CubeShadowProjection;
@@ -69,8 +70,10 @@ public class RaytracedLight implements AutoCloseable {
     public int numCollects;
     public int numUpdates;
 
-    /** Set when sections were added, removed or rebuilt nearby. */
+    /** Set when sections were added or changed nearby, but not when only their light did. */
     public boolean collectDirty = true;
+
+    private boolean isChangedByPlayer;
 
     public double x;
     public double y;
@@ -297,6 +300,17 @@ public class RaytracedLight implements AutoCloseable {
         this.needsMapAtOnce = needsMapAtOnce;
     }
 
+    /** Whether the player changed a block near it that its shadows don't have yet. */
+    public boolean isChangedByPlayer() {
+        return isChangedByPlayer;
+    }
+
+    /** When its maps are drawn again. */
+    public void onMapsUpdated() {
+        numUpdates++;
+        isChangedByPlayer = false;
+    }
+
     /** Whether water, glass or the like is anywhere its light gets to. */
     public boolean isTinted() {
         return isTinted;
@@ -325,6 +339,49 @@ public class RaytracedLight implements AutoCloseable {
         );
     }
 
+    /** For a section that it {@link #reaches}. */
+    public void onSectionChanged(RenderSection section, SectionChange change) {
+        collectDirty = true;
+        isChangedByPlayer = isChangedByPlayer || change.isByPlayer();
+        int solidFaces = facesWith(section, change.solid());
+        int translucentFaces = facesWith(section, change.translucent());
+
+        if ((solidFaces | translucentFaces) != 0) {
+            BlockLightRenderer.invalidate(this, solidFaces, translucentFaces);
+        }
+    }
+
+    /** Which of its six views anything in some eighths of a section can be in, one bit each. */
+    private int facesWith(RenderSection section, int cells) {
+        FacesOfBoxes faces = new FacesOfBoxes();
+        SectionChange.forEachBox(section, cells, faces);
+        return faces.found;
+    }
+
+    /** The views of the sections in {@code sections} that aren't in {@code known}. */
+    private int facesWithout(List<RenderSection> known, List<RenderSection> sections) {
+        int faces = 0;
+
+        for (RenderSection section : sections) {
+            if (!known.contains(section)) {
+                faces |= facesWith(section, SectionChange.EVERYTHING.solid());
+            }
+        }
+
+        return faces;
+    }
+
+    private final class FacesOfBoxes implements SectionChange.BoxConsumer {
+        private int found;
+
+        @Override
+        public void accept(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+            if (CubeShadowProjection.isInRadius(info.radius(), minX - x, minY - y, minZ - z, maxX - x, maxY - y, maxZ - z)) {
+                found |= CubeShadowProjection.facesOf(minX - x, minY - y, minZ - z, maxX - x, maxY - y, maxZ - z);
+            }
+        }
+    }
+
     public void collect() {
         var sectionManager = Vibrancy.getSectionManager();
 
@@ -336,6 +393,7 @@ public class RaytracedLight implements AutoCloseable {
         var found = new LinkedHashMap<RenderRegion, List<RenderSection>>();
         int radius = (int) Math.ceil(info.radius() + margin()) + 1;
         LampReach reach = HiddenLight.isLeftOut() && staysInPlace() ? air().follow(HiddenLight.air(), info.radius()) : null;
+        boolean wasTinted = isTinted;
         isTinted = reach == null;
 
         for (int chunkX = (pos.getX() - radius) >> 4; chunkX <= (pos.getX() + radius) >> 4; chunkX++) {
@@ -357,9 +415,20 @@ public class RaytracedLight implements AutoCloseable {
             }
         }
 
+        List<RenderSection> before = allSections;
         sections = found;
         allSections = new ArrayList<>();
         found.values().forEach(allSections::addAll);
+
+        if (!allSections.equals(before)) {
+            // its light gets to somewhere else now, where nothing has to have changed
+            int faces = facesWithout(before, allSections) | facesWithout(allSections, before);
+            BlockLightRenderer.invalidate(this, faces, faces);
+        }
+
+        if (isTinted != wasTinted) {
+            BlockLightRenderer.invalidate(this, 0, CubeShadowProjection.ALL_FACES);
+        }
 
         collectAnimatedTextures();
         closeDraws();
@@ -488,8 +557,13 @@ public class RaytracedLight implements AutoCloseable {
         return VibrancySettings.specularEnabled ? VibrancySettings.specularStrength : 0f;
     }
 
+    /** Lights with another one flicker at other times. */
+    protected int flickerSeed() {
+        return pos.hashCode();
+    }
+
     private float noise(int step) {
-        int hash = Mth.murmurHash3Mixer(pos.hashCode() + step * -0x61c88647);
+        int hash = Mth.murmurHash3Mixer(flickerSeed() + step * -0x61c88647);
         return (hash >>> 8) / (float) (1 << 24);
     }
 

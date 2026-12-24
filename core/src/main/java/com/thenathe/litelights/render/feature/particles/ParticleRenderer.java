@@ -26,7 +26,7 @@ final class ParticleRenderer {
     private static final int NOT_DRAWN = 0;
     private static final int DRAWN = 1;
     /** Rain streak length as a multiple of the distance a drop falls in one tick. */
-    private static final float STREAK_LENGTH = 0.34f;
+    static final float STREAK_LENGTH = 0.34f;
     /** A quad lying flat, facing up: -90 degrees about X. */
     private static final float FLAT_X = (float) -Math.sqrt(0.5);
     private static final float FLAT_W = (float) Math.sqrt(0.5);
@@ -62,14 +62,14 @@ final class ParticleRenderer {
 
     /**
      * Generous reach for the quick view test, by kind: kinds that grow (smoke) reach up to about
-     * ten blocks across, everything else stays under a block, and nothing
+     * ten blocks across, a group of drops up to two, everything else stays under a block, and nothing
      * moves more than about two blocks a tick.
      */
     private static final float[] QUICK_REACH = new float[ParticleKind.all().size()];
 
     static {
         for (ParticleKind kind : ParticleKind.all()) {
-            QUICK_REACH[kind.id] = kind.growth > 1.0f ? 18.0f : 3.0f;
+            QUICK_REACH[kind.id] = kind.growth > 1.0f ? 18.0f : kind.groupSize > 1 ? 5.0f : 3.0f;
         }
     }
 
@@ -367,7 +367,17 @@ final class ParticleRenderer {
             // A drip swells as it forms.
             size *= 0.55f + 0.45f * lifeTicks / kind.hangTicks;
         }
+        DropGroupLayout group = kind.groupSize > 1 ? kind.layout(state.seed[i]) : null;
+        if (group != null && !DropGroups.ready()) {
+            return NOT_DRAWN;
+        }
         float reach = kind.shape == ParticleKind.Shape.STREAK ? size + 1.0f : size * 1.5f;
+        if (group != null) {
+            float length = kind.shape == ParticleKind.Shape.STREAK
+                ? (Math.abs(state.velocityX[i]) + Math.abs(state.velocityY[i]) + Math.abs(state.velocityZ[i])) * STREAK_LENGTH
+                : size * 1.3f;
+            reach = size * group.halfWidth() + length * group.halfHeight();
+        }
         if (!inView(x, y, z, reach)) {
             return NOT_DRAWN;
         }
@@ -394,6 +404,12 @@ final class ParticleRenderer {
             axisX = -state.velocityX[i] * stretch;
             axisY = -state.velocityY[i] * stretch;
             axisZ = -state.velocityZ[i] * stretch;
+            if (group != null) {
+                size *= group.halfWidth();
+                axisX *= group.halfHeight();
+                axisY *= group.halfHeight();
+                axisZ *= group.halfHeight();
+            }
         }
         if (kind.nearFade > 0.0f) {
             // Sprites close to the camera fill the view as flat squares, and a streak passing by the eye
@@ -433,10 +449,28 @@ final class ParticleRenderer {
         SingleQuadParticle.Layer layer = ParticleLayers.of(kind.layer);
         switch (kind.shape) {
             case BILLBOARD -> {
-                if (frame[4] < 1.0f || frame[5] < 1.0f) {
+                if (group != null) {
+                    float halfWidth = size * group.halfWidth();
+                    float halfHeight = size * group.halfHeight();
+                    float sideways = DropGroups.swaySideways(state.seed[i], lifeTicks);
+                    float upAndDown = DropGroups.swayUpAndDown(state.seed[i], lifeTicks);
+                    DropGroups.Spots plane = target.spots;
+                    plane.face(x, y, z, halfWidth, halfHeight, sideways, upAndDown);
+                    target.add(layer, x + plane.rightX * frame[6] + plane.upX * frame[7], y + plane.rightY * frame[6] + plane.upY * frame[7],
+                        z + plane.rightZ * frame[6] + plane.upZ * frame[7], halfWidth * frame[4], halfHeight * frame[5], sideways, upAndDown,
+                        ParticleBatch.GROUP, frame[0], frame[1], frame[2], frame[3], color, light);
+                } else if (frame[4] < 1.0f || frame[5] < 1.0f) {
                     // Trimmed to the sprite's content: a rectangle facing the camera, drawn through the
                     // streak path with the camera's up as its axis.
                     float halfHeight = size * frame[5];
+                    if (frame[6] != 0.0f || frame[7] != 0.0f) {
+                        // The content isn't in the middle of the sprite, so neither is the rectangle.
+                        DropGroups.Spots plane = target.spots;
+                        plane.faceAlong(x, y, z, cameraUpX * size, cameraUpY * size, cameraUpZ * size, size);
+                        x += plane.rightX * frame[6] + plane.upX * frame[7];
+                        y += plane.rightY * frame[6] + plane.upY * frame[7];
+                        z += plane.rightZ * frame[6] + plane.upZ * frame[7];
+                    }
                     target.add(layer, x, y, z, cameraUpX * halfHeight, cameraUpY * halfHeight, cameraUpZ * halfHeight,
                         size * frame[4], ParticleBatch.STREAK, frame[0], frame[1], frame[2], frame[3], color, light);
                 } else {

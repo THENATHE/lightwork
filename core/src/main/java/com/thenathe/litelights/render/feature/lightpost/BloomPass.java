@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
 import com.thenathe.litelights.render.feature.water.WaterRenderer;
+import com.thenathe.litelights.render.hdr.HdrOutput;
 import com.thenathe.litelights.render.post.PostContext;
 import com.thenathe.litelights.render.post.PostPass;
 import com.thenathe.litelights.render.post.PostPipelines;
@@ -155,7 +156,7 @@ final class BloomPass implements PostPass {
         GpuTextureView opaqueColor = WaterRenderer.get().opaqueSceneColor();
         GpuTextureView opaqueAlpha = WaterRenderer.get().opaqueSceneAlpha();
         boolean hasOpaqueCopy = opaqueColor != null && opaqueAlpha != null;
-        values.set(hasOpaqueCopy ? 1.0f : 0.0f, 0.0f, BRIGHT_THRESHOLD, BRIGHT_WEIGHT);
+        values.set(hasOpaqueCopy ? 1.0f : 0.0f, HdrOutput.softensHighlights() ? 1.0f : 0.0f, BRIGHT_THRESHOLD, BRIGHT_WEIGHT);
         try (RenderPass pass = context.openFullScreen(() -> "LiteLights bloom prefilter", PREFILTER, output);
              MemoryStack stack = MemoryStack.stackPush()) {
             pass.setUniform("SceneSampler", context.sceneColor(), PostContext.linearSampler());

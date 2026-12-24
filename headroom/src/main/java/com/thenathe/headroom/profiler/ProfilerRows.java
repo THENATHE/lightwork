@@ -9,7 +9,7 @@ public final class ProfilerRows {
     public static final Optimization PROFILER = Optimization.onOff("profiler.enabled", false)
             .side(Optimization.Side.BOTH)
             .in(OptimizationGroup.TOOLS)
-            .clientMixins("profiler.FrameMixin", "profiler.RenderPassMixin")
+            .clientMixins("profiler.DeviceMixin", "profiler.FrameMixin", "profiler.RenderPassMixin")
             .needsRestart()
             .build();
 

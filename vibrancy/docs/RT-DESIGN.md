@@ -14,7 +14,7 @@ An earlier prototype (`rt-spike/`, not part of the mod) showed that this was pos
 
 1. **Opt-in.** If either setting is on when the game starts, the mod adds one entry to `VulkanFeatureSets.optionalFeatureSets()`: the extensions `VK_KHR_acceleration_structure`, `VK_KHR_ray_query` and `VK_KHR_deferred_host_operations`, and the features `accelerationStructure`, `rayQuery` and `bufferDeviceAddress`. The game enables an optional set only where the device has all of it, so other devices start as usual.
 2. **Sections.** The nearest lights, on screen or not, decide which 16x16x16 sections are needed (`SectionSelection`). At most 1024 sections are kept.
-3. **Meshing.** `SectionMesher` runs the game's own `SectionCompiler` for them on one background thread.
+3. **Meshing.** `SectionMesher` runs the game's own `SectionCompiler` for them on up to three background threads. The compiler keeps nothing between sections but what it has for each thread, only the buffers it fills are handed out to one at a time.
 4. **Structures.** Each section becomes a bottom-level structure with up to two geometries: opaque quads, and quads that need a texture lookup. It is compacted once its final size is known. One top-level structure places the sections, and is rebuilt only when something in it changes.
 5. **Shading.** The game's terrain is redrawn per light inside the main render pass, as with shadow maps. The fragment shader looks at the light's shadow map first, and sends one ray from the surface to the light where that leaves doubt.
 
@@ -178,7 +178,11 @@ With **Sun and moon shadows** (`lighting.traced_sun`) at Ray Traced, rays decide
 
 **Mobs** are in the scene of [Entities](#entities) when Mob shadows by rays is on. The sun reaches others than lamps do and has a setting of its own, so they carry `MASK_SUN_ENTITIES` for it.
 
-**Every pixel gets its rays.** Rays Only at Shadow Edges is for lamps. The terrain's own shader and the sky light on top of it each ask, so a lit pixel sends two rays with one ray for each shadow. Keeping the first answer would save half, and asking the Realtime map first would save most, at the price of its mistakes at edges.
+**Every pixel gets its rays,** unless **Sun rays only at shadow edges** (`shadows.sun_rays_at_edges`, off) is on. The terrain's own shader and the sky light on top of it each ask, so a lit pixel sends two rays with one ray for each shadow.
+
+With that setting on, `sunFromMap` looks at 16 texels of the Realtime map around the point first, further apart next to the camera, where the map is finer than its own errors, or at 32 places over the sun's disc with soft shadows. If all of them agree the map's answer holds and no ray is sent, and what faces away from the sun gets none either. Only where they don't agree both shaders still send theirs. What it costs is light through holes smaller than the gaps between those places: single bright texels under leaves and beside bushes are missing. In generated land 0.4 to 0.7 % of the pixels are clearly different where there are plants, on open ground next to none, which is why it is off. It also saves less than one would think: 2 to 4 % of the graphics card's time with one ray and 11 to 14 % with sixteen, as rays over open ground were cheap already and those in grass and leaves are the ones that stay. Leaving out the rays for mobs changes nothing.
+
+Keeping the first of the two answers for the second shader was looked at and left. The picture's alpha has the marks of what glows, a second attachment would have to be in every pipeline of the terrain, and writing to a storage image from the terrain's shader takes away the early depth test.
 
 **When it fails**, the sun goes back to the Realtime map and all other rays go on. Try Again on the row starts over.
 
@@ -346,7 +350,7 @@ The Khronos layer was run with core and synchronisation checks (`rt-valid`). It 
 - **Only sections near lights** are meshed and kept. Memory follows lit places, not render distance.
 - **Compaction** saves 60 to 75 % of the structures for one copy per section.
 - **Only changed sections are rebuilt.** The hook is not reached by changes of light level. Changes to a block at a section's edge include the neighbour.
-- **Limits per frame:** 8 meshes waiting and 8 builds. Changed sections come first, then those nearest to a light.
+- **Limits per frame:** 8 meshes waiting for each thread, and builds of up to 24,000 triangles together or 32 sections, always one at least. What a build costs goes by its triangles, and sections have from two to thousands. Changed sections come first, then those nearest to a light.
 - **No smooth lighting while meshing.** It is the slowest part and only changes vertex colours.
 - **Unused sections stay for 10 seconds,** so stepping back is free. Scratch memory goes after 5 seconds without a build.
 - **Rebuild, not refit.** Block changes add and remove quads, which a refit cannot do.

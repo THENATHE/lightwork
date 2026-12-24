@@ -114,4 +114,37 @@ class ToneCurveTest {
         assertTrue(ColourGradeMath.PARAMETER_COUNT * 4 <= 128, "push constants are 128 bytes at most");
         assertTrue(params[ColourGradeMath.CURVE_NORMALISE] > 0.0f);
     }
+
+    private static float[] softened(float white, float r, float g, float b) {
+        float[] rgb = {r, g, b};
+        ColourGradeMath.soften(white, rgb);
+        return rgb;
+    }
+
+    @Test
+    void softeningLeavesWhatIsWellUnderWhiteAlone() {
+        for (float value = 0.0f; value <= ColourGradeMath.SOFTEN_KNEE; value += 0.05f) {
+            assertArrayEquals(new float[] {value, value * 0.5f, 0.0f}, softened(1.0f, value, value * 0.5f, 0.0f), 0.0f);
+        }
+    }
+
+    @Test
+    void softeningKeepsBrighterLightBrighterAndUnderWhite() {
+        float before = 0.0f;
+        for (float value = 0.8f; value < ColourGradeMath.SOFTEN_BRIGHTEST; value += 0.02f) {
+            float[] rgb = softened(1.0f, value, value * 0.7f, value * 0.3f);
+            assertTrue(rgb[0] > before && rgb[0] <= 1.0f, value + " gives " + rgb[0]);
+            assertTrue(rgb[0] > rgb[1] && rgb[1] > rgb[2], "in the order of its channels");
+            before = rgb[0];
+        }
+        assertArrayEquals(new float[] {1.0f, 1.0f, 1.0f}, softened(1.0f, 16.0f, 16.0f, 16.0f), 1.0e-5f);
+        assertArrayEquals(new float[] {1.0f, 1.0f, 1.0f}, softened(1.0f, 500.0f, 500.0f, 500.0f), 1.0e-5f);
+    }
+
+    @Test
+    void softeningFollowsTheGradesOwnWhite() {
+        float[] plain = softened(1.0f, 1.4f, 0.9f, 0.2f);
+        float[] graded = softened(2.0f, 2.8f, 1.8f, 0.4f);
+        assertArrayEquals(new float[] {plain[0] * 2.0f, plain[1] * 2.0f, plain[2] * 2.0f}, graded, 1.0e-5f);
+    }
 }

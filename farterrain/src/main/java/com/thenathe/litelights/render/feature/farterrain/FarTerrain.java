@@ -14,6 +14,7 @@ import com.thenathe.litelights.api.LiteLightsMod;
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.ModuleFeature;
 import com.thenathe.litelights.api.RenderPasses;
+import com.thenathe.litelights.api.WorldPipelines;
 import com.thenathe.litelights.render.feature.farterrain.land.FarLand;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.loader.api.FabricLoader;
@@ -80,6 +81,7 @@ public final class FarTerrain implements ModuleEvents.BeforeTranslucents {
         }
         features.claimPipelines(ModuleFeature.FAR_SHADOWS, FarTerrainPass.MAIN, FarShadows.SCREEN, FarShadows.ADVANCED);
         FarLand.register();
+        WorldPipelines.expect(FarLand::firstPipelines);
         ModuleEvents.FRAME_UPDATE.register(INSTANCE::onFrameUpdate);
         ModuleEvents.BEFORE_TRANSLUCENTS.register(INSTANCE);
         ModuleEvents.BLOCK_CHANGED.register(INSTANCE::onBlockChanged);

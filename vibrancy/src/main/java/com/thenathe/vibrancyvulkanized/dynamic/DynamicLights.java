@@ -5,6 +5,7 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.thenathe.vibrancyvulkanized.VanillaLightMode;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.vibrancyvulkanized.air.SectionChange;
 import com.thenathe.vibrancyvulkanized.dynamic.LightChoice.Candidate;
 import com.thenathe.vibrancyvulkanized.render.EntityGeometry;
 import com.thenathe.vibrancyvulkanized.render.LightFrame;
@@ -21,19 +22,25 @@ import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ItemFrame;
-import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.typho.vibrancy.BlockLightType;
 import net.typho.vibrancy.storage.RaytracedLight;
 import org.jspecify.annotations.Nullable;
 
@@ -41,12 +48,18 @@ import org.jspecify.annotations.Nullable;
  * Finds what carries light around, by what LambDynamicLights says about items and entities and what it does to the light of
  * the game, and has the nearest and brightest of it cast shadows. All of it is on the render thread, and nothing happens
  * without that mod.
+ *
+ * <p>With {@link VibrancySettings#drawHeldLights} the lights are drawn here as well, as lamps that move, and that mod only says
+ * what glows. It has to be told by the player to draw none itself: its API has no switch for that. As long as it still does, all
+ * is as without the setting, so that no light is there twice.
  */
 public final class DynamicLights {
     /** How many can cast shadows at once. Each has a row in a small texture. */
     public static final int MOST = 16;
     /** How far from the camera, in blocks, they are looked for. */
     private static final double DISTANCE = 48.0;
+    /** The same for those that are drawn here, whose light would be gone further away. */
+    private static final double OWN_DISTANCE = 64.0;
     /** Lights that are weaker than this are hardly there. */
     private static final int LEAST_LUMINANCE = 4;
     private static final int BRIGHTEST = 15;
@@ -56,8 +69,13 @@ public final class DynamicLights {
     /** A light that moves can be ahead of what is drawn for this many ticks. */
     private static final int MOST_UNDRAWN_TICKS = 5;
 
+    /** How many ticks without any light of the other mod it takes to believe that it draws none. */
+    private static final int TICKS_WITHOUT_OTHER = 10;
+    /** How bright the other mod has lit TNT, and creepers about to explode. */
+    private static final int FUSE_LUMINANCE = 10;
+
     private static final int FLOORS_PER_TICK = 2;
-    /** Blocks near a light can change without it moving. */
+    /** How long a light that is still inside of its floor waits before something that changed there counts. */
     private static final int FLOOR_TICKS = 10;
 
     // where a held torch burns, from the eyes of a player and in blocks
@@ -74,6 +92,8 @@ public final class DynamicLights {
         final Entity entity;
         Place place = Place.BODY;
         int luminance;
+        /** What it holds or wears that glows, or empty if it is the entity itself. */
+        ItemStack stack = ItemStack.EMPTY;
         int undrawnTicks = MOST_UNDRAWN_TICKS;
         @Nullable DynamicLight light;
         boolean isChosen;
@@ -83,7 +103,7 @@ public final class DynamicLights {
         }
 
         boolean isDrawn() {
-            return undrawnTicks < MOST_UNDRAWN_TICKS;
+            return isOwn || undrawnTicks < MOST_UNDRAWN_TICKS;
         }
     }
 
@@ -95,6 +115,11 @@ public final class DynamicLights {
     private static List<DynamicLight> lights = List.of();
     private static @Nullable LightFloorAtlas atlas;
     private static long lastFrame;
+    /** Whether the lights are drawn here. */
+    private static boolean isOwn;
+    /** Whether the other mod draws its lights, as far as is known. */
+    private static boolean isOtherDrawing = true;
+    private static int ticksWithoutOther;
 
     // debug info
     private static int moved;
@@ -114,12 +139,31 @@ public final class DynamicLights {
     }
 
     private static boolean castShadows() {
-        return VibrancySettings.dynamicLightShadows && VibrancySettings.raytracedLightsEnabled;
+        return (VibrancySettings.dynamicLightShadows || isOwn) && VibrancySettings.raytracedLightsEnabled;
+    }
+
+    private static boolean wantsOwn() {
+        return VibrancySettings.drawHeldLights && VibrancySettings.raytracedLightsEnabled;
+    }
+
+    /** Whether lights that move are drawn here instead of by the other mod. */
+    public static boolean isOwn() {
+        return isOwn;
+    }
+
+    /** Whether they would be, but for the other mod still drawing them. */
+    public static boolean isHeldBack() {
+        return levels != null && wantsOwn() && isOtherDrawing();
+    }
+
+    /** By the other mod's settings, and in a world also by what is there to be seen. */
+    private static boolean isOtherDrawing() {
+        return !LambSettings.read().isSwitchedOff() || level != null && isOtherDrawing;
     }
 
     /** Smooth light replaces the game's, and would lose them without knowing where they are. */
     private static boolean isWanted() {
-        return levels != null && VibrancySettings.enabled && (castShadows() || VibrancySettings.vanillaLight == VanillaLightMode.SMOOTH);
+        return levels != null && VibrancySettings.enabled && (castShadows() || wantsOwn() || VibrancySettings.vanillaLight == VanillaLightMode.SMOOTH);
     }
 
     /** Once a client tick, for the level that is shown. */
@@ -134,18 +178,58 @@ public final class DynamicLights {
         if (current != level) {
             stop();
             level = current;
+            isOtherDrawing = !LambSettings.read().isSwitchedOff();
         }
 
+        chooseWhoDraws();
         findSources(current, minecraft.gameRenderer.mainCamera().position());
+        lookForOtherLight(current);
         choose(minecraft.gameRenderer.mainCamera().position());
         fillFloors(current);
+        OwnLights.tick(current);
+    }
+
+    private static void chooseWhoDraws() {
+        boolean isWanted = wantsOwn() && !isOtherDrawing();
+
+        if (isOwn != isWanted) {
+            isOwn = isWanted;
+            sources.values().forEach(DynamicLights::release);
+            lights = List.of();
+            OwnLights.show(List.of());
+        }
+    }
+
+    /** What is brighter where a light is than the level knows of has to be from the other mod. */
+    private static void lookForOtherLight(ClientLevel level) {
+        if (!wantsOwn()) {
+            return;
+        }
+
+        if (!LambSettings.lastRead().isSwitchedOff()) {
+            isOtherDrawing = true;
+            ticksWithoutOther = 0;
+        } else if (sources.values().stream().anyMatch(source -> isLitByOther(level, source.entity))) {
+            isOtherDrawing = true;
+            ticksWithoutOther = 0;
+        } else if (!sources.isEmpty() && ++ticksWithoutOther >= TICKS_WITHOUT_OTHER) {
+            isOtherDrawing = false;
+        }
+    }
+
+    private static boolean isLitByOther(ClientLevel level, Entity entity) {
+        BlockPos eyes = BlockPos.containing(entity.getEyePosition());
+        BlockState state = level.getBlockState(eyes);
+        return state.getLightEmission() == 0 && !state.emissiveRendering()
+                && LightCoordsUtil.block(LightCoordsUtil.getLightCoords(level, eyes)) > level.getBrightness(LightLayer.BLOCK, eyes);
     }
 
     private static void findSources(ClientLevel level, Vec3 camera) {
         Map<Integer, Source> found = new HashMap<>();
+        double distance = isOwn ? OWN_DISTANCE : DISTANCE;
 
         for (Entity entity : level.entitiesForRendering()) {
-            if (entity.isSpectator() || entity.distanceToSqr(camera) > DISTANCE * DISTANCE) {
+            if (entity.isSpectator() || entity.distanceToSqr(camera) > distance * distance) {
                 continue;
             }
 
@@ -155,7 +239,11 @@ public final class DynamicLights {
                 source = new Source(entity);
             }
 
-            measure(source);
+            if (isOwn) {
+                measureAsWanted(source);
+            } else {
+                measure(level, source);
+            }
 
             if (source.luminance >= LEAST_LUMINANCE) {
                 source.undrawnTicks = isDrawn(level, source) ? 0 : source.undrawnTicks + 1;
@@ -173,36 +261,110 @@ public final class DynamicLights {
         sources.putAll(found);
     }
 
-    /** Finds the brightest part of an entity. */
-    private static void measure(Source source) {
+    /**
+     * As {@link #measure}, but with what is wanted of the other mod's lights by its settings. Where that mod draws, what it
+     * leaves out is found by not being there.
+     */
+    private static void measureAsWanted(Source source) {
+        LambSettings wanted = LambSettings.lastRead();
         Entity entity = source.entity;
-        boolean isSubmerged = entity.isEyeInFluid(FluidTags.WATER);
+        Identifier kind = EntityType.getKey(entity.getType());
+        boolean isSelf = entity == Minecraft.getInstance().player;
         source.place = Place.BODY;
-        source.luminance = entity.isOnFire() ? BRIGHTEST : levels.ofEntity(entity);
+        source.stack = ItemStack.EMPTY;
+        source.luminance = 0;
 
-        if (entity instanceof ItemEntity item) {
-            source.luminance = Math.max(source.luminance, levels.ofItem(item.getItem(), isSubmerged));
-        } else if (entity instanceof ItemFrame frame) {
-            source.luminance = Math.max(source.luminance, levels.ofItem(frame.getItem(), isSubmerged));
-        } else if (entity instanceof LivingEntity living) {
-            int brightest = 0;
-            Place place = Place.BODY;
+        if (!(isSelf ? wanted.hasSelf() : wanted.hasEntities()) || !wanted.hasKind(kind.getNamespace(), kind.getPath())) {
+            return;
+        }
 
-            for (EquipmentSlot slot : EquipmentSlot.VALUES) {
-                int luminance = levels.ofItem(living.getItemBySlot(slot), isSubmerged);
+        boolean isGlowing = entity.isOnFire() || wanted.hasGlowing() && entity.isCurrentlyGlowing();
+        source.luminance = isGlowing ? BRIGHTEST : levels.ofEntity(entity);
+        boolean isSubmerged = wanted.areItemsWaterSensitive() && entity.isEyeInFluid(FluidTags.WATER);
 
-                if (luminance > brightest) {
-                    brightest = luminance;
-                    place = placeOf(living, slot);
-                }
-            }
+        if (entity instanceof PrimedTnt tnt) {
+            float burnt = 1.0F - Math.clamp(tnt.getFuse() / (float) PrimedTnt.DEFAULT_FUSE_TIME, 0.0F, 1.0F);
+            source.luminance = Math.max(source.luminance, ofFuse(wanted.tnt(), burnt));
+        } else if (entity instanceof Creeper creeper && creeper.getSwelling(1.0F) > 0.0F) {
+            source.luminance = Math.max(source.luminance, ofFuse(wanted.creeper(), creeper.getSwelling(1.0F)));
+        } else if (entity instanceof ItemFrame frame && !frame.getItem().isEmpty()) {
+            int luminance = levels.ofItem(frame.getItem(), isSubmerged);
 
-            // the manager of entities counts what they hold as well, which doesn't make them glow themselves
-            if (brightest > 0 && brightest >= source.luminance) {
-                source.place = place;
-                source.luminance = brightest;
+            if (luminance > 0 && luminance >= source.luminance) {
+                source.luminance = luminance;
+                source.stack = frame.getItem();
             }
         }
+
+        if (entity instanceof LivingEntity living) {
+            measureEquipment(source, living, isSubmerged);
+        }
+    }
+
+    /** {@code burnt} is how much of the fuse is, from 0 to 1. */
+    private static int ofFuse(LambSettings.Fuse wanted, float burnt) {
+        return switch (wanted) {
+            case OFF -> 0;
+            case SIMPLE -> FUSE_LUMINANCE;
+            case FANCY -> FUSE_LUMINANCE + Math.round(burnt * (BRIGHTEST - FUSE_LUMINANCE));
+        };
+    }
+
+    /** Finds the brightest part of an entity. */
+    private static void measure(ClientLevel level, Source source) {
+        Entity entity = source.entity;
+        source.place = Place.BODY;
+        source.stack = ItemStack.EMPTY;
+        // this counts dropped items as well, but not what somebody holds or wears
+        source.luminance = entity.isOnFire() || entity.isCurrentlyGlowing() ? BRIGHTEST : levels.ofEntity(entity);
+
+        if (entity instanceof PrimedTnt) {
+            source.luminance = Math.max(source.luminance, drawnAround(level, entity));
+        } else if (entity instanceof ItemFrame frame && !frame.getItem().isEmpty()) {
+            source.luminance = Math.max(source.luminance, levels.ofItem(frame.getItem(), entity.isEyeInFluid(FluidTags.WATER)));
+        } else if (entity instanceof LivingEntity living) {
+            measureEquipment(source, living, entity.isEyeInFluid(FluidTags.WATER));
+        }
+    }
+
+    private static void measureEquipment(Source source, LivingEntity living, boolean isSubmerged) {
+        int brightest = 0;
+        Place place = Place.BODY;
+        ItemStack glowing = ItemStack.EMPTY;
+
+        for (EquipmentSlot slot : EquipmentSlot.VALUES) {
+            ItemStack stack = living.getItemBySlot(slot);
+
+            if (stack.isEmpty()) {
+                continue;
+            }
+
+            int luminance = levels.ofItem(stack, isSubmerged);
+
+            if (luminance > brightest) {
+                brightest = luminance;
+                place = placeOf(living, slot);
+                glowing = stack;
+            }
+        }
+
+        // what they hold doesn't make them glow themselves
+        if (brightest > 0 && brightest >= source.luminance) {
+            source.place = place;
+            source.luminance = brightest;
+            source.stack = glowing;
+        }
+    }
+
+    /**
+     * How bright the light of a lit fuse is, which only the other mod knows: off, the same all along or brighter towards the
+     * end. So this goes by what is drawn. Beside another light it finds that one, whose light then outshines this.
+     */
+    private static int drawnAround(ClientLevel level, Entity entity) {
+        Vec3 eyes = entity.getEyePosition();
+        BlockPos pos = BlockPos.containing(eyes);
+        int drawn = LightCoordsUtil.block(LightCoordsUtil.getLightCoords(level, pos));
+        return drawn <= level.getBrightness(LightLayer.BLOCK, pos) ? 0 : Math.round(drawn + (float) eyes.distanceTo(Vec3.atCenterOf(pos)) * Glow.FALLOFF);
     }
 
     private static Place placeOf(LivingEntity entity, EquipmentSlot slot) {
@@ -242,8 +404,10 @@ public final class DynamicLights {
             Source source = sources.get(candidate.id());
             source.isChosen = true;
 
-            // those that fade out keep their row until then
-            if (source.light == null && !freeRows.isEmpty()) {
+            if (isOwn) {
+                keepLookingRight(source, candidate.glow());
+            } else if (source.light == null && !freeRows.isEmpty()) {
+                // those that fade out keep their row until then
                 source.light = new DynamicLight(candidate.id(), freeRows.pop(), candidate.glow());
             }
 
@@ -259,6 +423,26 @@ public final class DynamicLights {
             if (!source.isChosen && source.isDrawn() && hiddenEntityOf(source) != EntityGeometry.NO_ENTITY) {
                 Glow glow = glowOf(source, 1.0F);
                 lights.stream().filter(light -> light.glow().isBeside(glow)).forEach(light -> light.neighbors.add(source.entity.getId()));
+            }
+        }
+    }
+
+    /** Gives a source a light that looks like what it is, and another one once that is something else. */
+    private static void keepLookingRight(Source source, Glow glow) {
+        BlockLightType.Raytraced.Info info = GlowInfo.of(source.entity, source.stack, source.luminance);
+        DynamicLight before = source.light;
+
+        if (before != null && before.info.equals(info)) {
+            return;
+        }
+
+        release(source);
+
+        if (!freeRows.isEmpty()) {
+            source.light = new DynamicLight(source.entity.getId(), freeRows.pop(), glow, info);
+
+            if (before != null) {
+                source.light.startAt(before);
             }
         }
     }
@@ -304,16 +488,19 @@ public final class DynamicLights {
 
     /** Works out again what the most urgent of the lights need, a few at a time. */
     private static void fillFloors(ClientLevel level) {
-        if (!castShadows()) {
+        if (!castShadows() || isOwn) {
             return;
         }
 
         List<DynamicLight> due = new ArrayList<>();
+        List<Glow> glows = lights.stream().map(DynamicLight::glow).toList();
 
-        for (DynamicLight light : lights) {
+        for (int turn = 0; turn < lights.size(); turn++) {
+            DynamicLight light = lights.get(turn);
             light.ticksSinceFloor++;
 
-            if (!light.hasFloor || light.ticksSinceFloor >= FLOOR_TICKS || !isInFloor(light)) {
+            if (!light.hasFloor || !isInFloor(light)
+                    || light.ticksSinceFloor >= FLOOR_TICKS && !light.floor.isUpToDate(glows.subList(0, turn), glows.subList(turn + 1, glows.size()))) {
                 due.add(light);
             }
         }
@@ -322,13 +509,19 @@ public final class DynamicLights {
                 .thenComparingInt(light -> -light.ticksSinceFloor));
 
         for (DynamicLight light : due.subList(0, Math.min(due.size(), FLOORS_PER_TICK))) {
-            List<Glow> glows = lights.stream().map(DynamicLight::glow).toList();
             int turn = lights.indexOf(light);
             light.floor.fill(light.glow(), new LevelBlocks(level), glows.subList(0, turn), glows.subList(turn + 1, glows.size()));
             light.hasFloor = true;
             light.isFloorNew = true;
             light.ticksSinceFloor = 0;
             filled++;
+        }
+    }
+
+    /** Blocks in this box changed, or the light the game stores for them. Both ends are included. */
+    public static void onBlocksChanged(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        for (DynamicLight light : lights) {
+            light.floor.onChanged(minX, minY, minZ, maxX, maxY, maxZ);
         }
     }
 
@@ -390,6 +583,21 @@ public final class DynamicLights {
                 light.isFloorNew = false;
             }
         }
+
+        if (isOwn) {
+            OwnLights.show(casting());
+        }
+    }
+
+    /** Once it is known which lights are on screen, and where their shadows are. */
+    public static void prepareOwn(List<RaytracedLight> visible, LightFrame frame) {
+        if (isOwn) {
+            OwnLights.upload(visible.stream().filter(DynamicLights::isOwn).map(DynamicLight.class::cast).toList(), frame);
+        }
+    }
+
+    public static boolean isOwn(RaytracedLight light) {
+        return light instanceof DynamicLight dynamic && dynamic.isOwn();
     }
 
     /** Those that cast shadows, with the ones that are fading out. */
@@ -409,9 +617,9 @@ public final class DynamicLights {
         return casting;
     }
 
-    /** What there is for Smooth light, which has none of the light of other mods. */
+    /** What there is for Smooth light, which has none of the light of other mods. Lights that are drawn here aren't part of it. */
     public static List<DynamicLight> shining() {
-        return lights;
+        return isOwn ? List.of() : lights;
     }
 
     /**
@@ -445,12 +653,11 @@ public final class DynamicLights {
         }
     }
 
-    /** Blocks in a section changed, or at least their light. */
-    public static void onSectionChanged(RenderSection section, ShadowMapProvider maps) {
+    /** Blocks in a section changed. */
+    public static void onSectionChanged(RenderSection section, SectionChange change) {
         for (Source source : sources.values()) {
             if (source.light != null && source.light.reaches(section)) {
-                source.light.collectDirty = true;
-                maps.invalidate(source.light);
+                source.light.onSectionChanged(section, change);
             }
         }
     }
@@ -480,6 +687,9 @@ public final class DynamicLights {
         sources.clear();
         lights = List.of();
         level = null;
+        isOwn = false;
+        ticksWithoutOther = 0;
+        OwnLights.close();
 
         if (atlas != null) {
             atlas.close();

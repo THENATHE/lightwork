@@ -28,6 +28,8 @@ Everything below this section describes upstream v6 and stays as it was written.
 
 ### Remaining
 
+> Written before the shared map pages. Since 2.0.0-alpha.2 lamps share pages and are lit in one pass, hidden lamps give up their maps, and since alpha.3 depth takes 16 bits and maps are redrawn only by the sides that face a change. The items on "each light has its own map" and 16 bit depth below are done; "entity maps only on change" was counted in alpha.3 and is not worth building (0 to 6 % of maps could be reused where animals are).
+
 - **6, entity maps only on change.** A render state changes every frame even for an animal that stands still, for example in its age, and its fields differ per entity type and per mod. No signature made from them is safe. The finished vertices could be compared, but they are relative to the camera, and a texture can change without them. That comparison costs about as much as drawing does since the sweep.
 - **Unchanged entity models are built again**, for the same reason. This is the largest part of what entities still cost, and it is the game's own model code.
 - **Many lights with terrain shadows.** Each light has its own map, so each needs its own descriptor set, and that is most of the processor time with 81 lights. Entity shadows of all lights now share a texture. Doing the same for terrain would remove it, but maps would need places in an atlas that are given out and taken back.

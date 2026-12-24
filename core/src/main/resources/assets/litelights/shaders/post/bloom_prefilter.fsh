@@ -20,9 +20,18 @@ uniform sampler2D OpaqueColorSampler;   // water's scene copy: rgb is the opaque
 uniform sampler2D OpaqueAlphaSampler;   // the opaque scene's alpha (1 for the sky)
 
 layout(push_constant) uniform BloomPrefilter {
-    vec4 Source;    // x 1 when the opaque copy exists this frame, y unused, z luminance threshold,
+    vec4 Source;    // x 1 when the opaque copy exists this frame, y 1 when Soft highlights keeps light above white, z luminance threshold,
                     // w weight of merely bright pixels
 };
+
+// The light that bloom spreads, which is the same whether the picture can pass white or not. With HDR a
+// light above white keeps its hue; with Soft highlights it is cut off as in an 8-bit picture.
+vec3 lite_up_to_white(vec3 light) {
+    if (Source.y > 0.5) {
+        return clamp(light, vec3(0.0), vec3(1.0));
+    }
+    return light / max(max(light.r, max(light.g, light.b)), 1.0);
+}
 
 // The glow of an emissive pixel that something translucent now covers, or 0. Only a pixel with
 // depth can be one; its depth is read once the opaque copy shows a mark there.
@@ -34,8 +43,7 @@ vec3 lite_glow_behind(ivec2 pixel, float alphaNow) {
     }
     float shownThrough = clamp((1.0 - alphaNow) / (1.0 - opaqueAlpha), 0.0, 1.0);
     vec3 light = texelFetch(OpaqueColorSampler, pixel, 0).rgb;
-    light /= max(max(light.r, max(light.g, light.b)), 1.0);
-    return lite_srgb_to_linear(light) * emissive * shownThrough;
+    return lite_srgb_to_linear(lite_up_to_white(light)) * emissive * shownThrough;
 }
 
 layout(location = 0) in vec2 texCoord;
@@ -49,7 +57,7 @@ void main() {
         for (int x = 0; x < 4; x++) {
             ivec2 pixel = min(corner + ivec2(x, y), size - 1);
             vec4 scene = texelFetch(SceneSampler, pixel, 0);
-            float luma = lite_luma(scene.rgb);
+            float luma = lite_luma(Source.y > 0.5 ? lite_up_to_white(scene.rgb) : scene.rgb);
             // The depth only matters for a pixel whose alpha may be a mark (or the cleared sky) or
             // that is bright enough to glow as the sky; the rest can neither glow nor be the sky's light.
             bool hasDepth = true;
@@ -66,9 +74,7 @@ void main() {
             }
             float glow = max(emissive, bright);
             if (glow > 0.0) {
-                // HDR draws light sources brighter than white; bloom spreads the same light either way.
-                vec3 light = scene.rgb / max(max(scene.r, max(scene.g, scene.b)), 1.0);
-                sum += lite_srgb_to_linear(light) * glow;
+                sum += lite_srgb_to_linear(lite_up_to_white(scene.rgb)) * glow;
             }
         }
     }

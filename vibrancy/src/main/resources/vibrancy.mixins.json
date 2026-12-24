@@ -21,6 +21,8 @@
     "collection.RenderRegionAccessor",
     "collection.SodiumWorldRendererAccessor",
     "debug.DebugScreenOverlayMixin",
+    "render.ClientChunkCacheMixin",
+    "render.ClientLevelMixin",
     "render.LevelRendererMixin",
     "render.LightmapRenderStateExtractorMixin",
     "render.PreparedRenderTypeMixin",

@@ -1,12 +1,13 @@
 package net.typho.vibrancy.storage;
 
 import com.thenathe.vibrancyvulkanized.render.SubtleLightAtlas;
+import com.thenathe.vibrancyvulkanized.render.SubtleLightGrid;
+import java.util.concurrent.CompletableFuture;
 import net.caffeinemc.mods.sodium.client.render.chunk.LocalSectionIndex;
 import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.Mth;
-import net.typho.vibrancy.BlockLightType;
+import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
 
 public class SubtleLightSection implements AutoCloseable {
@@ -21,6 +22,8 @@ public class SubtleLightSection implements AutoCloseable {
 
     private SubtleLightAtlas.@Nullable Tile tile;
     public boolean updateDirty = true;
+    private @Nullable CompletableFuture<SubtleLightGrid> work;
+    private boolean isClosed;
 
     // debug info
     public int numUpdates;
@@ -45,6 +48,7 @@ public class SubtleLightSection implements AutoCloseable {
     @Override
     public void close() {
         count--;
+        isClosed = true;
         freeTile();
     }
 
@@ -59,69 +63,63 @@ public class SubtleLightSection implements AutoCloseable {
         return Mth.square(pos.minBlockX() + 8 - camera.x) + Mth.square(pos.minBlockY() + 8 - camera.y) + Mth.square(pos.minBlockZ() + 8 - camera.z);
     }
 
-    // The part of a neighbour that shines into this section's grid. The grid starts one block before the section, and lights
-    // reach one block further than their own.
-    private static int firstBlock(int offset) {
-        return offset == -1 ? 14 : 0;
+    /** Whether a worker has it at the moment. What changes meanwhile has to wait for that. */
+    public boolean isWorkedOn() {
+        return work != null;
     }
 
-    private static int lastBlock(int offset) {
-        return offset == 1 ? 1 : 15;
+    /** Has its grid worked out by another thread, from what is known now. */
+    public void startUpdate() {
+        SubtleLights[] lights = new SubtleLights[SubtleLightStorage.NEIGHBORS];
+
+        for (int i = 0; i < lights.length; i++) {
+            lights[i] = SubtleLightStorage.getLights(SubtleLightStorage.neighbor(pos, i));
+        }
+
+        updateDirty = false;
+        work = CompletableFuture.supplyAsync(() -> fill(lights), Util.backgroundExecutor());
     }
 
-    public void update() {
-        var level = Minecraft.getInstance().level;
+    private static SubtleLightGrid fill(SubtleLights[] lights) {
+        SubtleLightGrid grid = SubtleLightGrid.acquire();
 
-        if (level == null) {
-            return;
+        for (int i = 0; i < lights.length; i++) {
+            SectionPos offset = SubtleLightStorage.neighbor(SectionPos.of(0L), i);
+            grid.add(lights[i], offset.x(), offset.y(), offset.z());
         }
 
-        var registry = BlockLightType.Subtle.registry;
-        SubtleLightAtlas.Grid.clear();
+        return grid;
+    }
 
-        for (int i = 0; i < SubtleLightStorage.NEIGHBORS; i++) {
-            SectionPos neighbor = SubtleLightStorage.neighbor(pos, i);
-
-            if (!SubtleLightStorage.isEmitter(neighbor)) {
-                continue;
-            }
-
-            var chunk = level.getChunk(neighbor.x(), neighbor.z());
-            int yIndex = chunk.getSectionIndexFromSectionY(neighbor.y());
-
-            if (yIndex < 0 || yIndex >= chunk.getSections().length) {
-                continue;
-            }
-
-            var blocks = chunk.getSection(yIndex);
-            int offsetX = neighbor.x() - pos.x();
-            int offsetY = neighbor.y() - pos.y();
-            int offsetZ = neighbor.z() - pos.z();
-
-            for (int y = firstBlock(offsetY); y <= lastBlock(offsetY); y++) {
-                for (int z = firstBlock(offsetZ); z <= lastBlock(offsetZ); z++) {
-                    for (int x = firstBlock(offsetX); x <= lastBlock(offsetX); x++) {
-                        var info = registry.get(blocks.getBlockState(x, y, z));
-
-                        if (info != null) {
-                            SubtleLightAtlas.Grid.add(x + offsetX * 16 + 1, y + offsetY * 16 + 1, z + offsetZ * 16 + 1, info.color(), info.flicker());
-                        }
-                    }
-                }
-            }
+    /** Takes what the worker came up with. Returns false if it isn't done. */
+    public boolean finishUpdate() {
+        if (work == null || !work.isDone()) {
+            return false;
         }
 
-        if (SubtleLightAtlas.Grid.isEmpty()) {
+        SubtleLightGrid grid = work.join();
+        work = null;
+
+        // it can be gone by now
+        if (!isClosed) {
+            show(grid);
+        }
+
+        grid.release();
+        return true;
+    }
+
+    private void show(SubtleLightGrid grid) {
+        if (grid.isEmpty()) {
             freeTile();
         } else {
             if (tile == null) {
                 tile = region.allocateTile();
             }
 
-            SubtleLightAtlas.Grid.upload(tile);
+            tile.write(grid);
         }
 
-        updateDirty = false;
         numUpdates++;
     }
 }

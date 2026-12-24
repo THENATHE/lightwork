@@ -29,7 +29,7 @@ class ParticleFrameTest {
     private static final double CAMERA_Z = 0.5;
     private static final ParticleKind[] KINDS = {
         ParticleKind.RAIN, ParticleKind.SNOW, ParticleKind.SAND, ParticleKind.SANDSTORM_GRAIN,
-        ParticleKind.RAIN_RIPPLE, ParticleKind.WIND_GRIT
+        ParticleKind.RAIN_RIPPLE, ParticleKind.WIND_GRIT, ParticleKind.RAIN_GROUP, ParticleKind.SNOW_PAIR, ParticleKind.SNOW_GROUP
     };
     private static final Set<SingleQuadParticle.Layer> LAYERS = Set.of(ParticleLayers.TRANSLUCENT, ParticleLayers.SOFT,
         ParticleLayers.GLOW);
@@ -64,6 +64,7 @@ class ParticleFrameTest {
         inputs.cameraY = CAMERA_Y;
         inputs.cameraZ = CAMERA_Z;
         inputs.cap = count;
+        inputs.keepGroups = true;
         SpawnQueue queue = new SpawnQueue();
         queue.begin(ParticleDensity.FULL, new int[ParticleCategory.values().length], 0);
         Simulation.step(spawned, stepped, queue, NO_GROUND, inputs);

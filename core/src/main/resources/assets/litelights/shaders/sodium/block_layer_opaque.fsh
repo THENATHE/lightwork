@@ -184,7 +184,10 @@ void main() {
     // With no sky light a shadow takes nothing from the light, and glint, caustics and the sunbeams'
     // landing draw nothing there; only the mirrors of water and ice still read it.
     bool shadowShows = lightCoord.y > 0.0 || lite_water_reads_shadow(lite_atlasUv, material) || lite_feature(LITE_FEATURE_DEBUG_SHADOWS);
-    surface.shadow = lite_world_pass() && shadowShows ? lite_shadow_visibility(shadowPosition, normal, lite_material_sway(material)) : 1.0;
+    // The sun glints on water that is seen from below as well.
+    float facing = material == LITE_MATERIAL_WATER ? 1.0 : surface.facing;
+    surface.shadow = lite_world_pass() && shadowShows
+        ? lite_solid_shadow_visibility(shadowPosition, normal, lite_material_sway(material), facing) : 1.0;
     surface.shadow *= lite_relief_shadow(normal, LiteShadowLightDirection.xyz);
     #else
     surface.shadow = 1.0;

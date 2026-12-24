@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Random;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -74,6 +75,49 @@ class LightFloorTest {
         assertTrue(floor.isAround(1.0, 0.5, 0.5));
         assertFalse(floor.isAround(2.6, 0.5, 0.5));
         assertFalse(floor.isAround(0.5, -1.6, 0.5));
+    }
+
+    @Test
+    @DisplayName("only what changes in it makes it out of date")
+    void onlyWhatChangesInItMakesItOutOfDate() {
+        Glow far = torch(30.5);
+        Glow near = torch(8.5);
+        LightFloor floor = filled(torch(0.5), List.of(near), List.of(far));
+        assertTrue(floor.isUpToDate(List.of(near), List.of(far)));
+        assertTrue(floor.isUpToDate(List.of(near), List.of()));
+        assertTrue(floor.isUpToDate(List.of(near, far), List.of(torch(-31.5))));
+        assertFalse(floor.isUpToDate(List.of(), List.of(near, far)));
+        assertFalse(floor.isUpToDate(List.of(torch(8.6)), List.of(far)));
+
+        floor.onChanged(floor.cornerX + LightFloor.SIZE, 0, 0, 40, 0, 0);
+        floor.onChanged(0, -40, 0, 0, floor.cornerY - 1, 0);
+        assertTrue(floor.isUpToDate(List.of(near), List.of()));
+        floor.onChanged(floor.cornerX + LightFloor.SIZE - 1, 0, 0, 40, 0, 0);
+        assertFalse(floor.isUpToDate(List.of(near), List.of()));
+        floor.fill(torch(0.5), ROOM, List.of(near), List.of());
+        assertTrue(floor.isUpToDate(List.of(near), List.of()));
+    }
+
+    @Test
+    @DisplayName("each light counts as far as it reaches and no further")
+    void eachLightCountsAsFarAsItReaches() {
+        Random random = new Random(4);
+
+        for (int round = 0; round < 300; round++) {
+            Glow own = torch(0.5);
+            Glow other = new Glow(random.nextDouble(-20, 20), random.nextDouble(-20, 20), random.nextDouble(-20, 20), 0, 0, 0, random.nextInt(1, 16));
+            LightFloor floor = filled(own, List.of(), List.of(other));
+
+            for (int cell = 0; cell < 60; cell++) {
+                int x = floor.cornerX + random.nextInt(LightFloor.SIZE);
+                int y = floor.cornerY + random.nextInt(LightFloor.SIZE);
+                int z = floor.cornerZ + random.nextInt(LightFloor.SIZE);
+
+                if (!ROOM.isSolid(x, y, z)) {
+                    assertEquals(Math.max(ROOM.lightAt(x, y, z), other.levelAt(x + 0.5, y + 0.5, z + 0.5)), floor.leftAt(x, y, z), 1e-4F);
+                }
+            }
+        }
     }
 
     @Test

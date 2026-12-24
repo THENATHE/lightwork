@@ -170,14 +170,15 @@ final class FarLandPass implements AutoCloseable {
     }
 
     /**
-     * Draws the three opaque lists. Call with no render pass open. {@code viewProjection} is the
+     * Draws the three opaque lists, the seam's first: its tiles are the nearest, so they hide
+     * open land rather than being drawn over it. Call with no render pass open. {@code viewProjection} is the
      * level's own matrix for camera-relative positions, jitter included.
      */
     void draw(RenderTarget mainTarget, FarGpu gpu, GpuBuffer appearances, FarDrawList open, FarDrawList seam, FarDrawList cards,
               Matrix4fc viewProjection, float clock, int cameraChunkX, int cameraChunkZ, int seamRadius) {
-        RenderPipeline[] pipelines = snow != null ? new RenderPipeline[] {OPEN_SNOW, SEAM_SNOW, CARDS_SNOW}
-            : new RenderPipeline[] {OPEN, SEAM, CARDS};
-        drawLists(mainTarget, gpu, appearances, new FarDrawList[] {open, seam, cards}, pipelines,
+        RenderPipeline[] pipelines = snow != null ? new RenderPipeline[] {SEAM_SNOW, OPEN_SNOW, CARDS_SNOW}
+            : new RenderPipeline[] {SEAM, OPEN, CARDS};
+        drawLists(mainTarget, gpu, appearances, new FarDrawList[] {seam, open, cards}, pipelines,
             viewProjection, clock, cameraChunkX, cameraChunkZ, seamRadius);
     }
 
@@ -233,15 +234,15 @@ final class FarLandPass implements AutoCloseable {
                     snow.bind(pass);
                 }
                 pass.pushConstants(constants);
-                List<FarDrawList.PageDraws> pages = list.pages();
-                List<FarGpu.Page> gpuPages = gpu.pages();
-                for (int index = 0; index < pages.size() && index < gpuPages.size(); index++) {
-                    FarDrawList.PageDraws draws = pages.get(index);
-                    if (draws.draws == 0) {
+                List<FarGpu.@Nullable Page> gpuPages = gpu.pages();
+                for (int next = 0; next < list.order().size(); next++) {
+                    int index = list.order().getInt(next);
+                    FarGpu.Page page = index < gpuPages.size() ? gpuPages.get(index) : null;
+                    if (page == null) {
                         continue;
                     }
-                    pass.setUniform("FarQuads", gpuPages.get(index).buffer);
-                    multiDraw(pass, draws, features, interleavedLimit);
+                    pass.setUniform("FarQuads", page.buffer);
+                    multiDraw(pass, list.page(index), features, interleavedLimit);
                 }
             }
         }

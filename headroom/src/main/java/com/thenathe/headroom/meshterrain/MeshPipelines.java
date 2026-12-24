@@ -27,44 +27,36 @@ import org.lwjgl.vulkan.VkPipelineRasterizationStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineShaderStageCreateInfo;
 import org.lwjgl.vulkan.VkPipelineViewportStateCreateInfo;
 import org.lwjgl.vulkan.VkPushConstantRange;
-import org.lwjgl.vulkan.VkSpecializationInfo;
-import org.lwjgl.vulkan.VkSpecializationMapEntry;
 
 /**
- * Makes the pipelines with our task stage and a mesh stage made of the game's vertex shader ({@link MeshShaderSource}). All
- * the rest is as in the game's pipeline, down to its fragment shader.
+ * Makes the pipelines with a mesh stage made of the game's vertex shader ({@link MeshShaderSource}). All the rest is as in the
+ * game's pipeline, down to its fragment shader. There is no task stage, as having one at all costs more than Sodium's way of
+ * drawing does (docs/TIMINGS.md).
  *
- * <p>Set 0 and the push constants are the ones of the game's pipeline, so what the game bound for it stays bound. Set 1 is
- * what one pass needs, set 2 the vertices of a region. What all pipelines share is made with the first and lives as long as
+ * <p>Set 0 and the push constants are the ones of the game's pipeline, so what the game bound for it stays bound. Set 1 has
+ * Sodium's vertices, set 2 the list of what to draw of a region. What all pipelines share is made with the first and lives as long as
  * the device. Any thread can make one, as the game does.
  */
 public final class MeshPipelines {
     public static final int MESH_STAGE = EXTMeshShader.VK_SHADER_STAGE_MESH_BIT_EXT;
 
-    // the bindings of set 1, as in shared.glsl and terrain.task
-    static final int MESHLETS = 0;
-    static final int TASKS = 1;
-    static final int GLOBALS = 2;
-    static final int PASS = 3;
-    static final int PYRAMID = 4;
+    // as in buffers.glsl
+    static final int VERTICES_SET = 1;
+    static final int GROUPS_SET = 2;
 
-    private static final int TASK_STAGE = EXTMeshShader.VK_SHADER_STAGE_TASK_BIT_EXT;
     /** What the game gives for its own. The range has to be the same one for the values to stay. */
     private static final int GAME_PUSH_CONSTANT_STAGES = Integer.MAX_VALUE;
 
     private static @Nullable MeshPipelines shared;
 
     private final VulkanDevice device;
-    private final long taskShader;
-    private final long passLayout;
     private final long verticesLayout;
+    private final long groupsLayout;
 
     private MeshPipelines(VulkanDevice device) {
         this.device = device;
-        taskShader = ShaderCompiler.createModule(device, "terrain.task", Shaderc.shaderc_task_shader, taskSource());
-        passLayout = createSetLayout(VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC,
-                VK10.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
         verticesLayout = createSetLayout(VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+        groupsLayout = createSetLayout(VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC);
     }
 
     static synchronized MeshPipelines of(VulkanDevice device) {
@@ -80,29 +72,22 @@ public final class MeshPipelines {
             MeshPipelines released = shared;
             shared = null;
             released.device.createCommandEncoder().queueForDestroy(() -> {
-                VK10.vkDestroyShaderModule(released.device.vkDevice(), released.taskShader, null);
-                VK10.vkDestroyDescriptorSetLayout(released.device.vkDevice(), released.passLayout, null);
                 VK10.vkDestroyDescriptorSetLayout(released.device.vkDevice(), released.verticesLayout, null);
+                VK10.vkDestroyDescriptorSetLayout(released.device.vkDevice(), released.groupsLayout, null);
             });
         }
     }
 
-    static String taskSource() {
-        return "#version 460\n#extension GL_EXT_mesh_shader : require\n"
-                + ShaderCompiler.read("meshterrain/shared.glsl") + ShaderCompiler.read("meshterrain/terrain.task");
-    }
-
     static String meshSource(TerrainPipeline terrain) throws MeshShaderSource.Unsupported {
         return MeshShaderSource.generate(terrain.vertexShader(), terrain.info().attribBindings(), terrain.info().uniforms(),
-                ShaderCompiler.read("meshterrain/shared.glsl"), ShaderCompiler.read("meshterrain/terrain.mesh"));
+                ShaderCompiler.read("meshterrain/buffers.glsl"), ShaderCompiler.read("meshterrain/terrain.mesh"));
     }
 
-    private long createSetLayout(int... types) {
+    /** With one binding. */
+    private long createSetLayout(int type) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(types.length, stack);
-            for (int i = 0; i < types.length; i++) {
-                bindings.get(i).binding(i).descriptorType(types[i]).descriptorCount(1).stageFlags(TASK_STAGE | MESH_STAGE);
-            }
+            VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(1, stack)
+                    .descriptorType(type).descriptorCount(1).stageFlags(MESH_STAGE);
             LongBuffer handle = stack.callocLong(1);
             DeviceMemory.check(VK10.vkCreateDescriptorSetLayout(device.vkDevice(),
                     VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(bindings), null, handle), "make a descriptor layout of mesh terrain");
@@ -110,12 +95,12 @@ public final class MeshPipelines {
         }
     }
 
-    long passLayout() {
-        return passLayout;
-    }
-
     long verticesLayout() {
         return verticesLayout;
+    }
+
+    long groupsLayout() {
+        return groupsLayout;
     }
 
     /** {@code setLayout} and {@code fragmentModule} are those of the game's pipeline. */
@@ -132,7 +117,7 @@ public final class MeshPipelines {
             pipeline = createPipeline(stack, terrain, layout, meshShader, fragmentModule);
             long made = pipeline;
             device.instance().debug().setObjectName(device.vkDevice(), VK10.VK_OBJECT_TYPE_PIPELINE, made, () -> "Mesh terrain for " + info.name());
-            return new MeshPipeline(pipeline, layout, terrain.isHiddenByCloser());
+            return new MeshPipeline(pipeline, layout);
         } finally {
             VK10.vkDestroyShaderModule(device.vkDevice(), meshShader, null);
             if (pipeline == VK10.VK_NULL_HANDLE) {
@@ -143,7 +128,7 @@ public final class MeshPipelines {
 
     private long createLayout(MemoryStack stack, CreateInfo info, long setLayout) {
         VkPipelineLayoutCreateInfo layout = VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
-                .pSetLayouts(stack.longs(setLayout, passLayout, verticesLayout));
+                .pSetLayouts(stack.longs(setLayout, verticesLayout, groupsLayout));
         if (info.pushConstantsSize() != 0) {
             layout.pPushConstantRanges(VkPushConstantRange.calloc(1, stack).stageFlags(GAME_PUSH_CONSTANT_STAGES).size(info.pushConstantsSize()));
         }
@@ -154,13 +139,9 @@ public final class MeshPipelines {
 
     private long createPipeline(MemoryStack stack, TerrainPipeline terrain, long layout, long meshShader, long fragmentModule) {
         CreateInfo info = terrain.info();
-        VkSpecializationInfo choices = VkSpecializationInfo.calloc(stack)
-                .pMapEntries(VkSpecializationMapEntry.calloc(1, stack).constantID(0).offset(0).size(Integer.BYTES))
-                .pData(stack.malloc(Integer.BYTES).putInt(0, info.cull() ? 1 : 0));
-        VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(3, stack);
-        stages.get(0).sType$Default().stage(TASK_STAGE).module(taskShader).pName(stack.UTF8("main")).pSpecializationInfo(choices);
-        stages.get(1).sType$Default().stage(MESH_STAGE).module(meshShader).pName(stack.UTF8("main"));
-        stages.get(2).sType$Default().stage(VK10.VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8(terrain.fragmentEntryPoint()));
+        VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
+        stages.get(0).sType$Default().stage(MESH_STAGE).module(meshShader).pName(stack.UTF8("main"));
+        stages.get(1).sType$Default().stage(VK10.VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8(terrain.fragmentEntryPoint()));
 
         DepthStencilState depth = info.depthStencilState();
         VkGraphicsPipelineCreateInfo.Buffer pipeline = VkGraphicsPipelineCreateInfo.calloc(1, stack).sType$Default()

@@ -80,6 +80,8 @@ final class FarLandSession implements AutoCloseable {
     private static final long UPLOAD_BYTES_PER_FRAME = 8L << 20;
     /** With frame pacing: the graphics card copies these within the frame too, and no clock here sees that. */
     private static final long PACED_UPLOAD_BYTES = 2L << 20;
+    /** Of a nearly empty page, moved to the others at most this much a second (giveMemoryBack). */
+    private static final long MOVED_BYTES_AT_ONCE = 4L << 20;
     /** A mesh nobody wanted for this long gives its video memory back. */
     private static final long UNWANTED_MILLIS = 15_000L;
     /** A gap between frames this long is a pause in drawing, which doesn't age the meshes (holdMeshesOverPause). */
@@ -132,7 +134,8 @@ final class FarLandSession implements AutoCloseable {
     private static final class MeshEntry {
         final long revision;
         final int generation;
-        final FarGpu.@Nullable Slot slot;
+        /** Where its quads are, null for a tile with nothing to draw; another place once moved (emptyPage). */
+        FarGpu.@Nullable Slot slot;
         final int[] firstQuad;
         final int[] quadCount;
         final int lowestY;
@@ -232,6 +235,8 @@ final class FarLandSession implements AutoCloseable {
     private double chosenX;
     private double chosenY;
     private double chosenZ;
+    /** The level distance the last walk chose by. */
+    private float chosenLevelDistance;
     private int drawnTiles;
     /**
      * What the draw lists were built for: kept from frame to frame while the camera, its view, the
@@ -297,6 +302,10 @@ final class FarLandSession implements AutoCloseable {
     private final JumpHold jumpHold = new JumpHold();
     private long completeAt;
     private boolean memoryFull;
+    private final MemoryFit memoryFit = new MemoryFit();
+    /** The video memory limit at the last frame, for the fit. */
+    private long memoryBudget;
+    private float pictureShare = 1.0f;
     private int atlasGeneration;
     private long lastEviction;
     /** When {@link #frame} last ran, to tell a pause in drawing (far terrain switched off for a while) from meshes going unwanted. */
@@ -494,13 +503,15 @@ final class FarLandSession implements AutoCloseable {
         if (paced) {
             copyDueChunks(level, pace.budgetNanos());
         }
-        takeResults(settings, paced);
+        memoryBudget = settings.videoMemoryBytes();
+        takeResults(paced);
         topUpMeshes(now);
         updateSeam(camera, near, level, now);
         select(camera, settings, near, now);
         if (now - lastEviction > 1000L) {
             lastEviction = now;
             evictUnwanted(now - UNWANTED_MILLIS);
+            giveMemoryBack();
             changedAt.values().removeIf(at -> now - at > COVERED_SETTLE_MILLIS);
         }
         gpu.endFrame();
@@ -614,7 +625,7 @@ final class FarLandSession implements AutoCloseable {
                     settings.refineFeatures.on())
                 : null;
             open.plan(camera.x(), camera.z(), settings.distance.get().blocks, settings.firstFill.get().blocks, settings.detail.get().levelDistance,
-                nearDistance, serverTickMillis, System.currentTimeMillis(), refining);
+                nearDistance, serverTickMillis, storage.copiesWaiting(), System.currentTimeMillis(), refining);
         }
     }
 
@@ -622,11 +633,28 @@ final class FarLandSession implements AutoCloseable {
         return settings.seedGeneration.on() && settings.refining.on();
     }
 
-    /** The level distance tiles are chosen by: Detail's, or Keep refining's pass's once it is past Detail. */
+    /**
+     * The level distance tiles are chosen by: Detail's, or Keep refining's pass's once it is past
+     * Detail; nearer where the picture is drawn smaller than the window (Detail follows upscaling),
+     * and where the land wouldn't fit its video memory ({@link MemoryFit}).
+     */
     private float drawnLevelDistance(FarLandSettings settings) {
         float detail = settings.detail.get().levelDistance;
         PredictedLand open = predicted;
-        return open == null ? detail : open.drawnLevelDistance(detail, refiningOn(settings));
+        float distance = open == null ? detail : open.drawnLevelDistance(detail, refiningOn(settings));
+        return distance * (settings.followsUpscaling.on() ? pictureShare : 1.0f) * memoryFit.share();
+    }
+
+    /**
+     * How tall the world's picture is drawn this frame, of the window's height: under 1 with
+     * upscaling. A voxel covers that much fewer pixels, so tiles can go coarser that much nearer.
+     */
+    void pictureShare(float share) {
+        float now = Math.clamp(share, 0.25f, 1.0f);
+        if (now != pictureShare) {
+            pictureShare = now;
+            chosenDirty = true;
+        }
     }
 
     @Nullable PredictedLand predictions() {
@@ -663,7 +691,7 @@ final class FarLandSession implements AutoCloseable {
         }
     }
 
-    private void takeResults(FarLandSettings settings, boolean paced) {
+    private void takeResults(boolean paced) {
         long started = System.nanoTime();
         long mostBytes = paced ? PACED_UPLOAD_BYTES : UPLOAD_BYTES_PER_FRAME;
         long budgetNanos = paced ? pace.budgetNanos() : Long.MAX_VALUE;
@@ -681,7 +709,7 @@ final class FarLandSession implements AutoCloseable {
             int highestY = result.minY() + (mesh.highestRow() + 1) * size;
             FarGpu.Slot slot = null;
             if (!mesh.isEmpty()) {
-                slot = allocate(mesh.totalQuads(), settings.videoMemoryBytes());
+                slot = allocate(mesh.totalQuads(), memoryBudget);
                 if (slot == null) {
                     memoryFull = true;
                     memoryFullAt = System.currentTimeMillis();
@@ -704,7 +732,11 @@ final class FarLandSession implements AutoCloseable {
         heldUpNanos += Math.max(0, System.nanoTime() - started - FramePace.MOST_NANOS);
     }
 
-    /** Room on the GPU, making it by letting go of the meshes wanted longest ago if the budget is reached. */
+    /**
+     * Room on the GPU, making it by letting go of the meshes wanted longest ago if the budget is
+     * reached, or, with all of them wanted, of the finest ones past where they belong: those only
+     * stand in for a coarser tile that has no room to replace them.
+     */
     private FarGpu.@Nullable Slot allocate(int quads, long budget) {
         FarGpu.Slot slot = gpu.allocate(quads, budget);
         if (slot != null) {
@@ -713,6 +745,9 @@ final class FarLandSession implements AutoCloseable {
         chosenDirty = true;
         long cutoff = System.currentTimeMillis() - 2000L;
         List<Long> oldest = MeshEviction.oldestBefore(meshes, entry -> entry.wantedAt, cutoff, 64);
+        if (oldest.isEmpty()) {
+            oldest = finerThanAsked(16);
+        }
         for (long key : oldest) {
             MeshEntry entry = meshes.remove(key);
             if (entry != null && entry.slot != null) {
@@ -721,6 +756,50 @@ final class FarLandSession implements AutoCloseable {
             meshesLetGo++;
         }
         return oldest.isEmpty() ? null : gpu.allocate(quads, budget);
+    }
+
+    /** Meshes finer than their distance asks for by the last walk, the furthest first: at most {@code most}. */
+    private List<Long> finerThanAsked(int most) {
+        List<Long> keys = new ArrayList<>();
+        Long2LongOpenHashMap distances = new Long2LongOpenHashMap();
+        for (var each : meshes.long2ObjectEntrySet()) {
+            long key = each.getLongKey();
+            int level = TileKey.level(key);
+            if (each.getValue().slot == null || level == TileKey.MAX_LEVEL) {
+                continue;
+            }
+            double distance = tileDistance(key, each.getValue(), chosenX, chosenY, chosenZ);
+            if (distance > (double) chosenLevelDistance * (2 << level) * (1.0 + 2 * FarSelection.DEAD_BAND)) {
+                keys.add(key);
+                distances.put(key, (long) distance);
+            }
+        }
+        keys.sort((a, b) -> Long.compare(distances.get((long) b), distances.get((long) a)));
+        return keys.size() <= most ? keys : new ArrayList<>(keys.subList(0, most));
+    }
+
+    /** Empties a nearly empty page into the others, a little at a time, and closes those long empty. */
+    private void giveMemoryBack() {
+        FarGpu.Page page = gpu.pageToEmpty();
+        if (page != null) {
+            long moved = 0;
+            for (MeshEntry entry : meshes.values()) {
+                if (entry.slot == null || entry.slot.page() != page) {
+                    continue;
+                }
+                FarGpu.Slot elsewhere = gpu.move(entry.slot);
+                if (elsewhere == null) {
+                    break;
+                }
+                entry.slot = elsewhere;
+                listsValid = false;
+                moved += (long) elsewhere.quads() * FarQuad.BYTES;
+                if (moved > MOVED_BYTES_AT_ONCE) {
+                    break;
+                }
+            }
+        }
+        gpu.closeEmptyPages(System.nanoTime());
     }
 
     private void evictUnwanted(long before) {
@@ -1121,10 +1200,12 @@ final class FarLandSession implements AutoCloseable {
 
     /**
      * What a walk of the tile tree found (FarSelection, on the chooser's thread): the tiles chosen,
-     * with their distances, and the tiles wanted to mesh (with whether each is a stand-in's child).
+     * with their distances, the tiles wanted to mesh (with whether each is a stand-in's child), and
+     * how many tiles of each level the land takes once all are meshed.
      */
     private record Choice(double cameraX, double cameraY, double cameraZ, long[] chosenKeys, double[] distances, long[] wantedKeys,
-                          boolean[] wantedNext, int standIns, int standInsAwaitingData, long[] nearPendingKeys, long startedAt, double millis) {
+                          boolean[] wantedNext, int standIns, int standInsAwaitingData, long[] nearPendingKeys, int[] tilesByLevel, long startedAt,
+                          double millis) {
     }
 
     /**
@@ -1135,10 +1216,12 @@ final class FarLandSession implements AutoCloseable {
      */
     private void startChoice(FarLandSettings settings, NearTerrain near, double cameraX, double cameraY, double cameraZ, long now) {
         Long2LongOpenHashMap meshed = new Long2LongOpenHashMap(meshes.size());
+        memoryFit.forgetMeshes();
         var entries = meshes.long2ObjectEntrySet().fastIterator();
         while (entries.hasNext()) {
             var next = entries.next();
             MeshEntry entry = next.getValue();
+            memoryFit.mesh(TileKey.level(next.getLongKey()), entry.slot == null ? 0L : (long) entry.slot.quads() * FarQuad.BYTES);
             meshed.put(next.getLongKey(), (long) (entry.lowestY + HEIGHT_OFFSET) << 32 | (entry.highestY + HEIGHT_OFFSET) | (entry.slot != null ? 0L : NO_SLOT));
         }
         float farDistance = settings.distance.get().blocks;
@@ -1150,6 +1233,7 @@ final class FarLandSession implements AutoCloseable {
         chosenX = cameraX;
         chosenY = cameraY;
         chosenZ = cameraZ;
+        chosenLevelDistance = levelDistance;
         if (LiteLightsApi.passes().abFlipped("farland.chooseinline")) {
             // A developer's A/B run: the walk on the render thread, as up to far-perf-120.
             choosing = CompletableFuture.completedFuture(walk(meshed, cameraX, cameraY, cameraZ, farDistance, levelDistance, now));
@@ -1174,6 +1258,7 @@ final class FarLandSession implements AutoCloseable {
         DoubleArrayList distances = new DoubleArrayList();
         LongArrayList wantedKeys = new LongArrayList();
         BooleanArrayList wantedNext = new BooleanArrayList();
+        int[] tilesByLevel = new int[TileKey.MAX_LEVEL + 1];
         FarSelection.Tiles copied = new FarSelection.Tiles() {
             @Override
             public boolean present(long key) {
@@ -1224,9 +1309,15 @@ final class FarLandSession implements AutoCloseable {
             (FarSelection.Wanted) (key, next) -> {
                 wantedKeys.add(key);
                 wantedNext.add(next);
+                int level = TileKey.level(key);
+                TileMeta meta = land.meta(key);
+                // Tiles to be drawn once all is meshed, not those on the way there.
+                if (meta != null && !meta.empty() && (level == 0 || selection.distance(key) >= (double) levelDistance * (1 << level))) {
+                    tilesByLevel[level]++;
+                }
             });
         return new Choice(cameraX, cameraY, cameraZ, chosenKeys.toLongArray(), distances.toDoubleArray(), wantedKeys.toLongArray(),
-            wantedNext.toBooleanArray(), selection.standIns(), selection.standInsAwaitingData(), selection.nearPendingKeys(), startedAt,
+            wantedNext.toBooleanArray(), selection.standIns(), selection.standInsAwaitingData(), selection.nearPendingKeys(), tilesByLevel, startedAt,
             (System.nanoTime() - started) / 1.0e6);
     }
 
@@ -1255,6 +1346,9 @@ final class FarLandSession implements AutoCloseable {
         }
         for (int i = 0; i < made.wantedKeys().length; i++) {
             want(made.wantedKeys()[i], made.wantedNext()[i], now, made.cameraX(), made.cameraY(), made.cameraZ());
+        }
+        if (memoryFit.fit(made.tilesByLevel(), memoryBudget)) {
+            chosenDirty = true;
         }
         standIns = made.standIns();
         standInsAwaitingData = made.standInsAwaitingData();
@@ -1717,6 +1811,8 @@ final class FarLandSession implements AutoCloseable {
         state.put("meshesPerTile", meshedTiles.isEmpty() ? 0.0 : meshesBuilt.get() / (double) meshedTiles.size());
         state.put("meshesWanted", meshRequests);
         state.put("standIns", standIns);
+        state.put("standInsAwaitingData", standInsAwaitingData);
+        state.put("standInTiles", describeStandIns());
         state.put("jumpHeld", jumpHold.holds(System.currentTimeMillis()));
         state.put("jumpHeldMillis", jumpHold.lastHeldMillis());
         state.put("jumpHoldTimedOut", jumpHold.lastTimedOut());
@@ -1736,10 +1832,14 @@ final class FarLandSession implements AutoCloseable {
         state.putAll(seamCounts());
         state.put("quadBytes", gpu.usedBytes());
         state.put("videoMemoryBytes", gpu.reservedBytes());
-        state.put("pages", gpu.pages().size());
+        state.put("pages", gpu.openPages());
         state.put("appearances", gpu.appearanceCount());
         state.put("animatedSprites", animatedSprites.describe());
         state.put("memoryFull", memoryFull);
+        state.put("memoryBudget", memoryBudget);
+        state.put("memoryShare", memoryFit.share());
+        state.put("pictureShare", pictureShare);
+        state.put("chosenLevelDistance", chosenLevelDistance);
         state.put("meshesLetGo", meshesLetGo);
         state.put("diskBytes", store.diskBytes());
         state.put("heldBytes", store.heldBytes());
@@ -1857,9 +1957,24 @@ final class FarLandSession implements AutoCloseable {
 
     /** For QA: the first few tiles a jump's hold waits for, with what each of their children lacks. */
     private List<String> describeHeldFor() {
+        return describeWaiting(heldFor);
+    }
+
+    /** For QA: the first few tiles drawn coarser than their distance asks for, in the same way. */
+    private List<String> describeStandIns() {
+        LongArrayList coarse = new LongArrayList();
+        for (Chosen tile : chosen) {
+            if (TileKey.level(tile.key()) > 0 && tile.distance() < (double) chosenLevelDistance * (1 << TileKey.level(tile.key()))) {
+                coarse.add(tile.key());
+            }
+        }
+        return describeWaiting(coarse);
+    }
+
+    private List<String> describeWaiting(LongArrayList keys) {
         List<String> lines = new ArrayList<>();
-        for (int i = 0; i < heldFor.size() && i < 8; i++) {
-            long key = heldFor.getLong(i);
+        for (int i = 0; i < keys.size() && i < 8; i++) {
+            long key = keys.getLong(i);
             StringBuilder line = new StringBuilder(TileKey.describe(key));
             line.append(meshes.containsKey(key) ? " meshed" : " unmeshed").append(land.coversWhole(key) ? " whole" : "");
             if (TileKey.level(key) > 0) {

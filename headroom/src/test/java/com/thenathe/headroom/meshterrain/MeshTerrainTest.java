@@ -9,60 +9,48 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import java.util.Arrays;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkMeshFormats;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class MeshTerrainTest {
-    private static int[] entries(DrawTasks tasks) {
-        int[] words = tasks.toArray();
-        return Arrays.copyOfRange(words, DrawTasks.HEADER_WORDS, words.length);
-    }
-
     @Test
-    @DisplayName("a section's meshlets are split between tasks without a gap")
-    void splitsIntoTasks() {
-        DrawTasks tasks = new DrawTasks();
-        tasks.begin(-128, -64, 256);
-        tasks.add(7, 4000, 10, 130);
-        tasks.add(9, 8000, 140, 64);
-        tasks.add(11, 9000, 204, 0);
-        assertArrayEquals(new int[] {4000, 10, 64, 7, 4000, 74, 64, 7, 4000, 138, 2, 7, 8000, 140, 64, 9}, entries(tasks));
-        assertArrayEquals(new int[] {-128, -64, 256}, Arrays.copyOf(tasks.toArray(), 3));
-        assertEquals(4, tasks.count());
-        assertEquals(194, tasks.meshletCount());
+    @DisplayName("the draws of a region are cut into groups that have every face once and in order")
+    void cutsDrawsIntoGroups() {
+        FaceGroups groups = new FaceGroups();
+        groups.begin();
+        // Sodium's sections can begin at any vertex
+        groups.put(0, 70 * 6, 4001, 0);
+        groups.put(1, 32 * 6, 8000, 0);
+        groups.put(2, 0, 9000, 0);
+        groups.put(3, 6, 0, 0);
+        assertArrayEquals(new int[] {4001 | 31 << 27, 4129 | 31 << 27, 4257 | 5 << 27, 8000 | 31 << 27, 0}, groups.toArray());
+        assertTrue(groups.areComplete());
 
-        tasks.begin(0, 0, 0);
-        assertEquals(0, tasks.count());
-        for (int section = 0; section < 256; section++) {
-            tasks.add(section, section, section * 200, 200);
+        groups.begin();
+        assertEquals(0, groups.count());
+        for (int i = 0; i < 300; i++) {
+            groups.put(i, 200 * 6, i * 800, 0);
         }
-        assertEquals(1024, tasks.count());
-        assertEquals(255, entries(tasks)[1023 * DrawTasks.WORDS + 3]);
+        int next = 0;
+        for (int word : groups.toArray()) {
+            assertEquals(next, word & (1 << 27) - 1);
+            next += ((word >>> 27) + 1) * 4;
+        }
+        assertEquals(300 * 800, next);
     }
 
     @Test
-    @DisplayName("directions that can't be seen are left out, and what is left keeps its order")
-    void leavesOutDirections() {
-        // 3 meshlets facing 0, 2 facing 4, 1 facing 2 and 5 facing 6
-        Meshlets meshlets = new Meshlets(new int[11 * MeshletBuilder.WORDS], 0, new int[] {3, 0, 5, 4, 6, 2, 11, 6}, null);
-        DrawTasks tasks = new DrawTasks();
-        tasks.begin(0, 0, 0);
-        tasks.addSection(1, 40, 100, meshlets, 0x7F);
-        assertArrayEquals(new int[] {40, 100, 11, 1}, entries(tasks));
-
-        tasks.begin(0, 0, 0);
-        tasks.addSection(1, 40, 100, meshlets, 1 << 0 | 1 << 2 | 1 << 6);
-        assertArrayEquals(new int[] {40, 100, 3, 1, 40, 105, 6, 1}, entries(tasks));
-
-        tasks.begin(0, 0, 0);
-        tasks.addSection(1, 40, 100, meshlets, 1 << 4);
-        assertArrayEquals(new int[] {40, 103, 2, 1}, entries(tasks));
-
-        tasks.begin(0, 0, 0);
-        tasks.addSection(1, 40, 100, meshlets, 0);
-        assertEquals(0, tasks.count());
+    @DisplayName("a draw that a group can't name leaves the region to Sodium, until the next list")
+    void refusesOddDraws() {
+        FaceGroups groups = new FaceGroups();
+        for (int[] draw : new int[][] {{3, 4}, {6, -4}, {6, (1 << 27) - 3}}) {
+            groups.begin();
+            groups.put(0, draw[0], draw[1], 0);
+            assertFalse(groups.areComplete());
+        }
+        groups.begin();
+        assertTrue(groups.areComplete());
     }
 
     @Test

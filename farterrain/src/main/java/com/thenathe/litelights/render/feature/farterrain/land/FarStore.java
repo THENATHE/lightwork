@@ -22,8 +22,9 @@ import java.util.stream.Stream;
  * so what is stored where is known at once and tiles are decoded only when drawn. Tile data read
  * from disk stays in memory up to a budget ({@link #trim}).
  *
- * <p>Writes come from one thread (the store worker); reads from any. The name tables are written
- * before the regions on every flush, so a stored id always has its name on disk.
+ * <p>Tiles are written and read from any thread, also while a flush writes the files. The name
+ * tables are written before each region, once what goes into it is settled, so a stored id always
+ * has its name on disk.
  */
 public final class FarStore {
     private static final Pattern REGION_NAME = Pattern.compile("r\\.(-?\\d+)\\.(-?\\d+)\\.dat");
@@ -41,6 +42,8 @@ public final class FarStore {
     /** Per level, the tiles that hold data themselves or somewhere under them, by mixed key as above. */
     private final List<Set<Long>> present = new ArrayList<>();
     private final AtomicLong revisions = new AtomicLong();
+    /** One flush at a time, and none while the store is deleted. */
+    private final Object flushLock = new Object();
     private volatile long diskBytes;
 
     public FarStore(Path folder) {
@@ -170,32 +173,72 @@ public final class FarStore {
         return data == null ? null : TileCodec.decode(data);
     }
 
+    /** A tile compressed and measured, ready to be stored. */
+    record Prepared(long key, TileMeta meta, byte[] data) {
+    }
+
+    /** The slow part of {@link #write}, needing no lock: the tile isn't stored until it is {@link #put}. */
+    Prepared prepare(long key, TileVoxels tile, BlockKinds kinds) {
+        return new Prepared(key, TileMeta.of(tile, kinds, revisions.incrementAndGet()), TileCodec.encode(tile));
+    }
+
+    void put(Prepared tile) {
+        region(tile.key, true).put(tile.key, tile.meta, tile.data);
+        metas.put(slot(tile.key), tile.meta);
+        markPresent(tile.key);
+    }
+
     /** Stores a tile and returns its new meta. */
     public TileMeta write(long key, TileVoxels tile, BlockKinds kinds) {
-        TileMeta meta = TileMeta.of(tile, kinds, revisions.incrementAndGet());
-        region(key, true).put(key, meta, TileCodec.encode(tile));
-        metas.put(slot(key), meta);
-        markPresent(key);
-        return meta;
+        Prepared prepared = prepare(key, tile, kinds);
+        put(prepared);
+        return prepared.meta;
+    }
+
+    /** Whether a tile's region is on disk as it is in memory. */
+    boolean onDisk(long key) {
+        RegionFile region = region(key, false);
+        return region == null || region.onDisk();
     }
 
     /** Writes the name tables, then every region that changed. */
     public void flush() throws IOException {
+        flush(0L, 0L);
+    }
+
+    /**
+     * As {@link #flush()}, but only the regions nothing was stored in for {@code quietMillis}, or
+     * with a change older than {@code longestMillis}: a region is written whole, so one still
+     * filling up is better written once at its end than every few seconds.
+     */
+    void flush(long quietMillis, long longestMillis) throws IOException {
+        synchronized (flushLock) {
+            flushDue(quietMillis * 1_000_000L, longestMillis * 1_000_000L);
+        }
+    }
+
+    private void flushDue(long quietNanos, long longestNanos) throws IOException {
+        long now = System.nanoTime();
+        List<RegionFile> due = new ArrayList<>();
+        for (RegionFile region : regions.values()) {
+            if (quietNanos == 0L ? region.dirty() : region.due(now, quietNanos, longestNanos)) {
+                due.add(region);
+            }
+        }
+        for (RegionFile region : due) {
+            region.save(this::saveNames);
+        }
+        if (!due.isEmpty()) {
+            diskBytes = measureDisk();
+        }
+    }
+
+    private void saveNames() throws IOException {
         if (blocks.changedSinceSave()) {
             blocks.save(folder.resolve("blocks.txt"));
         }
         if (biomes.changedSinceSave()) {
             biomes.save(folder.resolve("biomes.txt"));
-        }
-        boolean wrote = false;
-        for (RegionFile region : regions.values()) {
-            if (region.dirty()) {
-                region.save();
-                wrote = true;
-            }
-        }
-        if (wrote) {
-            diskBytes = measureDisk();
         }
     }
 
@@ -251,6 +294,12 @@ public final class FarStore {
 
     /** Deletes everything stored for this dimension. Nothing may use the store afterwards. */
     public void delete() throws IOException {
+        synchronized (flushLock) {
+            deleteFiles();
+        }
+    }
+
+    private void deleteFiles() throws IOException {
         regions.clear();
         metas.clear();
         for (Set<Long> level : present) {
