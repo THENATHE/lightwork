@@ -13,10 +13,18 @@ public final class ProfilerRows {
             .needsRestart()
             .build();
 
+    /** What goes to and comes from each player, in a file of its own. It doesn't need the profiler. */
+    public static final Optimization NETWORK = Optimization.onOff("profiler.network", false)
+            .side(Optimization.Side.BOTH)
+            .in(OptimizationGroup.TOOLS)
+            .mixins("server.network.TrafficMixin")
+            .needsRestart()
+            .build();
+
     private ProfilerRows() {
     }
 
     public static void register(HeadroomCore core) {
-        core.register(PROFILER);
+        core.register(PROFILER, NETWORK);
     }
 }

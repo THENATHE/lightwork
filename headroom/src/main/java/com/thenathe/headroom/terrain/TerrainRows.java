@@ -1,0 +1,36 @@
+package com.thenathe.headroom.terrain;
+
+import com.thenathe.headroom.core.HeadroomCore;
+import com.thenathe.headroom.core.Optimization;
+import com.thenathe.headroom.core.OptimizationGroup;
+import com.thenathe.headroom.core.StandDown;
+
+/** How land is loaded that is further away than the game's own usually is. */
+public final class TerrainRows {
+    /**
+     * Far terrain copies loaded chunks and hands finished land to the graphics card on the render thread, as much of it as
+     * there is. This gives that a share of each frame, and the rest waits for the next ones. The land is the same.
+     */
+    public static final Optimization FAR_PACING = Optimization.onOff("terrain.far_pacing", true)
+            .in(OptimizationGroup.TERRAIN_AND_CHUNKS)
+            .build();
+
+    /**
+     * Render distances above 32, in singleplayer and on servers that send that much. C2ME does that too. Only in the game: a
+     * dedicated server keeps its limit.
+     */
+    public static final Optimization LONG_DISTANCE = Optimization.onOff("terrain.long_distance", true)
+            .in(OptimizationGroup.TERRAIN_AND_CHUNKS)
+            .givesWay(StandDown.to("c2me", "C2ME"), StandDown.clashesWith("moonrise", "Moonrise", "Moonrise loads chunks in its own way"))
+            .clientMixins("client.distance.PlayerTicketsMixin", "client.distance.RenderDistanceRangeMixin",
+                    "client.distance.ServerViewDistanceMixin", "client.distance.TaskPrioritiesMixin")
+            .needsRestart()
+            .build();
+
+    private TerrainRows() {
+    }
+
+    public static void register(HeadroomCore core) {
+        core.register(FAR_PACING, LONG_DISTANCE);
+    }
+}

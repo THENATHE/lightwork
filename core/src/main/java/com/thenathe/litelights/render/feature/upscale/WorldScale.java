@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.render.RenderSettings;
+import com.thenathe.litelights.render.hdr.HdrOutput;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.state.GameRenderState;
 import org.joml.Vector4f;
@@ -222,8 +223,11 @@ public final class WorldScale {
     }
 
     private TextureTarget ensureTarget(int width, int height) {
+        if (scaled != null && scaled.getColorTexture().getFormat() != HdrOutput.pictureFormat()) {
+            release();
+        }
         if (scaled == null) {
-            scaled = new TextureTarget("LiteLights render scale", width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+            scaled = new TextureTarget("LiteLights render scale", width, height, HdrOutput.pictureFormat(), GpuFormat.D32_FLOAT);
         } else if (scaled.width != width || scaled.height != height) {
             scaled.resize(width, height);
         }

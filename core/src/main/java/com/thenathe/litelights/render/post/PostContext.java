@@ -3,7 +3,6 @@ package com.thenathe.litelights.render.post;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
@@ -21,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  * What a post pass gets: the main target, this frame's LiteFrame values and settings, and a few
  * shared helpers. One instance is reused for every pass of every frame.
  *
- * <p>The main target's colour is sRGB-encoded RGBA8; its depth is reversed (0 is far). During the
+ * <p>The main target's colour is sRGB-encoded RGBA8, or half floats that may pass 1 while HDR is on; its depth is reversed (0 is far). During the
  * world stage, depth holds the level only. During the final stage it holds the hand (or the level
  * and the hand merged when a vanilla post effect is active), so final passes shouldn't rely on it.
  *
@@ -29,7 +28,7 @@ import org.jspecify.annotations.Nullable;
  * emissive mask that bloom reads (see docs/ARCHITECTURE.md). The tonemap writes alpha back to 1.
  */
 public final class PostContext {
-    private final PostTexture sceneCopy = new PostTexture("scene copy", GpuFormat.RGBA8_UNORM, 1);
+    private final PostTexture sceneCopy = PostTexture.forPicture("scene copy");
     private RenderTarget mainTarget;
     /** The level's depth once the world stage has moved on to the window's target (render.feature.upscale); else null. */
     private @Nullable GpuTextureView levelDepth;

@@ -16,7 +16,7 @@ class FrameBlockTest {
     private static final Pattern MEMBER = Pattern.compile("(?m)^    (mat4|vec4|ivec4|uvec4) (\\w+)(?:\\[(\\d+)])?;");
 
     @Test
-    @DisplayName("the buffer is as large as the shaders' LiteFrame, which ends with the sun's and far water's values")
+    @DisplayName("the buffer is as large as the shaders' LiteFrame, which ends with the sun's, far water's and ray landing's values")
     void sizeMatchesTheShaders() throws IOException {
         String source;
         try (var file = getClass().getResourceAsStream("/assets/litelights/shaders/include/frame.glsl")) {
@@ -33,7 +33,7 @@ class FrameBlockTest {
         }
         assertEquals(block.lines().filter(line -> line.matches("    \\w.*;.*")).count(), names.size(), "a member of a type this test doesn't know");
         assertTrue(names.size() > 40, names::toString);
-        assertEquals(List.of("LiteRealtimeSun", "LiteTracedSun", "LiteShine"), names.subList(names.size() - 3, names.size()));
+        assertEquals(List.of("LiteRealtimeSun", "LiteTracedSun", "LiteShine", "LiteRayLanding"), names.subList(names.size() - 4, names.size()));
         assertEquals(FrameUniforms.SIZE, size);
     }
 }

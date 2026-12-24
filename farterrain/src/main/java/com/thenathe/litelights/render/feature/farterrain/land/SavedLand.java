@@ -54,6 +54,7 @@ final class SavedLand implements AutoCloseable {
     private final Path regionFolder;
     private final FarStore visited;
     private final FarLandStorage storage;
+    private final WorkPause workPause;
     private final int minY;
     private final int height;
     private final boolean skyLight;
@@ -71,11 +72,12 @@ final class SavedLand implements AutoCloseable {
     private volatile boolean reading;
     private volatile int regionsLeft;
 
-    private SavedLand(ServerLevel level, Path regionFolder, FarStore visited, FarLandStorage storage) {
+    private SavedLand(ServerLevel level, Path regionFolder, FarStore visited, FarLandStorage storage, WorkPause workPause) {
         this.level = level;
         this.regionFolder = regionFolder;
         this.visited = visited;
         this.storage = storage;
+        this.workPause = workPause;
         this.minY = level.getMinY();
         this.height = level.getHeight();
         this.skyLight = level.dimensionType().hasSkyLight();
@@ -85,13 +87,13 @@ final class SavedLand implements AutoCloseable {
     }
 
     /** Starts reading the saved chunks of the integrated server's level; null where it has no region folder. */
-    static SavedLand start(ServerLevel level, FarStore visited, FarLandStorage storage) {
+    static SavedLand start(ServerLevel level, FarStore visited, FarLandStorage storage, WorkPause workPause) {
         Path root = level.getServer().getWorldPath(LevelResource.ROOT);
         Path regions = DimensionType.getStorageFolder(level.dimension(), root).resolve("region");
         if (!Files.isDirectory(regions)) {
             return null;
         }
-        SavedLand saved = new SavedLand(level, regions, visited, storage);
+        SavedLand saved = new SavedLand(level, regions, visited, storage, workPause);
         saved.thread.start();
         return saved;
     }
@@ -106,6 +108,7 @@ final class SavedLand implements AutoCloseable {
     private void run() {
         try {
             while (canRead()) {
+                workPause.await();
                 if (!storage.opened()) {
                     Thread.sleep(200L);
                     continue;
@@ -184,6 +187,7 @@ final class SavedLand implements AutoCloseable {
         int currentVersion = SharedConstants.getCurrentVersion().dataVersion().version();
         Map<Long, TileVoxels> tiles = new LinkedHashMap<>();
         for (ChunkPos chunk : held) {
+            workPause.await();
             if (!canRead()) {
                 return;
             }

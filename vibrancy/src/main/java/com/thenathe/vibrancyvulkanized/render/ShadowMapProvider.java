@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.thenathe.litelights.api.ShadowMethod;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.vibrancyvulkanized.air.HiddenLight;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -15,6 +16,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import net.caffeinemc.mods.sodium.client.render.chunk.DefaultChunkRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
@@ -35,14 +37,18 @@ import org.jspecify.annotations.Nullable;
 public final class ShadowMapProvider implements LightShadowProvider {
     // 1 is taken by entity shadows
     private static final int FLAG_TRANSLUCENT = 2;
+    /** The bits above all flags are a {@link ShadowMapSlots.Slot}. */
+    private static final int PLACE_SHIFT = 6;
     /** How far from the camera, in blocks, animated textures are kept up to date. */
     private static final int ANIMATION_DISTANCE = 32;
+    /** Lights beyond those that can be drawn whose maps are kept, so that a small step or turn needs no new ones. */
+    private static final int SPARE_LIGHTS = 64;
 
     private static final List<TerrainRenderPass> TRANSLUCENT_PASSES = List.of(DefaultTerrainRenderPasses.TRANSLUCENT);
 
     private static final class Maps {
-        @Nullable ShadowMap solid;
-        @Nullable ShadowMap translucent;
+        ShadowMapSlots.@Nullable Slot solid;
+        ShadowMapSlots.@Nullable Slot translucent;
         boolean solidDirty = true;
         boolean translucentDirty = true;
         long lastAnimated = Long.MIN_VALUE;
@@ -56,16 +62,22 @@ public final class ShadowMapProvider implements LightShadowProvider {
     }
 
     private final Map<RaytracedLight, Maps> mapsByLight = new IdentityHashMap<>();
-    private final ShadowMap.Pool solidPool = new ShadowMap.Pool(CubeShadowProjection.MAP_WIDTH, CubeShadowProjection.FACE_SIZE, false, "Light shadow map");
-    private final ShadowMap.Pool translucentPool = new ShadowMap.Pool(CubeShadowProjection.MAP_WIDTH, CubeShadowProjection.FACE_SIZE, true, "Light tint map");
+    private final ShadowMapPages solidPages = new ShadowMapPages(false, "Light shadow maps");
+    private final ShadowMapPages translucentPages = new ShadowMapPages(true, "Light tint maps");
     private final BindGroupLayout bindGroupLayout = BindGroupLayout.builder()
             .withUniform("u_ShadowTex", UniformType.COMBINED_IMAGE_SAMPLER)
             .withUniform("u_TranslucentColorTex", UniformType.COMBINED_IMAGE_SAMPLER)
             .withUniform("u_TranslucentDepthTex", UniformType.COMBINED_IMAGE_SAMPLER)
             .build();
 
+    private int solidChanges;
     private boolean ignoreBudget;
     private int updatedMaps;
+
+    // lights next to each other in the list are mostly in the same textures, and every change is another descriptor set
+    private @Nullable ShadowMap boundSolid;
+    private @Nullable ShadowMap boundTranslucent;
+    private @Nullable ShadowMap boundColor;
 
     public int getUpdatedMaps() {
         return updatedMaps;
@@ -96,10 +108,18 @@ public final class ShadowMapProvider implements LightShadowProvider {
         ShadowMap.getEmpty(); // has to exist before the render pass that binds it
         updatedMaps = 0;
 
-        int kept = Math.min(lights.size(), VibrancySettings.maxRaytracedLights * 2);
+        int kept = Math.min(lights.size(), HiddenLight.isLeftOut() ? VibrancySettings.maxRaytracedLights + SPARE_LIGHTS : VibrancySettings.maxRaytracedLights * 2);
 
-        for (int index = kept; index < lights.size(); index++) {
-            release(lights.get(index));
+        if (kept < lights.size()) {
+            Set<RaytracedLight> onScreen = Collections.newSetFromMap(new IdentityHashMap<>());
+            onScreen.addAll(visible);
+
+            for (RaytracedLight light : lights.subList(kept, lights.size())) {
+                if (!onScreen.contains(light)) {
+                    release(light);
+                    light.setNeedsMapAtOnce(HiddenLight.isLeftOut());
+                }
+            }
         }
 
         // the visible ones first, the rest gets what is left so that turning around doesn't show unlit places
@@ -172,27 +192,28 @@ public final class ShadowMapProvider implements LightShadowProvider {
             List<FaceDraws> draws = collectDraws(light, Vibrancy.solidPasses, true);
 
             if (maps.solid == null) {
-                maps.solid = solidPool.acquire();
+                maps.solid = solidPages.acquire();
+                solidChanges++;
             }
 
-            draw(light, maps.solid, draws, "solid");
-            maps.solidDirty = false;
+            draw(light, solidPages, maps.solid, draws, "solid");
+            maps.solidDirty = maps.solid == null;
         }
 
         if (maps.translucentDirty) {
-            List<FaceDraws> draws = collectDraws(light, TRANSLUCENT_PASSES, false);
+            List<FaceDraws> draws = light.isTinted() ? collectDraws(light, TRANSLUCENT_PASSES, false) : List.of();
 
             if (draws.isEmpty()) {
                 if (maps.translucent != null) {
-                    translucentPool.release(maps.translucent);
+                    translucentPages.release(maps.translucent);
                     maps.translucent = null;
                 }
             } else {
                 if (maps.translucent == null) {
-                    maps.translucent = translucentPool.acquire();
+                    maps.translucent = translucentPages.acquire();
                 }
 
-                draw(light, maps.translucent, draws, "translucent");
+                draw(light, translucentPages, maps.translucent, draws, "translucent");
             }
 
             maps.translucentDirty = false;
@@ -255,17 +276,20 @@ public final class ShadowMapProvider implements LightShadowProvider {
                 section.getOriginZ() + 17 - light.z);
     }
 
-    private static void draw(RaytracedLight light, ShadowMap map, List<FaceDraws> draws, String type) {
+    /** Does nothing without a {@code slot}, for when there is no room left. */
+    private static void draw(RaytracedLight light, ShadowMapPages pages, ShadowMapSlots.@Nullable Slot slot, List<FaceDraws> draws, String type) {
         QuadIndices.upload();
 
-        map.update(() -> "Update light " + type + " shadow map", pass -> drawFaces(pass, light, map.hasColor, draws));
+        if (slot != null) {
+            pages.update(slot, () -> "Update light " + type + " shadow map", pass -> drawFaces(pass, light, slot, pages.page(slot).hasColor, draws));
+        }
 
         for (FaceDraws draw : draws) {
             draw.list.close();
         }
     }
 
-    private static void drawFaces(RenderPass pass, RaytracedLight light, boolean hasColor, List<FaceDraws> draws) {
+    private static void drawFaces(RenderPass pass, RaytracedLight light, ShadowMapSlots.Slot slot, boolean hasColor, List<FaceDraws> draws) {
         if (!LightPipelines.use(pass, LightPipelines.blockLightShadowMap(hasColor, null))) {
             return;
         }
@@ -284,7 +308,7 @@ public final class ShadowMapProvider implements LightShadowProvider {
                 continue;
             }
 
-            pass.setViewport(draw.face * CubeShadowProjection.FACE_SIZE, 0, CubeShadowProjection.FACE_SIZE, CubeShadowProjection.FACE_SIZE);
+            pass.setViewport(slot.x() + draw.face * CubeShadowProjection.FACE_SIZE, slot.y(), CubeShadowProjection.FACE_SIZE, CubeShadowProjection.FACE_SIZE);
             PushConstants.begin()
                     .vec4(
                             (float) (region.getOriginX() - light.x),
@@ -300,18 +324,41 @@ public final class ShadowMapProvider implements LightShadowProvider {
 
     @Override
     public boolean isReady(RaytracedLight light) {
-        return getSolidMap(light) != null;
+        return getSolidSlot(light) != null;
     }
 
-    /** For the debug screen. */
-    public @Nullable ShadowMap getSolidMap(RaytracedLight light) {
+    /** Hands out every light that {@link #isReady}, on screen or not. */
+    public void forEachReady(Consumer<RaytracedLight> output) {
+        mapsByLight.forEach((light, maps) -> {
+            if (maps.solid != null) {
+                output.accept(light);
+            }
+        });
+    }
+
+    /** Another number whenever {@link #forEachReady} hands out others than before. */
+    public int getSolidChanges() {
+        return solidChanges;
+    }
+
+    /** Where the map of solid blocks is, null if there is none yet. */
+    public ShadowMapSlots.@Nullable Slot getSolidSlot(RaytracedLight light) {
         Maps maps = mapsByLight.get(light);
         return maps == null ? null : maps.solid;
     }
 
-    public @Nullable ShadowMap getTranslucentMap(RaytracedLight light) {
+    /** The same for translucent blocks. Null as well if none are near the light. */
+    public ShadowMapSlots.@Nullable Slot getTranslucentSlot(RaytracedLight light) {
         Maps maps = mapsByLight.get(light);
         return maps == null ? null : maps.translucent;
+    }
+
+    public ShadowMapPages getSolidPages() {
+        return solidPages;
+    }
+
+    public ShadowMapPages getTranslucentPages() {
+        return translucentPages;
     }
 
     public boolean isDirty(RaytracedLight light) {
@@ -319,26 +366,70 @@ public final class ShadowMapProvider implements LightShadowProvider {
         return maps == null || maps.isDirty();
     }
 
+    /** Before the first light of a pass, or after something else has bound textures of its own. */
+    void startBinding() {
+        boundSolid = null;
+        boundTranslucent = null;
+        boundColor = null;
+    }
+
     @Override
     public int bind(RenderPass pass, RaytracedLight light) {
-        GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        pass.setUniform("u_TranslucentColorTex", orEmpty(getTranslucentMap(light)).getColor(), sampler);
+        ShadowMap translucent = pageOf(translucentPages, getTranslucentSlot(light));
+
+        if (boundColor != translucent) {
+            pass.setUniform("u_TranslucentColorTex", translucent.getColor(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            boundColor = translucent;
+        }
+
         return bindDepths(pass, light);
     }
 
-    /** What is needed to find out where shadows are, without their colour. The light doesn't have to be ready. */
+    /**
+     * What is needed to find out where shadows are, without their colour. The light doesn't have to be ready. The flags also
+     * say where in the texture its map is, see {@link #tintPlace} for the one of translucent blocks.
+     */
     public int bindDepths(RenderPass pass, RaytracedLight light) {
-        ShadowMap translucent = getTranslucentMap(light);
+        ShadowMapSlots.Slot solidSlot = getSolidSlot(light);
+        ShadowMapSlots.Slot translucentSlot = getTranslucentSlot(light);
+        ShadowMap solid = pageOf(solidPages, solidSlot);
+        ShadowMap translucent = pageOf(translucentPages, translucentSlot);
         GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
 
-        pass.setUniform("u_ShadowTex", orEmpty(getSolidMap(light)).getDepth(), sampler);
-        pass.setUniform("u_TranslucentDepthTex", orEmpty(translucent).getDepth(), sampler);
+        if (boundSolid != solid) {
+            pass.setUniform("u_ShadowTex", solid.getDepth(), sampler);
+            boundSolid = solid;
+        }
 
-        return translucent != null ? FLAG_TRANSLUCENT : 0;
+        if (boundTranslucent != translucent) {
+            pass.setUniform("u_TranslucentDepthTex", translucent.getDepth(), sampler);
+            boundTranslucent = translucent;
+        }
+
+        return flags(solidSlot, translucentSlot);
     }
 
-    private static ShadowMap orEmpty(@Nullable ShadowMap map) {
-        return map == null ? ShadowMap.getEmpty() : map;
+    /** What {@link #bind} returns, without binding anything. */
+    public int flagsOf(RaytracedLight light) {
+        return flags(getSolidSlot(light), getTranslucentSlot(light));
+    }
+
+    /** What {@code shadow_term.glsl} gets to know about the maps of terrain. */
+    static int flags(ShadowMapSlots.@Nullable Slot solid, ShadowMapSlots.@Nullable Slot translucent) {
+        return (translucent == null ? 0 : FLAG_TRANSLUCENT) | placeOf(solid) << PLACE_SHIFT;
+    }
+
+    /** Where the map of translucent blocks is, for the shader. */
+    public int tintPlace(RaytracedLight light) {
+        return placeOf(getTranslucentSlot(light));
+    }
+
+    private static int placeOf(ShadowMapSlots.@Nullable Slot slot) {
+        return slot == null ? 0 : slot.packed();
+    }
+
+    private static ShadowMap pageOf(ShadowMapPages pages, ShadowMapSlots.@Nullable Slot slot) {
+        return slot == null ? ShadowMap.getEmpty() : pages.page(slot);
     }
 
     @Override
@@ -381,18 +472,19 @@ public final class ShadowMapProvider implements LightShadowProvider {
         }
 
         if (maps.solid != null) {
-            solidPool.release(maps.solid);
+            solidPages.release(maps.solid);
+            solidChanges++;
         }
 
         if (maps.translucent != null) {
-            translucentPool.release(maps.translucent);
+            translucentPages.release(maps.translucent);
         }
     }
 
     @Override
     public void close() {
         List.copyOf(mapsByLight.keySet()).forEach(this::release);
-        solidPool.close();
-        translucentPool.close();
+        solidPages.close();
+        translucentPages.close();
     }
 }

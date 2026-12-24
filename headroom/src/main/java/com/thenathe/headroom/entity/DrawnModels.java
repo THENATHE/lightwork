@@ -31,6 +31,8 @@ public final class DrawnModels {
     /** One entity that was asked for. */
     public static final class Model {
         private final List<Part> parts = new ArrayList<>();
+        /** For each part, what tells it from others on a sheet that they share, or null if its texture isn't on one. */
+        private final List<@Nullable Object> textures = new ArrayList<>();
         private boolean isSubmitted;
         private boolean isIncomplete;
 
@@ -165,27 +167,35 @@ public final class DrawnModels {
         }
         int count = countVertices(buffer, draw) - firstVertex;
         if (count > 0) {
-            addPart(building.parts, new Part(renderType, draw, firstVertex, count));
+            addPart(building, new Part(renderType, draw, firstVertex, count), null);
         }
     }
 
-    /** The graphics card puts a model there after the upload, see {@link MobInstancing}. */
-    static void addPosed(PreparedRenderType renderType, StagedVertexBuffer.Draw draw, int firstVertex, int vertexCount) {
+    /**
+     * The graphics card puts a model there after the upload, see {@link MobInstancing}. {@code texture} is only for those
+     * that share a sheet with others.
+     */
+    static void addPosed(PreparedRenderType renderType, StagedVertexBuffer.Draw draw, int firstVertex, int vertexCount, @Nullable Object texture) {
         if (building != null && vertexCount > 0) {
-            addPart(building.parts, new Part(renderType, draw, firstVertex, vertexCount));
+            addPart(building, new Part(renderType, draw, firstVertex, vertexCount), texture);
         }
     }
 
-    /** Joins it with the part before if they are next to each other, as with items that switch between two textures. */
-    private static void addPart(List<Part> parts, Part added) {
+    /**
+     * Joins it with the part before if they are next to each other, as with items that switch between two textures. Not if
+     * they only share a sheet, as those can be layers in the same place, and lights ask for each of these.
+     */
+    private static void addPart(Model model, Part added, @Nullable Object texture) {
+        List<Part> parts = model.parts;
         for (int i = parts.size() - 1; i >= 0; i--) {
             Part part = parts.get(i);
-            if (part.draw == added.draw && part.firstVertex + part.vertexCount == added.firstVertex) {
+            if (part.draw == added.draw && part.firstVertex + part.vertexCount == added.firstVertex && model.textures.get(i) == texture) {
                 parts.set(i, new Part(part.renderType, part.draw, part.firstVertex, part.vertexCount + added.vertexCount));
                 return;
             }
         }
         parts.add(added);
+        model.textures.add(texture);
     }
 
     private static int countVertices(StagedVertexBuffer buffer, StagedVertexBuffer.Draw draw) {

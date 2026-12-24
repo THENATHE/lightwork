@@ -1,6 +1,7 @@
 package net.typho.vibrancy.mixin.storage;
 
 import com.thenathe.litelights.api.VulkanOnly;
+import java.util.BitSet;
 import net.caffeinemc.mods.sodium.client.gpu.arena.ArenaAggregator;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
@@ -19,6 +20,8 @@ public abstract class RenderRegionMixin implements RenderRegionExt {
     private BlockLightStorage vibrancy$blockLightStorage;
     @Unique
     private int vibrancy$geometryVersion;
+    @Unique
+    private final BitSet vibrancy$skylitSections = new BitSet(RenderRegion.REGION_SIZE);
 
     @Inject(
             method = "<init>",
@@ -45,6 +48,16 @@ public abstract class RenderRegionMixin implements RenderRegionExt {
     @Override
     public void vibrancy$onGeometryChanged() {
         vibrancy$geometryVersion++;
+    }
+
+    @Override
+    public boolean vibrancy$isSkylit(int sectionIndex) {
+        return vibrancy$skylitSections.get(sectionIndex);
+    }
+
+    @Override
+    public void vibrancy$setSkylit(int sectionIndex, boolean isSkylit) {
+        vibrancy$skylitSections.set(sectionIndex, isSkylit);
     }
 
     @Inject(

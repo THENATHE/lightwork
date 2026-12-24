@@ -3,6 +3,7 @@ package com.thenathe.litelights.render.feature.farterrain.land;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.thenathe.litelights.api.CameraView;
+import com.thenathe.litelights.api.FramePacing;
 import com.thenathe.litelights.api.LiteLightsApi;
 import com.thenathe.litelights.api.LiteLightsMod;
 import com.thenathe.litelights.api.NearTerrain;
@@ -29,7 +30,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -78,6 +78,8 @@ final class FarLandSession implements AutoCloseable {
     static final int MAX_WAITING_COPIES = 256;
     private static final int MESH_REQUESTS_PER_FRAME = 24;
     private static final long UPLOAD_BYTES_PER_FRAME = 8L << 20;
+    /** With frame pacing: the graphics card copies these within the frame too, and no clock here sees that. */
+    private static final long PACED_UPLOAD_BYTES = 2L << 20;
     /** A mesh nobody wanted for this long gives its video memory back. */
     private static final long UNWANTED_MILLIS = 15_000L;
     /** A gap between frames this long is a pause in drawing, which doesn't age the meshes (holdMeshesOverPause). */
@@ -175,6 +177,9 @@ final class FarLandSession implements AutoCloseable {
     /** The single-player world's saved chunks being read into far land, null when not. */
     private volatile @Nullable SavedLand savedLand;
     private boolean savedLandStarted;
+    /** Holds the threads below while far terrain is switched off ({@link #pause}). */
+    private final WorkPause workPause = new WorkPause();
+    private long pausedAt;
     private final Thread storageThread;
     private final ThreadPoolExecutor meshPool;
     private final boolean skyLight;
@@ -191,6 +196,10 @@ final class FarLandSession implements AutoCloseable {
     private final Map<Long, Long> loadedAt = new HashMap<>();
     /** Ticks no copy was made because the store's queue was full (MAX_WAITING_COPIES). */
     private long copiesHeldTicks;
+    private final FramePace pace = new FramePace();
+    /** For QA: the most chunks copied at once, and the time that copying and uploading took beyond FramePace.MOST_NANOS at once, in all. */
+    private int mostCopiesAtOnce;
+    private long heldUpNanos;
     private final Long2ObjectOpenHashMap<MeshEntry> meshes = new Long2ObjectOpenHashMap<>();
     /** Replaced meshes' room on the GPU, let go once the tiles are chosen again and nothing draws them. */
     private final List<FarGpu.Slot> releaseAfterChoosing = new ArrayList<>();
@@ -308,13 +317,13 @@ final class FarLandSession implements AutoCloseable {
         this.lightFloorY = skyLight ? level.getSeaLevel() : FarMesher.NO_LIGHT_FLOOR;
         this.minY = level.getMinY();
         this.worldHeight = level.getHeight();
-        this.storage = new FarLandStorage(store, palette, looks, skyLight, minY, worldHeight);
+        this.storage = new FarLandStorage(store, palette, looks, skyLight, minY, worldHeight, workPause);
         this.storageThread = new Thread(storage, "LiteLights far terrain store");
         storageThread.setDaemon(true);
         storageThread.setPriority(Thread.NORM_PRIORITY - 2);
         storageThread.start();
         AtomicInteger threadNumber = new AtomicInteger();
-        this.meshPool = new ThreadPoolExecutor(meshThreads, meshThreads, 30, TimeUnit.SECONDS, new PriorityBlockingQueue<>(), runnable -> {
+        this.meshPool = workPause.pool(meshThreads, runnable -> {
             Thread thread = new Thread(runnable, "LiteLights far terrain mesher " + threadNumber.incrementAndGet());
             thread.setDaemon(true);
             thread.setPriority(Thread.NORM_PRIORITY - 2);
@@ -373,11 +382,47 @@ final class FarLandSession implements AutoCloseable {
         }
     }
 
-    /** Copies the chunks whose wait is over, a few each tick. */
+    /**
+     * For far terrain switched off with its session kept: meshing, predicting, reading saved chunks
+     * and building the coarse levels stop until {@link #resume}. Only the chunks that had arrived by
+     * now are still copied and stored, so no land that was seen is lost.
+     */
+    void pause() {
+        if (!workPause.paused()) {
+            pausedAt = System.currentTimeMillis();
+            workPause.pause();
+        }
+    }
+
+    void resume() {
+        if (workPause.paused()) {
+            workPause.resume();
+        }
+    }
+
+    /** Whether a chunk's copy waits for far terrain to be switched on again, as the chunk came or changed after the switch. */
+    private boolean heldBack(long due) {
+        return workPause.paused() && due > pausedAt + CHANGE_SETTLE_MILLIS;
+    }
+
+    /**
+     * Copies the chunks whose wait is over, a few each tick, unless the frames do it (FramePacing). After a hitch or with no
+     * frames at all a tick does it, but no more than a frame would, as ticks that catch up would make the hitch longer.
+     */
     void tick(ClientLevel level) {
+        if (!FramePacing.isOn()) {
+            copyDueChunks(level, Long.MAX_VALUE);
+        } else if (!pace.running(System.nanoTime())) {
+            copyDueChunks(level, FramePace.MOST_NANOS);
+        }
+    }
+
+    /** At least one if any is due, then as many as there is time for. */
+    private void copyDueChunks(ClientLevel level, long budgetNanos) {
         if (copyDue.isEmpty()) {
             return;
         }
+        long started = System.nanoTime();
         int allowed = copiesAllowed(storage.copiesWaiting());
         if (allowed == 0) {
             copiesHeldTicks++;
@@ -386,9 +431,9 @@ final class FarLandSession implements AutoCloseable {
         long now = System.currentTimeMillis();
         int copied = 0;
         Iterator<Map.Entry<Long, Long>> due = copyDue.entrySet().iterator();
-        while (due.hasNext() && copied < allowed) {
+        while (due.hasNext() && copied < allowed && (copied == 0 || System.nanoTime() - started < budgetNanos)) {
             Map.Entry<Long, Long> entry = due.next();
-            if (entry.getValue() > now) {
+            if (entry.getValue() > now || heldBack(entry.getValue())) {
                 continue;
             }
             due.remove();
@@ -401,6 +446,8 @@ final class FarLandSession implements AutoCloseable {
                 copied++;
             }
         }
+        mostCopiesAtOnce = Math.max(mostCopiesAtOnce, copied);
+        heldUpNanos += Math.max(0, System.nanoTime() - started - FramePace.MOST_NANOS);
     }
 
     /** How many loaded chunks a tick may copy with this many copies waiting for the store. */
@@ -442,7 +489,12 @@ final class FarLandSession implements AutoCloseable {
             generation.incrementAndGet();
             chosenDirty = true;
         }
-        takeResults(settings);
+        boolean paced = FramePacing.isOn();
+        pace.frame(System.nanoTime());
+        if (paced) {
+            copyDueChunks(level, pace.budgetNanos());
+        }
+        takeResults(settings, paced);
         topUpMeshes(now);
         updateSeam(camera, near, level, now);
         select(camera, settings, near, now);
@@ -611,10 +663,13 @@ final class FarLandSession implements AutoCloseable {
         }
     }
 
-    private void takeResults(FarLandSettings settings) {
+    private void takeResults(FarLandSettings settings, boolean paced) {
+        long started = System.nanoTime();
+        long mostBytes = paced ? PACED_UPLOAD_BYTES : UPLOAD_BYTES_PER_FRAME;
+        long budgetNanos = paced ? pace.budgetNanos() : Long.MAX_VALUE;
         long uploaded = 0;
         MeshResult result;
-        while (uploaded < UPLOAD_BYTES_PER_FRAME && (result = results.poll()) != null) {
+        while (uploaded < mostBytes && (uploaded == 0 || System.nanoTime() - started < budgetNanos) && (result = results.poll()) != null) {
             inFlight.remove(result.key());
             if (result.generation() != generation.get() || result.mesh() == null) {
                 continue;
@@ -646,6 +701,7 @@ final class FarLandSession implements AutoCloseable {
                 releaseAfterChoosing.add(old.slot);
             }
         }
+        heldUpNanos += Math.max(0, System.nanoTime() - started - FramePace.MOST_NANOS);
     }
 
     /** Room on the GPU, making it by letting go of the meshes wanted longest ago if the budget is reached. */
@@ -1623,7 +1679,7 @@ final class FarLandSession implements AutoCloseable {
         }
         if (!savedLandStarted) {
             savedLandStarted = true;
-            savedLand = SavedLand.start(level, store, storage);
+            savedLand = SavedLand.start(level, store, storage, workPause);
         }
         SavedLand reading = savedLand;
         if (reading != null) {
@@ -1647,6 +1703,8 @@ final class FarLandSession implements AutoCloseable {
         state.put("storeMillis", storage.storeMillis());
         state.put("storeQueue", storage.queued());
         state.put("copiesHeldTicks", copiesHeldTicks);
+        state.put("mostCopiesAtOnce", mostCopiesAtOnce);
+        state.put("heldUpMillis", heldUpNanos / 1.0e6);
         state.put("coarseDue", storage.coarseDue());
         state.put("copiesDue", copyDue.size());
         SavedLand reading = savedLand;
@@ -1838,6 +1896,7 @@ final class FarLandSession implements AutoCloseable {
         // in them is stored yet). Those running are let finish, not interrupted: an interrupt
         // closes the file a task is reading and loses what it was about to write.
         meshPool.getQueue().clear();
+        workPause.resume();
         meshPool.shutdown();
         chooser.shutdownNow();
         try {

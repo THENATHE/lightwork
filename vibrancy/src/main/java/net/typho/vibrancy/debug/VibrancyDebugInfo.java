@@ -6,8 +6,10 @@ import com.thenathe.vibrancyvulkanized.render.BlockLightRenderer;
 import com.thenathe.vibrancyvulkanized.render.DrawMode;
 import com.thenathe.vibrancyvulkanized.render.EntityGeometry;
 import com.thenathe.vibrancyvulkanized.render.EntityShadowMaps;
+import com.thenathe.vibrancyvulkanized.render.ShadowMapSlots;
 import com.thenathe.vibrancyvulkanized.render.SkyShadowMapProvider;
 import com.thenathe.vibrancyvulkanized.render.SubtleLightAtlas;
+import com.thenathe.vibrancyvulkanized.render.SubtleLightRenderer;
 import com.thenathe.vibrancyvulkanized.rt.RayTracing;
 import java.text.NumberFormat;
 import java.util.ArrayList;
@@ -75,15 +77,16 @@ public final class VibrancyDebugInfo implements DebugScreenEntry {
                 + " (avg. " + average(lights.stream().mapToInt(light -> light.numUpdates)) + ")");
         displayer.addToGroup(group, "- Entity shadows: " + EntityShadowMaps.getCount() + " light(s), " + EntityGeometry.getLastEntryCount() + " model(s)");
         displayer.addToGroup(group, "- Ray tracing: " + traced + " on screen, " + RayTracing.describe());
-        displayer.addToGroup(group, "- Rendered: " + BlockLightRenderer.getRendered() + "/" + BlockLightRenderer.getTotal());
+        displayer.addToGroup(group, "- Rendered: " + BlockLightRenderer.getRendered() + "/" + BlockLightRenderer.getTotal()
+                + " (" + BlockLightRenderer.getHidden() + " hidden)");
 
         displayer.addToGroup(group, ChatFormatting.UNDERLINE + "Smooth Light and Global Illumination");
         displayer.addToGroup(group, "- " + AmbientLight.describe());
 
         displayer.addToGroup(group, ChatFormatting.UNDERLINE + "Subtle Lights");
-        displayer.addToGroup(group, "- Updated (this frame): " + SubtleLightStorage.getUpdated()
+        displayer.addToGroup(group, "- Updated (this frame): " + SubtleLightRenderer.getUpdated()
                 + " (avg. " + average(subtleSections.stream().mapToInt(section -> section.numUpdates)) + ")");
-        displayer.addToGroup(group, "- Rendered: " + SubtleLightStorage.getRendered() + "/" + subtleSections.size()
+        displayer.addToGroup(group, "- Rendered: " + SubtleLightRenderer.getRendered() + "/" + subtleSections.size()
                 + " (" + SubtleLightAtlas.getPageCount() + " page(s))");
 
         displayer.addToGroup(group, ChatFormatting.UNDERLINE + "Sky Light");
@@ -97,7 +100,8 @@ public final class VibrancyDebugInfo implements DebugScreenEntry {
         displayer.addToGroup(group, ChatFormatting.UNDERLINE + "Memory Usage");
         checkCount(displayer, "Block lights", RaytracedLight.getCount(), lights.size());
         checkCount(displayer, "Subtle light sections", SubtleLightSection.getCount(), subtleSections.size());
-        displayer.addToGroup(group, "- Shadow maps: " + ShadowMap.getCount());
+        displayer.addToGroup(group, "- Shadow maps: " + BlockLightRenderer.getShadowMaps().getSolidPages().getUsed() + " and "
+                + BlockLightRenderer.getShadowMaps().getTranslucentPages().getUsed() + " with colour, " + ShadowMap.getCount() + " texture(s)");
     }
 
     private static void checkCount(DebugScreenDisplayer displayer, String type, int actual, int expected) {
@@ -154,8 +158,8 @@ public final class VibrancyDebugInfo implements DebugScreenEntry {
 
     private static List<ClientTooltipComponent> describe(RaytracedLight light) {
         var shadows = BlockLightRenderer.getShadowMaps();
-        ShadowMap solid = shadows.getSolidMap(light);
-        ShadowMap translucent = shadows.getTranslucentMap(light);
+        ShadowMapSlots.Slot solid = shadows.getSolidSlot(light);
+        ShadowMapSlots.Slot translucent = shadows.getTranslucentSlot(light);
         int sectionCount = light.getSections().values().stream().mapToInt(List::size).sum();
         var lines = new ArrayList<ClientTooltipComponent>();
 
@@ -171,14 +175,14 @@ public final class VibrancyDebugInfo implements DebugScreenEntry {
 
         if (solid != null) {
             lines.add(line("Shadow Map:"));
-            lines.add(new ShadowMapTooltipComponent(solid.getDepth(), 288));
+            lines.add(new ShadowMapTooltipComponent(shadows.getSolidPages().page(solid).getDepth(), solid.area(), 288));
         }
 
         if (translucent == null) {
             lines.add(line("No translucent"));
         } else {
             lines.add(line("Has translucent"));
-            lines.add(new ShadowMapTooltipComponent(translucent.getColor(), 288));
+            lines.add(new ShadowMapTooltipComponent(shadows.getTranslucentPages().page(translucent).getColor(), translucent.area(), 288));
         }
 
         lines.add(line(Component.literal("Press ").append(Vibrancy.debugReloadSelectedLight.getTranslatedKeyMessage()).append(" to force reload this light")));

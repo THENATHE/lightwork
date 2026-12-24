@@ -27,6 +27,8 @@ public enum RenderFeature {
     BLOOM("bloom"),
     LIGHT_RAYS("light_rays"),
     UNDERWATER_RAYS("underwater_rays"),
+    /** The ray traced sunbeams and lamp shafts. The other sunbeams stand in while they can't be drawn. */
+    LIGHT_SHAFTS("light_shafts"),
     COLOUR_GRADING("colour_grading"),
     FXAA("fxaa"),
     TAA("taa"),

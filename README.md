@@ -4,7 +4,7 @@
 
 Lightwork is a Fabric mod for Minecraft 26.4 that adds shadows, coloured light, better water, sky, weather and far terrain while keeping the look of vanilla, together with a large set of optimizations. Every effect has its own setting, so you can use all of it or only the parts you like. It replaces two older mods, LiteLights and Vibrancy: Vulkanized, and includes a third, Headroom, that was never released on its own.
 
-**This is a test build:** the first alpha, `2.0.0-alpha.1+26.4`. It works, but some parts are new, some are marked Experimental, and it has only been tried on one graphics card so far. Back up worlds you care about, and see [Known faults and limits](#known-faults-and-limits) before you install it.
+**This is a test build:** the second alpha, `2.0.0-alpha.2+26.4`. It works, but some parts are new, some are marked Experimental, and it has only been tried on one graphics card so far. Back up worlds you care about, and see [Known faults and limits](#known-faults-and-limits) before you install it.
 
 ## Contents
 
@@ -63,7 +63,7 @@ Lightwork takes the place of both, and nothing you had is lost.
 
 ## Features
 
-These are grouped the way the settings screen groups them. Unless it says otherwise a feature is on by default, though the first-time setup may choose differently for your computer. **Experimental** means that it is new or has known rough edges. Eight rows that the settings screen marks "Not built yet" are left out here and named under [Known faults and limits](#known-faults-and-limits).
+These are grouped the way the settings screen groups them. Unless it says otherwise a feature is on by default, though the first-time setup may choose differently for your computer. **Experimental** means that it is new or has known rough edges.
 
 <details>
 <summary><b>General</b>: anti-aliasing, upscaling, pixel lock, colours</summary>
@@ -71,7 +71,8 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 - **Added lights and surfaces:** one switch for torch shadows, sunlight with shadows, bounced light, shiny surfaces and relief.
 - **Pixel lock:** snaps shadows, caustics, sunbeams, glint and the water surface to the 16 pixels of a block's texture. Each has a switch of its own as well.
 - **Anti-aliasing:** Off, FXAA or TAA. *Off by default.*
-- **Upscaling:** draws the world smaller and brings it up to the size of your window, with the HUD, menus and your hand at full size. The choices are Bilinear, AMD FSR 1 and AMD FSR 3, with a render scale and a sharpness setting. *Off by default. Experimental.*
+- **Upscaling:** draws the world smaller and brings it up to the size of your window, with the HUD, menus and your hand at full size. The choices are Bilinear, AMD FSR 1 and AMD FSR 3, with a render scale and a sharpness setting. On integrated graphics or an older computer, the first-time setup recommends FSR 1 with FXAA. *Off by default. Experimental.*
+- **HDR:** on a screen that is in HDR, the sun, lava, fire, lamps and lightning can be brighter than white, while menus and the HUD stay as they are. Settings for white brightness, peak brightness and how bright light sources get. On Linux it needs a Wayland desktop with HDR on; where there is no HDR the picture stays as it is and the row says why. *Off by default. Experimental.*
 - **Modded biome fog colours** and **natural foliage colours**, for softer greens in every biome.
 - **Shader loop safety caps**, which stop a shader from hanging the game when it is given broken data.
 - **Repair damaged world files:** looks for chunks that a damaged world file has lost track of and puts them back, after copying the file. *Off by default.*
@@ -107,6 +108,8 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 - **Mob shadows** from the sun and moon, from torches, or both, and shadows of chests, signs and banners. The game's round shadow goes away where there is a real one.
 - **Sunlight on mobs**, and **even shading on mobs**. *Even shading is off by default.*
 - **Gliding shadows**, redraw by the sun's movement or by time, and limits for how many lamps are drawn and redrawn.
+- **Skip hidden light:** lamps in caves and rooms that are sealed off from where you are aren't drawn and need no shadow maps, and with Realtime the sun is left out where the sky can't reach. A lamp around a corner or behind glass still counts. Break the wall and the lamps are lit in the same frame.
+- **Light everything in one go:** the ground, mobs, armour stands and chests are lit by all lamps at once instead of one lamp after the other. Some colours come out a tiny step (1 of 255) lighter or darker, too little to see. Turning it off brings the old way back.
 - **Shadow offset**, to trade tiny shadows at the ground against speckles on slopes. *Experimental.*
 
 **Ray tracing.** *Off until you choose Ray Traced.*
@@ -129,6 +132,8 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 - **Night colour tone:** cool blue nights with warm torches.
 - **Heat shimmer** over lava, fire, campfires, lit furnaces, magma blocks and hot biomes at midday.
 - **Sunbeams** through the air, leaves and past hills, and **underwater sunbeams**. Strength and four quality steps for both.
+- **Ray traced sunbeams:** a fifth quality step above Ultra. Sunlight falls through leaves and bars in beams with sharp edges, takes the colour of stained glass and shows more in haze and mist. It needs the Ray Traced lighting mode; without it you get the Ultra beams. *Medium by default.*
+- **Lamp shafts:** with ray traced sunbeams, torches and lanterns light up the air around them too, with the shadows of whatever stands in the way.
 - **Quick sunbeam edges** and **quick sunbeam shadows**, which cost less and look a little rougher. *Off by default.*
 
 </details>
@@ -259,9 +264,9 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 
 This is the Headroom part of the mod. Each optimization has its own switch, and most look and play exactly as before. Ones that change how the game looks, sounds or plays say so in the settings and start off, apart from Leaf culling and "Skip tiny armour and held items".
 
-Many of these rows are set to Automatic. That means on, unless another mod you have already does the same thing or your computer wouldn't gain from it. **There are no performance numbers yet.** They haven't been measured, so this page makes no claims about frame rates.
+Many of these rows are set to Automatic. That means on, unless another mod you have already does the same thing or your computer wouldn't gain from it. **What was measured.** Everything was timed on one computer (Ryzen 7 5800X3D, Radeon RX 9070 XT, 1080p, render distance 12), so take the numbers as a guide. In open land a frame takes 0.27 ms with Sodium alone and about 1.3 ms with Lightwork as it installs; with every effect switched off Lightwork adds 0.09 ms. The optimizations that paid most: lit TNT at rest (1.0 instead of 6.4 ms a tick with 1,500 of them), dropped items at rest (6.9 instead of 10.2 ms with 3,000), lighting everything in one go (a frame 10 to 42 % shorter where many lamps are), and upscaling. Most of the small rows made no difference that could be measured on this computer, and do no harm either.
 
-"Waiting" in the tables means that it is built and works, but stays off until it has been measured.
+"No gain measured" in the tables means that it is built and works, but made no measurable difference on that computer, so it stays off.
 
 <details>
 <summary><b>Rendering, terrain and mobs</b></summary>
@@ -274,15 +279,20 @@ Many of these rows are set to Automatic. That means on, unless another mod you h
 | Fewer frames in the background | Limits the frame rate while you are in another window | Automatic |
 | Fewer frames while loading | Loading screens at 30 frames a second | Automatic |
 | Graphics card hint | Notes in the log when the game runs on the slower of two graphics cards | Automatic |
-| Skip hidden terrain | With mesh shader terrain: leaves out what is behind other terrain | On |
+| Skip hidden terrain | With mesh shader terrain: leaves out what is behind other terrain | Off, it cost more than it saved |
+| Skip hidden light | See Lighting and shadows | On |
+| Light everything in one go | See Lighting and shadows | On |
+| Render distance up to 64 | The slider goes to 48 with 4 GB of memory for the game and to 64 with 6 GB. For real chunks that far away; far terrain shows land much further for far less | On |
+| Far terrain keeps to a share of the frame | Spreads far terrain's work over more frames while land fills in | On |
 | Faster block entity lookup | Remembers how chests, signs and banners are drawn | Automatic |
 | Skip empty sign lines | Doesn't prepare the empty lines of signs | Automatic |
-| Mesh shader terrain | Another way to draw terrain with Sodium's data, for cards with mesh shaders | Waiting (Automatic leaves terrain to Sodium) |
-| Draw mobs of a kind together | Works out the corners of mobs on the graphics card | Off, waiting |
-| Draw moving chests together | The same for chests, bells and the like | Off, waiting |
-| Slower animation far away | Far mobs move their limbs less often | Off, waiting |
-| Light updates in small portions | Spreads the light of new land over several frames | Off, waiting |
-| Clear the depth once | Leaves out a second clearing before menus | Off, waiting |
+| Mesh shader terrain | Another way to draw terrain with Sodium's data, for cards with mesh shaders | Automatic leaves terrain to Sodium. On the AMD card it was 13 to 27 % slower than Sodium |
+| Draw mobs of a kind together | Works out the corners of mobs on the graphics card | Off, gain too small to tell |
+| Draw moving chests together | The same for chests, bells and the like | Off, gain too small to tell |
+| One texture for mobs | With "Draw mobs of a kind together": copies mob textures onto one sheet, so different kinds are drawn in one go as well | Off |
+| Slower animation far away | Far mobs move their limbs less often | Off, no gain measured |
+| Light updates in small portions | Spreads the light of new land over several frames | Off, no gain measured |
+| Clear the depth once | Leaves out a second clearing before menus | Off, no gain measured |
 | Density culling | Draws only some of many mobs or items in one place, with settings for distances, counts and exceptions | Off |
 | Cheaper glowing outlines | Works out the outline of glowing creatures at half size | Off |
 | Cheaper menu blur | Blurs the world behind menus at half size | Off |
@@ -319,6 +329,10 @@ Many of these rows are set to Automatic. That means on, unless another mod you h
 | Faster server list | Asks 24 servers at a time instead of 5 | Automatic |
 | Close the shader compiler when idle | Frees its memory after half a minute | Off |
 | Limit texture size | Makes very detailed textures smaller to save graphics memory | Off |
+| Load models later | The title shows before block and item models are ready, and they go on loading behind it. Joining a world waits for them | Automatic |
+| Free idle graphics memory | Large pictures of menus and creatures leave the graphics card when they haven't been drawn for five minutes | On |
+| Free texture copies | Packs the copies of textures the game keeps in memory while nobody reads them. Worth it with large resource packs | Off |
+| Quicker texture filtering | Terrain reads its textures at one size instead of mixing two. Lines can show on the ground | Off, no gain measured |
 
 </details>
 
@@ -339,10 +353,10 @@ These also work on a dedicated server.
 | Quick region packing | Packs chunks faster, with files about a tenth larger | Automatic (only with one or two processor cores) |
 | Plain random numbers | A simpler source for the variants of sounds | Automatic |
 | Faster entity tracking | Leaves out players who are too far away before anything else | Automatic |
-| Resting dropped items, Resting TNT | They do less while nothing around them changes (two rows) | Off, waiting |
-| Limit early saves | At most 4 changed chunks a tick between the big saves | Off, waiting |
-| Faster inventory checks | Stops looking at the first missing item | Off, waiting |
-| Sort nearby mobs faster | Works out each distance only once | Off, waiting |
+| Resting dropped items, Resting TNT | They do less while nothing around them changes (two rows) | On |
+| Limit early saves | At most 4 changed chunks a tick between the big saves | Off, no gain measured |
+| Faster inventory checks | Stops looking at the first missing item | Off, no gain measured |
+| Sort nearby mobs faster | Works out each distance only once | Off, no gain measured |
 | Save players in the background | The world doesn't wait for the disk | Off |
 | Slower thinking for far mobs | Mobs far from every player look for something to do less often. Changes gameplay | Off |
 | Items in other dimensions | Items stand still while nobody is in their dimension. Changes gameplay | Off |
@@ -362,9 +376,9 @@ These also work on a dedicated server.
 | Pace slow connections | Holds chunks back while a connection is busy | On |
 | Chunk order | Sends the chunks in front of a player first | Automatic |
 | Skip positions that stay | Doesn't repeat where a still mob is | On |
-| Packets in portions | Handles a flood of packets over several frames | Off, waiting |
-| Leave out light that is the same | Skips light the game has already worked out | Off, waiting |
-| Share mob packets | Prepares a mob's movement once for everyone | Off, waiting |
+| Packets in portions | Handles a flood of packets over several frames | Off, no gain measured |
+| Leave out light that is the same | Skips light the game has already worked out | Off, no gain measured |
+| Share mob packets | Prepares a mob's movement once for everyone | Off, no gain measured |
 | Remember pack checks | Doesn't read an unchanged server resource pack again at every join | Off |
 | Compact chunks, Remember chunks | Less data for chunks when server and game both have it on (two rows) | Off |
 | Quicker, larger packets | Less processor time, more data | Off |
@@ -376,6 +390,7 @@ These also work on a dedicated server.
 <summary><b>Measuring</b></summary>
 
 - **Profiler:** writes how long frames and server ticks take to a file once a second. *Off by default.*
+- **Traffic per player:** writes how many bytes go to and from each player to a file once a second, for servers and singleplayer. *Off by default.*
 - **Check mode:** does some work a second time in the game's own way and compares the two, to find faults. *Off by default.*
 - **Show hidden mobs:** draws outlines around mobs that density culling leaves out. *Off by default.*
 
@@ -445,21 +460,10 @@ Lithium, ScalableLux and C2ME also take over a few rows. Weather Glass is looked
 **What has been tested**
 
 - Only one graphics card: an AMD Radeon RX 9070 XT on Linux with the Mesa driver (RADV). NVIDIA and Intel cards, Windows and AMD's own drivers have not been tried. Reports from them are very welcome.
-- No performance has been measured for the combined mod. Optimizations that need a measurement first are off.
+- Performance has been measured on that one computer only. The older mods, LiteLights and Vibrancy: Vulkanized, were not timed against it.
+- **The graphics card was lost once in testing** (`VK_ERROR_DEVICE_LOST`), in a cave with about 285 lamps, a second after "Light everything in one go" was switched off and "Skip hidden light" on in the same moment. Four tries to make it happen again, with 480 such switches, stayed clean, so the cause is not known. If the game closes this way for you, please report it with the log.
+- HDR was checked by reading back the signal. Nobody has looked at it on an HDR screen yet. If highlights look flat, set Peak brightness by hand.
 - Lightwork has not been run on a Mac.
-
-**Not built yet**
-
-These eight rows are on the settings screen, say "Not built yet" and do nothing:
-
-- Quicker texture filtering
-- Load models later
-- Free idle graphics memory
-- Free texture copies
-- One texture for mobs
-- Far terrain keeps to a share of the frame
-- Render distance up to 64
-- Traffic per player
 
 **Light and shadows**
 
@@ -473,6 +477,8 @@ These eight rows are on the settings screen, say "Not built yet" and do nothing:
 - At low shadow detail with a high sun, shadows of grass and ferns are mostly lost.
 - Ultra shadow detail takes about 530 MB of video memory.
 - Ray traced shadows see blocks as flat, also with Deep relief.
+- With "Most torch lights" near its top of 1000, some lamps can be without a shadow map for a frame and stay dark until they get one. The default of 400 is far from that.
+- With HDR on and FXAA off, sunbeams slightly darken pixels that are brighter than white.
 
 **Relief**
 
@@ -486,8 +492,8 @@ These eight rows are on the settings screen, say "Not built yet" and do nothing:
 - Heavy and Dense weather cost noticeably more.
 - Overlays do nothing until Continuity has a 26.4 build.
 - The progress display of far terrain can stop at 99% although the land is there.
-- Shore foam and a thin film of water can be drawn on top of a plank pier along its edge.
-- Sunbeams show a fine dotted pattern when you look at them very closely.
+- At a render distance of 64 the outermost ring of far terrain's height field is missing.
+- Any wooden block at the water's level stays dry of shore foam, also planks laid on sand.
 - "Slower animation far away" is off and needs a longer trial. If you turn it on, a far mob may stand wrongly for a moment.
 - FSR 3 can leave a faint trail behind moving creatures.
 - Glint keeps to 16 pixels a block, also with finer resource packs.
@@ -525,6 +531,9 @@ All of them are in the jar with their notices, and [THIRD-PARTY-NOTICES.md](THIR
 | [FSR 1 and the FSR 3.1 upscaler](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | AMD | MIT |
 | Two small pieces of [Vectors](https://modrinth.com/mod/vectors) | xsoras | MIT |
 | ["Hash without Sine"](https://www.shadertoy.com/view/4djSRW) | Dave Hoskins | MIT |
+| The AgX tone curve, from ["Minimal AgX Implementation"](https://web.archive.org/web/20251220005522/https://iolite-engine.com/blog_posts/minimal_agx_implementation), after Troy Sobotka's [AgX](https://github.com/sobotka/AgX) | Benjamin Wrensch | MIT |
+| A [Catmull-Rom texture filter](https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1), used by anti-aliasing | MJP | MIT |
+| How density culling picks who is left out, adapted from [Sodium Density Culling](https://modrinth.com/mod/sodium-density-culling) | ol1v3 | MIT |
 | Water and lava textures from [Big Water](https://modrinth.com/mod/big-water) | Tec | CC0 1.0 |
 
 A few parts are made from Minecraft's own files: some shaders are changed copies, the small rain splashes have the shapes of vanilla's, and the icon is drawn from vanilla's oak textures. Those parts are Mojang's and not under the MIT licence.
@@ -541,7 +550,6 @@ These mods had the idea first, and Lightwork has its own version of each. **For 
 | Cached shadow map, forward-shaded effects, biome atmosphere | [ImmersiveVFX](https://www.curseforge.com/minecraft/mc-mods/immersivevfx) | Shinyflvres | All Rights Reserved |
 | What inspired those atmosphere effects | [Realistic Biomes](https://www.minecraft.net/en-us/article/lets-play-realistic-biomes) | Oreville Studios | Marketplace content |
 | Leaf culling | [Sodium Leaf Culling](https://modrinth.com/mod/sodiumleafculling) | ol1v3 | MIT |
-| Density culling | [Sodium Density Culling](https://modrinth.com/mod/sodium-density-culling) | ol1v3 | MIT |
 | Large water textures | [Big Water](https://modrinth.com/mod/big-water) | Tec | CC0 1.0 in its repository, CC BY 4.0 on Modrinth |
 | Jump splash | [Particular](https://modrinth.com/mod/particular) | Chai | LGPL-3.0 |
 | Wakes | [Wakes](https://modrinth.com/mod/wakes) | Goby56 | GPL-3.0 |
@@ -567,7 +575,7 @@ These mods had the idea first, and Lightwork has its own version of each. **For 
 | Far land from the seed | [Turbo for Distant Horizons](https://modrinth.com/mod/turbo-for-distant-horizons) | Pocky-l | MIT |
 | Mesh shader terrain | [Meshelium](https://modrinth.com/mod/meshelium) | ded811 | LGPL-3.0 |
 | Mesh shader terrain | [Nvidium](https://modrinth.com/mod/nvidium) | MCRcortex | LGPL-3.0 |
-| Mobs built on the graphics card, slower far animation | [CrankShaft](https://modrinth.com/mod/crankshaft) | movblock | MIT |
+| Mobs built on the graphics card, slower far animation | [CrankShaft](https://modrinth.com/mod/crankshaft) | movblock | MIT, one module LGPL-3.0 |
 | Mobs built on the graphics card | [Flywheel](https://github.com/Engine-Room/Flywheel) | Jozufozu | MIT |
 | Loading, memory, network, world and many small savings | [Afterburner](https://modrinth.com/mod/afterburner) | HamdanProfessional | MIT |
 | Remembered sidebar, player list, friends and boat checks | [Blindspot](https://modrinth.com/mod/blindspot) | Cheter0410 | LGPL-3.0 |
@@ -590,9 +598,8 @@ None of the people named here is involved in Lightwork or has endorsed it. Pleas
 
 A likeness audit compares the mod with the projects it took ideas from, to catch anything that might have been copied by accident: names, structure, shaders, tables of numbers, texts and pictures. Whatever stands out is read by hand.
 
-- **Lightwork as a whole:** not audited yet. The result will be written here once it has been done.
+- **Lightwork 2.0.0-alpha.1+26.4**, with Vibrancy: Vulkanized and Headroom in it, was compared with 71 other projects on 2026-12-23. No code copied from a mod whose licence forbids it was found. Two published pieces of MIT code, the AgX tone curve and a texture filter used by anti-aliasing, were missing their notices. Density culling followed ol1v3's MIT mod more closely than the credits said, and eleven option descriptions were worded too much like ImmersiveVFX's. All of this is put right from the version after that one: the notices and credits are there, and the descriptions are written anew.
 - **LiteLights 1.3.0+26.4** was compared with 33 other mods on 2026-12-09. No copied code was found. A few low likenesses were noted; the largest, low to medium, was the stand-in for Sodium's terrain shader, which has to fit the same place.
-- **Vibrancy: Vulkanized and Headroom** have never been audited.
 
 ## Building from source
 

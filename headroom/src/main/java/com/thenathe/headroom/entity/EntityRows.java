@@ -45,8 +45,20 @@ public final class EntityRows {
             .awaitingNumber()
             .build();
 
+    /**
+     * Copies the textures of mobs next to each other, so that those of several kinds are drawn together. Only for mobs that
+     * are drawn together at all, and off, as that is.
+     */
+    public static final Optimization TEXTURE_ATLAS = Optimization.onOff("entities.texture_atlas", false)
+            .in(OptimizationGroup.ENTITIES)
+            .givesWay(CRANKSHAFT)
+            .mixins("entity.CopyableTextureMixin", "entity.SheetedRenderSetupAccessor", "entity.SheetedRenderTypeAccessor",
+                    "entity.SheetedTextureAccessor", "entity.TextureFromFileMixin")
+            .awaitingNumber()
+            .build();
+
     /** Rows that change what is drawn, which this mod does on Vulkan only. */
-    private static final List<Optimization> DRAWING = List.of(SHARED_GEOMETRY, ANIMATION_THROTTLE, INSTANCING, BLOCK_ENTITY_INSTANCING);
+    private static final List<Optimization> DRAWING = List.of(SHARED_GEOMETRY, ANIMATION_THROTTLE, INSTANCING, BLOCK_ENTITY_INSTANCING, TEXTURE_ATLAS);
 
     private EntityRows() {
     }

@@ -1,5 +1,6 @@
 package com.thenathe.litelights.config;
 
+import com.thenathe.litelights.render.hdr.HdrOutput;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -71,8 +72,8 @@ public final class LiteLightsOptions {
 
     public enum FarShadows { OFF, SCREEN_SPACE, ADVANCED }
 
-    /** How finely sunbeams are drawn: quarter, half or full resolution, and full with twice the slices. */
-    public enum SunbeamQuality { LOW, MEDIUM, HIGH, ULTRA }
+    /** How finely sunbeams are drawn: quarter, half or full resolution, full with twice the slices, or with rays through the world. */
+    public enum SunbeamQuality { LOW, MEDIUM, HIGH, ULTRA, RAY_TRACED }
 
     /** Natural is shown as Natural; Enhanced keeps the water texture's pixel look with Natural's shading. */
     public enum WaterPalette { VANILLA_COLOURS, ENHANCED, NATURAL }
@@ -171,6 +172,23 @@ public final class LiteLightsOptions {
             .lockedTag("litelights.tag.fsr_only")
             .enabledWhen(values -> values.get(LiteLightsOptions.UPSCALING) == Upscaling.FSR1
                 || values.get(LiteLightsOptions.UPSCALING) == Upscaling.FSR3).register();
+
+    // HDR output (render.hdr.HdrOutput). Only the first row asks for it; the rest say how bright things are.
+    public static final BoolOption HDR = BoolOption.builder("general.hdr", false)
+            .at(Pages.GENERAL, "hdr").cost(Cost.LOW).tag("litelights.tag.experimental").detail(HdrOutput::status).register();
+    /** Nits; the lowest step follows the screen. */
+    public static final IntOption HDR_WHITE = IntOption.startingAt(new NamedStep("automatic", "litelights.option.general.hdr_white.automatic"),
+                "general.hdr_white", 80, 500, 5)
+            .at(Pages.GENERAL, "hdr").format(ValueFormat.NITS)
+            .lockedTag("litelights.tag.hdr_off").enabledWhen(values -> values.get(LiteLightsOptions.HDR)).register();
+    public static final IntOption HDR_PEAK = IntOption.startingAt(new NamedStep("automatic", "litelights.option.general.hdr_peak.automatic"),
+                "general.hdr_peak", 250, 4000, 50)
+            .at(Pages.GENERAL, "hdr").format(ValueFormat.NITS)
+            .lockedTag("litelights.tag.hdr_off").enabledWhen(values -> values.get(LiteLightsOptions.HDR)).register();
+    /** How far light sources go from white towards the peak. */
+    public static final FloatOption HDR_GLOW = FloatOption.builder("general.hdr_glow", 0.6F, 0.0F, 1.0F, 0.05F)
+            .at(Pages.GENERAL, "hdr").format(ValueFormat.PERCENT)
+            .lockedTag("litelights.tag.hdr_off").enabledWhen(values -> values.get(LiteLightsOptions.HDR)).register();
 
     public static final BoolOption MODDED_BIOME_FOG = BoolOption.builder("general.modded_biome_fog", true)
             .at(Pages.GENERAL, "world_colours").register();
@@ -324,7 +342,13 @@ public final class LiteLightsOptions {
                     SunbeamQuality.class, SunbeamQuality.MEDIUM)
             .at(Pages.LIGHTING, "light_rays").feature("light_rays").cost(Cost.LOW)
             .choiceCost(SunbeamQuality.HIGH, Cost.MEDIUM).choiceCost(SunbeamQuality.ULTRA, Cost.HIGH)
-            .enabledWhen(LiteLightsOptions::anySunbeams).register();
+            .choiceCost(SunbeamQuality.RAY_TRACED, Cost.HIGH).choiceNeedsMod(SunbeamQuality.RAY_TRACED, RequiredMod.SODIUM)
+            .choiceFeature(SunbeamQuality.RAY_TRACED, LightOptions.TRACED_SUNBEAMS_FEATURE).detail(LightDetails::sunbeamQuality)
+            .enabledWhen(values -> anySunbeams(values) || lampShaftsPossible(values)).register();
+    /** Light in the air around ray traced lamps, a part of the Ray traced quality with a switch of its own. */
+    public static final BoolOption LAMP_SHAFTS = BoolOption.builder("lighting.lamp_shafts", true)
+            .at(Pages.LIGHTING, "light_rays").feature("light_shafts").cost(Cost.MEDIUM).needsMod(RequiredMod.SODIUM)
+            .enabledWhen(values -> values.get(SUNBEAM_QUALITY) == SunbeamQuality.RAY_TRACED && lampShaftsPossible(values)).register();
     /** A plain filter in place of the depth-aware one that blends sunbeams in (sunbeams-high-121); off keeps the look. */
     public static final BoolOption SUNBEAM_QUICK_EDGES = BoolOption.builder("lighting.sunbeam_quick_edges", false)
             .at(Pages.LIGHTING, "light_rays").feature("light_rays")
@@ -950,6 +974,10 @@ public final class LiteLightsOptions {
     /** Sunbeams in the air are made from a sun map, so they need one; those under water don't. */
     private static boolean anySunbeams(OptionValues values) {
         return values.on(SUNBEAMS) && LightingPlan.anySun(values) || values.on(UNDERWATER_SUNBEAMS);
+    }
+
+    private static boolean lampShaftsPossible(OptionValues values) {
+        return values.get(LIGHTING_MODE) == LightingMode.RAY_TRACED;
     }
 
     private static boolean anyMirrors(OptionValues values) {

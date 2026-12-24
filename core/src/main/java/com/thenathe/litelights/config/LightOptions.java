@@ -16,9 +16,18 @@ public final class LightOptions {
     static final String RAY_TRACING_FEATURE = "ray_tracing";
     static final String TRACED_SUN_FEATURE = "ray_traced_sun";
     static final String TRACED_MOBS_FEATURE = "ray_traced_mobs";
+    /** Rays for sunbeams and lamp shafts, which need {@link #RAY_TRACING_FEATURE} and can fail on their own (LIGHT_SHAFTS). */
+    static final String TRACED_SUNBEAMS_FEATURE = "ray_traced_sunbeams";
     static final String BOUNCED_LIGHT_FEATURE = "bounced_light";
     static final String TRACED_BOUNCES_FEATURE = "ray_traced_bounced_light";
     static final String SMOOTH_LIGHT_FEATURE = "smooth_light";
+
+    static {
+        Feature.of(TRACED_SUNBEAMS_FEATURE).stateFrom(() -> {
+            RowState rays = Feature.of(RAY_TRACING_FEATURE).state();
+            return rays instanceof RowState.Ready ? Feature.of("light_shafts").state() : rays;
+        });
+    }
 
     private LightOptions() {
     }
@@ -171,8 +180,14 @@ public final class LightOptions {
 
     public static final IntOption MOST_LIGHTS = number("lights.most", 400, 200, 25, 1000, 25)
             .at(Pages.SHADOWS, "fine_tuning").cost(Cost.HIGH).enabledWhen(LightingPlan::anyLamp).register();
+    /** Lamps in places that are sealed off from the camera, and the sun where the sky can't be seen. The picture is the same. */
+    public static final BoolOption SKIP_HIDDEN = onOff("lights.skip_hidden", true)
+            .at(Pages.SHADOWS, "fine_tuning").enabledWhen(values -> LightingPlan.anyLamp(values) || LightingPlan.realtimeSun(values)).register();
     public static final IntOption REDRAWS = number("lights.redraws", 8, 4, 1, 32, 1)
             .at(Pages.SHADOWS, "fine_tuning").cost(Cost.MEDIUM).enabledWhen(LightingPlan::anyLamp).register();
+    /** Every surface once for all lamps on it, instead of once for each. The last digit of a colour can differ, which is why it can be switched off. */
+    public static final BoolOption TOGETHER = onOff("lights.together", true)
+            .at(Pages.SHADOWS, "fine_tuning").enabledWhen(LightingPlan::anyLamp).register();
     /** Because of animated textures such as water. */
     public static final IntOption MOVING_REDRAWS = number("lights.moving_redraws", 8, 2, 0, 32, 1)
             .at(Pages.SHADOWS, "fine_tuning").cost(Cost.MEDIUM).enabledWhen(LightingPlan::anyLamp).register();

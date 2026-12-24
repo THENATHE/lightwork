@@ -157,11 +157,12 @@ public record RenderSettings(
         boolean heatShimmer,
         OreSparkle oreSparkle,
         boolean sunbeamQuickEdges,
-        boolean sunbeamQuickShadows
+        boolean sunbeamQuickShadows,
+        boolean lampShafts
     ) {
         public static final Lighting DEFAULTS = new Lighting(
             true, 1.0f, true, true, 2.0f, true, 1.5f, SunbeamQuality.MEDIUM, true, WaterSparkle.GENTLE, true, true, false, true,
-            0.5f, 0.5f, 0.5f, 0.5f, true, true, true, OreSparkle.GENTLE, false, false);
+            0.5f, 0.5f, 0.5f, 0.5f, true, true, true, OreSparkle.GENTLE, false, false, true);
 
         /** Whether anything glints above water. */
         public boolean landGlint() {
@@ -175,13 +176,14 @@ public record RenderSettings(
 
     /**
      * How finely sunbeams are drawn: the divisor of the screen size their texture uses, and how many
-     * times the usual number of slices they take.
+     * times the usual number of slices they take. Where rays can't be sent, Ray traced is drawn as Ultra.
      */
     public enum SunbeamQuality {
         LOW(4, 1),
         MEDIUM(2, 1),
         HIGH(1, 1),
-        ULTRA(1, 2);
+        ULTRA(1, 2),
+        RAY_TRACED(1, 2);
 
         private final int divisor;
         private final int sliceFactor;

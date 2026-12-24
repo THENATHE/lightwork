@@ -39,6 +39,7 @@ final class RayQueryProvider implements LightShadowProvider {
     private final TracedScene scene;
     private final ShadowMapProvider maps;
     private final SunRays sun;
+    private final ShaftLamps shaftLamps;
     private DeviceMemory.@Nullable Buffer lightTable;
     private final Map<RaytracedLight, Long> lightAddresses = new IdentityHashMap<>();
     /** How often each had moved when it was uploaded. */
@@ -59,6 +60,7 @@ final class RayQueryProvider implements LightShadowProvider {
         this.maps = maps;
         this.generation = scene.generation();
         sun = new SunRays(scene);
+        shaftLamps = new ShaftLamps(scene);
     }
 
     @Override
@@ -109,6 +111,7 @@ final class RayQueryProvider implements LightShadowProvider {
             uploadLights(chosen, scene.origin());
         }
         updateSun(frame);
+        shaftLamps.update(visible, this::isReady, mobs, frame);
     }
 
     /** A failure costs only the sun's rays, whose shadows then come from maps again. */
@@ -122,6 +125,10 @@ final class RayQueryProvider implements LightShadowProvider {
 
     SunRays sun() {
         return sun;
+    }
+
+    ShaftLamps shaftLamps() {
+        return shaftLamps;
     }
 
     private boolean hasMoved(List<RaytracedLight> lights) {
@@ -250,6 +257,7 @@ final class RayQueryProvider implements LightShadowProvider {
     public void close() {
         closeMobs();
         sun.close();
+        shaftLamps.close();
         lightAddresses.clear();
         releaseLightTable();
     }

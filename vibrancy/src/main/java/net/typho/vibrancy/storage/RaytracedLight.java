@@ -4,6 +4,9 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.vibrancyvulkanized.air.HiddenLight;
+import com.thenathe.vibrancyvulkanized.air.LampAir;
+import com.thenathe.vibrancyvulkanized.air.LampReach;
 import com.thenathe.vibrancyvulkanized.dynamic.DynamicLight;
 import com.thenathe.vibrancyvulkanized.render.BlockLightRenderer;
 import com.thenathe.vibrancyvulkanized.render.CubeShadowProjection;
@@ -11,6 +14,7 @@ import com.thenathe.vibrancyvulkanized.render.DrawList;
 import com.thenathe.vibrancyvulkanized.render.EntityBatch;
 import com.thenathe.vibrancyvulkanized.render.EntityGeometry;
 import com.thenathe.vibrancyvulkanized.render.EntityShadowMaps;
+import com.thenathe.vibrancyvulkanized.render.LampGrid;
 import com.thenathe.vibrancyvulkanized.render.LightFrame;
 import com.thenathe.vibrancyvulkanized.render.LightLimit;
 import com.thenathe.vibrancyvulkanized.render.LightPipelines;
@@ -74,6 +78,14 @@ public class RaytracedLight implements AutoCloseable {
 
     public double distanceSquared;
     private int moves;
+    private int @Nullable [] lampCells;
+
+    private @Nullable LampAir air;
+    private boolean isConnected = true;
+    private boolean isOnlySeenThroughBlocks;
+    private boolean needsMapAtOnce;
+    /** Whether its light gets to anything that colours it. */
+    private boolean isTinted = true;
 
     private float limitFade = 1f;
     private long lastVisible = Long.MIN_VALUE;
@@ -98,6 +110,15 @@ public class RaytracedLight implements AutoCloseable {
         y = pos.getY() + (double) info.offset().y();
         z = pos.getZ() + (double) info.offset().z();
         count++;
+    }
+
+    /** See {@link LampGrid#cellsOf}. Only for lights that don't move. */
+    public final int[] getLampCells() {
+        if (lampCells == null) {
+            lampCells = LampGrid.cellsOf(x, y, z, info.radius());
+        }
+
+        return lampCells;
     }
 
     /** Goes up whenever the light is somewhere else, for those that keep something about where it is. */
@@ -125,6 +146,11 @@ public class RaytracedLight implements AutoCloseable {
 
     /** Whether water, glass and the like are drawn with it. */
     protected boolean drawsTranslucent() {
+        return true;
+    }
+
+    /** Whether it is where it is for good, so that it can be worked out where its light gets to. */
+    protected boolean staysInPlace() {
         return true;
     }
 
@@ -200,7 +226,8 @@ public class RaytracedLight implements AutoCloseable {
         closeDraws();
     }
 
-    private void closeDraws() {
+    /** For when terrain isn't drawn just for this light. What the lists point to can be gone the next time they are needed. */
+    public void closeDraws() {
         for (RegionDraws inRegion : draws) {
             if (inRegion.solid != null) {
                 inRegion.solid.close();
@@ -229,6 +256,50 @@ public class RaytracedLight implements AutoCloseable {
         }
 
         lastVisible = frame;
+    }
+
+    /**
+     * Finds out whether there is any way through the air from it to the camera. Without one nothing it shines on can be seen,
+     * wherever the camera looks. Returns false if there is none.
+     */
+    public boolean updateConnection() {
+        boolean wasConnected = isConnected && !isOnlySeenThroughBlocks;
+        boolean wasSeen = isConnected;
+        isConnected = !HiddenLight.isLeftOut() || !staysInPlace() || air().isConnected(HiddenLight.air());
+
+        // out of a block all lamps are in sight, and that is no reason to draw hundreds of maps in one frame
+        isOnlySeenThroughBlocks = isConnected && !wasConnected && HiddenLight.isLeftOut() && HiddenLight.air().isCameraInBlock();
+
+        if (isConnected && !wasConnected && !isOnlySeenThroughBlocks) {
+            // somebody opened a wall, and what is behind it has to be lit by the time it is seen
+            needsMapAtOnce = true;
+        } else if (!isConnected && wasSeen) {
+            BlockLightRenderer.release(this);
+        }
+
+        return isConnected;
+    }
+
+    private LampAir air() {
+        if (air == null) {
+            air = new LampAir(pos.getX(), pos.getY(), pos.getZ(), x, y, z);
+        }
+
+        return air;
+    }
+
+    /** Whether it had to do without a shadow map until now for being out of sight, and can't wait for one once it isn't. */
+    public boolean needsMapAtOnce() {
+        return needsMapAtOnce;
+    }
+
+    public void setNeedsMapAtOnce(boolean needsMapAtOnce) {
+        this.needsMapAtOnce = needsMapAtOnce;
+    }
+
+    /** Whether water, glass or the like is anywhere its light gets to. */
+    public boolean isTinted() {
+        return isTinted;
     }
 
     public boolean isCulled(Viewport viewport) {
@@ -264,6 +335,8 @@ public class RaytracedLight implements AutoCloseable {
         var regions = sectionManager.regions;
         var found = new LinkedHashMap<RenderRegion, List<RenderSection>>();
         int radius = (int) Math.ceil(info.radius() + margin()) + 1;
+        LampReach reach = HiddenLight.isLeftOut() && staysInPlace() ? air().follow(HiddenLight.air(), info.radius()) : null;
+        isTinted = reach == null;
 
         for (int chunkX = (pos.getX() - radius) >> 4; chunkX <= (pos.getX() + radius) >> 4; chunkX++) {
             for (int chunkY = (pos.getY() - radius) >> 4; chunkY <= (pos.getY() + radius) >> 4; chunkY++) {
@@ -276,8 +349,9 @@ public class RaytracedLight implements AutoCloseable {
 
                     var section = ((RenderRegionAccessor) region).vibrancy$sections()[LocalSectionIndex.pack(chunkX, chunkY, chunkZ)];
 
-                    if (section != null && reaches(section)) {
+                    if (section != null && reaches(section) && (reach == null || reach.touches(chunkX, chunkY, chunkZ))) {
                         found.computeIfAbsent(region, key -> new ArrayList<>()).add(section);
+                        isTinted = isTinted || reach.touchesTint(chunkX, chunkY, chunkZ);
                     }
                 }
             }
@@ -386,8 +460,13 @@ public class RaytracedLight implements AutoCloseable {
         return DrawList.Builder.build();
     }
 
+    /** The part of its light in this frame that rays have the shadows of. */
+    public final Vector3f tracedColor(LightFrame frame) {
+        return color(frame, tracedShare == null ? 0f : tracedShare);
+    }
+
     /** Colour for this frame, flickering lights change it a little over time. */
-    private Vector3f color(LightFrame frame, float share) {
+    public Vector3f color(LightFrame frame, float share) {
         float brightness = VibrancySettings.raytracedLightBrightness * limitFade * share;
 
         if (info.flicker() > 0f) {
@@ -400,11 +479,12 @@ public class RaytracedLight implements AutoCloseable {
         return info.color().mul(brightness, new Vector3f());
     }
 
-    protected final float entityShadowRow() {
-        return entityShadows == null ? 0f : entityShadows.index();
+    /** Where the shadows of entities are, and those of translucent blocks above that. The flags have the place of all others. */
+    public final int shadowPlaces() {
+        return (entityShadows == null ? 0 : entityShadows.index()) | BlockLightRenderer.getShadowMaps().tintPlace(this) << 8;
     }
 
-    private static float specularStrength() {
+    public static float specularStrength() {
         return VibrancySettings.specularEnabled ? VibrancySettings.specularStrength : 0f;
     }
 
@@ -477,7 +557,7 @@ public class RaytracedLight implements AutoCloseable {
                         flags
                 )
                 .vec4(color.x, color.y, color.z, specularStrength())
-                .vec4(frame.ageOf(region), region.getId(), VibrancySettings.specularExponent, entityShadowRow());
+                .vec4(frame.ageOf(region), region.getId(), VibrancySettings.specularExponent, shadowPlaces());
     }
 
     /** The same for entities, whose vertices are relative to the camera. {@code layers} is that of the {@link EntityBatch}. */
@@ -493,7 +573,7 @@ public class RaytracedLight implements AutoCloseable {
                         flags
                 )
                 .vec4(color.x, color.y, color.z, specularStrength())
-                .vec4(0f, layers, VibrancySettings.specularExponent, entityShadowRow());
+                .vec4(0f, layers, VibrancySettings.specularExponent, shadowPlaces());
     }
 
     protected RenderPipeline entityPipeline(LightShadowProvider shadows, VertexFormat format, boolean translucent) {

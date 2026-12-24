@@ -51,6 +51,7 @@ public final class LightPost {
         // So a post shader that fails to compile shows on its own row.
         PipelineOwners.claim(RenderFeature.BLOOM, BloomPass.pipelines());
         PipelineOwners.claim(RenderFeature.LIGHT_RAYS, LightRaysPass.pipelines());
+        PipelineOwners.claim(RenderFeature.LIGHT_SHAFTS, LightShaftsPass.pipelines());
         PipelineOwners.claim(RenderFeature.COLOUR_GRADING, ToneGradePass.pipeline());
         PipelineOwners.claim(RenderFeature.FXAA, FxaaPass.pipeline());
         PipelineOwners.claim(RenderFeature.TAA, TaaPass.pipelines());
@@ -73,6 +74,7 @@ public final class LightPost {
     /** The world was left: nothing of it is kept. */
     public void onWorldLeft() {
         taa.onWorldLeft();
+        rays.onWorldLeft();
     }
 
     /** The graphics device is about to close: lets go of what isn't a PostTexture (those close together). */

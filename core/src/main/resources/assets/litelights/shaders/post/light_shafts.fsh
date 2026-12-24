@@ -1,0 +1,291 @@
+#version 460
+// Rays through the world, for devices with ray tracing only. Extensions have to come before anything else.
+#extension GL_ARB_separate_shader_objects : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#define LITE_TRACED_SUN
+
+#include <litelights:frame.glsl>
+#include <litelights:loop_caps.glsl>
+#include <litelights:shadow.glsl>
+#include <litelights:post_common.glsl>
+#include <litelights:skyfog/atmosphere.glsl>
+#include <litelights:light_post/ray_pattern.glsl>
+#include <litelights:light_post/rays_composite.glsl>
+
+// Ray traced sunbeams and lamp shafts, at half the resolution. Like light_rays.fsh each pixel walks its
+// line of sight, but at every step a ray goes to the sun, so beams have the edges and the colours of
+// what they come through, and the air is as thick as the haze and mist drawn there. Two more rays go
+// to lamps near the line of sight. Every frame looks at other points, which light_shafts_smooth.fsh
+// averages.
+//
+// The target holds the light to add (rgb) and how far the surface is that the line of sight ends at.
+
+uniform sampler2D DepthSampler;
+
+layout(push_constant) uniform LightShafts {
+    uvec4 Scene;   // xy the address of the TracedSun, 0 while the scene around the camera isn't there; zw that of the ShaftLamps, 0 for none
+    vec4 Slices;   // x slice count, 0 for no sunbeams, y first slice distance, z distance ratio between slices, w farthest distance
+    vec4 Light;    // x strength of the sunbeams, y strength of the lamp shafts, z phase asymmetry g, w isotropic share
+    vec4 Target;   // xy one texel of this texture in texture units, z the frame's place in the noise
+};
+
+layout(location = 0) in vec2 texCoord;
+layout(location = 0) out vec4 fragColor;
+
+struct ShaftLamp {
+    vec3 position; // relative to the camera
+    float radius;
+    vec3 color;
+    uint mobMask; // 0 if no mobs are to be looked for
+};
+
+// Written by ShaftLamps.
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer ShaftLamps {
+    uvec2 scene;
+    uvec2 sections;
+    uvec2 mobScene;
+    uvec2 mobTable;
+    vec3 cameraInScene;
+    uint count;
+    ShaftLamp at[];
+};
+
+const int MAX_SLICES = 40;
+// same as in ShaftLamps
+const int MAX_LAMPS = 64;
+const int LAMP_RAYS = 2;
+// Rays end this far before a lamp, as those for its light on surfaces do.
+const float LAMP_CLEARANCE = 0.05;
+
+// How much light the air scatters compared to the even air of the other sunbeam qualities: a little
+// less where it is clear, and up to three times as much in thick mist.
+const float CLEAR_AIR = 0.75;
+const float HAZE_SCATTER = 60.0;
+const float MIST_SCATTER = 170.0;
+
+float phase(float cosine, float g) {
+    float g2 = g * g;
+    float denominator = 1.0 + g2 - 2.0 * g * cosine;
+    return (1.0 - g2) / (12.566 * denominator * sqrt(denominator));
+}
+
+// Noise that is even over any few pixels next to each other, moved on by the golden ratio each frame.
+float shaftNoise(vec2 pixel, float index) {
+    float gradient = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+    return fract(gradient + index * 0.61803399);
+}
+
+// How much of the light on its way each block of air at a point takes away, in x by haze and in y by mist.
+vec2 airAt(vec3 position, float distance) {
+    vec2 air = vec2(0.0);
+    if (lite_feature(LITE_FEATURE_HAZE)) {
+        air.x = LiteHazeColor.a * exp(-LiteHazeShape.x * max(LiteHazeShape.y + position.y, 0.0));
+    }
+    if (lite_feature(LITE_FEATURE_GROUND_MIST)) {
+        air.y = LITE_MIST_DENSITY * LiteHazeShape.z * exp(-LITE_MIST_FALLOFF * max(LiteHazeShape.w + position.y, 0.0))
+            * smoothstep(3.0, 20.0, distance) * lite_wisps(position, distance);
+    }
+    return air;
+}
+
+float scatteringOf(vec2 air) {
+    return CLEAR_AIR + HAZE_SCATTER * air.x + MIST_SCATTER * air.y;
+}
+
+float litOnMap(vec3 position) {
+    return lite_shadow_lookup(LiteSunShadow, LiteSunShadowMatrix, position, LiteShadowMapInfo.x, 0.02);
+}
+
+// What the sun looks like from a point in the air, as far as rays reach. What is further away is on the
+// kept map, asked about a little before the ray's end because of its bias.
+vec3 sunFromAir(TracedSun sun, vec3 position) {
+    vec3 direction = LiteShadowLightDirection.xyz;
+    float rayLength = lengthInScene(sun, position, direction);
+    float beyond = litOnMap(position + direction * (rayLength - min(rayLength * 0.5, SUN_MAP_OVERLAP)));
+    if (beyond <= 0.0) {
+        return vec3(0.0);
+    }
+    vec3 origin = sun.cameraInScene + position;
+    vec3 light = beyond * lightAlongRay(sun.scene, sun.sections, MASK_TERRAIN | MASK_PLANTS, origin, direction, rayLength);
+    if ((sun.flags & SUN_HAS_MOBS) != 0u && light != vec3(0.0)) {
+        light *= lightPastMobs(sun.mobScene, sun.mobTable, MASK_SUN_ENTITIES, origin, direction, rayLength);
+    }
+    return light;
+}
+
+// How much of the light at a point comes from rays, the rest being the kept map's (tracedSunShare for
+// this pass, which has the address in its own constants).
+float shareOfRays(vec3 position) {
+    if (Scene.xy == uvec2(0u)) {
+        return 0.0;
+    }
+    TracedSun sun = TracedSun(Scene.xy);
+    if (sun.reach <= 0.0) {
+        return 0.0;
+    }
+    vec3 inside = min(position - sun.boxMin, sun.boxMax - position);
+    return smoothstep(0.0, SUN_BOX_FADE, min(inside.x, min(inside.y, inside.z)))
+        * (1.0 - smoothstep(sun.reach * 0.75, sun.reach, length(position)));
+}
+
+vec3 sunlightAt(vec3 position) {
+    float traced = shareOfRays(position);
+    vec3 light = traced < 1.0 ? vec3(litOnMap(position)) : vec3(0.0);
+    return traced > 0.0 ? mix(light, sunFromAir(TracedSun(Scene.xy), position), traced) : light;
+}
+
+vec3 sunbeams(vec3 eye, vec3 direction, float surface) {
+    int count = lite_loop_count(Slices.x, MAX_SLICES);
+    mat2x3 axes = lite_lp_pattern_axes(false);
+    vec3 light = vec3(0.0);
+    float shaded = 0.0;
+    float lookedAt = 0.0;
+    float hidden = 0.0;
+    float near = Slices.y;
+    for (int slice = 0; slice < MAX_SLICES; slice++) {
+        float next = near * Slices.z;
+        float far = min(min(next, Slices.w), surface);
+        if (slice >= count || near >= far) {
+            break;
+        }
+        float span = far - near;
+        float along = near + span * shaftNoise(gl_FragCoord.xy, Target.z + float(slice) * 3.0);
+        vec3 position = eye + direction * along;
+        // Fades out toward the farthest slice and the end of the shadow map, like the other qualities.
+        float reach = (1.0 - smoothstep(Slices.w * 0.4, Slices.w, along))
+            * (1.0 - smoothstep(LiteShadowParams.w * 0.9, LiteShadowParams.w, length(position.xz)));
+        vec2 air = airAt(position, along);
+        float extinction = air.x + air.y;
+        vec3 sunlight = sunlightAt(position);
+        shaded += (1.0 - max(sunlight.r, max(sunlight.g, sunlight.b))) * reach * span;
+        lookedAt += reach * span;
+        if (sunlight != vec3(0.0) && reach > 0.0) {
+            vec3 world = lite_lp_pattern_position(position);
+            float pattern = lite_lp_ray_pattern_on_plane(vec2(dot(world, axes[0]), dot(world, axes[1])), false);
+            light += sunlight * (reach * pattern * scatteringOf(air) * exp(-hidden - extinction * (along - near)) * span);
+        }
+        hidden += extinction * span;
+        near = next;
+    }
+    // Air that is lit all the way is only a haze, which is drawn already (light_rays.fsh).
+    float gate = smoothstep(0.15, 0.55, shaded / max(lookedAt, 1.0e-3));
+    float scatter = mix(phase(dot(direction, LiteSunDirection.xyz), Light.z), 0.08, Light.w);
+    return light * LiteSunColor.rgb * (Light.x * scatter * gate);
+}
+
+// A lamp whose light reaches the line of sight, with what is needed to pick a point on it.
+struct NearLamp {
+    int index;
+    float weight;
+    float closest;   // where the line passes closest to it
+    float apart;     // and how close that is
+    float fromAngle; // the ends of its reach along the line, as seen from the lamp
+    float toAngle;
+};
+
+// Points are picked evenly by angle as seen from the lamp, so most are where it is bright. Which lamp a
+// ray goes to is drawn by lot, with chances after how much light each could add at most.
+vec3 lampShafts(vec3 eye, vec3 direction, float surface) {
+    ShaftLamps lamps = ShaftLamps(Scene.zw);
+    int count = lite_loop_cap(int(lamps.count), MAX_LAMPS);
+    NearLamp chosen[LAMP_RAYS];
+    float lots[LAMP_RAYS];
+    for (int ray = 0; ray < LAMP_RAYS; ray++) {
+        chosen[ray].index = -1;
+        lots[ray] = shaftNoise(gl_FragCoord.xy + vec2(47.0, 17.0) * float(ray + 1), Target.z);
+    }
+    float total = 0.0;
+    for (int i = 0; i < MAX_LAMPS; i++) {
+        if (i >= count) {
+            break;
+        }
+        ShaftLamp lamp = lamps.at[i];
+        vec3 toLamp = lamp.position - eye;
+        float closest = dot(toLamp, direction);
+        float apartSquared = max(dot(toLamp, toLamp) - closest * closest, 0.0);
+        float halfSquared = lamp.radius * lamp.radius - apartSquared;
+        if (halfSquared <= 0.0) {
+            continue;
+        }
+        float halfLength = sqrt(halfSquared);
+        float from = max(closest - halfLength, 0.0);
+        float to = min(closest + halfLength, surface);
+        if (from >= to) {
+            continue;
+        }
+        NearLamp near;
+        near.index = i;
+        near.closest = closest;
+        near.apart = sqrt(apartSquared + 0.01);
+        near.fromAngle = atan((from - closest) / near.apart);
+        near.toAngle = atan((to - closest) / near.apart);
+        float edge = 1.0 - sqrt(apartSquared) / lamp.radius;
+        near.weight = max(lamp.color.r, max(lamp.color.g, lamp.color.b)) * edge * edge * (near.toAngle - near.fromAngle) / near.apart;
+        if (near.weight <= 0.0) {
+            continue;
+        }
+        total += near.weight;
+        float chance = near.weight / total;
+        for (int ray = 0; ray < LAMP_RAYS; ray++) {
+            if (lots[ray] < chance) {
+                chosen[ray] = near;
+                lots[ray] /= chance;
+            } else {
+                lots[ray] = (lots[ray] - chance) / (1.0 - chance);
+            }
+        }
+    }
+
+    vec3 light = vec3(0.0);
+    for (int ray = 0; ray < LAMP_RAYS; ray++) {
+        NearLamp near = chosen[ray];
+        if (near.index < 0) {
+            continue;
+        }
+        ShaftLamp lamp = lamps.at[near.index];
+        float angle = mix(near.fromAngle, near.toAngle, shaftNoise(gl_FragCoord.xy + vec2(5.0, 71.0) * float(ray + 1), Target.z));
+        float offset = near.apart * tan(angle);
+        float along = clamp(near.closest + offset, 0.0, surface);
+        vec3 position = eye + direction * along;
+        vec3 toLamp = lamp.position - position;
+        float distanceToLamp = length(toLamp);
+        float falloff = max(1.0 - distanceToLamp / lamp.radius, 0.0);
+        if (falloff <= 0.0) {
+            continue;
+        }
+        vec3 toward = toLamp / max(distanceToLamp, 1.0e-3);
+        float rayLength = distanceToLamp - LAMP_CLEARANCE;
+        vec3 seen = vec3(1.0);
+        if (rayLength > 0.0) {
+            vec3 origin = lamps.cameraInScene + position;
+            seen = lightAlongRay(lamps.scene, lamps.sections, MASK_TERRAIN | MASK_PLANTS, origin, toward, rayLength);
+            if (lamp.mobMask != 0u && seen != vec3(0.0)) {
+                seen *= lightPastMobs(lamps.mobScene, lamps.mobTable, lamp.mobMask, origin, toward, rayLength);
+            }
+        }
+        // The chance of this point along the line and of this lamp both divide out of most of it.
+        float spread = near.apart * near.apart + offset * offset;
+        float inverseChance = (near.toAngle - near.fromAngle) / near.apart * spread * total / near.weight;
+        vec2 air = airAt(position, along);
+        float reaching = falloff * falloff / (distanceToLamp * distanceToLamp + 0.35);
+        light += lamp.color * seen * (reaching * scatteringOf(air) * exp(-(air.x + air.y) * along) * inverseChance / float(LAMP_RAYS));
+    }
+    return light * Light.y;
+}
+
+void main() {
+    // The distance the upsample compares with, as in light_rays.fsh.
+    vec2 centre = (vec2(ivec2(gl_FragCoord.xy)) + 0.5) * Target.xy;
+    float depth = texture(DepthSampler, centre).r;
+    vec3 eye = lite_view_origin();
+    vec3 direction = lite_view_direction(centre);
+    float surface = depth <= 0.0 ? 1.0e9 : length(lite_position_from_depth(centre, depth) - eye);
+
+    vec3 light = Slices.x > 0.0 ? sunbeams(eye, direction, surface) : vec3(0.0);
+    if (Scene.zw != uvec2(0u)) {
+        light += lampShafts(eye, direction, surface);
+    }
+    fragColor = vec4(min(light, vec3(4.0)), lite_rays_distance(centre, depth));
+}

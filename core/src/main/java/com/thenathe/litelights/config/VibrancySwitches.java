@@ -58,12 +58,14 @@ public final class VibrancySwitches implements LightSettings {
         registry = LiteLightsConfig.registry();
         SettingsMerge.COPIED.forEach((oldId, id) -> copied(oldId, registry.get(id)));
         copied("general.modEnabled", LightOptions.ADDED_LIGHTS);
+        copied("lights.together", LightOptions.TOGETHER);
         lightingMode();
         mobs();
         surfaces();
         bouncedLight();
         softShadows();
         heldLights();
+        copied("lights.skip_hidden", LightOptions.SKIP_HIDDEN);
         followers();
         registry.addListener(option -> changed());
     }

@@ -9,7 +9,8 @@ import com.thenathe.headroom.core.Switch;
 
 /**
  * Leaves and mobs that are left out because they are hardly missed. Both ideas are ol1v3's, from Sodium Leaf Culling and
- * Sodium Density Culling, and so are the choices and their numbers.
+ * Sodium Density Culling, and so are the choices and their numbers. {@link DensityPlan} and {@link DensityTiers} are adapted
+ * from the second one's code (MIT).
  */
 public final class CullingRows {
     private static final Setting<LeafMode> LEAF_MODE = Setting.choice("culling.leaves.mode", LeafMode.SOLID);

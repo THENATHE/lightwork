@@ -6,7 +6,7 @@ import org.joml.Matrix4fc;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * Writes blocks made of only vec4 and mat4, which every GLSL layout packs the same way. There is a single one of these, which
+ * Writes blocks made of only vec4, ivec4 and mat4, which every GLSL layout packs the same way. There is a single one of these, which
  * {@link #begin} hands out again for every draw.
  */
 public final class PushConstants {
@@ -27,6 +27,11 @@ public final class PushConstants {
 
     public PushConstants vec4(float x, float y, float z, float w) {
         buffer.putFloat(x).putFloat(y).putFloat(z).putFloat(w);
+        return this;
+    }
+
+    public PushConstants ints(int x, int y, int z, int w) {
+        buffer.putInt(x).putInt(y).putInt(z).putInt(w);
         return this;
     }
 

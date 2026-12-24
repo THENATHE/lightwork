@@ -41,6 +41,11 @@ public final class QuadDraws {
         count++;
     }
 
+    /** Forgets everything that was added. */
+    static void clear() {
+        count = 0;
+    }
+
     /** Draws everything that was added and starts over. The vertex buffer and {@link QuadIndices} have to be bound. */
     public static void draw(RenderPass pass) {
         if (count == 0) {

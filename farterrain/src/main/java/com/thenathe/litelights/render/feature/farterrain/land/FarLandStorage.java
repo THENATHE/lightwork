@@ -40,6 +40,7 @@ final class FarLandStorage implements Runnable {
     private final int minY;
     private final int worldHeight;
     private final LinkedBlockingQueue<ChunkCopy> copies = new LinkedBlockingQueue<>();
+    private final WorkPause workPause;
     private final CoarseDue coarseDue;
     private final FarBeacons beacons;
     /** Tiles written, and tiles whose neighbours changed their edges (their border faces are out of date). */
@@ -60,13 +61,14 @@ final class FarLandStorage implements Runnable {
     private volatile String problem;
     private volatile long storeMillis;
 
-    FarLandStorage(FarStore store, BlockPalette palette, BlockLooks looks, boolean skyLight, int minY, int worldHeight) {
+    FarLandStorage(FarStore store, BlockPalette palette, BlockLooks looks, boolean skyLight, int minY, int worldHeight, WorkPause workPause) {
         this.store = store;
         this.palette = palette;
         this.looks = looks;
         this.skyLight = skyLight;
         this.minY = minY;
         this.worldHeight = worldHeight;
+        this.workPause = workPause;
         this.coarseDue = new CoarseDue(store.folder());
         this.beacons = new FarBeacons(store.folder());
     }
@@ -157,7 +159,9 @@ final class FarLandStorage implements Runnable {
                     storeChunks(batch);
                     batch.clear();
                 }
-                buildDueCoarse(System.currentTimeMillis(), 40);
+                if (!workPause.paused()) {
+                    buildDueCoarse(System.currentTimeMillis(), 40);
+                }
                 if (System.currentTimeMillis() - lastFlush > FLUSH_MILLIS) {
                     flush();
                     lastFlush = System.currentTimeMillis();

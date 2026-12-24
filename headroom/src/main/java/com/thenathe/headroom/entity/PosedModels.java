@@ -6,11 +6,9 @@ import java.util.Arrays;
 import java.util.List;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.StagedVertexBuffer;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.util.ARGB;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
-import org.jspecify.annotations.Nullable;
 
 /**
  * What the graphics card needs to put the models of a frame into the game's vertex buffer: for every part of every mob where it
@@ -73,9 +71,9 @@ final class PosedModels {
      * from {@code firstInDraw} on. Returns how many there are.
      */
     int add(ModelMeshes meshes, ModelPart root, PoseStack pose, StagedVertexBuffer.Draw draw, int firstInDraw, int light, int overlay, int color,
-            @Nullable TextureAtlasSprite sprite) {
+            TextureArea texture) {
         int first = vertices;
-        addPart(meshes, root, pose, light, overlay, ARGB.toABGR(color), sprite);
+        addPart(meshes, root, pose, light, overlay, ARGB.toABGR(color), texture);
         int added = vertices - first;
         if (added > 0) {
             Run last = runs.isEmpty() ? null : runs.getLast();
@@ -89,7 +87,7 @@ final class PosedModels {
     }
 
     /** Goes through the parts like {@link ModelPart#render}. */
-    private void addPart(ModelMeshes meshes, ModelPart part, PoseStack pose, int light, int overlay, int color, @Nullable TextureAtlasSprite sprite) {
+    private void addPart(ModelMeshes meshes, ModelPart part, PoseStack pose, int light, int overlay, int color, TextureArea texture) {
         MeshedPart meshed = (MeshedPart) (Object) part;
         if (!part.visible || meshed.headroom$cubes().isEmpty() && meshed.headroom$children().isEmpty()) {
             return;
@@ -99,16 +97,16 @@ final class PosedModels {
         if (!part.skipDraw) {
             ModelMeshes.Mesh mesh = meshes.of(part);
             for (int done = 0; done < mesh.corners(); done += MOST_CORNERS) {
-                write(pose.last(), mesh.firstCorner() + done, Math.min(MOST_CORNERS, mesh.corners() - done), light, overlay, color, sprite);
+                write(pose.last(), mesh.firstCorner() + done, Math.min(MOST_CORNERS, mesh.corners() - done), light, overlay, color, texture);
             }
         }
         for (ModelPart child : meshed.headroom$children()) {
-            addPart(meshes, child, pose, light, overlay, color, sprite);
+            addPart(meshes, child, pose, light, overlay, color, texture);
         }
         pose.popPose();
     }
 
-    private void write(PoseStack.Pose pose, int firstCorner, int count, int light, int overlay, int color, @Nullable TextureAtlasSprite sprite) {
+    private void write(PoseStack.Pose pose, int firstCorner, int count, int light, int overlay, int color, TextureArea texture) {
         int at = parts * PART_WORDS;
         if (words.length < at + PART_WORDS) {
             words = Arrays.copyOf(words, words.length * 2);
@@ -126,11 +124,7 @@ final class PosedModels {
         words[at++] = color;
         words[at++] = overlay;
         words[at++] = light;
-        if (sprite == null) {
-            put(at, 0, 1, 0, 1);
-        } else {
-            put(at, sprite.getU0(), sprite.getU1() - sprite.getU0(), sprite.getV0(), sprite.getV1() - sprite.getV0());
-        }
+        put(at, texture.u(), texture.width(), texture.v(), texture.height());
         parts++;
         vertices += count;
     }

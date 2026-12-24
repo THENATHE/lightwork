@@ -17,7 +17,7 @@ abstract class GameRendererMixin {
         if (VulkanOnly.switchedOff()) {
             return;
         }
-        LiteLightsRenderer.get().frameStarting();
+        LiteLightsRenderer.get().frameStarting((GameRenderer) (Object) this);
     }
 
     /** The world projection seam (see WorldProjection): the level's projection on its way to the GPU. */

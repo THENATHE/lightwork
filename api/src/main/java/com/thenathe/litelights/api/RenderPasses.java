@@ -48,6 +48,12 @@ public interface RenderPasses {
 
     ScreenTexture screenTexture(String label, GpuFormat format, int divisor);
 
+    /**
+     * One for a copy of the picture: the screen's size and the main target's format, which is RGBA8 or,
+     * while HDR output is on, half floats.
+     */
+    ScreenTexture pictureTexture(String label);
+
     /** GPU time per section, when LiteLights' timings are on (-Dlitelights.gpuTimings=true). */
     void beginTiming(TimedSection section);
 

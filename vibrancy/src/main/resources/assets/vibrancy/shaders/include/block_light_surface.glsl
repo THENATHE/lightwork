@@ -31,6 +31,11 @@ uniform sampler2D u_MaterialTex;
 
 layout(location = 0) out vec4 fragColor;
 
+// Rays go by how bright the light is, and relief also changes what is in shadow
+#if defined(SHADOW_MAPS) && !defined(RELIEF) && !defined(DARKEN)
+#define SHADOW_FIRST
+#endif
+
 #ifdef DARKEN
 // What Extra darkness leaves of a surface in a lamp's shadow. The game lights the whole surroundings of a lamp, shadows or
 // not, so this takes from what is there: only from the light of blocks, as far as the lamp lights the place, and with the
@@ -57,6 +62,12 @@ void main() {
     fragColor.a = 1.0; // what is there is multiplied by it
 #endif
 
+    // Most of what is drawn for a light is out of its reach, so this comes before anything that reads a texture. One texel of
+    // slack, alignPixel can move the position by that much.
+    if (dot(v_Position, v_Position) > (lightRadius + 0.1) * (lightRadius + 0.1)) {
+        return;
+    }
+
 #ifdef LAYERS
     if (isUnderLayer(u_Surface.y)) {
         return;
@@ -75,8 +86,7 @@ void main() {
     }
 #endif
 
-    // one texel of slack, alignPixel can move the position by that much
-    if (diffuse <= 0.0 || isInWaterMask() || isCovered(u_BlockTex, v_TexCoord, texCoordDx, texCoordDy) || dot(v_Position, v_Position) > (lightRadius + 0.1) * (lightRadius + 0.1)) {
+    if (diffuse <= 0.0 || isInWaterMask() || isCovered(u_BlockTex, v_TexCoord, texCoordDx, texCoordDy)) {
         return;
     }
 
@@ -103,6 +113,15 @@ void main() {
         return;
     }
 
+#ifdef SHADOW_FIRST
+    // a map is quicker to read than everything the surface is made of, none of which matters in the dark
+    vec3 shadow = blockLightShadow(alignedPosition, litNormal, lightRadius, 1.0, readLightMaps(int(u_LightPosition.w), int(u_Surface.w)));
+
+    if (shadow == vec3(0.0) && LiteShadowParams.x >= 1.0) {
+        return;
+    }
+#endif
+
     float visibility = lightFogFade(v_ViewPosition) * v_Fade;
 
     if (visibility <= 0.0) {
@@ -111,7 +130,7 @@ void main() {
 
 #ifdef DARKEN
     float reached = 1.0 - distanceToLight / lightRadius;
-    vec3 reaching = blockLightShadow(alignedPosition, litNormal, lightRadius, reached, int(u_LightPosition.w));
+    vec3 reaching = blockLightShadow(alignedPosition, litNormal, lightRadius, reached, readLightMaps(int(u_LightPosition.w), int(u_Surface.w)));
     // holes in leaves and models show what is behind them, which has shadows of its own
     vec4 shown = textureGrad(u_BlockTex, v_TexCoord, texCoordDx, texCoordDy);
 #ifdef LAYERS
@@ -189,7 +208,9 @@ void main() {
 #endif
 
     if (brightness >= 0.5 / 255.0) {
-        vec3 shadow = blockLightShadow(alignedPosition, litNormal, lightRadius, brightness, int(u_LightPosition.w));
+#ifndef SHADOW_FIRST
+        vec3 shadow = blockLightShadow(alignedPosition, litNormal, lightRadius, brightness, readLightMaps(int(u_LightPosition.w), int(u_Surface.w)));
+#endif
         fragColor.rgb *= mix(vec3(1.0), shadow, LiteShadowParams.x);
 #ifdef RELIEF
         fragColor.a = mix(1.0, shade, max(shadow.r, max(shadow.g, shadow.b)));

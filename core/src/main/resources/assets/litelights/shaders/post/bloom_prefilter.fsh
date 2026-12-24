@@ -33,7 +33,9 @@ vec3 lite_glow_behind(ivec2 pixel, float alphaNow) {
         return vec3(0.0);
     }
     float shownThrough = clamp((1.0 - alphaNow) / (1.0 - opaqueAlpha), 0.0, 1.0);
-    return lite_srgb_to_linear(texelFetch(OpaqueColorSampler, pixel, 0).rgb) * emissive * shownThrough;
+    vec3 light = texelFetch(OpaqueColorSampler, pixel, 0).rgb;
+    light /= max(max(light.r, max(light.g, light.b)), 1.0);
+    return lite_srgb_to_linear(light) * emissive * shownThrough;
 }
 
 layout(location = 0) in vec2 texCoord;
@@ -64,7 +66,9 @@ void main() {
             }
             float glow = max(emissive, bright);
             if (glow > 0.0) {
-                sum += lite_srgb_to_linear(scene.rgb) * glow;
+                // HDR draws light sources brighter than white; bloom spreads the same light either way.
+                vec3 light = scene.rgb / max(max(scene.r, max(scene.g, scene.b)), 1.0);
+                sum += lite_srgb_to_linear(light) * glow;
             }
         }
     }

@@ -28,7 +28,7 @@ public final class OptimizationOptions {
     public static final EnumOption<Automatic> MESH_TERRAIN = EnumOption.builder("mesh_terrain.mode", Automatic.class, Automatic.AUTOMATIC)
             .at(Pages.OPTIMIZATIONS, "terrain_and_chunks").needsMod(RequiredMod.SODIUM).note(RowNote.WAITS_FOR_TIMING)
             .notBuilt().register();
-    public static final BoolOption MESH_TERRAIN_OCCLUSION = BoolOption.builder("mesh_terrain.occlusion", true)
+    public static final BoolOption MESH_TERRAIN_OCCLUSION = BoolOption.builder("mesh_terrain.occlusion", false)
             .at(Pages.OPTIMIZATIONS, "terrain_and_chunks").needsMod(RequiredMod.SODIUM)
             .enabledWhen(values -> values.get(MESH_TERRAIN) == Automatic.ON).notBuilt().register();
 
@@ -105,7 +105,7 @@ public final class OptimizationOptions {
 
         // World and server
         onOff("headroom.server.locator_bar", true, "world_and_server").register();
-        onOff("headroom.server.resting_items", false, "world_and_server").note(RowNote.WAITS_FOR_TIMING).register();
+        onOff("headroom.server.resting_items", true, "world_and_server").register();
         threeStates("headroom.server.structure_search", Automatic.AUTOMATIC, "world_and_server").register();
         onOff("headroom.server.player_saves", false, "world_and_server").register();
         threeStates("headroom.server.selective_data", Automatic.AUTOMATIC, "world_and_server").register();
@@ -119,7 +119,7 @@ public final class OptimizationOptions {
         threeStates("headroom.world.fast_tracking", Automatic.AUTOMATIC, "world_and_server").register();
         onOff("headroom.world.inventory_trigger", false, "world_and_server").note(RowNote.WAITS_FOR_TIMING).register();
         onOff("headroom.world.nearest_sort", false, "world_and_server").note(RowNote.WAITS_FOR_TIMING).register();
-        onOff("headroom.world.resting_tnt", false, "world_and_server").note(RowNote.WAITS_FOR_TIMING).register();
+        onOff("headroom.world.resting_tnt", true, "world_and_server").register();
         onOff("headroom.world.far_mob_ai", false, "world_and_server").note(RowNote.CHANGES_GAMEPLAY).register();
         onOff("headroom.world.dimension_items", false, "world_and_server").note(RowNote.CHANGES_GAMEPLAY).register();
         onOff("headroom.world.block_setup", true, "world_and_server").register();

@@ -31,7 +31,8 @@ public final class FrozenPicture {
             return false;
         }
         GpuTexture color = target.getColorTexture();
-        if (hasPicture && (picture.getWidth(0) != color.getWidth(0) || picture.getHeight(0) != color.getHeight(0))) {
+        if (hasPicture && (picture.getWidth(0) != color.getWidth(0) || picture.getHeight(0) != color.getHeight(0)
+                || picture.getFormat() != color.getFormat())) {
             forget();
         }
         if (hasPicture) {

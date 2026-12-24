@@ -52,11 +52,15 @@ public final class VibrancySettings {
     /** The nearest lights on screen are drawn, up to this many. */
     public static int maxRaytracedLights = 400;
     public static float raytracedLightBrightness = 1.0F;
+    /** Leaves out lamps with no way to the camera, and sunlight where the sky can't be seen. */
+    public static boolean skipHiddenLight = true;
     /** Shadow maps redrawn per frame because blocks changed or a light is new. */
     public static int shadowMapUpdatesPerFrame = 8;
     /** Shadow maps redrawn per frame because of animated textures such as water. Each light is redrawn at most once per tick. */
     public static int animatedShadowMapUpdatesPerFrame = 8;
     /** Highlights of block lights on blocks and items that have a material texture. */
+    /** Draws all lamps with shadow maps in one go instead of one after the other. The picture is the same but for the last digit of some colours. */
+    public static boolean lampsTogether = true;
     public static boolean specularEnabled = true;
     public static float specularStrength = 1.0F;
     /** Higher values make highlights smaller and sharper. */

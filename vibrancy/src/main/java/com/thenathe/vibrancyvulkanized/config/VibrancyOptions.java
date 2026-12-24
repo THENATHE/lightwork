@@ -77,6 +77,10 @@ public final class VibrancyOptions {
             new IntSetting("blockLights.raytraced.animatedUpdatesPerFrame", BLOCK_LIGHTS, 0, 32, 1,
                     () -> VibrancySettings.animatedShadowMapUpdatesPerFrame, value -> VibrancySettings.animatedShadowMapUpdatesPerFrame = value)
                     .withLowEndDefault(2),
+            new BooleanSetting("lights.skip_hidden", BLOCK_LIGHTS,
+                    () -> VibrancySettings.skipHiddenLight, value -> VibrancySettings.skipHiddenLight = value),
+            new BooleanSetting("lights.together", BLOCK_LIGHTS,
+                    () -> VibrancySettings.lampsTogether, value -> VibrancySettings.lampsTogether = value),
             new BooleanSetting("lights.dynamic_shadows", BLOCK_LIGHTS,
                     () -> VibrancySettings.dynamicLightShadows, value -> VibrancySettings.dynamicLightShadows = value),
             new BooleanSetting("lights.hide_own_shadow", BLOCK_LIGHTS,

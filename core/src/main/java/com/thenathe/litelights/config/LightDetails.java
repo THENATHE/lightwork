@@ -1,7 +1,9 @@
 package com.thenathe.litelights.config;
 
 import com.thenathe.litelights.config.LightOptions.BouncedLight;
+import com.thenathe.litelights.config.LiteLightsOptions.LightingMode;
 import com.thenathe.litelights.config.LiteLightsOptions.MobShadows;
+import com.thenathe.litelights.config.LiteLightsOptions.SunbeamQuality;
 import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
@@ -46,6 +48,12 @@ final class LightDetails {
     static @Nullable Component mobDistance() {
         boolean isLite = LightingPlan.liteSun(OptionValues.LIVE) && LightingPlan.mobsInSun(OptionValues.LIVE);
         return isLite ? Component.translatable("litelights.detail.mob_distance.lite", LightingPlan.liteMobDistance(OptionValues.LIVE)) : null;
+    }
+
+    static @Nullable Component sunbeamQuality() {
+        boolean lacksRays = LiteLightsOptions.SUNBEAM_QUALITY.get() == SunbeamQuality.RAY_TRACED
+                && LiteLightsOptions.LIGHTING_MODE.get() != LightingMode.RAY_TRACED;
+        return lacksRays ? Component.translatable("litelights.detail.sunbeams.needs_ray_traced") : null;
     }
 
     static @Nullable Component mobShadows() {

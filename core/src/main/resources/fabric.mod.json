@@ -12,6 +12,9 @@
         "Tec (Big Water: water and lava textures, CC0)",
         "xsoras (Vectors: two pieces of code, MIT)",
         "Dave Hoskins (Hash without Sine, MIT)",
+        "Benjamin Wrensch (Minimal AgX Implementation, MIT)",
+        "MJP (Catmull-Rom texture filter, MIT)",
+        "ol1v3 (Sodium Density Culling: how density culling picks, MIT)",
         "Advanced Micro Devices, Inc. (FidelityFX FSR, MIT)"
     ],
     "license": "MIT",
@@ -52,6 +55,7 @@
     },
     "mixins": [
         "litelights-render.mixins.json",
+        "litelights-hdr.mixins.json",
         "litelights-overlays.mixins.json",
         "litelights-particles.mixins.json",
         "litelights-vegetation.mixins.json",
@@ -128,6 +132,7 @@
         "immersive-storms": "*",
         "krypton": "*",
         "meshelium": "*",
+        "modernfix": "*",
         "moonrise": "*",
         "moreculling": "*",
         "nvidium": "*",

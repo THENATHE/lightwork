@@ -118,6 +118,26 @@ class ShoreFieldTest {
     }
 
     @Test
+    void aPierAtTheWatersLevelTakesNoSwashAndTheBeachBesideItKeepsIts() {
+        straightBeach(63);
+        fill(120, 96, 125, 130, false, 0, 63);
+        for (int z = 96; z <= 130; z++) {
+            for (int x = 120; x <= 125; x++) {
+                kinds[x + z * N] = OceanColumns.DECK;
+            }
+        }
+        compute();
+        for (int z = 96; z <= 130; z++) {
+            for (int x = 120; x <= 125; x++) {
+                assertEquals(0.0f, ShoreField.swell(at(x, z)), "the pier at " + x + ", " + z);
+            }
+        }
+        assertTrue(ShoreField.swell(at(119, 99)) > 0.95f, "the beach right beside it");
+        assertTrue(ShoreField.swell(at(126, 97)) > 0.95f, "and on the other side, further up");
+        assertTrue(ShoreField.swell(at(119, 115)) > 0.95f, "the sea along the pier keeps its swell");
+    }
+
+    @Test
     void theSwashWrapsRoundAPostOnTheBeach() {
         straightBeach(63);
         land(128, 99, 66);

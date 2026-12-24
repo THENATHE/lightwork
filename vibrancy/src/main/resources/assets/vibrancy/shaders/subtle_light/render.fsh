@@ -12,7 +12,7 @@
 
 layout(push_constant) uniform SubtleLight {
     vec4 u_Origin;
-    vec4 u_Tile;
+    vec4 u_Region;
     vec4 u_Flicker;
 };
 
@@ -23,6 +23,7 @@ layout(location = 3) in vec4 v_Color;
 layout(location = 4) in float v_Fade;
 layout(location = 5) in float v_Flicker;
 layout(location = 6) in vec2 v_LightCoord; // of blocks and of the sky, 16 a level
+layout(location = 7) flat in vec2 v_Tile;
 
 uniform sampler2D u_BlockTex;
 uniform sampler2D u_LightTex;
@@ -38,7 +39,7 @@ const float LAYERS_PER_ROW = 6.0;
 const float BRIGHTNESS = 2.0;
 
 vec4 sampleLayer(vec2 texel, float layer) {
-    vec2 origin = u_Tile.xy + vec2(mod(layer, LAYERS_PER_ROW), floor(layer / LAYERS_PER_ROW)) * GRID_SIZE;
+    vec2 origin = v_Tile + vec2(mod(layer, LAYERS_PER_ROW), floor(layer / LAYERS_PER_ROW)) * GRID_SIZE;
     return textureLod(u_LightTex, (origin + texel) / vec2(textureSize(u_LightTex, 0)), 0.0);
 }
 

@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.0.0-alpha.2+26.4
+
+The second alpha, 2026-12-24. The eight rows that said "Not built yet" are built, HDR and ray traced sunbeams are new, and lamps cost much less. One fault from testing is not explained: the graphics card was lost once, in a cave with about 285 lamps, right after "Light everything in one go" was switched off and "Skip hidden light" on. It could not be made to happen again.
+
+- **HDR.** On a screen that is in HDR, the sun, lava, fire, lamps and lightning can be brighter than white, while menus and the HUD keep their brightness. It is off by default, on General under HDR, with rows for how bright white, highlights and light sources are. The line under the switch says whether it is on, and if not, why. On Linux it needs a desktop on Wayland that offers HDR. Where the screen or the desktop has none, the picture stays as it is. Screenshots stay ordinary pictures. Experimental: the picture on a real HDR screen has not been judged by eye yet.
+- **Credits put right after the first likeness audit of the whole mod.** It compared Lightwork with 71 other projects and found no code copied from a mod whose licence forbids it. Two pieces of MIT code were missing their notices: the AgX-style tone curve is from "Minimal AgX Implementation" by Benjamin Wrensch, and the filter anti-aliasing reads its earlier frames with is MJP's. Density culling follows Sodium Density Culling by ol1v3 (MIT) step by step, which was credited as an idea only. All three are now in `META-INF/THIRD-PARTY-NOTICES.md` with their licences, in `CREDITS.md` and on the Credits page. Thank you to all three.
+- **Eleven descriptions in the settings are written anew,** as they were worded too much like ImmersiveVFX's, and so are a few others. The settings themselves are the same.
+- **Ray traced sunbeams.** Sunbeam quality has a new choice above Ultra, Ray traced. Beams get sharp edges from leaves and bars, take the colour of stained glass, and are thicker in haze and mist. It needs Lighting and shadows on Ray Traced; without it, and under water, it is drawn as Ultra. Medium stays the default, and what you chose stays.
+- **Lamp shafts.** With that quality, ray traced lamps light up the air around them too, also at night, in caves and in the Nether, with the shadows of whatever stands in the way. They have a switch of their own, Lamp shafts.
+- **Sunbeams without dots and rings.** Beams had a fine pattern of dots, and at Low and Medium leaves had pale rings around every gap to the sky. Both are gone. How bright the beams are is the same.
+- Where sunbeams land on the ground is worked out with fewer steps. The picture is the same.
+- **Many lamps are drawn in one go.** The ground, mobs, armour stands and chests are drawn once for all lamps that reach them, instead of again for every lamp. In our test a frame took 10 to 42 % less time in places with many lamps. Some colours come out 1 of 255 lighter or darker, too little to see; the row Light everything in one go on the Optimizations page (`lights.together`, on) brings the old way back. Extra darkness, relief on surfaces, held lights and what is ray traced of a lamp still go one by one.
+- Lamps drawn one by one skip what is out of their reach or in their shadow before they look at the surface.
+- The shadow maps of lamps share a few textures instead of having one each.
+- The area of the screen a lamp is drawn in is worked out in a new way, with the same result or a pixel more.
+- **Render distance up to 64.** The slider goes to 48 with 4 GB of memory for the game and to 64 with 6 GB, with Sodium as well. In singleplayer the world is loaded that far too; online the server decides how far it sends. It is for real chunks with their buildings as they are now. Far terrain shows land much further away for far less. Your own render distance stays what it is until you move the slider. With C2ME, which does the same, this is left to it.
+- **Far terrain keeps to a share of the frame.** While land fills in, copying chunks and handing land to the graphics card is spread over more frames, where one frame did all there was before. The land is the same.
+- **Traffic per player,** off: how many bytes go to and come from each player, once a second, in a file in the `headroom` folder. For servers and singleplayer.
+- **One texture for mobs,** off: with "Draw mobs of a kind together", mobs of different kinds are drawn in one go as well. Needs a restart.
+- **Quicker texture filtering** is built, off unless you turn it on. Terrain reads its textures at one size instead of mixing two. Lines show on the ground where one size changes to the next.
+- **Load models later** is built and on by default. The menu shows before block and item models are ready, and they go on loading behind it. Joining a world waits for them if it has to. ModernFix and Afterburner have the same, so it leaves it to them.
+- **Free idle graphics memory** is built and on by default. Large pictures of menus and creatures that weren't drawn for five minutes leave the graphics card, the 24 MB of the title's panorama first of all. They are read again when they are needed.
+- **Free texture copies** is built, off unless you turn it on. The copies of block and item textures that the game keeps in the computer's memory are packed while nobody reads them.
+- **The glow of small lights takes far fewer draws where there is a lot of it,** most of all in the Nether, and looks the same. Terrain is drawn once for every group of 256 sections instead of once for every glowing section, and only sections in view are looked at.
+- **Far terrain's threads stop as soon as it is switched off.** They went on building land for up to a minute. The land is still kept for that minute, and switched back on they go on where they were.
+- **No more foam and film of water on piers and plank streets.** Waves ran up over planks at the water's level as if they were a beach. They end at the planks' edge now, and beaches of sand, gravel, stone or anything else keep their run-up.
+- **Lamps you can't see cost nothing any more.** Lamps in caves and rooms that are sealed off from where you are used to be drawn, with shadow maps of their own, just because they were near. Now they are left out until there is any way through the air to them, a door or a hole of one block included. When a wall is broken, the lamps behind it are lit in the same frame. The picture is the same. The new row Skip hidden light, under Shadows and Optimizations, turns it off.
+- Lamps need less video memory: a shadow map for coloured light is only made where a lamp's light really gets to water, glass or the like.
+- With Realtime, the sun is no longer drawn over caves and other places the sky doesn't reach.
+- **The first setup recommends FSR 1 with FXAA for integrated graphics and old computers.** FSR 3 takes too long by itself to give them many frames back. All other answers still recommend FSR 3, and nobody's settings change.
+
 ## 2.0.0-alpha.1+26.4
 
 The first public test build.

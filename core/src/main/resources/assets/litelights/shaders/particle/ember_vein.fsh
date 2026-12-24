@@ -42,5 +42,7 @@ void main() {
             alpha = lite_emissive_to_alpha(clamp(strength, 0.0, 1.0));
         }
     }
+    // As lite_light_surface does for whatever else glows.
+    glow *= 1.0 + LiteUpscale.y * clamp(brightness, 0.0, 1.0);
     fragColor = vec4(glow, alpha);
 }

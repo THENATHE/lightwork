@@ -12,6 +12,7 @@ import com.thenathe.headroom.core.Counter;
 import com.thenathe.headroom.core.Optimization;
 import com.thenathe.headroom.vulkan.OptionalFeatures;
 import java.util.Set;
+import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.StagedVertexBuffer;
@@ -19,6 +20,8 @@ import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.TextureResources;
+import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,6 +38,11 @@ public final class MobInstancing {
     /** What is submitted for one mob, and whether all of its models can be done here. */
     public static final class Mob {
         private boolean canBeDone = true;
+        /** Whether all of its textures are on the sheet. Layers would come in the wrong order if only some were. */
+        private boolean isOnSheet;
+        /** The draw that the model before went to, as this one's layers must not be drawn earlier. */
+        private @Nullable Group lastGroup;
+        private int lastDraw;
 
         private Mob() {
         }
@@ -47,10 +55,15 @@ public final class MobInstancing {
 
     /** The draws of one group of models. */
     public interface Group {
-        /** A draw for this kind of model without vertices from the processor, or null if the order of the group matters. */
-        StagedVertexBuffer.@Nullable Draw headroom$drawFor(RenderType renderType);
+        /**
+         * The number of a draw for this kind of model without vertices from the processor, at least {@code from}. Below 0 if
+         * the order of the group matters.
+         */
+        int headroom$drawFor(RenderType renderType, int from);
 
-        PreparedRenderType headroom$preparedTypeOf(StagedVertexBuffer.Draw draw);
+        StagedVertexBuffer.Draw headroom$draw(int index);
+
+        PreparedRenderType headroom$preparedType(int index);
     }
 
     /** The numbers of a draw. */
@@ -75,10 +88,13 @@ public final class MobInstancing {
     private static final Counter VERTICES = Counter.of("entities.instancing.vertices");
     private static final Counter DRAWS = Counter.of("entities.instancing.draws");
     private static final Counter LEFT_TO_GAME = Counter.of("entities.instancing.models_left_to_game");
+    private static final Counter ON_SHEET = Counter.of("entities.texture_atlas.models");
 
     private static final PosedModels models = new PosedModels();
     private static ModelMeshes meshes = new ModelMeshes();
     private static @Nullable PosePass pass;
+    private static final MobSheet sheet = new MobSheet();
+    private static boolean isFrameStarted;
 
     private static @Nullable Mob submitting;
     private static @Nullable Group group;
@@ -95,7 +111,7 @@ public final class MobInstancing {
     public static void register() {
         FEATURES.register();
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
-            followForBlockEntities();
+            followForOthers();
             if (ROW.isActive() && !FEATURES.isAvailable()) {
                 LOGGER.warn("The game builds all mobs itself: {}", FEATURES.unavailableReason());
                 ROW.setUnavailable(FEATURES.unavailableReason());
@@ -103,16 +119,32 @@ public final class MobInstancing {
         });
         // it can change on any thread, and in the middle of a frame when an error turns it off
         ROW.onActiveChange(() -> Minecraft.getInstance().execute(() -> {
-            followForBlockEntities();
+            followForOthers();
             if (!ROW.isActive()) {
                 release();
             }
         }));
+        EntityRows.TEXTURE_ATLAS.onActiveChange(() -> Minecraft.getInstance().execute(() -> {
+            if (!EntityRows.TEXTURE_ATLAS.isActive()) {
+                sheet.close();
+            }
+        }));
     }
 
-    /** Their row only says that they are done too. All it takes belongs to the row for mobs. */
-    private static void followForBlockEntities() {
-        EntityRows.BLOCK_ENTITY_INSTANCING.setUnavailable(ROW.isActive() ? null : "needs Draw mobs of a kind together");
+    /** These rows only add to what the one for mobs does. */
+    private static void followForOthers() {
+        String reason = ROW.isActive() ? null : "needs Draw mobs of a kind together";
+        EntityRows.BLOCK_ENTITY_INSTANCING.setUnavailable(reason);
+        EntityRows.TEXTURE_ATLAS.setUnavailable(reason);
+    }
+
+    /** For whoever knows more about a texture than what is in it, and finds that by which one is bound. */
+    public static void keepOffSheet(Predicate<Identifier> textures) {
+        MobSheet.keepOff(textures);
+    }
+
+    public static void onTextureFromFile(TextureResources texture) {
+        MobSheet.onTextureFromFile(texture);
     }
 
     public static void release() {
@@ -121,11 +153,20 @@ public final class MobInstancing {
             pass = null;
         }
         meshes = new ModelMeshes();
+        sheet.close();
     }
 
     /** The next models belong to this mob. {@code isWanted} is for the kinds that have a row of their own. */
     public static void startMob(Object renderState, boolean isWanted) {
         submitting = isWanted && ROW.isActive() && !DrawnModels.isReadInMainMemory(renderState) ? new Mob() : null;
+        if (submitting == null || !EntityRows.TEXTURE_ATLAS.isActive()) {
+            return;
+        }
+        submitting.isOnSheet = true;
+        if (!isFrameStarted) {
+            isFrameStarted = true;
+            sheet.startFrame();
+        }
     }
 
     public static void endMob() {
@@ -135,8 +176,9 @@ public final class MobInstancing {
     /** Called for every model the game submits. */
     public static @Nullable Mob onSubmit(ModelFeatureRenderer.Submit<?> submit) {
         // outlines are drawn into a picture of their own
-        if (submitting != null && submitting.canBeDone && !submit.renderType().isOutline() && !canBeDone(submit)) {
-            submitting.canBeDone = false;
+        if (submitting != null && submitting.canBeDone && !submit.renderType().isOutline()) {
+            submitting.canBeDone = canBeDone(submit);
+            submitting.isOnSheet &= submitting.canBeDone && canBeOnSheet(submit);
         }
         return submitting;
     }
@@ -151,6 +193,11 @@ public final class MobInstancing {
                 && meshes.canHold(submit.model());
     }
 
+    /** What has a texture of an atlas already is as good as on the sheet. */
+    private static boolean canBeOnSheet(ModelFeatureRenderer.Submit<?> submit) {
+        return submit.uvMapping() != null || meshes.isInsideTexture(submit.model()) && sheet.choose(submit.renderType()) != null;
+    }
+
     public static void startGroup(Group group) {
         MobInstancing.group = group;
     }
@@ -161,18 +208,30 @@ public final class MobInstancing {
         if (mob == null || group == null) {
             return false;
         }
-        StagedVertexBuffer.Draw draw = mob.canBeDone && !submit.renderType().isOutline() && isReady() ? group.headroom$drawFor(submit.renderType()) : null;
-        if (draw == null) {
+        if (!mob.canBeDone || submit.renderType().isOutline() || !isReady()) {
             LEFT_TO_GAME.add();
             return false;
         }
+        MobSheet.Choice onSheet = mob.isOnSheet && submit.uvMapping() == null ? sheet.choose(submit.renderType()) : null;
+        int from = mob.isOnSheet && mob.lastGroup == group ? mob.lastDraw : 0;
+        int index = group.headroom$drawFor(onSheet == null ? submit.renderType() : onSheet.renderType(), from);
+        if (index < 0) {
+            LEFT_TO_GAME.add();
+            return false;
+        }
+        mob.lastGroup = group;
+        mob.lastDraw = index;
+        StagedVertexBuffer.Draw draw = group.headroom$draw(index);
         OpenDraw open = (OpenDraw) draw;
         int first = open.headroom$vertices();
         int count = models.add(meshes, submit.model().root(), pose, draw, first, submit.lightCoords(), submit.overlayCoords(), submit.tintedColor(),
-                (TextureAtlasSprite) submit.uvMapping());
+                onSheet == null ? TextureArea.of((TextureAtlasSprite) submit.uvMapping()) : onSheet.tile().area());
         open.headroom$addVertices(count, count * PosedModels.VERTEX_BYTES, PrimitiveTopology.QUADS.indexCount(count));
-        DrawnModels.addPosed(group.headroom$preparedTypeOf(draw), draw, first, count);
+        DrawnModels.addPosed(group.headroom$preparedType(index), draw, first, count, onSheet == null ? null : onSheet.tile());
         MODELS.add();
+        if (onSheet != null) {
+            ON_SHEET.add();
+        }
         if (first == 0) {
             DRAWS.add();
         }
@@ -198,6 +257,8 @@ public final class MobInstancing {
     /** Fills the room that was left. After the game's upload and before its first render pass. */
     public static void afterUpload(@Nullable GpuBuffer target) {
         group = null;
+        isFrameStarted = false;
+        sheet.copyNew();
         if (models.parts() == 0) {
             models.clear();
             return;

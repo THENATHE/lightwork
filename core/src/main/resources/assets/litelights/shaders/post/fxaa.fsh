@@ -147,7 +147,7 @@ void main() {
         vec3 added = Rays.w > 0.5
             ? lite_rays_to_add_quick(RaysSampler, texCoord, Rays.xy, RaysLight.rgb, Rays.z > 0.5)
             : lite_rays_to_add(RaysSampler, DepthSampler, texCoord, Rays.xy, RaysLight.rgb, Rays.z > 0.5);
-        color += added * (1.0 - color);
+        color += added * max(1.0 - color, vec3(0.0));
     }
     // Alpha is passed on: it still carries bloom's emissive mask until the tonemap.
     fragColor = vec4(color, scene.a);

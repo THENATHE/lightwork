@@ -140,6 +140,11 @@ public final class DynamicLight extends RaytracedLight {
     }
 
     @Override
+    protected boolean staysInPlace() {
+        return false;
+    }
+
+    @Override
     protected boolean drawsEveryFace() {
         return true;
     }
@@ -194,7 +199,7 @@ public final class DynamicLight extends RaytracedLight {
     private PushConstants writeGlow(PushConstants constants, float regionAge, float regionId, float share) {
         return constants
                 .vec4((float) (glow.x() - x), (float) (glow.y() - y), (float) (glow.z() - z), glow.luminance())
-                .vec4(regionAge, regionId, row, entityShadowRow())
+                .vec4(regionAge, regionId, row, shadowPlaces())
                 .vec4(
                         (float) (floor.cornerX - x),
                         (float) (floor.cornerY - y),

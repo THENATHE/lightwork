@@ -1,0 +1,382 @@
+package com.thenathe.vibrancyvulkanized.render;
+
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.vibrancyvulkanized.dynamic.DynamicLight;
+import com.thenathe.vibrancyvulkanized.surface.SurfaceShading;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.ToDoubleFunction;
+import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
+import net.typho.vibrancy.storage.RaytracedLight;
+import net.typho.vibrancy.util.ShadowMap;
+import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryUtil;
+
+/**
+ * Lights terrain and entities with all lamps that have shadow maps in one go, where otherwise everything that a lamp reaches
+ * is drawn again for each of them. The shader looks up which lamps reach a place in a {@link LampGrid}, so what is drawn
+ * comes once, however many lamps there are.
+ *
+ * <p>The picture is the same as with one lamp after the other. What needs them in an order or on their own is still drawn
+ * that way: lights that move, Extra darkness, the relief of textures and what is ray traced of a lamp.
+ */
+final class LampsTogether {
+    /** With fewer lamps than this, drawing them by themselves is no more work. */
+    private static final int FEWEST = 4;
+    /** See {@code lamp_grid.glsl}. */
+    private static final int LAMP_BYTES = 48;
+    private static final int SECTION_MASK_INTS = RenderRegion.REGION_SIZE / Integer.SIZE;
+
+    private static final BindGroupLayout BIND_GROUP_LAYOUT = createLayout();
+
+    private final ShadowMapProvider shadowMaps;
+    private final LampGrid grid = new LampGrid();
+
+    /** The lamps in the grid, by the number they have in there. All that have a map are, so that turning around doesn't change it. */
+    private final Map<RaytracedLight, Integer> numbers = new IdentityHashMap<>();
+    private int gridVersion = -1;
+
+    /** Those that are drawn in this frame. */
+    private final List<RaytracedLight> drawn = new ArrayList<>();
+    /** The sections they reach, a bit for each. */
+    private final Map<RenderRegion, int[]> litSections = new IdentityHashMap<>();
+    private boolean isActive;
+    /** The driver doesn't take the shaders. */
+    private static boolean isBroken;
+
+    private @Nullable GpuBuffer lamps;
+    private @Nullable GpuBuffer cells;
+    private @Nullable GpuBuffer lists;
+    private ByteBuffer staging = MemoryUtil.memAlloc(1 << 14);
+
+    LampsTogether(ShadowMapProvider shadowMaps) {
+        this.shadowMaps = shadowMaps;
+    }
+
+    private static BindGroupLayout createLayout() {
+        BindGroupLayout.Builder builder = BindGroupLayout.builder()
+                .withUniform("u_Lamps", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_UINT)
+                .withUniform("u_LampCells", UniformType.TEXEL_BUFFER, GpuFormat.RG32_UINT)
+                .withUniform("u_LampLists", UniformType.TEXEL_BUFFER, GpuFormat.R32_UINT);
+
+        for (int page = 0; page < ShadowMapSlots.PAGES; page++) {
+            builder.withUniform("u_ShadowPage" + page, UniformType.COMBINED_IMAGE_SAMPLER)
+                    .withUniform("u_TintDepthPage" + page, UniformType.COMBINED_IMAGE_SAMPLER)
+                    .withUniform("u_TintColorPage" + page, UniformType.COMBINED_IMAGE_SAMPLER);
+        }
+
+        return builder.build();
+    }
+
+    static BindGroupLayout getBindGroupLayout() {
+        return BIND_GROUP_LAYOUT;
+    }
+
+    /**
+     * Outside of render passes, once the maps for this frame are drawn. {@code share} is how much of a light is drawn with its
+     * shadow map.
+     */
+    void prepare(List<RaytracedLight> visible, ToDoubleFunction<RaytracedLight> share, LightFrame frame) {
+        drawn.clear();
+        litSections.clear();
+        isActive = false;
+
+        if (!VibrancySettings.lampsTogether || isBroken) {
+            return;
+        }
+
+        for (RaytracedLight light : visible) {
+            if (!(light instanceof DynamicLight) && share.applyAsDouble(light) > 0.0) {
+                drawn.add(light);
+            }
+        }
+
+        if (drawn.size() < FEWEST || !updateGrid()) {
+            return;
+        }
+
+        writeLamps(share, frame);
+        drawn.forEach(this::addLitSections);
+        isActive = true;
+    }
+
+    /** Returns false if the device can't have buffers that large. */
+    private boolean updateGrid() {
+        if (gridVersion != shadowMaps.getSolidChanges()) {
+            List<int[]> cellsOfLamps = new ArrayList<>();
+            numbers.clear();
+            shadowMaps.forEachReady(light -> {
+                if (!(light instanceof DynamicLight)) {
+                    numbers.put(light, numbers.size());
+                    cellsOfLamps.add(light.getLampCells());
+                }
+            });
+
+            grid.build(cellsOfLamps);
+            gridVersion = shadowMaps.getSolidChanges();
+
+            if (fits()) {
+                cells = write(cells, "Lamp cells", grid.getTable(), grid.getTable().length);
+                lists = write(lists, "Lamp lists", grid.getLists(), grid.getListsLength());
+            }
+        }
+
+        return fits();
+    }
+
+    private boolean fits() {
+        int most = RenderSystem.getDevice().getDeviceInfo().limits().maxTexelBufferElements();
+        return grid.getTable().length / 2 <= most && grid.getListsLength() <= most;
+    }
+
+    private void writeLamps(ToDoubleFunction<RaytracedLight> share, LightFrame frame) {
+        int size = numbers.size() * LAMP_BYTES;
+        ByteBuffer data = staging(size);
+        MemoryUtil.memSet(data, 0);
+
+        for (RaytracedLight light : drawn) {
+            Vector3f color = light.color(frame, (float) share.applyAsDouble(light));
+            EntityShadowMaps.Row entityShadows = light.getEntityShadows();
+            int flags = shadowMaps.flagsOf(light) | (entityShadows == null ? 0 : entityShadows.flags());
+
+            data.position(numbers.get(light) * LAMP_BYTES);
+            data.putFloat((float) (light.x - frame.camera.intX)).putFloat((float) (light.y - frame.camera.intY)).putFloat((float) (light.z - frame.camera.intZ));
+            data.putFloat(light.info.radius());
+            data.putFloat(color.x).putFloat(color.y).putFloat(color.z).putInt(flags);
+            data.putInt(light.shadowPlaces());
+        }
+
+        lamps = write(lamps, "Lamps", data.rewind());
+    }
+
+    private void addLitSections(RaytracedLight light) {
+        light.getSections().forEach((region, sections) -> {
+            int[] mask = litSections.computeIfAbsent(region, unknown -> new int[SECTION_MASK_INTS]);
+
+            for (RenderSection section : sections) {
+                mask[section.getSectionIndex() / Integer.SIZE] |= 1 << section.getSectionIndex() % Integer.SIZE;
+            }
+        });
+    }
+
+    private ByteBuffer staging(int size) {
+        if (staging.capacity() < size) {
+            MemoryUtil.memFree(staging);
+            staging = MemoryUtil.memAlloc(size + size / 2);
+        }
+
+        return staging.clear().limit(size);
+    }
+
+    private GpuBuffer write(@Nullable GpuBuffer buffer, String name, int[] data, int length) {
+        ByteBuffer bytes = staging(length * Integer.BYTES);
+        bytes.asIntBuffer().put(data, 0, length);
+        return write(buffer, name, bytes);
+    }
+
+    /** Returns {@code buffer} if it is large enough, or else a new one in its place. */
+    private static GpuBuffer write(@Nullable GpuBuffer buffer, String name, ByteBuffer data) {
+        GpuBuffer target = buffer;
+
+        if (target == null || target.size() < data.remaining()) {
+            if (target != null) {
+                target.close();
+            }
+
+            // whole texels, however large those are
+            int size = (data.remaining() + data.remaining() / 2) / LAMP_BYTES * LAMP_BYTES + LAMP_BYTES;
+            target = RenderSystem.getDevice().createBuffer(() -> name, GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | GpuBuffer.USAGE_COPY_DST, size);
+        }
+
+        RenderSystem.getDevice().createCommandEncoder().writeToBuffer(target.slice(0, data.remaining()), data);
+        return target;
+    }
+
+    /** The lamps drawn by {@link #renderTerrain} and {@link #renderEntities} in this frame, if those can. */
+    List<RaytracedLight> getDrawn() {
+        return drawn;
+    }
+
+    /** Whether terrain is lit by all of them in this frame, unless the driver turns out not to be able to. */
+    boolean canDrawTerrain(boolean translucent) {
+        return isActive && !SurfaceShading.hasRelief(translucent);
+    }
+
+    /** Returns false if nothing was drawn, and the lamps have to be drawn by themselves. */
+    boolean renderTerrain(RenderPass pass, LightFrame frame, boolean translucent) {
+        if (!canDrawTerrain(translucent)) {
+            return false;
+        }
+
+        RenderPipeline pipeline = LightPipelines.lampsTogether(null, translucent, isEightBits(pass));
+
+        if (!LightPipelines.use(pass, pipeline)) {
+            isBroken = true;
+            return false;
+        }
+
+        BlockLightRenderer.bindTerrainTextures(pass);
+        EntityShadowMaps.bind(pass);
+        bind(pass);
+
+        VisibleTerrain.draw(pass, pipeline, frame.camera, translucent, sections -> litSections.containsKey(sections.getRegion()), region -> {
+            int[] mask = litSections.get(region);
+            startConstants(
+                    region.getOriginX() - frame.camera.intX,
+                    region.getOriginY() - frame.camera.intY,
+                    region.getOriginZ() - frame.camera.intZ,
+                    frame.ageOf(region),
+                    region.getId(),
+                    frame)
+                    .ints(mask[0], mask[1], mask[2], mask[3])
+                    .ints(mask[4], mask[5], mask[6], mask[7])
+                    .push(pass);
+        });
+
+        return true;
+    }
+
+    /** The same for entities. Their shadow maps and {@link EntityLayers} have to be bound. */
+    boolean renderEntities(RenderPass pass, LightFrame frame, boolean translucent) {
+        if (!isActive) {
+            return false;
+        }
+
+        boolean[] isLit = findLitEntries(translucent);
+        boolean isEightBits = isEightBits(pass);
+        VertexFormat format = null;
+
+        for (EntityBatch batch : EntityGeometry.getBatches()) {
+            if (batch.key.isTranslucent() != translucent) {
+                continue;
+            }
+
+            for (int part = 0; part < batch.size(); part++) {
+                if (isLit[batch.entry(part).index]) {
+                    batch.collect(part);
+                }
+            }
+
+            if (QuadDraws.isEmpty()) {
+                continue;
+            }
+
+            if (batch.key.format() != format) {
+                boolean isFirst = format == null;
+                format = batch.key.format();
+
+                // one shader for all formats, so either none of them works or all do
+                if (!EntityGeometry.usePipeline(pass, LightPipelines.lampsTogether(format, translucent, isEightBits))) {
+                    QuadDraws.clear();
+                    isBroken = true;
+                    return !isFirst;
+                }
+
+                if (isFirst) {
+                    bind(pass);
+                }
+            }
+
+            startConstants(
+                    (float) (frame.camera.x - frame.camera.intX),
+                    (float) (frame.camera.y - frame.camera.intY),
+                    (float) (frame.camera.z - frame.camera.intZ),
+                    0.0F,
+                    batch.getLayers(),
+                    frame).push(pass);
+            batch.bindTexture(pass);
+            batch.bindMaterial(pass);
+            QuadDraws.draw(pass);
+        }
+
+        return true;
+    }
+
+    private boolean[] findLitEntries(boolean translucent) {
+        List<EntityGeometry.Entry> entries = EntityGeometry.getEntries();
+        boolean[] isLit = new boolean[entries.size()];
+
+        for (EntityGeometry.Entry entry : entries) {
+            if (entry.isVisible && entry.hasDraws(translucent)) {
+                for (RaytracedLight light : drawn) {
+                    if (entry.isReachedBy(light)) {
+                        isLit[entry.index] = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return isLit;
+    }
+
+    private PushConstants startConstants(float x, float y, float z, float age, float regionOrLayers, LightFrame frame) {
+        return PushConstants.begin()
+                .vec4(x, y, z, 0.0F)
+                .vec4(age, regionOrLayers, VibrancySettings.specularExponent, RaytracedLight.specularStrength())
+                .ints(frame.camera.intX, frame.camera.intY, frame.camera.intZ, grid.getShift());
+    }
+
+    private void bind(RenderPass pass) {
+        GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+
+        pass.setUniform("u_Lamps", lamps);
+        pass.setUniform("u_LampCells", cells);
+        pass.setUniform("u_LampLists", lists);
+
+        for (int page = 0; page < ShadowMapSlots.PAGES; page++) {
+            ShadowMap tint = shadowMaps.getTranslucentPages().pageOrEmpty(page);
+            pass.setUniform("u_ShadowPage" + page, shadowMaps.getSolidPages().pageOrEmpty(page).getDepth(), sampler);
+            pass.setUniform("u_TintDepthPage" + page, tint.getDepth(), sampler);
+            pass.setUniform("u_TintColorPage" + page, tint.getColor(), sampler);
+        }
+    }
+
+    /** Whether every lamp would be rounded when it is added to the picture. */
+    private static boolean isEightBits(RenderPass pass) {
+        return pass.layout().attachmentFormats().getFirst() == GpuFormat.RGBA8_UNORM;
+    }
+
+    /** Resource packs can replace the shaders, so what was rejected before may work now. */
+    static void retry() {
+        isBroken = false;
+    }
+
+    /** Until the next {@link #prepare}. */
+    void stop() {
+        drawn.clear();
+        litSections.clear();
+        numbers.clear();
+        gridVersion = -1;
+        isActive = false;
+    }
+
+    void close() {
+        stop();
+
+        for (GpuBuffer buffer : new GpuBuffer[] {lamps, cells, lists}) {
+            if (buffer != null) {
+                buffer.close();
+            }
+        }
+
+        lamps = null;
+        cells = null;
+        lists = null;
+    }
+}

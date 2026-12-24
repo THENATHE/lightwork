@@ -7,7 +7,7 @@
 
 layout(push_constant) uniform SubtleLight {
     vec4 u_Origin; // region origin relative to the camera's block, w: brightness
-    vec4 u_Tile; // first texel of the section's tile in the light atlas, age and id of the region
+    vec4 u_Region; // its age and id
     vec4 u_Flicker; // region origin on x and z, time in seconds, strength
 };
 
@@ -18,6 +18,15 @@ layout(location = 3) out vec4 v_Color;
 layout(location = 4) out float v_Fade;
 layout(location = 5) out float v_Flicker;
 layout(location = 6) out vec2 v_LightCoord;
+layout(location = 7) flat out vec2 v_Tile;
+
+// Where each section's tile starts in the light atlas, numbered like Sodium's times of when they were built
+uniform isamplerBuffer u_Tiles;
+
+vec2 tileOrigin() {
+    int tile = texelFetch(u_Tiles, int(u_Region.y) * 256 + int(_draw_id)).r;
+    return vec2(tile & 0xFFFF, tile >> 16);
+}
 
 void main() {
     _vert_init();
@@ -29,7 +38,8 @@ void main() {
     v_TexCoord = (_vert_tex_diffuse_coord_bias * u_TexCoordShrink) + _vert_tex_diffuse_coord;
     v_Color = _vert_color;
     v_LightCoord = _vert_tex_light_coord * 256.0 - 8.0;
-    v_Fade = sectionFade(u_Tile.z, u_Tile.w);
+    v_Tile = tileOrigin();
+    v_Fade = sectionFade(u_Region.x, u_Region.y);
 
     // the same for everything close together, but not for lights a few blocks apart
     vec3 regionPosition = _vert_position + sectionOffset();

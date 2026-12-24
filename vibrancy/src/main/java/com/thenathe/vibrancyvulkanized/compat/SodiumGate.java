@@ -42,7 +42,9 @@ public final class SodiumGate {
     static final Map<String, List<String>> MEMBERS = Map.of(
             RENDER + "SodiumWorldRenderer", List.of("renderSectionManager", "uniformBufferManager", "useTranslucencySorting"),
             RENDER + "chunk.DefaultChunkRenderer", List.of("render", "addSharedIndexedDrawCommands", "drawContext", "sharedIndexBuffer"),
-            RENDER + "chunk.RenderSectionManager", List.of("renderTree", "chunkRenderer", "processChunkBuildResults"),
+            RENDER + "chunk.RenderSectionManager", List.of("renderTree", "chunkRenderer", "processChunkBuildResults", "updateWithResult", "scheduleRebuild"),
+            RENDER + "chunk.compile.ChunkBuildOutput", List.of("info", "meshes"),
+            RENDER + "chunk.compile.tasks.ChunkBuilderMeshingTask", List.of("execute"),
             RENDER + "chunk.region.RenderRegion", List.of("sections", "addSection", "removeSection", "delete", "onGeometryBufferChange", "onGeometrySegmentChange"),
             RENDER + "model.AbstractBlockRenderContext", List.of("shouldDrawSide")
     );

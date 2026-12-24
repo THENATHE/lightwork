@@ -104,6 +104,23 @@ public final class RayTracing {
         }
     }
 
+    /** Where that is once the frame is prepared, or 0 while there is nothing to send rays through. */
+    public static long sunAddress() {
+        return active == null ? 0L : active.sun().filledAddress();
+    }
+
+    /** Has the light shafts find the lamps in the frame that comes next. */
+    public static void placeShaftLamps() {
+        if (active != null) {
+            active.shaftLamps().place();
+        }
+    }
+
+    /** The {@code ShaftLamps} of this frame, or 0 if there are none. */
+    public static long shaftLampsAddress() {
+        return active == null ? 0L : active.shaftLamps().address();
+    }
+
     /** Whether rays to the sun or moon have everything around the camera to go by. */
     public static boolean isSunComplete() {
         return active != null && active.sun().isComplete();

@@ -38,7 +38,7 @@ uniform sampler2D PreviousOpaqueDepthSampler;
 layout(push_constant) uniform Taa {
     vec4 Screen;   // xy one pixel in texture units, z 1 when the history is usable, w weight of the new frame
     vec4 Jitter;   // xy this frame's jitter in texture units, z sharpen strength, w 1 when OpaqueDepthSampler is this frame's copy
-    vec4 Limits;   // x depth tolerance (relative), y weight of the new frame behind translucent surfaces, z 1 when last frame's opaque depth is usable, w unused
+    vec4 Limits;   // x depth tolerance (relative), y weight of the new frame behind translucent surfaces, z 1 when last frame's opaque depth is usable, w the brightest colour the picture holds: 1, or more in HDR
     vec4 Motion;   // x weight of the new frame at speed, y movement (pixels a frame) that reaches it, z history sharpen while moving, w unused
 };
 
@@ -117,6 +117,30 @@ float sameSurface(sampler2D previousDepths, bool viewDepthInAlpha, vec2 previous
     return 1.0 - smoothstep(tolerance, tolerance * 2.0, outside);
 }
 
+// The filter below is adapted from MJP's SampleTextureCatmullRom,
+// https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1: his weights and
+// offsets, with the four corner reads of his nine left out and the rest weighted up to 1. His notice:
+
+/* Copyright (c) 2019 MJP
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE. */
+
 // Catmull-Rom filtering in five bilinear reads: sharper than bilinear, so the history doesn't
 // soften a little more every frame the camera moves.
 vec3 catmullRom(sampler2D image, vec2 uv) {
@@ -146,7 +170,7 @@ vec3 catmullRom(sampler2D image, vec2 uv) {
 // frame, for where the history can't be used.
 vec3 steadyFrame(vec3 neighbourMean) {
     vec3 steady = catmullRom(SceneSampler, texCoord + Jitter.xy);
-    return clamp(steady + (steady - neighbourMean) * Jitter.z, 0.0, 1.0);
+    return clamp(steady + (steady - neighbourMean) * Jitter.z, 0.0, Limits.w);
 }
 
 // Moves a colour toward the box's centre until it is inside the box (clipping rather than
@@ -200,7 +224,7 @@ void main() {
     vec3 neighbourMean = neighbourSum / 8.0;
 
     // The new frame as drawn.
-    vec3 sharpened = clamp(scene.rgb + (scene.rgb - neighbourMean) * Jitter.z, 0.0, 1.0);
+    vec3 sharpened = clamp(scene.rgb + (scene.rgb - neighbourMean) * Jitter.z, 0.0, Limits.w);
     float sceneViewDepth = viewDepth(sceneDepth);
 
     if (Screen.z < 0.5) {

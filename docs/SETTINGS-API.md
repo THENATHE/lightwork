@@ -65,6 +65,7 @@ Feature.of("bloom").markFailed("Couldn't build the bloom buffers.", this::retryB
 | `pixel_lock` | `general.pixel_lock` (on General) and its five sub-switches (on Shadows, Water and Lighting since 0.1.5; ids unchanged) |
 | `fxaa`, `taa` | `general.anti_aliasing` (the TAA choice is gated by `taa`) |
 | `upscaling` | `general.upscaling` (Off, Bilinear, FSR 1, FSR 3 Experimental), `general.render_scale` (50 to 100, format `RENDER_SCALE`: AMD's named points labelled), `general.upscale_sharpness` (FSR 1 and FSR 3; 0 skips RCAS). Section `upscaling` on General (fsr-121) |
+| none | `general.hdr` (off; its line under the row is `HdrOutput.status`), `general.hdr_white` (named step Automatic, 80 to 500 nits), `general.hdr_peak` (Automatic, 250 to 4,000 nits), `general.hdr_glow` (0 to 1). Section `hdr` on General. Format `NITS` |
 | `general.modded_biome_fog`, `general.natural_foliage`, `general.shader_loop_caps` | one each (`general.shader_loop_caps`, caps097: read by each resource reload through `render.pipeline.ReloadDefines`, not per frame) |
 | Mac troubleshooting (diag097) | `general.mac.vanilla_terrain_shading` (off) and seven parts, each on: `general.mac.terrain_water`, `general.mac.terrain_caustics`, `general.mac.terrain_glass`, `general.mac.terrain_shadows`, `general.mac.terrain_light`, `general.mac.terrain_fog`, `general.mac.terrain_sway`. Section `compatibility/mac`; read by each resource reload through `render.pipeline.TerrainParts` (defines in `include/terrain_parts.glsl`), not per frame; the parts are disabled while vanilla terrain shading is on. No feature ids |
 | `sky` | `sky.palette` (default Computed since defaults098) |
@@ -75,7 +76,8 @@ Feature.of("bloom").markFailed("Couldn't build the bloom buffers.", this::retryB
 | `bloom` | `lighting.halo`, `lighting.halo_strength` |
 | `lighting.glow_heat`, `lighting.night_tone` | one each |
 | `heat_shimmer` | `lighting.heat_shimmer` (0.9.9, shimmer099; on) |
-| `light_rays` | `lighting.sunbeams`, `lighting.sunbeam_strength`, `lighting.sunbeam_quality` (also sets the underwater sunbeams' resolution) |
+| `light_rays` | `lighting.sunbeams`, `lighting.sunbeam_strength`, `lighting.sunbeam_quality` (also sets the underwater sunbeams' resolution; its choice `ray_traced` has the state of `ray_traced_sunbeams`, which is that of `ray_tracing` and then of `light_shafts`) |
+| `light_shafts` | `lighting.lamp_shafts` (on; only with `lighting.sunbeam_quality` and `lighting.mode` both on Ray Traced) |
 | `underwater_rays` | `lighting.underwater_sunbeams`, `lighting.underwater_sunbeam_strength` |
 | `glint` | `lighting.glint_water`, `lighting.water_sparkle`, `lighting.glint_water_softness`, `lighting.glint_water_intensity`, `lighting.glint_ice_snow`, `lighting.glint_metal_glass`, `lighting.glint_sand_stone`, `lighting.glint_ores` (0.9.9, shimmer099: on; ores and crystals, which `lighting.glint_sand_stone` covered before), `lighting.ore_sparkle` (oreglint: `still` or `gentle`, default `gentle`), `lighting.glint_ground_softness`, `lighting.glint_ground_intensity`, `lighting.submerged_glint` (the four sliders, followb097: 0 to 1 in 1% steps, default 0.5; `config.GlintScale` says what each value means; glint under water follows the water's two. They replace `lighting.glint_softness`, removed in 0.9.7: schema 3 carries a changed value over to `lighting.glint_water_softness` and keeps the old one in the file, unread) |
 | `colour_grading` | `colour_grade.schedule`, `colour_grade.tone_curve` and every grade slider |
@@ -117,6 +119,10 @@ LiteLights' and Vibrancy's settings are one list. Where they did the same thing 
 - An id Vibrancy declares that `VibrancySwitches` doesn't know is saved under `modules.vibrancy` and shows nowhere. Give it a row, and an entry in `VibrancySwitches`, to have it in the list.
 
 `lights.dynamic_shadows` (Shadows from held lights, on) and `lights.hide_own_shadow` (No shadow of yourself, on, works while the first does) are for LambDynamicLights and hidden without it. The first follows Torch shadows, `lights.torch_shadows`, so it does nothing while those are off.
+
+`lights.skip_hidden` (Skip hidden light, on) leaves out lamps with no way through the air to the camera and the sun of Realtime where the sky can't be seen. The picture is the same with and without.
+
+`lights.together` (Light everything in one go, on) is only about speed: `LampsTogether` draws all lamps with shadow maps at once. Up to 6 % of the pixels differ from one lamp after the other, nearly all of them by 1 of 255.
 
 ### What a row can say
 

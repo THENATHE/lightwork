@@ -109,7 +109,7 @@ void main() {
         // far enough in front for the pixels of a shadow map, which are long where light grazes a surface
         vec3 position = v_Position + litNormal * 0.05;
         vec3 alignedPosition = alignPixel(vec2(textureSize(u_BlockTex, 0)), v_TexCoord, position, texCoordDx, texCoordDy, positionDx, positionDy);
-        shadow = blockLightShadow(alignedPosition, litNormal, radius, 1.0, int(u_LightPosition.w));
+        shadow = blockLightShadow(alignedPosition, litNormal, radius, 1.0, readLightMaps(int(u_LightPosition.w), int(u_Surface.w)));
         shadow *= smoothstep(0.0, 0.1, towardsLight);
     }
 

@@ -3,8 +3,8 @@ package com.thenathe.litelights.render.feature.water;
 /**
  * What the ocean waves need to know about each water column beyond the {@link FluidColumnGrid}:
  * whether it lies in an ocean or beach biome, and whether its surface is still (the waves step
- * aside for flowing water, Streams Reflowing's currents included). Kept in the same wrapping square
- * as the grid, and filled by the column map's scan only while Ocean waves is on.
+ * aside for flowing water, Streams Reflowing's currents included), and which dry columns are decks.
+ * Kept in the same wrapping square as the grid, and filled by the column map's scan only while Ocean waves is on.
  */
 public final class OceanColumns {
     public static final int OCEAN_BIOME = 1;
@@ -14,6 +14,11 @@ public final class OceanColumns {
      * {@link CoveredWater} lacks it, and takes the swell of the water around it.
      */
     public static final int SCANNED = 4;
+    /**
+     * Not water but a deck: a pier, a jetty or a village's plank street at the water's level. The
+     * waves meet its edge like any other, and don't run up over it as over a beach.
+     */
+    public static final int DECK = 8;
     private static final int SIZE = FluidColumnGrid.SIZE;
     private static final int WRAP = SIZE - 1;
 

@@ -3,15 +3,15 @@
 
 #include <litelights:post_common.glsl>
 
-// Reads the light rays texture (a quarter, half or the full screen's size) with a depth-aware tent
-// filter and returns the sRGB colour to screen-blend.
+// Reads the light rays texture (a quarter, half or the full screen's size) with a depth-aware filter
+// and returns the sRGB colour to screen-blend.
 //
 // Each rays texel was worked out along the view line of the screen pixel at its centre, with that
-// pixel's depth. The filter weighs the 4 x 4 texels around a pixel by a tent 1.5 texels wide, which
-// also smooths the slices' dither, and by how close each texel's own depth is to the pixel's, so a
-// leaf in front of bright sky takes the beams of the leaf, not of the sky: no stair-steps or halos
-// along silhouettes at the lower resolutions. Where no texel matches (a thin twig) the plain tent
-// takes over.
+// pixel's depth. The filter averages the 3 x 3 texels around a pixel, which is as wide as the slices'
+// dither pattern and so takes it out, and weighs them by how close each texel's own depth is to the
+// pixel's, so a leaf in front of bright sky takes the beams of the leaf, not of the sky: no
+// stair-steps or halos along silhouettes at the lower resolutions. Where no texel matches (a thin
+// twig) the plain average takes over.
 //
 // The rays texture holds the scattered light (red), the shaded length (green) and the total length
 // (blue) of each view line, and in alpha the distance of the surface its texel was worked out for
@@ -29,7 +29,7 @@ float lite_rays_distance(vec2 uv, float depth) {
 
 // Quick sunbeam edges (an option, off by default; sunbeams-high-121): the plain bilinear blend of
 // the four texels around the pixel, without the depth test. No depth read and four taps instead of
-// nine, but where a texel's view line ended on something else (a leaf against the sky) its beams
+// up to sixteen, but where a texel's view line ended on something else (a leaf against the sky) its beams
 // spread a texel onto the pixel beside it: a thin glow along edges at a quarter and half resolution.
 vec3 lite_rays_to_add_quick(sampler2D rays, vec2 uv, vec2 texel, vec3 lightColor, bool shadeGate) {
     ivec2 last = ivec2(1.0 / texel + 0.5) - 1;
@@ -46,36 +46,41 @@ vec3 lite_rays_to_add_quick(sampler2D rays, vec2 uv, vec2 texel, vec3 lightColor
     return lite_linear_to_srgb(min(lightColor * (sum.r * gate), vec3(1.0)));
 }
 
-vec3 lite_rays_to_add(sampler2D rays, sampler2D depth, vec2 uv, vec2 texel, vec3 lightColor, bool shadeGate) {
+// The three sums at a pixel, or whatever a texture holds in its place, from the texels around it.
+vec3 lite_rays_filtered(sampler2D rays, sampler2D depth, vec2 uv, vec2 texel) {
     vec2 size = 1.0 / texel;
     ivec2 last = ivec2(size + 0.5) - 1;
     float here = lite_rays_distance(uv, texture(depth, uv).r);
     float tolerance = 0.05 * min(here, 4096.0) + 0.3;
     vec2 position = uv * size - 0.5;
-    ivec2 base = ivec2(floor(position));
-    vec2 inside = position - vec2(base);
-    // The tent reaches three texels along each axis: from the one before when the pixel lies in
-    // the first half of its texel, from its own when in the second. The fourth is always 1.5 or
-    // more away and weighs nothing.
-    ivec2 first = base - ivec2(inside.x < 0.5 ? 1 : 0, inside.y < 0.5 ? 1 : 0);
+    // Texels closer than one and a half count whole and the next one in part, three texels' worth along
+    // each axis. The march's dither repeats every three, so each of its steps weighs the same.
+    vec2 corner = position - 1.0;
+    ivec2 first = ivec2(floor(corner + 1.0e-3));
+    vec2 past = max(corner - vec2(first), vec2(0.0));
+    // At the full resolution a pixel lies on its texel and there is no fourth.
+    past *= step(0.01, past);
     vec3 sum = vec3(0.0);
     float weights = 0.0;
     vec3 plain = vec3(0.0);
-    float plainWeights = 0.0;
-    for (int y = 0; y < 3; y++) {
-        for (int x = 0; x < 3; x++) {
-            ivec2 tap = first + ivec2(x, y);
-            vec2 away = abs(vec2(tap) - position);
-            float tent = max(0.0, 1.5 - away.x) * max(0.0, 1.5 - away.y);
-            vec4 value = texelFetch(rays, clamp(tap, ivec2(0), last), 0);
+    for (int y = 0; y < 4; y++) {
+        for (int x = 0; x < 4; x++) {
+            float share = (x == 0 ? 1.0 - past.x : x == 3 ? past.x : 1.0) * (y == 0 ? 1.0 - past.y : y == 3 ? past.y : 1.0);
+            if (share <= 0.0) {
+                continue;
+            }
+            vec4 value = texelFetch(rays, clamp(first + ivec2(x, y), ivec2(0), last), 0);
             float match = exp(-abs(value.a - here) / tolerance);
-            sum += value.rgb * (tent * match);
-            weights += tent * match;
-            plain += value.rgb * tent;
-            plainWeights += tent;
+            sum += value.rgb * (share * match);
+            weights += share * match;
+            plain += value.rgb * share;
         }
     }
-    sum = weights > 0.02 * plainWeights ? sum / weights : plain / max(plainWeights, 1.0e-4);
+    return weights > 0.02 * 9.0 ? sum / weights : plain / 9.0;
+}
+
+vec3 lite_rays_to_add(sampler2D rays, sampler2D depth, vec2 uv, vec2 texel, vec3 lightColor, bool shadeGate) {
+    vec3 sum = lite_rays_filtered(rays, depth, uv, texel);
     float shadedShare = sum.g / max(sum.b, 1.0e-3);
     float gate = shadeGate ? smoothstep(0.15, 0.55, shadedShare) : 1.0;
     return lite_linear_to_srgb(min(lightColor * (sum.r * gate), vec3(1.0)));

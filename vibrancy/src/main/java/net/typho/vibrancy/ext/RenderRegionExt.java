@@ -13,4 +13,9 @@ public interface RenderRegionExt {
 
     /** Sodium has no callback for a section getting a new mesh, so that is reported from outside. */
     void vibrancy$onGeometryChanged();
+
+    /** Whether light of the sky gets to any face of the section with that index. */
+    boolean vibrancy$isSkylit(int sectionIndex);
+
+    void vibrancy$setSkylit(int sectionIndex, boolean isSkylit);
 }

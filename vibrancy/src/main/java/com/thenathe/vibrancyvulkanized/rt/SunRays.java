@@ -34,8 +34,14 @@ final class SunRays implements AutoCloseable {
         this.scene = scene;
     }
 
-    /** Before the level is drawn, in every frame whose sun is to be ray traced. Returns the address of its record. */
+    /**
+     * Before the level is drawn, in every frame whose sun is to be ray traced. Returns the address of its record, which is the
+     * same one for all who ask in a frame.
+     */
     long place() {
+        if (isPlaced && record != null) {
+            return record.address;
+        }
         release();
         DeviceMemory.Buffer created = scene.memory.upload(SunRecord.BYTES, DeviceMemory.STORAGE);
         SunRecord.clear(created.mapped);
@@ -47,6 +53,11 @@ final class SunRays implements AutoCloseable {
     /** Whether the frame that is being prepared wants rays. */
     boolean isPlaced() {
         return isPlaced;
+    }
+
+    /** The record once it is filled in, 0 in a frame that has nothing to send rays through. */
+    long filledAddress() {
+        return record == null || coverage == null ? 0L : record.address;
     }
 
     /** Fills in the record, once nothing about the scene changes any more in this frame. */

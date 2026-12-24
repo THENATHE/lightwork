@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.util.ARGB;
 import net.typho.vibrancy.storage.SubtleLightSection;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -21,11 +22,14 @@ public final class SubtleLightAtlas {
     private static final int LAYERS_PER_ROW = 6;
     private static final int TILE_WIDTH = SIZE * LAYERS_PER_ROW;
     private static final int TILE_HEIGHT = SIZE * (SIZE / LAYERS_PER_ROW);
-    private static final int PAGE_SIZE = 1024;
-    private static final int COLUMNS = PAGE_SIZE / TILE_WIDTH;
-    private static final int TILES_PER_PAGE = COLUMNS * (PAGE_SIZE / TILE_HEIGHT);
+    // large enough for all 256 sections of one of Sodium's regions
+    private static final int PAGE_WIDTH = 1024;
+    private static final int PAGE_HEIGHT = 2048;
+    private static final int COLUMNS = PAGE_WIDTH / TILE_WIDTH;
+    private static final int TILES_PER_PAGE = COLUMNS * (PAGE_HEIGHT / TILE_HEIGHT);
 
     private static final List<Page> pages = new ArrayList<>();
+    private static int pagesMade;
 
     private SubtleLightAtlas() {
     }
@@ -34,16 +38,24 @@ public final class SubtleLightAtlas {
         return pages.size();
     }
 
-    public static Tile allocate() {
-        Page page = findPage();
+    /** On the page {@code preferred} if there is room left. */
+    public static Tile allocate(@Nullable Page preferred) {
+        Page page = preferred != null && !preferred.isClosed && !preferred.free.isEmpty() ? preferred : findPage();
         return new Tile(page, page.free.removeFirst());
     }
 
+    /** The one with the most room, so that what comes next has a good chance to fit beside it. */
     private static Page findPage() {
+        Page emptiest = null;
+
         for (Page page : pages) {
-            if (!page.free.isEmpty()) {
-                return page;
+            if (emptiest == null || page.free.size() > emptiest.free.size()) {
+                emptiest = page;
             }
+        }
+
+        if (emptiest != null && !emptiest.free.isEmpty()) {
+            return emptiest;
         }
 
         Page page = new Page();
@@ -66,17 +78,20 @@ public final class SubtleLightAtlas {
     }
 
     public static final class Page implements AutoCloseable {
+        /** Goes up with every page, to sort by. */
+        public final int number = pagesMade++;
         private final GpuTexture texture = RenderSystem.getDevice().createTexture(
                 "Subtle light atlas",
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
                 GpuFormat.RGBA8_UNORM,
-                PAGE_SIZE,
-                PAGE_SIZE,
+                PAGE_WIDTH,
+                PAGE_HEIGHT,
                 1,
                 1);
         private final GpuTextureView view = RenderSystem.getDevice().createTextureView(texture);
         /** The numbers of the tiles that nothing uses. */
         private final ArrayDeque<Integer> free = new ArrayDeque<>(TILES_PER_PAGE);
+        private boolean isClosed;
 
         private Page() {
             for (int index = 0; index < TILES_PER_PAGE; index++) {
@@ -94,6 +109,7 @@ public final class SubtleLightAtlas {
 
         @Override
         public void close() {
+            isClosed = true;
             view.close();
             texture.close();
         }

@@ -63,6 +63,7 @@
         "network.SlowParticlesMixin",
         "network.SlowParticlesConnectionAccessor",
         "network.SlowParticlesChannelAccessor",
+        "network.TrafficMixin",
         "world.JigsawPlacerMixin",
         "world.StructureStateMixin",
         "world.StructureTemplatesMixin",

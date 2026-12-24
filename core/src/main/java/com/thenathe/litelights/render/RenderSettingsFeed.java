@@ -86,7 +86,8 @@ public final class RenderSettingsFeed {
                 LiteLightsOptions.HEAT_SHIMMER.on(),
                 RenderSettings.OreSparkle.valueOf(LiteLightsOptions.ORE_SPARKLE.get().name()),
                 LiteLightsOptions.SUNBEAM_QUICK_EDGES.on(),
-                LiteLightsOptions.SUNBEAM_QUICK_SHADOWS.on()),
+                LiteLightsOptions.SUNBEAM_QUICK_SHADOWS.on(),
+                LiteLightsOptions.LAMP_SHAFTS.on()),
             new RenderSettings.ColorGrading(
                 gradeSchedule(),
                 grade(GradeTime.ALL_DAY),

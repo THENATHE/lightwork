@@ -6,6 +6,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
+import com.thenathe.litelights.render.hdr.HdrOutput;
 import com.thenathe.litelights.render.post.PostContext;
 import com.thenathe.litelights.render.post.PostPass;
 import com.thenathe.litelights.render.post.PostPipelines;
@@ -34,6 +35,8 @@ final class ToneGradePass implements PostPass {
     private static final int CURVE_SHIFT = 4;
     /** Bit 6: a hand was drawn this frame and HandDepthSampler is its depth. */
     private static final int FLAG_HAND = 64;
+    /** Bit 7: the picture may pass white. */
+    private static final int FLAG_HDR = 128;
     private static final int BLOOM_STRENGTH = 18;
     private static final int FLAGS = 19;
 
@@ -74,7 +77,8 @@ final class ToneGradePass implements PostPass {
             math.computeCurve(curve, Math.max(parameters[ColourGradeMath.ROLLOFF_MAX], 1.0f), parameters);
             parameters[BLOOM_STRENGTH] = withBloom ? 0.85f * settings.lighting().haloStrength() : 0.0f;
             parameters[FLAGS] = (grading ? FLAG_GRADE : 0) | (withBloom ? FLAG_BLOOM : 0) | (withBloom && SHOW_BLOOM ? FLAG_SHOW_BLOOM : 0)
-                | (SHOW_ALPHA ? FLAG_SHOW_ALPHA : 0) | curve << CURVE_SHIFT | (handDepth != null ? FLAG_HAND : 0);
+                | (SHOW_ALPHA ? FLAG_SHOW_ALPHA : 0) | curve << CURVE_SHIFT | (handDepth != null ? FLAG_HAND : 0)
+                | (HdrOutput.active() ? FLAG_HDR : 0);
 
             GpuTextureView scene = context.copyOfScene();
             try (RenderPass pass = context.openFullScreen(() -> "LiteLights tonemap", PIPELINE, context.sceneColor());

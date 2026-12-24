@@ -5,6 +5,7 @@ import com.mojang.logging.LogUtils;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.thenathe.litelights.api.SunShadows;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.vibrancyvulkanized.air.HiddenLight;
 import com.thenathe.vibrancyvulkanized.render.BlockLightRenderer;
 import com.thenathe.vibrancyvulkanized.render.EntityBatch;
 import com.thenathe.vibrancyvulkanized.render.EntityGeometry;
@@ -263,6 +264,10 @@ public final class SkyLight {
             return;
         }
 
+        if (!VisibleTerrain.hasAny(translucent, HiddenLight::isAnySkylit)) {
+            return;
+        }
+
         var pipeline = isRendered ? LightPipelines.skyLight(shadows, isShared, null, translucent) : LightPipelines.skySheen(translucent);
 
         if (!LightPipelines.use(pass, pipeline)) {
@@ -273,7 +278,7 @@ public final class SkyLight {
 
         int flags = isRendered ? shadows.bind(pass, isShared) : 0;
 
-        VisibleTerrain.draw(pass, pipeline, frame.camera, translucent, region -> PushConstants.begin()
+        VisibleTerrain.draw(pass, pipeline, frame.camera, translucent, HiddenLight::isAnySkylit, region -> PushConstants.begin()
                 .mat4(shadows.getShadowMatrix())
                 .vec4(
                         region.getOriginX() - frame.camera.intX,

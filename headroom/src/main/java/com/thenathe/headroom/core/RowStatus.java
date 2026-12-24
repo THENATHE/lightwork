@@ -30,7 +30,7 @@ public sealed interface RowStatus {
     record AwaitingNumber() implements RowStatus {
         @Override
         public String describe() {
-            return "off until it has been measured";
+            return "off, as no gain has been measured";
         }
     }
 

@@ -1,0 +1,19 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.thenathe.litelights.mixin.hdr",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "LevelRendererHdrMixin",
+        "MinecraftHdrMixin",
+        "RenderPassDescriptorBuilderMixin",
+        "RenderTargetAccessor",
+        "ScreenshotMixin",
+        "VulkanCommandEncoderMixin",
+        "VulkanGpuSurfaceMixin",
+        "VulkanInstanceMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

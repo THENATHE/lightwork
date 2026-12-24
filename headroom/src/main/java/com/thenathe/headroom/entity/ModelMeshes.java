@@ -21,8 +21,11 @@ public final class ModelMeshes {
     /** Reloading resources makes new models, and the old ones stay in here until there are this many corners. */
     private static final int MOST_CORNERS = 1 << 20;
 
-    /** Where the corners of a part are. {@code meshes} is whose, and says if it is still the current one. */
-    public record Mesh(ModelMeshes meshes, int firstCorner, int corners, boolean isUsable) {
+    /**
+     * Where the corners of a part are. {@code meshes} is whose, and says if it is still the current one. {@code isInsideTexture}
+     * is false for a part that relies on the texture starting over at its edges.
+     */
+    public record Mesh(ModelMeshes meshes, int firstCorner, int corners, boolean isUsable, boolean isInsideTexture) {
     }
 
     private int[] words = new int[1 << 14];
@@ -50,6 +53,16 @@ public final class ModelMeshes {
         return true;
     }
 
+    /** For models that {@link #canHold} is true for. */
+    boolean isInsideTexture(Model<?> model) {
+        for (ModelPart part : model.allParts()) {
+            if (!of(part).isInsideTexture) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     Mesh of(ModelPart part) {
         MeshedPart meshed = (MeshedPart) (Object) part;
         Mesh mesh = meshed.headroom$mesh();
@@ -63,7 +76,7 @@ public final class ModelMeshes {
     private Mesh add(MeshedPart part) {
         int first = corners;
         if (part.headroom$cubes().isEmpty()) {
-            return new Mesh(this, first, 0, true);
+            return new Mesh(this, first, 0, true, true);
         }
         PoseStack.Pose origin = new PoseStack().last();
         try (ByteBufferBuilder memory = new ByteBufferBuilder(1 << 12)) {
@@ -73,16 +86,27 @@ public final class ModelMeshes {
             }
             MeshData mesh = builder.build();
             if (mesh == null) {
-                return new Mesh(this, first, 0, true);
+                return new Mesh(this, first, 0, true, true);
             }
             try (mesh) {
                 if (!add(mesh.vertexBuffer(), mesh.drawState().vertexCount())) {
                     corners = first;
-                    return new Mesh(this, first, 0, false);
+                    return new Mesh(this, first, 0, false, false);
                 }
             }
         }
-        return new Mesh(this, first, corners - first, true);
+        return new Mesh(this, first, corners - first, true, isInsideTexture(first));
+    }
+
+    private boolean isInsideTexture(int first) {
+        for (int corner = first; corner < corners; corner++) {
+            float u = Float.intBitsToFloat(words[corner * CORNER_WORDS + 3]);
+            float v = Float.intBitsToFloat(words[corner * CORNER_WORDS + 4]);
+            if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean add(ByteBuffer vertices, int count) {

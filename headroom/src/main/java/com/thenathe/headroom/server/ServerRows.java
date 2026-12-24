@@ -43,13 +43,12 @@ public final class ServerRows {
 
     /**
      * An item that lies still looks for water, for blocks it is stuck in and for ground to fall on in every tick. This leaves
-     * those looks out for as long as nothing around it changes. Off until there is a measurement for it.
+     * those looks out for as long as nothing around it changes.
      */
-    public static final Optimization RESTING_ITEMS = Optimization.onOff("server.resting_items", false)
+    public static final Optimization RESTING_ITEMS = Optimization.onOff("server.resting_items", true)
             .side(Optimization.Side.SERVER)
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .mixins("server.items.ItemEntityMixin")
-            .awaitingNumber()
             .build();
 
     /**

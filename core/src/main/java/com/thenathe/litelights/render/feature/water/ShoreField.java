@@ -19,7 +19,7 @@ import java.util.Arrays;
  *       distance's slope, on the water and up the beach alike.</li>
  *   <li>A: how much ocean swell the column gets, 0 to 255. Water: its own; a beach column at the
  *       waterline that the swash can reach from the water across other such columns: that of the
- *       water beside it; everything else 0.</li>
+ *       water beside it; everything else, decks at that level included, 0.</li>
  * </ul>
  *
  * <p>Distances are Euclidean, from a two-pass propagation of each column's nearest source
@@ -219,7 +219,7 @@ public final class ShoreField {
             if (water[i]) {
                 strength[i] = smooth[i];
             } else if (land[i]) {
-                strength[i] = beachStrength(columns, i);
+                strength[i] = beachStrength(columns, kinds, i);
             } else {
                 // Thin land and drops sit among the water: give them its swell, so waves pass a post
                 // without a calm patch around it. Unknown columns get none.
@@ -279,10 +279,13 @@ public final class ShoreField {
         return false;
     }
 
-    /** The swell of the water beside a beach column, when the beach's top is at that water's level. */
-    private float beachStrength(int[] columns, int i) {
+    /**
+     * The swell of the water beside a beach column, when the beach's top is at that water's level. A
+     * deck at that level is no beach.
+     */
+    private float beachStrength(int[] columns, byte[] kinds, int i) {
         int source = nearestWater[i];
-        if (source == NONE || -distance[i] > BEACH_REACH) {
+        if (source == NONE || (kinds[i] & OceanColumns.DECK) != 0 || -distance[i] > BEACH_REACH) {
             return 0.0f;
         }
         int above = FluidColumnGrid.solidTopSteps(columns[i]) - FluidColumnGrid.heightSteps(columns[source]);

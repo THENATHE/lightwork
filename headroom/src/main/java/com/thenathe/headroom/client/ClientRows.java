@@ -85,6 +85,14 @@ public final class ClientRows {
             .mixins("client.UnfocusedLimitMixin")
             .build();
 
+    /** Halves what the card reads of the terrain's textures, which shows as edges between their sizes. */
+    public static final Optimization FAST_FILTERING = Optimization.onOff("client.fast_filtering", false)
+            .kind(Optimization.Kind.VISUAL)
+            .in(OptimizationGroup.RENDERING)
+            .givesWay(AFTERBURNER)
+            .mixins("client.TerrainSamplerMixin", "client.VulkanSamplerMixin")
+            .awaitingNumber()
+            .build();
     /** The game's own outline of glowing entities. LiteLights draws its outlines another way, which this doesn't touch. */
     public static final Optimization HALF_OUTLINE = Optimization.onOff("client.half_outline", false)
             .kind(Optimization.Kind.VISUAL)
@@ -108,7 +116,7 @@ public final class ClientRows {
             .build();
 
     /** Rows that change what is drawn, which this mod does on Vulkan only. */
-    static final List<Optimization> DRAWING = List.of(TINY_LAYERS, HALF_OUTLINE, LOWRES_BLUR, MENU_FREEZE, SINGLE_CLEAR);
+    static final List<Optimization> DRAWING = List.of(TINY_LAYERS, FAST_FILTERING, HALF_OUTLINE, LOWRES_BLUR, MENU_FREEZE, SINGLE_CLEAR);
 
     private ClientRows() {
     }
@@ -116,12 +124,14 @@ public final class ClientRows {
     public static void register(HeadroomCore core) {
         core.register(SIGN_EMPTY_LINES, TINY_LAYERS, HALF_OUTLINE, LOWRES_BLUR, MENU_FREEZE, SINGLE_CLEAR, UNFOCUSED_FPS, LIGHT_BUDGET);
         core.register(BOAT_CACHE, FRIENDS_CACHE, SIDEBAR_CACHE, TAB_LIST_CACHE, TEXT_CACHE, FAST_GUI, EXPLOSION_PARTICLES, EXPLOSION_SOUND_CAP);
+        core.register(FAST_FILTERING);
     }
 
     /** Called once the graphics device is known. */
     public static void useBackend(boolean isVulkan) {
         if (!isVulkan) {
             DRAWING.forEach(row -> row.setUnavailable("only on Vulkan"));
+            StartupRows.GPU_IDLE_MEMORY.setUnavailable("only on Vulkan");
         }
     }
 }

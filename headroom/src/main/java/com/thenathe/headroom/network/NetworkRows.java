@@ -16,7 +16,7 @@ public final class NetworkRows {
 
     /**
      * The game handles everything that has arrived before it draws the next frame. This stops after a few milliseconds and
-     * goes on in the next frame, in the same order. Off until there is a measurement for it.
+     * goes on in the next frame, in the same order. Off, as no gain was measured (docs/TIMINGS.md).
      */
     public static final Optimization PACKET_BUDGET = Optimization.onOff("network.packet_budget", false)
             .side(Optimization.Side.CLIENT)
@@ -102,8 +102,8 @@ public final class NetworkRows {
             .build();
 
     /**
-     * Where a mob goes is written anew for every player who sees it. This writes it once and copies the bytes. Off until
-     * there is a measurement for it, as these packets are small.
+     * Where a mob goes is written anew for every player who sees it. This writes it once and copies the bytes. Off,
+     * as these packets are small and no gain was measured (docs/TIMINGS.md).
      */
     public static final Optimization SHARED_ENTITY_PACKETS = Optimization.automaticButOff("network.shared_entity_packets")
             .side(Optimization.Side.SERVER)

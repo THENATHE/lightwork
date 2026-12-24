@@ -65,7 +65,7 @@ public final class SettingsLayout {
     private static final Map<String, PagePlan> PLANS = new LinkedHashMap<>();
 
     static {
-        plan(Pages.GENERAL).section("everything").section("image").section("upscaling").section("world_colours")
+        plan(Pages.GENERAL).section("everything").section("image").section("upscaling").section("hdr").section("world_colours")
                 .section("compatibility").section("tools");
         plan(Pages.SHADOWS)
                 .section("light_and_shadows", "lighting.mode", "lighting.traced_sun", "lighting.lite_shade", "shadows.light_model",
@@ -80,7 +80,8 @@ public final class SettingsLayout {
                 .section("ray_traced", "shadows.rays", "shadows.light_size", "shadows.mobs_traced", "shadows.traced_most",
                         "shadows.traced_distance", "shadows.rays_at_edges")
                 .folded("fine_tuning", "shadows.offset", "shadows.glide", "shadows.redraw", "shadows.redraw_angle",
-                        "shadows.redraw_seconds", "lights.most", "lights.redraws", "lights.moving_redraws", "shadows.mob_torches",
+                        "shadows.redraw_seconds", "lights.most", "lights.skip_hidden", "lights.together", "lights.redraws",
+                        "lights.moving_redraws", "shadows.mob_torches",
                         "shadows.mob_distance_torches", "lights.small_brightness");
         plan(Pages.SURFACES).section("shine").section("relief")
                 .section("glint", "lighting.glint_water", "lighting.water_sparkle", "lighting.glint_water_softness",
@@ -95,8 +96,8 @@ public final class SettingsLayout {
         // On the fields' pages the rows are where they always were, so this list only decides their order here.
         plan(Pages.OPTIMIZATIONS)
                 .section("shadows_and_light",
-                        "shadows.redraw", "shadows.redraw_angle", "shadows.redraw_seconds", "lights.most", "lights.redraws",
-                        "lights.moving_redraws", "shadows.mob_torches", "shadows.rays_at_edges", "shadows.traced_most",
+                        "shadows.redraw", "shadows.redraw_angle", "shadows.redraw_seconds", "lights.most", "lights.skip_hidden", "lights.together",
+                        "lights.redraws", "lights.moving_redraws", "shadows.mob_torches", "shadows.rays_at_edges", "shadows.traced_most",
                         "shadows.traced_distance", "lighting.sunbeam_quick_edges", "lighting.sunbeam_quick_shadows",
                         "headroom.client.light_budget")
                 .section("rendering",

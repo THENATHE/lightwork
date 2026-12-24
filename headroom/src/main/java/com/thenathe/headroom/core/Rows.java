@@ -8,6 +8,7 @@ import com.thenathe.headroom.meshterrain.MeshTerrainRows;
 import com.thenathe.headroom.network.NetworkRows;
 import com.thenathe.headroom.profiler.ProfilerRows;
 import com.thenathe.headroom.server.ServerRows;
+import com.thenathe.headroom.terrain.TerrainRows;
 import com.thenathe.headroom.world.WorldRows;
 
 /** Every row there is. */
@@ -25,6 +26,7 @@ final class Rows {
         StartupRows.register(core);
         EntityRows.register(core);
         MeshTerrainRows.register(core);
+        TerrainRows.register(core);
         ServerRows.register(core);
         NetworkRows.register(core);
         WorldRows.register(core);

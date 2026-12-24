@@ -11,6 +11,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The first-time setup: a panel in the settings screen's style that asks how powerful the
@@ -29,8 +30,8 @@ public final class FirstSetupScreen extends Screen {
     private static final int BOX_PAD = 6;
     private static final String VIBRANCY_ONLY = "vibrancy_only";
 
-    /** One answer: its button's text and what the box says about it. */
-    private record Answer(String key, Runnable choose) {
+    /** One answer: its button's text and what the box says about it. {@code tier} is null for those that don't name a computer. */
+    private record Answer(String key, @Nullable Tier tier, Runnable choose) {
         Component name() {
             return Component.translatable("litelights.setup." + key);
         }
@@ -69,12 +70,12 @@ public final class FirstSetupScreen extends Screen {
         this.parent = parent;
         offersVibrancyOnly = FirstSetup.offersVibrancyOnly();
         if (offersVibrancyOnly) {
-            answers.add(new Answer(VIBRANCY_ONLY, FirstSetup::chooseVibrancyOnly));
+            answers.add(new Answer(VIBRANCY_ONLY, null, FirstSetup::chooseVibrancyOnly));
         }
         for (Tier tier : Tier.values()) {
-            answers.add(new Answer("tier." + tier.name().toLowerCase(Locale.ROOT), () -> FirstSetup.choose(tier)));
+            answers.add(new Answer("tier." + tier.name().toLowerCase(Locale.ROOT), tier, () -> FirstSetup.choose(tier)));
         }
-        answers.add(new Answer("recommended", FirstSetup::useRecommended));
+        answers.add(new Answer("recommended", null, FirstSetup::useRecommended));
     }
 
     @Override
@@ -137,7 +138,7 @@ public final class FirstSetupScreen extends Screen {
     private void pick(Answer answer) {
         answer.choose().run();
         // who keeps the game as it was has nothing to be asked about its edges
-        minecraft.gui.setScreen(answer.key().equals(VIBRANCY_ONLY) ? parent : SmoothingSetupScreen.after(parent));
+        minecraft.gui.setScreen(answer.key().equals(VIBRANCY_ONLY) ? parent : SmoothingSetupScreen.after(parent, answer.tier()));
     }
 
     @Override

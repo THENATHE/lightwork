@@ -5,6 +5,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.api.ScreenTexture;
+import com.thenathe.litelights.render.hdr.HdrOutput;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -13,8 +14,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A screen-sized texture for a post pass, at the screen's size divided by a whole number. It is
- * created on first use and only made again when the window size changes, so passes never
- * allocate per frame.
+ * created on first use and only made again when the window size changes, or HDR changes the format of
+ * one that holds the picture, so passes never allocate per frame.
  */
 public final class PostTexture implements ScreenTexture {
     private static final int USAGE = GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT
@@ -24,26 +25,34 @@ public final class PostTexture implements ScreenTexture {
     private static final Set<PostTexture> OPEN = Collections.newSetFromMap(new IdentityHashMap<>());
 
     private final String label;
-    private final GpuFormat format;
+    /** Null for one that holds the picture, whose format HDR decides. */
+    private final @Nullable GpuFormat format;
     private final int divisor;
     private @Nullable GpuTexture texture;
     private @Nullable GpuTextureView view;
 
-    public PostTexture(String label, GpuFormat format, int divisor) {
+    public PostTexture(String label, @Nullable GpuFormat format, int divisor) {
         this.label = label;
         this.format = format;
         this.divisor = divisor;
     }
 
-    /** The texture for a screen of this size, made again only if the size changed. */
+    /** One in the main target's own format ({@link HdrOutput#pictureFormat}), for a copy or a next version of the picture. */
+    public static PostTexture forPicture(String label) {
+        return new PostTexture(label, null, 1);
+    }
+
+    /** The texture for a screen of this size, made again only if the size or the picture's format changed. */
     @Override
     public GpuTextureView ensure(int screenWidth, int screenHeight) {
         int width = Math.max(1, screenWidth / divisor);
         int height = Math.max(1, screenHeight / divisor);
-        if (texture == null || view == null || texture.isClosed() || texture.getWidth(0) != width || texture.getHeight(0) != height) {
+        GpuFormat wanted = format != null ? format : HdrOutput.pictureFormat();
+        if (texture == null || view == null || texture.isClosed() || texture.getWidth(0) != width || texture.getHeight(0) != height
+            || texture.getFormat() != wanted) {
             close();
             var device = RenderSystem.getDevice();
-            texture = device.createTexture("LiteLights " + label, USAGE, format, width, height, 1, 1);
+            texture = device.createTexture("LiteLights " + label, USAGE, wanted, width, height, 1, 1);
             view = device.createTextureView(texture);
             OPEN.add(this);
         }

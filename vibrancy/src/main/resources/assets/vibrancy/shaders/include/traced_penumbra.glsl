@@ -14,11 +14,11 @@ const float TEXEL_REACH = 1.6 / SHADOW_FACE_SIZE;
 // Looks up what the shadow map has in a direction. Returns whether that is in front of the surface through lightToFrag. part is how
 // far on the way there it is, from 0 at the light to 1, and side the least distance from that way it can have in blocks, as it can be
 // anywhere in the texel.
-bool isInFront(sampler2D map, vec3 direction, vec3 lightToFrag, vec3 normal, float radius, out float part, out float side) {
+bool isInFront(sampler2D map, ivec2 origin, vec3 direction, vec3 lightToFrag, vec3 normal, float radius, out float part, out float side) {
     int face = directionToFace(direction);
     vec3 faceSpace = directionToFaceSpace(direction, face);
     ivec2 texel = ivec2(clamp((faceSpace.xy / faceSpace.z * 0.5 + 0.5) * SHADOW_FACE_SIZE, 0.0, SHADOW_FACE_SIZE - 1.0));
-    float depth = texelFetch(map, texel + ivec2(face * int(SHADOW_FACE_SIZE), 0), 0).r;
+    float depth = texelFetch(map, origin + texel + ivec2(face * int(SHADOW_FACE_SIZE), 0), 0).r;
     vec3 point = vec3((vec2(texel) + 0.5) / SHADOW_FACE_SIZE * 2.0 - 1.0, 1.0) * shadowDepthToDistance(depth, radius);
 
     vec3 way = directionToFaceSpace(lightToFrag, face);
@@ -30,7 +30,7 @@ bool isInFront(sampler2D map, vec3 direction, vec3 lightToFrag, vec3 normal, flo
 
 // Whether the shadow map leaves no doubt that all of the lamp can be seen from a point, or nothing of it. Something can be in front of
 // a part of the lamp when it is within its size of the way to the middle, and less than that the closer it is to the point.
-int shadowFromMap(vec3 lightToFrag, vec3 normal, float radius, float size, int flags) {
+int shadowFromMap(vec3 lightToFrag, vec3 normal, float radius, float size, LightMaps maps) {
     float distanceToLight = length(lightToFrag);
     vec3 axis = lightToFrag / distanceToLight;
     vec3 tangent;
@@ -52,12 +52,12 @@ int shadowFromMap(vec3 lightToFrag, vec3 normal, float radius, float size, int f
         float part;
         float side;
 
-        if ((flags & FLAG_TRANSLUCENT) != 0 && isInFront(u_TranslucentDepthTex, direction, lightToFrag, normal, radius, part, side)
+        if ((maps.flags & FLAG_TRANSLUCENT) != 0 && isInFront(u_TranslucentDepthTex, shadowMapOrigin(maps.tint), direction, lightToFrag, normal, radius, part, side)
                 && side <= size * (1.0 - part) + offset * part * distanceToLight * 0.5) {
             return SHADOW_UNKNOWN;
         }
 
-        if (isInFront(u_ShadowTex, direction, lightToFrag, normal, radius, part, side)) {
+        if (isInFront(u_ShadowTex, shadowMapOrigin(maps.solid), direction, lightToFrag, normal, radius, part, side)) {
             // what is between two probes counts for the closer one
             if (side <= size * (1.0 - part) * 1.1 + offset * part * distanceToLight * 0.5) {
                 isTouched = true;
@@ -80,7 +80,7 @@ int shadowFromMap(vec3 lightToFrag, vec3 normal, float radius, float size, int f
     return narrowestGap > widest * 1.2 + NARROWEST_PROBE + TEXEL_REACH ? SHADOW_FULL : SHADOW_UNKNOWN;
 }
 
-vec3 softShadow(TracedLight light, vec3 lightToFrag, vec3 normal, float radius, int flags) {
+vec3 softShadow(TracedLight light, vec3 lightToFrag, vec3 normal, float radius, LightMaps maps) {
     vec3 toLight = -lightToFrag - normal * RAY_OFFSET;
     float distanceToLight = length(toLight);
     // rays end before the lamp, whose own model would be in their way
@@ -90,8 +90,8 @@ vec3 softShadow(TracedLight light, vec3 lightToFrag, vec3 normal, float radius, 
         return vec3(1.0);
     }
 
-    int known = (flags & FLAG_ONLY_EDGES) != 0 ? shadowFromMap(lightToFrag, normal, radius, light.size, flags) : SHADOW_UNKNOWN;
-    bool hasMobs = (flags & FLAG_MOBS) != 0;
+    int known = (maps.flags & FLAG_ONLY_EDGES) != 0 ? shadowFromMap(lightToFrag, normal, radius, light.size, maps) : SHADOW_UNKNOWN;
+    bool hasMobs = (maps.flags & FLAG_MOBS) != 0;
 
     if (known == SHADOW_FULL) {
         return vec3(0.0);

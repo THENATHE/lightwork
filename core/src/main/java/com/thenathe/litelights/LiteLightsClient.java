@@ -31,6 +31,7 @@ import com.thenathe.litelights.render.feature.weather.SnowyLeaves;
 import com.thenathe.litelights.render.feature.weather.snow.VisualSnow;
 import com.thenathe.litelights.render.frame.DimensionGate;
 import com.thenathe.litelights.render.frame.FrameClock;
+import com.thenathe.litelights.render.hdr.HdrOutput;
 import com.thenathe.litelights.render.modules.ModuleHost;
 import com.thenathe.litelights.render.post.LitePostChain;
 import com.thenathe.litelights.render.post.PostTexture;
@@ -80,6 +81,7 @@ public final class LiteLightsClient implements ClientModInitializer {
         LitePostChain.install();
         LightPost.get().register();
         Upscaler.get().register();
+        HdrOutput.register();
         WaterRenderer.get().register();
         GlassWeather.get().register();
         Puddles.get().register();
@@ -155,6 +157,7 @@ public final class LiteLightsClient implements ClientModInitializer {
             WaterRenderer.get().closeDeviceResources();
             WorldScale.get().release();
             PostTexture.closeAll();
+            HdrOutput.deviceClosing();
             LiteLightsRenderer.get().closeDeviceResources();
             HeadroomClient.deviceClosing();
         } catch (RuntimeException failure) {

@@ -9,6 +9,7 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.api.ShadowMethod;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.vibrancyvulkanized.air.HiddenLight;
 import com.thenathe.vibrancyvulkanized.dynamic.DynamicLight;
 import com.thenathe.vibrancyvulkanized.dynamic.DynamicLights;
 import com.thenathe.vibrancyvulkanized.rt.RayBudget;
@@ -43,6 +44,7 @@ public final class BlockLightRenderer {
     /** Always there. Lights that {@link #shadows} isn't ready for use these. */
     private static final ShadowMapProvider shadowMaps = new ShadowMapProvider();
     private static LightShadowProvider shadows = shadowMaps;
+    private static final LampsTogether together = new LampsTogether(shadowMaps);
 
     private static long frameCount;
     private static long lastFrameTime;
@@ -58,6 +60,8 @@ public final class BlockLightRenderer {
     private static @Nullable GpuBuffer boundGeometry;
 
     private static int total;
+    private static int hidden;
+    private static boolean wasHiddenLeftOut = true;
     private static int collected;
     private static int rendered;
 
@@ -82,6 +86,11 @@ public final class BlockLightRenderer {
 
     public static int getTotal() {
         return total;
+    }
+
+    /** Those with no way through the air to the camera, see {@link HiddenLight}. */
+    public static int getHidden() {
+        return hidden;
     }
 
     public static int getCollected() {
@@ -155,17 +164,13 @@ public final class BlockLightRenderer {
             light.updateDistance(frame.camera);
         }
 
-        lights.sort(BY_DISTANCE);
-
         total = lights.size();
+        leaveOutHidden(frame);
+        lights.sort(BY_DISTANCE);
         collected = 0;
 
         for (RaytracedLight light : lights) {
-            if (collected >= COLLECTS_PER_FRAME) {
-                break;
-            }
-
-            if (light.collectDirty) {
+            if (light.collectDirty && (collected < COLLECTS_PER_FRAME || light.needsMapAtOnce())) {
                 light.collect();
                 collected++;
             }
@@ -182,16 +187,63 @@ public final class BlockLightRenderer {
         updateLimitFades(onScreen.size());
         DynamicLights.moveShadows(visible, BlockLightRenderer::needsMap, shadowMaps);
 
-        for (RaytracedLight light : visible) {
-            light.prepareDraws();
-        }
-
         noMaterialMap(); // drawn once, which can't happen in the render passes that need it
+        drawUrgentMaps();
         updateShadows(frame);
         updateEntityMaps(frame);
+        together.prepare(visible, light -> shareOf(light, shadowMaps), frame);
+
+        for (RaytracedLight light : visible) {
+            if (isDrawnAlone(light)) {
+                light.prepareDraws();
+            } else {
+                light.closeDraws();
+            }
+        }
 
         lights.clear();
         onScreen.clear();
+    }
+
+    /** Takes the lights out that nothing can be seen of from anywhere near the camera. They need no shadows either. */
+    private static void leaveOutHidden(LightFrame frame) {
+        if (wasHiddenLeftOut != HiddenLight.isLeftOut()) {
+            wasHiddenLeftOut = HiddenLight.isLeftOut();
+
+            for (RaytracedLight light : lights) {
+                light.collectDirty = true;
+                invalidate(light);
+            }
+        }
+
+        if (!lights.isEmpty()) {
+            HiddenLight.update(frame.camera, frame.viewProjection);
+        }
+
+        lights.removeIf(light -> !light.updateConnection());
+        hidden = total - lights.size();
+    }
+
+    /** However many there are: a room that was just opened, or one somebody turns to, would be dark for some frames otherwise. */
+    private static void drawUrgentMaps() {
+        for (RaytracedLight light : visible) {
+            if (light.needsMapAtOnce()) {
+                light.setNeedsMapAtOnce(false);
+
+                if (needsMap(light) && !shadowMaps.isReady(light)) {
+                    shadowMaps.redraw(light);
+                }
+            }
+        }
+    }
+
+    /** Whether any terrain is drawn only for this light, which takes a list of what it reaches. */
+    private static boolean isDrawnAlone(RaytracedLight light) {
+        return !together.canDrawTerrain(false)
+                || !together.canDrawTerrain(true)
+                || light instanceof DynamicLight
+                || darkensShadows()
+                || shadows != shadowMaps && shareOf(light, shadows) > 0.0F;
     }
 
     /** Whether any of it was drawn with a shadow map in the last frame, or would be in this one. */
@@ -338,9 +390,36 @@ public final class BlockLightRenderer {
         }
 
         for (LightShadowProvider provider : providers()) {
+            if (provider == shadowMaps && renderTogether(pass, frame, translucent)) {
+                continue;
+            }
+
             if (isAnyDrawn(provider, translucent)) {
                 render(pass, frame, provider, LightPipelines.blockLight(provider, null, translucent), translucent);
             }
+        }
+    }
+
+    private static boolean renderTogether(RenderPass pass, LightFrame frame, boolean translucent) {
+        if (!together.renderTerrain(pass, frame, translucent)) {
+            return false;
+        }
+
+        for (RaytracedLight light : together.getDrawn()) {
+            keepAnimated(light);
+
+            if (!translucent && !isTraced(light)) {
+                rendered++;
+            }
+        }
+
+        return true;
+    }
+
+    /** The game only animates sprites that are on screen in one of its own atlases. */
+    private static void keepAnimated(RaytracedLight light) {
+        for (TextureAtlasSprite sprite : light.getAnimatedTextures()) {
+            SpriteUtil.INSTANCE.markSpriteActive(sprite);
         }
     }
 
@@ -407,6 +486,7 @@ public final class BlockLightRenderer {
         bindTerrainTextures(pass);
         EntityShadowMaps.bind(pass);
         QuadIndices.bind(pass);
+        shadowMaps.startBinding();
         boundGeometry = null;
 
         for (RaytracedLight light : visible) {
@@ -414,10 +494,7 @@ public final class BlockLightRenderer {
                 continue;
             }
 
-            // the game only animates sprites that are on screen in one of its own atlases
-            for (TextureAtlasSprite sprite : light.getAnimatedTextures()) {
-                SpriteUtil.INSTANCE.markSpriteActive(sprite);
-            }
+            keepAnimated(light);
 
             // one that changes from one provider to the other is drawn twice
             if (light.render(pass, frame, provider, shareOf(light, provider), translucent) && !translucent && (provider != shadowMaps || !isTraced(light))) {
@@ -449,22 +526,28 @@ public final class BlockLightRenderer {
 
         EntityShadowMaps.bind(pass);
         EntityLayers.bind(pass);
+        shadowMaps.startBinding();
 
         if (!translucent) {
             shadeEntities(pass, frame);
 
             if (darkensShadows()) {
-                renderEntities(pass, frame, false, true);
+                renderEntities(pass, frame, false, providers(), true);
             }
         }
 
-        renderEntities(pass, frame, translucent, false);
+        pass.disableScissor();
+        List<LightShadowProvider> providers = new ArrayList<>(providers());
+
+        if (together.renderEntities(pass, frame, translucent)) {
+            providers.remove(shadowMaps);
+        }
+
+        renderEntities(pass, frame, translucent, providers, false);
         pass.disableScissor();
     }
 
-    private static void renderEntities(RenderPass pass, LightFrame frame, boolean translucent, boolean darkens) {
-        List<LightShadowProvider> providers = providers();
-
+    private static void renderEntities(RenderPass pass, LightFrame frame, boolean translucent, List<LightShadowProvider> providers, boolean darkens) {
         for (RaytracedLight light : visible) {
             if (light instanceof DynamicLight) {
                 continue;
@@ -536,12 +619,14 @@ public final class BlockLightRenderer {
         visible.clear();
         shadowMaps.close();
         shadowMaps.catchUp();
+        together.stop();
     }
 
     /** When the game exits. */
     public static void close() {
         stop();
         EntityShadowMaps.close();
+        together.close();
         noMaterialMap().close();
         ShadowMap.getEmpty().close();
     }

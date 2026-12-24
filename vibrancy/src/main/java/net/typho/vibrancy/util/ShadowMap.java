@@ -6,7 +6,6 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import java.util.ArrayDeque;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.renderer.RenderPassLayouts;
@@ -15,8 +14,6 @@ import org.jspecify.annotations.Nullable;
 
 /** A depth texture, with a colour texture for the tint of translucent blocks if {@link #hasColor} is set. */
 public final class ShadowMap implements AutoCloseable {
-    private static final int MAX_FREE = 32;
-
     // (1, 1, 1, 0) leaves light as it is, since the equation is mix(light.rgb * tint.rgb, light.rgb, tint.a)
     private static final Vector4f NO_TINT = new Vector4f(1f, 1f, 1f, 0f);
 
@@ -66,7 +63,16 @@ public final class ShadowMap implements AutoCloseable {
         update(label, NO_TINT, draw);
     }
 
+    /** Clears a part of the map and draws into it. The rest stays as it is. */
+    public void update(Supplier<String> label, RenderPass.RenderArea area, Consumer<RenderPass> draw) {
+        update(label, NO_TINT, area, draw);
+    }
+
     public void update(Supplier<String> label, Vector4f clearColor, Consumer<RenderPass> draw) {
+        update(label, clearColor, new RenderPass.RenderArea(0, 0, width, height), draw);
+    }
+
+    private void update(Supplier<String> label, Vector4f clearColor, RenderPass.RenderArea area, Consumer<RenderPass> draw) {
         var descriptor = RenderPassDescriptor.builder(label, hasColor ? RenderPassLayouts.COLOR_DEPTH : RenderPassLayouts.DEPTH_ONLY);
 
         if (hasColor) {
@@ -75,7 +81,7 @@ public final class ShadowMap implements AutoCloseable {
 
         descriptor.withAttachment(getDepth(), 0f);
 
-        try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build())) {
+        try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor.build(area))) {
             draw.accept(pass);
         }
     }
@@ -84,40 +90,5 @@ public final class ShadowMap implements AutoCloseable {
     public void close() {
         count--;
         target.destroyBuffers();
-    }
-
-    /** Hands out maps of one size and keeps returned ones for the next light that needs one. */
-    public static final class Pool implements AutoCloseable {
-        private final int width;
-        private final int height;
-        private final boolean hasColor;
-        private final String name;
-        private final ArrayDeque<ShadowMap> free = new ArrayDeque<>();
-
-        public Pool(int width, int height, boolean hasColor, String name) {
-            this.width = width;
-            this.height = height;
-            this.hasColor = hasColor;
-            this.name = name;
-        }
-
-        public ShadowMap acquire() {
-            ShadowMap map = free.pollLast();
-            return map == null ? new ShadowMap(width, height, hasColor, name) : map;
-        }
-
-        public void release(ShadowMap map) {
-            if (free.size() < MAX_FREE) {
-                free.addLast(map);
-            } else {
-                map.close();
-            }
-        }
-
-        @Override
-        public void close() {
-            free.forEach(ShadowMap::close);
-            free.clear();
-        }
     }
 }

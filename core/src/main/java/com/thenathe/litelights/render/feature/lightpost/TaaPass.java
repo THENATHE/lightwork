@@ -14,6 +14,7 @@ import com.thenathe.litelights.render.RenderSettingsAccess;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
 import com.thenathe.litelights.render.frame.FrameState;
+import com.thenathe.litelights.render.hdr.HdrOutput;
 import com.thenathe.litelights.render.pipeline.GuardedRenderPass;
 import com.thenathe.litelights.render.pipeline.PassLayouts;
 import com.thenathe.litelights.render.post.PostContext;
@@ -51,6 +52,8 @@ final class TaaPass implements PostPass {
     /** Behind translucent surfaces, which animate (waves, rain on them), a shorter history. */
     private static final float TRANSLUCENT_NEW_FRAME_WEIGHT = 0.2f;
     private static final float SHARPEN = 0.2f;
+    /** Sharpening stops at white, or in HDR here: well above any light, and nothing a broken pixel could run away from. */
+    private static final float BRIGHTEST_IN_HDR = 64.0f;
     /** While the camera moves, up to this much of the new frame, reached at MOVING_PIXELS a frame. */
     private static final float MOVING_NEW_FRAME_WEIGHT = 0.3f;
     private static final float MOVING_PIXELS = 6.0f;
@@ -142,7 +145,7 @@ final class TaaPass implements PostPass {
                 push.putFloat(16, jittering ? jitterX / width : 0.0f).putFloat(20, jittering ? jitterY / height : 0.0f);
                 push.putFloat(24, SHARPEN).putFloat(28, opaqueNow != null ? 1.0f : 0.0f);
                 push.putFloat(32, DEPTH_TOLERANCE).putFloat(36, TRANSLUCENT_NEW_FRAME_WEIGHT);
-                push.putFloat(40, opaqueBefore != null ? 1.0f : 0.0f).putFloat(44, 0.0f);
+                push.putFloat(40, opaqueBefore != null ? 1.0f : 0.0f).putFloat(44, HdrOutput.active() ? BRIGHTEST_IN_HDR : 1.0f);
                 push.putFloat(48, MOVING_NEW_FRAME_WEIGHT).putFloat(52, MOVING_PIXELS);
                 push.putFloat(56, MOVING_HISTORY_SHARPEN).putFloat(60, 0.0f);
                 pass.pushConstants(push);

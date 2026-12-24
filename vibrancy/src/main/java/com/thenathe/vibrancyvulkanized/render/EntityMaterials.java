@@ -1,6 +1,7 @@
 package com.thenathe.vibrancyvulkanized.render;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.thenathe.headroom.entity.MobInstancing;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -31,7 +32,21 @@ public final class EntityMaterials implements ResourceManagerReloadListener {
 
     private static final Map<GpuTextureView, GpuTextureView> cache = new IdentityHashMap<>();
 
+    static {
+        // the material belongs to a whole texture, so what has one can't share its texture with others
+        MobInstancing.keepOffSheet(EntityMaterials::hasMaterial);
+    }
+
     private EntityMaterials() {
+    }
+
+    private static boolean hasMaterial(Identifier texture) {
+        return isMetal(texture) || findMaterial(texture) != null;
+    }
+
+    private static @Nullable Identifier findMaterial(Identifier texture) {
+        Identifier material = materialPath(texture);
+        return material != null && Minecraft.getInstance().getResourceManager().getResource(material).isPresent() ? material : null;
     }
 
     /** Can load a texture, so not during render passes. */
@@ -63,9 +78,9 @@ public final class EntityMaterials implements ResourceManagerReloadListener {
             return textures.getTexture(Vibrancy.materialAtlasLocation).textureView();
         }
 
-        Identifier material = materialPath(id);
+        Identifier material = findMaterial(id);
 
-        if (material != null && Minecraft.getInstance().getResourceManager().getResource(material).isPresent()) {
+        if (material != null) {
             return textures.getTexture(material).textureView();
         }
 

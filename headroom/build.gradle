@@ -10,6 +10,8 @@ dependencies {
     // Optional at runtime. Only what belongs to a row that needs() it may name its classes, and without it the row's patches stay out.
     implementation "net.caffeinemc:sodium-fabric:${rootProject.sodium_version}"
 
+    benchCompileOnly project(':core')
+    benchCompileOnly project(':farterrain')
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
@@ -19,4 +21,13 @@ test {
     // ClientRowsTest looks up the mods that rows give way to
     inputs.file(rootProject.file('core/src/main/resources/fabric.mod.json'))
     systemProperty 'java.awt.headless', 'true'
+}
+
+
+
+tasks.register('benchJar', Jar) {
+    archiveBaseName = 'headroom-bench'
+    archiveVersion = '1'
+    destinationDirectory = rootProject.layout.buildDirectory.dir('headroomqa')
+    from sourceSets.bench.output
 }

@@ -47,11 +47,7 @@ public final class DrawList implements AutoCloseable {
 
         try {
             for (int i = 0; i < count; i++) {
-                data.putInt(commands[i * 2]);
-                data.putInt(1); // instances
-                data.putInt(0); // first index
-                data.putInt(commands[i * 2 + 1]);
-                data.putInt(0); // first instance
+                putIndirect(data, commands[i * 2], commands[i * 2 + 1]);
             }
 
             data.flip();
@@ -61,23 +57,32 @@ public final class DrawList implements AutoCloseable {
         }
     }
 
+    static void putIndirect(ByteBuffer data, int indexCount, int baseVertex) {
+        data.putInt(indexCount);
+        data.putInt(1); // instances
+        data.putInt(0); // first index
+        data.putInt(baseVertex);
+        data.putInt(0); // first instance
+    }
+
     /** The region's vertex buffer and {@link QuadIndices} have to be bound. */
     public void draw(RenderPass pass) {
         switch (mode) {
             case INTERLEAVED -> QuadDraws.drawInterleaved(interleaved, pass, count);
-            case INDIRECT -> drawIndirect(pass);
+            case INDIRECT -> drawIndirect(indirect, pass, 0, count);
         }
 
         Vibrancy.drawCallsThisFrame++;
     }
 
-    private void drawIndirect(RenderPass pass) {
+    /** Draws {@code count} of those in {@code draws}, from {@code first} on. */
+    static void drawIndirect(GpuBuffer draws, RenderPass pass, int first, int count) {
         int limit = Math.max(RenderSystem.getDevice().getDeviceInfo().limits().maxDrawIndirectDrawCount(), 1);
         long size = RenderPass.INDIRECT_INDEXED_DRAW_SIZE;
 
         for (int start = 0; start < count; start += limit) {
             int drawCount = Math.min(limit, count - start);
-            pass.drawIndexedIndirect(indirect.slice(start * size, drawCount * size), drawCount);
+            pass.drawIndexedIndirect(draws.slice((first + start) * size, drawCount * size), drawCount);
         }
     }
 

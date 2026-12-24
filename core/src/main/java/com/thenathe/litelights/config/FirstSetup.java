@@ -20,6 +20,7 @@ import com.thenathe.litelights.config.LiteLightsOptions.Upscaling;
 import com.thenathe.litelights.config.LiteLightsOptions.WeatherDensity;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The first-time setup (defaults098): on a fresh install the title screen asks how powerful the
@@ -45,13 +46,21 @@ public final class FirstSetup {
      * The second question (1.3.1): how edges are smoothed. Each answer is a combination of the
      * Anti-aliasing and Upscaling rows, never settings of its own. FSR 1 is a spatial upscaler that
      * doesn't smooth edges itself, so it comes with TAA under it at the render size, as AMD asks for
-     * (FSR-DESIGN.md); FSR 3 does its own anti-aliasing and the Anti-aliasing row stands aside, kept
-     * as it is. FSR 3 is the creator's recommended.
+     * (FSR-DESIGN.md), or with the cheaper FXAA on the weakest computers; FSR 3 does its own
+     * anti-aliasing and the Anti-aliasing row stands aside, kept as it is. FSR 3 is the creator's
+     * recommended, except on the weakest computers ({@link #recommendedFor}).
      */
     public enum Smoothing {
         OFF, FXAA, TAA, FSR1, FSR3;
 
-        public static final Smoothing RECOMMENDED = FSR3;
+        /**
+         * The answer to mark after this first answer, null for one that doesn't name a computer. FSR 3 takes so
+         * long by itself that hardly any frames come back from it, where they do from FSR 1 (TIMINGS.md, under
+         * Upscaling).
+         */
+        public static Smoothing recommendedFor(@Nullable Tier tier) {
+            return tier == Tier.INTEGRATED ? FSR1 : FSR3;
+        }
 
         public boolean upscales() {
             return this == FSR1 || this == FSR3;
@@ -268,12 +277,17 @@ public final class FirstSetup {
         finish();
     }
 
+    /** What smooths the edges before FSR 1 after this first answer, null for one that doesn't name a computer. */
+    public static AntiAliasing underFsr1(@Nullable Tier tier) {
+        return tier == Tier.INTEGRATED ? AntiAliasing.FXAA : AntiAliasing.TAA;
+    }
+
     /**
      * The answer to the smoothing question: the Anti-aliasing and Upscaling rows, and the Render
      * scale for FSR (one of {@link Smoothing#scales()}), each set as the settings screen would let a
-     * player; then saved.
+     * player; then saved. {@code tier} is the answer to the question before, see {@link #underFsr1}.
      */
-    public static void chooseSmoothing(Smoothing smoothing, int scalePercent) {
+    public static void chooseSmoothing(Smoothing smoothing, int scalePercent, @Nullable Tier tier) {
         if (smoothing.upscales() && !smoothing.scales().contains(scalePercent)) {
             throw new IllegalArgumentException(scalePercent + " % isn't a render scale offered with " + smoothing);
         }
@@ -281,7 +295,7 @@ public final class FirstSetup {
             case OFF -> smoothingRows(AntiAliasing.OFF, Upscaling.OFF);
             case FXAA -> smoothingRows(AntiAliasing.FXAA, Upscaling.OFF);
             case TAA -> smoothingRows(AntiAliasing.TAA, Upscaling.OFF);
-            case FSR1 -> smoothingRows(AntiAliasing.TAA, Upscaling.FSR1);
+            case FSR1 -> smoothingRows(underFsr1(tier), Upscaling.FSR1);
             case FSR3 -> smoothingRows(null, Upscaling.FSR3);
         }
         if (smoothing.upscales()) {

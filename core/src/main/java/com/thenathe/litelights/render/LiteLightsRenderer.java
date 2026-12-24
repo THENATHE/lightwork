@@ -30,6 +30,7 @@ import com.thenathe.litelights.render.frame.FrameUniforms;
 import com.thenathe.litelights.render.frame.ShownWeather;
 import com.thenathe.litelights.render.frame.WeatherPreview;
 import com.thenathe.litelights.render.frame.WorldProjection;
+import com.thenathe.litelights.render.hdr.HdrOutput;
 import com.thenathe.litelights.render.material.MaterialAtlas;
 import com.thenathe.litelights.render.pipeline.TracedSunVariants;
 import com.thenathe.litelights.render.pipeline.UniformBinder;
@@ -328,8 +329,9 @@ public final class LiteLightsRenderer {
     }
 
     /** First thing in every frame, before anything is drawn or uploaded (from GameRenderer.render). */
-    public void frameStarting() {
+    public void frameStarting(GameRenderer gameRenderer) {
         FrameClock.frameStarted();
+        HdrOutput.frameStarting(gameRenderer);
         StartupTrace.frameStarting();
         WorldScale.get().frameStarting();
         AbTiming.frameStarting();
@@ -685,6 +687,7 @@ public final class LiteLightsRenderer {
         var target = gameRenderer.mainRenderTarget();
         frame.screen.set(target.width, target.height, 1.0f / target.width, 1.0f / target.height);
         frame.mipBias = WorldScale.get().mipBias();
+        frame.hdrGlow = HdrOutput.glowScale() - 1.0f;
 
         frame.featureFlags = featureFlags(cameraUnderwater);
         frame.pixelLockFlags = pixelLockFlags(settings.pixelLock());

@@ -5,6 +5,7 @@ import com.thenathe.headroom.core.HeadroomCore;
 import com.thenathe.headroom.core.Optimization;
 import com.thenathe.headroom.core.OptimizationGroup;
 import com.thenathe.headroom.core.Setting;
+import com.thenathe.headroom.core.StandDown;
 import java.lang.management.ManagementFactory;
 
 /** What the client does while it starts and loads, and what it keeps in memory afterwards. */
@@ -25,6 +26,11 @@ public final class StartupRows {
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.ShaderCompilerMixin")
             .build();
+    public static final Optimization LATE_MODELS = Optimization.automatic("client.late_models")
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .givesWay(StandDown.to("modernfix", "ModernFix"), ClientRows.AFTERBURNER)
+            .mixins("client.ModelManagerMixin", "client.PacksClosingMixin", "client.LevelModelsMixin")
+            .build();
     public static final Optimization MIPMAPS = Optimization.automatic("client.mipmaps")
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)
@@ -34,6 +40,15 @@ public final class StartupRows {
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.UnihexFontMixin", "client.UnihexGlyphMixin")
+            .build();
+    public static final Optimization GPU_IDLE_MEMORY = Optimization.onOff("client.gpu_idle_memory", true)
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .givesWay(ClientRows.AFTERBURNER)
+            .mixins("client.TextureEntryMixin", "client.TextureManagerMixin", "client.TextureViewMixin", "client.CubeMapMixin")
+            .build();
+    public static final Optimization SPRITE_PIXELS_FREED = Optimization.onOff("client.sprite_pixels_freed", false)
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .mixins("client.AtlasUploadMixin", "client.NativeImageMixin", "client.SpriteImagesAccessor")
             .build();
     public static final Setting<TextureSize> TEXTURE_SIZE = Setting.choice("client.texture_cap.size", TextureSize.PIXELS_64);
     public static final Optimization TEXTURE_CAP = Optimization.automaticButOff("client.texture_cap")
@@ -82,5 +97,6 @@ public final class StartupRows {
     public static void register(HeadroomCore core) {
         core.register(LAZY_SHADERS, IDLE_SHADER_COMPILER, MIPMAPS, PACKED_UNIFONT, TEXTURE_CAP, MEMORY_TRIM, LOADING_SCREEN_CAP, WORKER_PRIORITY,
                 SERVER_LIST, GPU_HINT);
+        core.register(LATE_MODELS, GPU_IDLE_MEMORY, SPRITE_PIXELS_FREED);
     }
 }

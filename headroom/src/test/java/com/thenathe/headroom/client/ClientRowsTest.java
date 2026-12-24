@@ -29,36 +29,41 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ClientRowsTest {
     /** The mod each row with Automatic leaves its job to. */
-    private static final Map<String, List<String>> LEFT_TO = Map.of(
-            "blindspot", List.of("client.friends_cache", "client.boat_cache", "client.sidebar_cache", "client.tab_list_cache"),
-            "polydium", List.of("client.text_cache"),
-            "immediatelyfast", List.of("client.fast_gui"),
-            "afterburner", List.of("client.sign_empty_lines", "client.explosion_particles", "client.fast_gui", "client.unfocused_fps",
-                    "client.lazy_shaders", "client.mipmaps", "client.packed_unifont", "client.memory_trim", "client.loading_screen_cap",
-                    "client.worker_priority", "client.server_list", "client.gpu_hint", "server.structure_search"),
-            "asynclocator", List.of("server.structure_search"),
-            "bellows", List.of("server.selective_data"),
-            "krypton", List.of("network.compression", "network.shared_chunks"),
-            "moonrise", List.of("network.shared_chunks", "world.plain_random", "world.fast_tracking"),
-            "c2me", List.of("network.chunk_order", "world.quiet_tickets", "world.region_deflate"),
-            "structure_layout_optimizer", List.of("world.structures"));
-    /** Rows that start off or have modes of their own, with what a player would pick to have them work. */
-    private static final Map<String, List<String>> LEFT_TO_WHEN_PICKED = Map.of(
-            "client.light_budget", List.of("scalablelux"),
-            "network.light_same_skip", List.of("scalablelux"),
-            "network.shared_entity_packets", List.of("krypton"),
-            "world.eager_save_cap", List.of("c2me"),
-            "client.idle_shader_compiler", List.of("afterburner"),
-            "client.texture_cap", List.of("afterburner"),
-            "culling.leaves.mode", List.of("sodium_leaf_culling", "moreculling", "afterburner"),
-            "culling.density.mode", List.of("sodium_density_culling"),
-            "mesh_terrain.mode", List.of("meshelium", "nvidium"));
+    private static final Map<String, List<String>> LEFT_TO = Map.ofEntries(
+            Map.entry("blindspot", List.of("client.friends_cache", "client.boat_cache", "client.sidebar_cache", "client.tab_list_cache")),
+            Map.entry("polydium", List.of("client.text_cache")),
+            Map.entry("immediatelyfast", List.of("client.fast_gui")),
+            Map.entry("afterburner", List.of("client.sign_empty_lines", "client.explosion_particles", "client.fast_gui", "client.unfocused_fps",
+                    "client.lazy_shaders", "client.late_models", "client.mipmaps", "client.packed_unifont", "client.memory_trim",
+                    "client.loading_screen_cap", "client.worker_priority", "client.server_list", "client.gpu_hint", "server.structure_search")),
+            Map.entry("modernfix", List.of("client.late_models")),
+            Map.entry("asynclocator", List.of("server.structure_search")),
+            Map.entry("bellows", List.of("server.selective_data")),
+            Map.entry("krypton", List.of("network.compression", "network.shared_chunks")),
+            Map.entry("moonrise", List.of("network.shared_chunks", "world.plain_random", "world.fast_tracking")),
+            Map.entry("c2me", List.of("network.chunk_order", "world.quiet_tickets", "world.region_deflate")),
+            Map.entry("structure_layout_optimizer", List.of("world.structures")));
+    /** Rows that start off, have no Automatic or have modes of their own, with what a player would pick to have them work. */
+    private static final Map<String, List<String>> LEFT_TO_WHEN_PICKED = Map.ofEntries(
+            Map.entry("client.light_budget", List.of("scalablelux")),
+            Map.entry("network.light_same_skip", List.of("scalablelux")),
+            Map.entry("network.shared_entity_packets", List.of("krypton")),
+            Map.entry("world.eager_save_cap", List.of("c2me")),
+            Map.entry("terrain.long_distance", List.of("c2me")),
+            Map.entry("client.idle_shader_compiler", List.of("afterburner")),
+            Map.entry("client.texture_cap", List.of("afterburner")),
+            Map.entry("client.fast_filtering", List.of("afterburner")),
+            Map.entry("client.gpu_idle_memory", List.of("afterburner")),
+            Map.entry("culling.leaves.mode", List.of("sodium_leaf_culling", "moreculling", "afterburner")),
+            Map.entry("culling.density.mode", List.of("sodium_density_culling")),
+            Map.entry("mesh_terrain.mode", List.of("meshelium", "nvidium")));
     /** Rows that can't work beside a mod, whatever the player picks. */
     private static final Map<String, List<String>> UNAVAILABLE_BESIDE = Map.of(
-            "crankshaft", List.of("entities.shared_geometry", "entities.animation_throttle", "entities.instancing", "entities.block_entity_instancing"),
+            "crankshaft", List.of("entities.shared_geometry", "entities.animation_throttle", "entities.instancing", "entities.block_entity_instancing",
+                    "entities.texture_atlas"),
             "polymer-core", List.of("network.registry_cache", "network.chunk_link", "network.chunk_cache", "network.shared_entity_packets", "network.shared_chunks"),
             "antixray", List.of("network.chunk_link", "network.chunk_cache", "network.shared_chunks"),
-            "moonrise", List.of("world.quiet_tickets", "world.eager_save_cap", "world.region_repair"),
+            "moonrise", List.of("terrain.long_distance", "world.quiet_tickets", "world.eager_save_cap", "world.region_repair"),
             "almanac", List.of("network.chunk_cache"));
 
     @Test
@@ -89,6 +94,7 @@ class ClientRowsTest {
             Object picked = switch (id) {
                 case "culling.leaves.mode" -> LeafMode.SOLID;
                 case "culling.density.mode" -> DensityMode.LOW;
+                case "terrain.long_distance", "client.fast_filtering", "client.gpu_idle_memory" -> Switch.ON;
                 default -> Switch.AUTOMATIC;
             };
             setting.set(picked);
@@ -149,13 +155,13 @@ class ClientRowsTest {
     @DisplayName("what changes the picture or still needs a measurement starts off")
     void defaults(@TempDir Path folder) {
         HeadroomCore core = StartedRows.withMods(folder);
-        for (String id : List.of("client.explosion_sound_cap", "client.light_budget", "client.half_outline", "client.lowres_blur", "client.menu_freeze",
-                "client.single_clear", "client.texture_cap")) {
+        for (String id : List.of("client.explosion_sound_cap", "client.fast_filtering", "client.light_budget", "client.half_outline", "client.lowres_blur", "client.menu_freeze",
+                "client.single_clear", "client.sprite_pixels_freed", "client.texture_cap")) {
             assertFalse(core.row(id).isActive(), id);
         }
-        for (String id : List.of("entities.tiny_layers", "client.explosion_particles", "client.unfocused_fps", "client.lazy_shaders", "client.mipmaps",
+        for (String id : List.of("entities.tiny_layers", "client.explosion_particles", "client.unfocused_fps", "client.lazy_shaders", "client.late_models", "client.mipmaps",
                 "client.packed_unifont", "client.memory_trim", "client.loading_screen_cap", "client.worker_priority", "client.server_list",
-                "client.gpu_hint")) {
+                "client.gpu_hint", "client.gpu_idle_memory")) {
             assertTrue(core.row(id).isActive(), id);
         }
     }

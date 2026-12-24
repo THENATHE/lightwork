@@ -6,6 +6,7 @@
     "compatibilityLevel": "JAVA_25",
     "client": [
         "BufferBuilderAccessor",
+        "CopyableTextureMixin",
         "DrawAccessor",
         "EntityEventMixin",
         "FeatureRenderDispatcherMixin",
@@ -25,8 +26,12 @@
         "PosedSubmitMixin",
         "PosedUploadMixin",
         "RenderTypeFeatureRendererMixin",
+        "SheetedRenderSetupAccessor",
+        "SheetedRenderTypeAccessor",
+        "SheetedTextureAccessor",
         "StagedVertexBufferAccessor",
-        "SubmitMixin"
+        "SubmitMixin",
+        "TextureFromFileMixin"
     ],
     "injectors": {
         "defaultRequire": 1

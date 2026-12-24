@@ -708,6 +708,8 @@ final class FluidColumnMap implements AutoCloseable {
                         }
                         falls = recordFall(chunk, cursor.getX(), cursor.getY(), cursor.getZ(), positions, drops);
                     }
+                } else if (recordWaves && isDeck(chunk, state, worldX, top, worldZ)) {
+                    ocean = OceanColumns.DECK;
                 }
                 rainTops.set(worldX, worldZ, RainTopGrid.pack(rainTop, minY));
                 flows.set(worldX, worldZ, flow);
@@ -952,6 +954,16 @@ final class FluidColumnMap implements AutoCloseable {
             kind |= OceanColumns.STILL;
         }
         return kind;
+    }
+
+    /**
+     * Whether a dry column's top is a deck rather than ground: a block with water right under it (the
+     * game lays village streets over water by swapping the water's top block for planks), or anything
+     * of wood, which takes in a pier's posts and its last planks, where they rest on the lake's bed.
+     */
+    private boolean isDeck(LevelChunk chunk, BlockState topState, int x, int top, int z) {
+        return topState.is(BlockTags.MINEABLE_WITH_AXE)
+            || chunk.getFluidState(probeCursor.set(x, top - 1, z)).is(FluidTags.WATER);
     }
 
     // --- The shore field ---

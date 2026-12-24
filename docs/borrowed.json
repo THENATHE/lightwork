@@ -4,6 +4,7 @@
         "author": "The Typhothanian",
         "source": "https://github.com/TheTypholorian/vibrancy",
         "version": "b71936c5 (v6), 2429b5dc and b8ea42a3 (4.3.8)",
+        "licence": "MIT",
         "copyright": "Copyright (c) 2026 The Typhothanian",
         "licenceFile": "META-INF/licenses/vibrancy-LICENSE.txt",
         "paths": [
@@ -19,6 +20,7 @@
         "author": "Advanced Micro Devices, Inc.",
         "source": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK",
         "version": "1.1.4",
+        "licence": "MIT",
         "copyright": "Copyright (C) 2024 Advanced Micro Devices, Inc.",
         "licenceFile": "META-INF/AMD-FidelityFX-LICENSE.txt",
         "paths": [
@@ -32,6 +34,7 @@
         "author": "xsoras (Lamapi)",
         "source": "https://modrinth.com/mod/vectors",
         "version": "1.6.0",
+        "licence": "MIT",
         "copyright": "Copyright (c) 2026 xsoras (Lamapi)",
         "licenceFile": "META-INF/THIRD-PARTY-NOTICES.md",
         "paths": [
@@ -46,11 +49,61 @@
         "author": "Dave Hoskins",
         "source": "https://www.shadertoy.com/view/4djSRW",
         "version": "2014",
+        "licence": "MIT",
         "copyright": "Copyright (c)2014 David Hoskins.",
         "licenceFile": "META-INF/THIRD-PARTY-NOTICES.md",
         "paths": [
             "assets/litelights/shaders/include/noise.glsl",
             "assets/litelights/shaders/include/particle/haze.glsl"
+        ]
+    },
+    {
+        "name": "Minimal AgX Implementation",
+        "author": "Benjamin Wrensch",
+        "source": "https://iolite-engine.com/blog_posts/minimal_agx_implementation",
+        "version": "2024",
+        "licence": "MIT",
+        "copyright": "Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch)",
+        "licenceFile": "META-INF/THIRD-PARTY-NOTICES.md",
+        "paths": [
+            "assets/litelights/shaders/post/tonemap.fsh",
+            "com/thenathe/litelights/render/feature/lightpost/ColourGradeMath.class"
+        ]
+    },
+    {
+        "name": "Catmull-Rom texture filter",
+        "author": "MJP",
+        "source": "https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1",
+        "version": "2019",
+        "licence": "MIT",
+        "copyright": "Copyright (c) 2019 MJP",
+        "licenceFile": "META-INF/THIRD-PARTY-NOTICES.md",
+        "paths": [
+            "assets/litelights/shaders/post/taa.fsh"
+        ]
+    },
+    {
+        "name": "Sodium Density Culling",
+        "author": "ol1v3",
+        "source": "https://github.com/txnimc/SodiumDensityCulling",
+        "version": "1.0.1 (66fd0456)",
+        "licence": "MIT",
+        "copyright": "Copyright (c) 2026 ol1v3",
+        "licenceFile": "META-INF/THIRD-PARTY-NOTICES.md",
+        "paths": [
+            "com/thenathe/headroom/culling/DensityPlan.class",
+            "com/thenathe/headroom/culling/DensityTiers.class"
+        ]
+    },
+    {
+        "name": "Big Water",
+        "author": "Tec",
+        "source": "https://github.com/Tectato/BigWater",
+        "version": "not written down",
+        "licence": "CC0 1.0 Universal",
+        "licenceFile": "assets/litelights/textures/fluid/license-bigwater-textures.txt",
+        "paths": [
+            "assets/litelights/textures/fluid/"
         ]
     }
 ]

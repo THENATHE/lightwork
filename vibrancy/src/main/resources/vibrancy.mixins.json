@@ -27,6 +27,8 @@
     "render.RenderPipelinesMixin",
     "render.RenderSectionManagerAccessor",
     "render.SpriteContentsMixin",
+    "storage.ChunkBuildOutputMixin",
+    "storage.ChunkBuilderMeshingTaskMixin",
     "storage.RenderRegionMixin",
     "storage.RenderSectionManagerMixin"
   ],

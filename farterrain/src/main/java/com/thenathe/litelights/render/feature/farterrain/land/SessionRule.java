@@ -13,7 +13,7 @@ package com.thenathe.litelights.render.feature.farterrain.land;
  *
  * <p>Switched off, far land stops drawing at once, but the session and its meshes are kept for
  * {@link #KEEP_AFTER_SWITCHED_OFF_MILLIS}, so switching it back on soon after shows the land at
- * once instead of building every mesh again.
+ * once instead of building every mesh again. Its threads wait meanwhile (WorkPause).
  */
 final class SessionRule {
     /** Failures in a row, with no frame drawn between, after which the session is opened afresh. */

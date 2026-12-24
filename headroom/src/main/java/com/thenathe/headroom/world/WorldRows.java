@@ -63,7 +63,7 @@ public final class WorldRows {
 
     /**
      * Between the big saves the game saves up to 20 changed chunks in a tick. This makes it 4, so the others are written
-     * some ticks later. Off until there is a measurement for it.
+     * some ticks later. Off, as no gain was measured (docs/TIMINGS.md).
      */
     public static final Optimization EAGER_SAVE_CAP = Optimization.automaticButOff("world.eager_save_cap")
             .side(Optimization.Side.SERVER)
@@ -91,7 +91,7 @@ public final class WorldRows {
 
     /**
      * Every change in a player's inventory is held against all advancements and recipes that wait for an item. This stops
-     * at the first item that is missing. Off until there is a measurement for it.
+     * at the first item that is missing. Off, as no gain was measured (docs/TIMINGS.md).
      */
     public static final Optimization INVENTORY_TRIGGER = Optimization.onOff("world.inventory_trigger", false)
             .side(Optimization.Side.SERVER)
@@ -110,13 +110,12 @@ public final class WorldRows {
 
     /**
      * Lit TNT that lies still looks for water and for ground to fall on in every tick until it goes off. This leaves those
-     * looks out for as long as nothing around it changes. Off until there is a measurement for it.
+     * looks out for as long as nothing around it changes.
      */
-    public static final Optimization RESTING_TNT = Optimization.onOff("world.resting_tnt", false)
+    public static final Optimization RESTING_TNT = Optimization.onOff("world.resting_tnt", true)
             .side(Optimization.Side.SERVER)
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .mixins("server.world.RestingTntMixin")
-            .awaitingNumber()
             .build();
 
     /** Mobs without a player within 64 blocks look for something new to do a quarter as often. */

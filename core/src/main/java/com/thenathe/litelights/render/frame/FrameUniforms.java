@@ -41,6 +41,8 @@ public final class FrameUniforms implements AutoCloseable {
         .putVec4().putIVec4()
         // What far water reflects.
         .putVec4().putVec4().putVec4().putVec4()
+        // The steps around a spot that beams land on.
+        .putVec4().putVec4()
         .get();
     private static final int USAGE = GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST;
 
@@ -140,11 +142,14 @@ public final class FrameUniforms implements AutoCloseable {
             for (int at = 0; at < rocks.length; at += 4) {
                 builder.putVec4(rocks[at], rocks[at + 1], rocks[at + 2], rocks[at + 3]);
             }
-            builder.putVec4(state.mipBias, 0.0f, 0.0f, 0.0f);
+            builder.putVec4(state.mipBias, state.hdrGlow, 0.0f, 0.0f);
             builder.putVec4(state.realtimeSun);
             builder.putIVec4((int) state.tracedSun, (int) (state.tracedSun >>> 32), 0, 0);
             for (Vector4f value : state.shine) {
                 builder.putVec4(value);
+            }
+            for (Vector4f step : state.rayLanding) {
+                builder.putVec4(step);
             }
             ByteBuffer data = builder.get();
             RenderSystem.getDevice().createCommandEncoder().writeToBuffer(target.slice(), data);

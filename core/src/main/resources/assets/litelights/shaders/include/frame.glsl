@@ -63,7 +63,7 @@ layout(std140) uniform LiteFrame {
     // that (a), [2i + 1] its texels' lowest and highest luma (xy); z, w unused. Glint on ores.
     vec4 LiteOreRocks[6];
     // The render scale (render.feature.upscale.WorldScale).
-    vec4 LiteUpscale;                // x the texture LOD bias for the world's own textures (negative: sharper; 0 without FSR 3), yzw unused
+    vec4 LiteUpscale;                // x the texture LOD bias for the world's own textures (negative: sharper; 0 without FSR 3), y how much brighter HDR draws glowing texels (0 without HDR), zw unused
     // The sun or moon of the lighting modes that add its light to the game's (api.SunShadows; see shadow.glsl and lighting.glsl).
     vec4 LiteRealtimeSun;            // rgb the light added to what the sun reaches, w how far its shadow maps reach in blocks (0 = none, the kept map does it all)
     uvec4 LiteTracedSun;             // xy the address of what rays to the sun need (vibrancy:traced_sun.glsl), 0 = no rays; zw unused
@@ -71,6 +71,9 @@ layout(std140) uniform LiteFrame {
     // [0] rgb the sky above, w how strongly (0 = nothing); [1] rgb the sky at the horizon; [2] rgb sunrise
     // and sunset, w how much of it there is; [3] rgb the light of the sun or moon. w unused in [1] and [3].
     vec4 LiteShine[4];
+    // Where light rays land (light_post/surface_light.glsl): how far the two steps across the light, to
+    // the side and up, move a point in the kept sun map's clip space (xyz); w unused.
+    vec4 LiteRayLanding[2];
 };
 
 // LiteFlags.x
@@ -101,7 +104,7 @@ const int LITE_FEATURE_HAZE = 1 << 22;             // sky-fog: atmospheric haze 
 const int LITE_FEATURE_GROUND_MIST = 1 << 23;      // sky-fog
 const int LITE_FEATURE_BLOOM_MASK = 1 << 24;       // light-post: write the emissive mask into alpha for bloom
 const int LITE_FEATURE_NIGHT_TONE = 1 << 25;       // light-post: cool moonlit sky light at night
-const int LITE_FEATURE_TERRAIN_GLINT = 1 << 26;    // light-post: blocks and the water surface catch the sun
+const int LITE_FEATURE_TERRAIN_GLINT = 1 << 26;    // light-post: at least one glint row is on; LiteFeatureValuesC.y has which
 const int LITE_FEATURE_UNDERWATER_GLINT = 1 << 27; // light-post: glint while the camera is under water
 const int LITE_FEATURE_RAY_LANDING = 1 << 28;      // light-post: light rays brighten the surfaces they land on
 const int LITE_FEATURE_SKYLESS = 1 << 29;          // sky-fog: no sky light (Nether, End, cave dimensions)

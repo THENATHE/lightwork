@@ -71,10 +71,14 @@ public final class FrameState {
      * drawn at a render scale with FSR 3 (render.feature.upscale.WorldScale), 0 otherwise.
      */
     public float mipBias;
+    /** How much brighter HDR draws the world's brightest glowing texels: 0 as they are, 1 twice their encoded colour. */
+    public float hdrGlow;
     /** The Realtime sun (api.SunShadows): the light it adds and the reach of its maps, 0 for none. */
     public final Vector4f realtimeSun = new Vector4f();
     /** Where shaders find what they need to send rays to the sun (api.SunShadows.Rays), 0 while there are none. */
     public long tracedSun;
     /** What far water reflects (api.SkyReflections, in the order of the shader's LiteShine); all zero for nothing. */
     public final Vector4f[] shine = {new Vector4f(), new Vector4f(), new Vector4f(), new Vector4f()};
+    /** How the kept sun map's clip space changes over the two steps across the light that ray landing looks around with. */
+    public final Vector4f[] rayLanding = {new Vector4f(), new Vector4f()};
 }

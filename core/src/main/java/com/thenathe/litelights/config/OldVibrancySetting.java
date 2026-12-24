@@ -46,6 +46,8 @@ record OldVibrancySetting(String id, JsonPrimitive usualDefault, JsonPrimitive s
         number("blockLights.raytraced.maxRendered", 400, 200, 25, 1000);
         number("blockLights.raytraced.updatesPerFrame", 8, 4, 1, 32);
         number("blockLights.raytraced.animatedUpdatesPerFrame", 8, 2, 0, 32);
+        onOff("lights.skip_hidden", true);
+        onOff("lights.together", true);
         onOff("lights.dynamic_shadows", true);
         onOff("lights.hide_own_shadow", true);
         onOff("blockLights.subtle.enabled", true);

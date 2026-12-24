@@ -22,6 +22,7 @@ public final class ValueFormats {
             case ANGLE -> Component.literal(trimmed(value) + "°");
             case SECONDS -> Component.translatable("litelights.format.seconds", trimmed(value));
             case RENDER_SCALE -> renderScale((int) Math.round(value));
+            case NITS -> Component.translatable("litelights.format.nits", trimmed(value));
         };
     }
 

@@ -7,12 +7,12 @@ import com.thenathe.headroom.core.Setting;
 import com.thenathe.headroom.core.StandDown;
 
 public final class MeshTerrainRows {
-    /** Whether faces behind other terrain are left out as well. */
-    public static final Setting<Boolean> OCCLUSION = Setting.toggle("mesh_terrain.occlusion", true);
+    /** Whether faces behind other terrain are left out as well. Finding them has cost more than it saved wherever it was measured. */
+    public static final Setting<Boolean> OCCLUSION = Setting.toggle("mesh_terrain.occlusion", false);
 
     /**
      * Sodium's solid and cutout chunk meshes drawn with mesh shaders, in every pass over them that the camera sees.
-     * Automatic leaves everything to Sodium until a measurement shows a gain.
+     * Automatic leaves everything to Sodium, which was faster in every measurement so far (docs/TIMINGS.md).
      */
     public static final Optimization MESH_TERRAIN = Optimization.automatic("mesh_terrain.mode")
             .in(OptimizationGroup.TERRAIN_AND_CHUNKS)

@@ -3,6 +3,7 @@ package com.thenathe.headroom;
 import com.thenathe.headroom.core.HeadroomCore;
 import com.thenathe.headroom.core.Optimization;
 import com.thenathe.headroom.network.NetworkWork;
+import com.thenathe.headroom.network.Traffic;
 import com.thenathe.headroom.profiler.Profiler;
 import com.thenathe.headroom.profiler.ProfilerRows;
 import com.thenathe.headroom.profiler.Stage;
@@ -37,6 +38,9 @@ public final class Headroom implements ModInitializer {
                 SERVER_TICK.end(tickBegun);
                 Profiler.tick();
             });
+        }
+        if (ProfilerRows.NETWORK.isActive()) {
+            Traffic.start(FabricLoader.getInstance().getGameDir());
         }
         if (FabricLoader.getInstance().getEnvironmentType() == EnvType.SERVER) {
             core.listRowsInFile();

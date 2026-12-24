@@ -126,6 +126,96 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### Minimal AgX Implementation
+
+- **By:** Benjamin Wrensch (Missing Deadlines), after AgX by Troy Sobotka, https://github.com/sobotka/AgX.
+- **From:** https://iolite-engine.com/blog_posts/minimal_agx_implementation. The site didn't answer when this was written; the Internet Archive has the page.
+- **Used:** the two matrices, the range and the polynomial of the AgX tone curve, in a shader and once more in Java, where its scale is worked out.
+- **Where:** `assets/litelights/shaders/post/tonemap.fsh` and `com.thenathe.litelights.render.feature.lightpost.ColourGradeMath`.
+- **Licence:** MIT.
+
+```
+Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Catmull-Rom texture filter
+
+- **By:** MJP.
+- **From:** https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1. Its licence is https://gist.github.com/TheRealMJP/bc503b0b87b643d3505d41eab8b332ae.
+- **Used:** the filter that anti-aliasing reads its earlier frames with, ported to GLSL, with five reads instead of nine.
+- **Where:** `assets/litelights/shaders/post/taa.fsh`.
+- **Licence:** MIT.
+
+```
+Copyright (c) 2019 MJP
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Sodium Density Culling
+
+- **By:** ol1v3.
+- **From:** https://github.com/txnimc/SodiumDensityCulling, version 1.0.1 at commit `66fd0456`, https://modrinth.com/mod/sodium-density-culling.
+- **Used:** how density culling picks who is left out of a crowd, and how its distances and counts are read. The lines are written anew, but follow his step by step.
+- **Where:** `com.thenathe.headroom.culling.DensityPlan` and `DensityTiers`.
+- **Licence:** MIT.
+
+```
+Copyright (c) 2026 ol1v3
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Textures and other material
 
 ### Big Water's water and lava textures
@@ -137,7 +227,15 @@ SOFTWARE.
 
 ### Minecraft's core shaders
 
-The files in `assets/litelights/shaders/core` are modified copies of Mojang's vanilla shaders, loaded in place of Minecraft's own. `soft.vsh`, `soft.fsh` and `ember_vein.vsh` in `assets/litelights/shaders/particle` began as Minecraft's particle shader, whose inputs they have to share. What comes from Minecraft is Mojang's and is not covered by the MIT licence; only the changes are.
+The files in `assets/litelights/shaders/core` are modified copies of Mojang's vanilla shaders, loaded in place of Minecraft's own. `soft.vsh`, `soft.fsh` and `ember_vein.vsh` in `assets/litelights/shaders/particle` began as Minecraft's particle shader, whose inputs they have to share. These have a part of one of Minecraft's shaders in them, and the rest is new:
+
+- `assets/litelights/shaders/farterrain/far_land.fsh`: how textures are read with RGSS filtering, from `texture_sampling.glsl`.
+- `assets/litelights/shaders/include/lightmap.glsl`: how the lightmap is read.
+- `assets/litelights/shaders/include/skyfog/atmosphere.glsl`: the amount of the game's own fog, from `fog.glsl`.
+- `assets/litelights/shaders/include/hooks/sky_fog.glsl`: how the game's own fog covers terrain.
+- `assets/litelights/shaders/particle/ember_vein.fsh`: the inputs of the particle shader.
+
+What comes from Minecraft is Mojang's and is not covered by the MIT licence; only the changes are.
 
 ### Vibrancy's material textures
 

@@ -116,6 +116,11 @@ public final class SurfaceShading {
         return hasDepth() && !translucent;
     }
 
+    /** Whether lights also darken what is there, so that it matters which one comes first. */
+    public static boolean hasRelief(boolean translucent) {
+        return isBumpy(translucent) || isRaked(translucent) || hasDepth(translucent);
+    }
+
     /** Tells apart the pipelines for each combination, empty if all are off. */
     public static String variant(boolean translucent) {
         var variant = new StringBuilder();
@@ -146,7 +151,7 @@ public final class SurfaceShading {
         boolean isShiny = isShiny();
         boolean isBumpy = isBumpy(translucent);
         boolean isRaked = isRaked(translucent) && !isBumpy;
-        boolean hasRelief = isBumpy || isRaked || hasDepth(translucent);
+        boolean hasRelief = hasRelief(translucent);
 
         if (isShiny) {
             pipeline.withShaderDefine(SHINE_DEFINE);

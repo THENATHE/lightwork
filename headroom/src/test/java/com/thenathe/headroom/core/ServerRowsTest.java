@@ -29,15 +29,14 @@ class ServerRowsTest {
     }
 
     @Test
-    @DisplayName("what is about saved data or has no measurement yet is off until somebody turns it on")
+    @DisplayName("what is about saved data is off until somebody turns it on")
     void defaults() {
         start(new FakeMods(folder));
         assertTrue(ServerRows.STRUCTURE_SEARCH.isActive());
         assertTrue(ServerRows.LOCATOR_BAR.isActive());
         assertTrue(ServerRows.SELECTIVE_DATA.isActive());
+        assertTrue(ServerRows.RESTING_ITEMS.isActive());
         assertFalse(ServerRows.PLAYER_SAVES.isActive());
-        assertFalse(ServerRows.RESTING_ITEMS.isActive());
-        assertTrue(ServerRows.RESTING_ITEMS.isAwaitingNumber());
     }
 
     @Test

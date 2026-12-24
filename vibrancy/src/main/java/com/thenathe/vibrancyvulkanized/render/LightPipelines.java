@@ -46,6 +46,10 @@ public final class LightPipelines {
             .withUniform("u_SectionTimeInfo", UniformType.TEXEL_BUFFER, GpuFormat.R32_SINT)
             .build();
 
+    private static final BindGroupLayout SUBTLE_LIGHT_TILES = BindGroupLayout.builder()
+            .withUniform("u_Tiles", UniformType.TEXEL_BUFFER, GpuFormat.R32_SINT)
+            .build();
+
     // drawn on top of geometry that is already there, the bias makes up for rounding differences
     private static final DepthStencilState LIGHT_DEPTH = new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false, 1.0F, 4.0F);
     // For light that comes from everywhere. It would add up where a face lies barely behind another, such as along the edges
@@ -213,6 +217,46 @@ public final class LightPipelines {
     }
 
     /**
+     * All lamps with shadow maps at once, see {@link LampsTogether}. {@code isEightBits} is whether the picture is stored that
+     * way, so that every lamp has to be rounded like that.
+     */
+    static RenderPipeline lampsTogether(@Nullable VertexFormat format, boolean translucent, boolean isEightBits) {
+        Variant variant = surfaceVariant("lamps_together/render", isEightBits ? "eight_bits" : "default", translucent, shading(format, translucent));
+        VertexFormat vertexFormat = orTerrain(format);
+        RenderPipeline existing = find(variant, vertexFormat);
+
+        if (existing != null) {
+            return existing;
+        }
+
+        RenderPipeline.Builder builder = start(variant, vertexFormat);
+        matchSurface(builder, translucent);
+        leaveOutCovered(builder, translucent);
+        builder.withShaderDefine("SHADOW_PAGES");
+        builder.withBindGroupLayout(MATERIAL_TEXTURE);
+        builder.withBindGroupLayout(EntityShadowMaps.getBindGroupLayout());
+        builder.withBindGroupLayout(LampsTogether.getBindGroupLayout());
+
+        if (isEightBits) {
+            builder.withShaderDefine("EIGHT_BITS");
+        }
+
+        builder.withCull(format == null);
+        builder.withColorTargetState(ADDITIVE);
+
+        if (format == null) {
+            matchTerrain(builder, translucent);
+            SurfaceShading.configure(builder, translucent, BlendFactor.ONE);
+            builder.withPushConstantSize(5 * PushConstants.VEC4);
+        } else {
+            leaveOutLayersBelow(builder, translucent);
+            builder.withPushConstantSize(3 * PushConstants.VEC4);
+        }
+
+        return add(variant, vertexFormat, builder);
+    }
+
+    /**
      * For Extra darkness, on what isn't translucent: the same light, but all it does is make its shadows darker. Its alpha is
      * what is left of the colour that is there. Formats of entities have to have the game's light in them.
      */
@@ -331,6 +375,7 @@ public final class LightPipelines {
         leaveOutCovered(builder, translucent);
         matchTerrain(builder, translucent);
         builder.withBindGroupLayout(LIGHT_TEXTURE);
+        builder.withBindGroupLayout(SUBTLE_LIGHT_TILES);
         builder.withCull(true);
         builder.withColorTargetState(ADDITIVE);
         SurfaceShading.configureDepth(builder, translucent);
@@ -512,5 +557,6 @@ public final class LightPipelines {
     /** Resource packs can replace the shaders, so what was rejected before may work now. */
     public static void retry() {
         failed.clear();
+        LampsTogether.retry();
     }
 }

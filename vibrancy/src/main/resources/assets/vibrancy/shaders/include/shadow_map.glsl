@@ -3,6 +3,12 @@
 const float SHADOW_FACE_SIZE = 144.0;
 const float SHADOW_NEAR = 0.05;
 
+// Where the views of a light begin in the texture they share with those of other lights. The lowest three bits of a place are
+// the number of that texture, see ShadowMapSlots.
+ivec2 shadowMapOrigin(int place) {
+    return ivec2((place >> 3 & 15) * 6, place >> 7) * int(SHADOW_FACE_SIZE);
+}
+
 int directionToFace(vec3 dir) {
     vec3 absDir = abs(dir);
 

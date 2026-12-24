@@ -59,6 +59,37 @@ vec3 lite_night_tone(vec3 color, vec2 lightCoord, float strength) {
 
 // --- Where light rays land --------------------------------------------------------------------
 
+// lite_shadow_lookup's answer for the kept sun map, from a point that is in the map's clip space
+// already. The four texels come in one gather where the shader's version has it (far land's and the
+// terrain's without Sodium don't), taken at the corner where they meet so that no rounding can pick
+// others.
+float lite_lit_on_sun_map(vec3 ndc) {
+    vec2 uv = ndc.xy * 0.5 + 0.5;
+    vec2 edgeDistance = min(uv, 1.0 - uv);
+    float coverage = smoothstep(0.0, 0.02, min(edgeDistance.x, edgeDistance.y));
+    if (coverage <= 0.0) {
+        return 1.0;
+    }
+    float depth = min(lite_shadow_depth_from_ndc(ndc.z), 1.0);
+    float mapSize = LiteShadowMapInfo.x;
+    vec2 texel = uv * mapSize - 0.5;
+    vec2 base = floor(texel);
+    vec2 blend = texel - base;
+    // Upper left, upper right, lower right, lower left, the order of a gather.
+#if __VERSION__ >= 400
+    vec4 depths = textureGather(LiteSunShadow, (base + 1.0) / mapSize);
+#else
+    ivec2 first = ivec2(base);
+    ivec2 last = ivec2(mapSize) - 1;
+    vec4 depths = vec4(texelFetch(LiteSunShadow, clamp(first + ivec2(0, 1), ivec2(0), last), 0).r,
+        texelFetch(LiteSunShadow, clamp(first + ivec2(1, 1), ivec2(0), last), 0).r,
+        texelFetch(LiteSunShadow, clamp(first + ivec2(1, 0), ivec2(0), last), 0).r,
+        texelFetch(LiteSunShadow, clamp(first, ivec2(0), last), 0).r);
+#endif
+    vec4 lit = step(vec4(depth), depths);
+    return mix(1.0, mix(mix(lit.w, lit.z, blend.x), mix(lit.x, lit.y, blend.x), blend.y), coverage);
+}
+
 // Extra light, as a multiple of the surface colour, where light rays land. Under water the ray
 // pattern lands as moving shafts of light on the floor. In air, a sunlit spot whose surroundings
 // are shaded (a sun patch on a forest floor, light through a window) is where visible beams end,
@@ -82,15 +113,14 @@ vec3 lite_ray_landing(LiteSurface surface, float strength) {
     if (!lite_feature(LITE_FEATURE_SUN_MAP)) {
         return vec3(0.0);
     }
-    vec3 along = LiteShadowLightDirection.xyz;
-    vec3 side = normalize(cross(along, abs(along.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-    vec3 across = cross(along, side);
+    // Four spots around this one, across the light. The map's matrix is linear, so each is the same
+    // step away from this one on the map as it is for every other pixel.
     vec3 base = lite_shadow_offset(position, axis, LiteShadowMapInfo.y);
-    const float reach = 1.75;
-    float litAround = lite_shadow_lookup(LiteSunShadow, LiteSunShadowMatrix, base + side * reach, LiteShadowMapInfo.x, 0.02)
-        + lite_shadow_lookup(LiteSunShadow, LiteSunShadowMatrix, base - side * reach, LiteShadowMapInfo.x, 0.02)
-        + lite_shadow_lookup(LiteSunShadow, LiteSunShadowMatrix, base + across * reach, LiteShadowMapInfo.x, 0.02)
-        + lite_shadow_lookup(LiteSunShadow, LiteSunShadowMatrix, base - across * reach, LiteShadowMapInfo.x, 0.02);
+    vec3 onMap = (LiteSunShadowMatrix * vec4(base, 1.0)).xyz;
+    vec3 side = LiteRayLanding[0].xyz;
+    vec3 across = LiteRayLanding[1].xyz;
+    float litAround = lite_lit_on_sun_map(onMap + side) + lite_lit_on_sun_map(onMap - side)
+        + lite_lit_on_sun_map(onMap + across) + lite_lit_on_sun_map(onMap - across);
     float shadedAround = 1.0 - litAround * 0.25;
     // Open ground, sunlit all round, gets nothing: no need to work out the pattern.
     if (shadedAround <= 0.0) {

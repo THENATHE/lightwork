@@ -1,5 +1,6 @@
 package net.typho.vibrancy.storage;
 
+import com.thenathe.vibrancyvulkanized.air.HiddenLight;
 import com.thenathe.vibrancyvulkanized.render.BlockLightRenderer;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -28,6 +29,7 @@ public final class BlockLightStorage implements AutoCloseable {
         raytracedLights.values().forEach(RaytracedLight::close);
         raytracedLights.clear();
         SubtleLightStorage.onRegionRemoved(region);
+        HiddenLight.onRegionRemoved(region);
     }
 
     /** Called for the sections in this region. */
@@ -104,6 +106,7 @@ public final class BlockLightStorage implements AutoCloseable {
 
     public void onSectionRemoved(RenderSection section) {
         takeLights(section).values().forEach(RaytracedLight::close);
+        HiddenLight.onSectionRemoved(section.getPosition());
         SubtleLightStorage.onSectionRemoved(section.getPosition());
     }
 

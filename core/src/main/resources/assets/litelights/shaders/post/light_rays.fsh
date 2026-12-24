@@ -48,10 +48,11 @@ float phase(float cosine, float g) {
     return (1.0 - g2) / (12.566 * denominator * sqrt(denominator));
 }
 
-float bayer4(ivec2 pixel) {
-    int index = (pixel.x & 3) + (pixel.y & 3) * 4;
-    const float pattern[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-    return (pattern[index] + 0.5) / 16.0;
+// Nine even steps in a square of 3 x 3 texels, neighbours far from each other. The composite averages
+// just such a square, wherever it lies, so the pattern leaves no dots; 4 x 4 steps did.
+float dither3(ivec2 pixel) {
+    const float pattern[9] = float[9](0.0, 5.0, 7.0, 6.0, 2.0, 3.0, 4.0, 8.0, 1.0);
+    return (pattern[pixel.x % 3 + pixel.y % 3 * 3] + 0.5) / 9.0;
 }
 
 // Quick sunbeam shadows (an option, off by default; sunbeams-high-121): the one texel under the
@@ -135,7 +136,11 @@ vec3 lite_rays_slice(LiteRayLine line, float near, float far, float weight) {
 }
 
 void main() {
-    float depth = texture(DepthSampler, texCoord).r;
+    // The screen pixel at this texel's centre, worked out as the upsample works it out. At a quarter and
+    // half resolution that is a corner between four pixels, and taking another of them here than there
+    // gave leaves the beams of the sky beside them, in rings around every gap.
+    vec2 centre = (vec2(ivec2(gl_FragCoord.xy)) + 0.5) * Target.xy;
+    float depth = texture(DepthSampler, centre).r;
     // Distances are along the line of sight from the eye, which view bobbing moves off the camera.
     vec3 eye = lite_view_origin();
     vec3 direction = lite_view_direction(texCoord);
@@ -145,7 +150,7 @@ void main() {
     line.underwater = Medium.z > 0.5;
     vec3 travel = lite_lp_ray_direction(line.underwater);
     float scatter = mix(phase(dot(direction, -travel), Light.w), 0.08, Medium.w);
-    line.dither = bayer4(ivec2(gl_FragCoord.xy));
+    line.dither = dither3(ivec2(gl_FragCoord.xy));
     line.eyeXZ = eye.xz;
     line.directionXZ = direction.xz;
     // The sun map's space and the pattern's plane both follow the line of sight linearly.
@@ -204,9 +209,5 @@ void main() {
             near = next;
         }
     }
-    // The upsample's depth test compares with the distance at this texel's centre worked out as the
-    // upsample itself works it out, so at a quarter and half resolution it picks the same one of the
-    // screen pixels under the texel as it did when it read the depth itself.
-    vec2 centre = (vec2(ivec2(gl_FragCoord.xy)) + 0.5) * Target.xy;
-    fragColor = vec4(Light.x * scatter * Medium.x * sums.x, sums.y, sums.z, lite_rays_distance(centre, texture(DepthSampler, centre).r));
+    fragColor = vec4(Light.x * scatter * Medium.x * sums.x, sums.y, sums.z, lite_rays_distance(centre, depth));
 }

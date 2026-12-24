@@ -20,7 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The finished jar carries the licence of everything borrowed. {@code docs/borrowed.json} lists the works whose
- * code is in the mod; the MIT licence asks that the copyright line and the permission text go with each of them.
+ * code or textures are in the mod; the MIT licence asks that the copyright line and the permission text go with each
+ * work under it.
  */
 class BorrowedWorkTest {
     private static final Path ROOT = Path.of(System.getProperty("lightwork.root"));
@@ -58,19 +59,26 @@ class BorrowedWorkTest {
         String notices = text("META-INF/THIRD-PARTY-NOTICES.md");
         String credits = text("META-INF/CREDITS.md");
         JsonArray works = JsonParser.parseString(Files.readString(ROOT.resolve("docs/borrowed.json"))).getAsJsonArray();
-        assertTrue(works.size() >= 4, "the borrowed works are listed");
+        assertTrue(works.size() >= 8, "the borrowed works are listed");
         for (JsonElement element : works) {
             JsonObject work = element.getAsJsonObject();
             String name = work.get("name").getAsString();
-            String copyright = work.get("copyright").getAsString();
+            String licence = work.get("licence").getAsString();
             int section = notices.indexOf("\n### " + name);
             assertTrue(section >= 0, name + " has a section in THIRD-PARTY-NOTICES.md");
             int next = notices.indexOf("\n### ", section + 1);
             String notice = next < 0 ? notices.substring(section) : notices.substring(section, next);
-            assertTrue(notice.contains(copyright), name + "'s copyright line");
-            assertTrue(notice.contains(PERMISSION), name + "'s permission text");
+            assertTrue(notice.contains(licence), name + "'s licence");
+            String licenceFile = text(work.get("licenceFile").getAsString());
+            if (licence.equals("MIT")) {
+                String copyright = work.get("copyright").getAsString();
+                assertTrue(notice.contains(copyright), name + "'s copyright line");
+                assertTrue(notice.contains(PERMISSION), name + "'s permission text");
+                assertTrue(licenceFile.contains(copyright), name + "'s licence file");
+            } else {
+                assertTrue(licenceFile.contains(licence), name + "'s licence file");
+            }
             assertTrue(notice.contains(work.get("source").getAsString()), name + "'s link");
-            assertTrue(text(work.get("licenceFile").getAsString()).contains(copyright), name + "'s licence file");
             assertTrue(credits.contains(name), name + " is in CREDITS.md");
             for (JsonElement path : work.getAsJsonArray("paths")) {
                 assertTrue(ships(path.getAsString()), name + ": " + path.getAsString() + " is not in the jar, so docs/borrowed.json is out of date");

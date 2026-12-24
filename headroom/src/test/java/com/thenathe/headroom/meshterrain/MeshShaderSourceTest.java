@@ -104,6 +104,7 @@ class MeshShaderSourceTest {
             "litelights:sodium/block_layer_opaque.vsh USE_FOG LITELIGHTS_SODIUM_CAMERA_OFFSET LITE_TERRAIN_LITELIGHTS LITE_TERRAIN_SWAY LITE_TERRAIN_FOG",
             "vibrancy:sky_light/render.vsh TERRAIN",
             "vibrancy:raytraced_light/render.vsh TERRAIN",
+            "vibrancy:lamps_together/render.vsh TERRAIN",
             "vibrancy:subtle_light/render.vsh TERRAIN"})
     void convertsTerrainShaders(String shaderAndDefines) throws Exception {
         String[] parts = shaderAndDefines.split(" ");

@@ -2,12 +2,12 @@ package com.thenathe.headroom.culling;
 
 /** What is left out of the inside of trees. {@link LeafRules} has the rules. */
 public enum LeafMode {
-    /** Every leaf block is drawn whole, as the game does with Fancy leaves. */
+    /** Nothing: trees look as the game's Fancy leaves do. */
     NONE,
-    /** Faces with leaves two blocks deep behind them are left out. */
+    /** A face, if the next two blocks in the direction it looks are leaves as well. Holes stay holes. */
     HOLLOW,
-    /** Leaves closed in on all six sides are drawn without their holes, and the faces against them are left out. */
+    /** A leaf block with no gap around it loses its holes. Its neighbours lose the face they turn to it, which can't be seen any more. */
     SOLID,
-    /** As {@link #SOLID}, asking only for the four sides, so the top and bottom of a crown count as well. */
+    /** {@link #SOLID}, but a gap above or below doesn't count. */
     SOLID_AGGRESSIVE
 }

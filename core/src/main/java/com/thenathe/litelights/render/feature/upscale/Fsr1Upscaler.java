@@ -1,6 +1,5 @@
 package com.thenathe.litelights.render.feature.upscale;
 
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -23,7 +22,7 @@ public final class Fsr1Upscaler {
     static final RenderPipeline RCAS = PostPipelines.fullScreen("fsr_rcas", "upscale/fsr_rcas",
         PostPipelines.samplers("InputSampler"), PostPipelines.MAIN_TARGET, FsrConstants.RCAS_BYTES).build();
 
-    private final PostTexture upscaled = new PostTexture("FSR 1 upscaled", GpuFormat.RGBA8_UNORM, 1);
+    private final PostTexture upscaled = PostTexture.forPicture("FSR 1 upscaled");
 
     /**
      * Upscales {@code input} (the render size) into {@code output} (the window size). With RCAS on,

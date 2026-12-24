@@ -43,7 +43,7 @@ abstract class PosedGroupMixin implements MobInstancing.Group {
     private @Nullable RenderType headroom$lastType;
 
     @Unique
-    private StagedVertexBuffer.@Nullable Draw headroom$lastOwnDraw;
+    private int headroom$lastIndex;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void headroom$start(CallbackInfo callback) {
@@ -53,13 +53,13 @@ abstract class PosedGroupMixin implements MobInstancing.Group {
     }
 
     @Override
-    public StagedVertexBuffer.@Nullable Draw headroom$drawFor(RenderType renderType) {
+    public int headroom$drawFor(RenderType renderType, int from) {
         if (!canReorder) {
-            return null;
+            return -1;
         }
-        if (headroom$lastType != renderType) {
+        if (headroom$lastType != renderType || headroom$lastIndex < from) {
             PreparedRenderType prepared = renderType.prepare();
-            int index = headroom$find(prepared, true);
+            int index = headroom$find(prepared, true, from);
             if (index < 0) {
                 index = draws.size();
                 StagedVertexBuffer.Draw draw = stagedBuffer.appendDraw(renderType.format(), renderType.primitiveTopology());
@@ -67,26 +67,31 @@ abstract class PosedGroupMixin implements MobInstancing.Group {
                 drawRenderTypes.add(prepared);
                 headroom$ownDraws.add(draw);
             }
-            headroom$lastOwnDraw = draws.get(index);
+            headroom$lastIndex = index;
             headroom$lastType = renderType;
         }
-        return headroom$lastOwnDraw;
+        return headroom$lastIndex;
     }
 
     @Override
-    public PreparedRenderType headroom$preparedTypeOf(StagedVertexBuffer.Draw draw) {
-        return drawRenderTypes.get(draws.lastIndexOf(draw));
+    public StagedVertexBuffer.Draw headroom$draw(int index) {
+        return draws.get(index);
+    }
+
+    @Override
+    public PreparedRenderType headroom$preparedType(int index) {
+        return drawRenderTypes.get(index);
     }
 
     /** The game must not go on writing in a draw of ours. */
     @ModifyExpressionValue(method = "getOrAddDraw", at = @At(value = "INVOKE", target = "Ljava/util/List;indexOf(Ljava/lang/Object;)I"))
     private int headroom$skipOwnDraws(int index) {
-        return VulkanOnly.switchedOff() || index < 0 || !headroom$ownDraws.contains(draws.get(index)) ? index : headroom$find(drawRenderTypes.get(index), false);
+        return VulkanOnly.switchedOff() || index < 0 || !headroom$ownDraws.contains(draws.get(index)) ? index : headroom$find(drawRenderTypes.get(index), false, 0);
     }
 
     @Unique
-    private int headroom$find(PreparedRenderType prepared, boolean isOurs) {
-        for (int i = 0; i < draws.size(); i++) {
+    private int headroom$find(PreparedRenderType prepared, boolean isOurs, int from) {
+        for (int i = from; i < draws.size(); i++) {
             if (headroom$ownDraws.contains(draws.get(i)) == isOurs && drawRenderTypes.get(i).equals(prepared)) {
                 return i;
             }

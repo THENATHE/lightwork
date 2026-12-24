@@ -24,21 +24,22 @@ const int FLAG_SOFT = 32;
 const float MIN_GAP = 1.002;
 // light that adds less than this to the screen isn't worth a ray, its shadow map can be wrong about an edge
 const float FAINT = 3.0 / 255.0;
-const vec2 SHADOW_MAP_SIZE = vec2(6.0, 1.0) * SHADOW_FACE_SIZE;
 
 // Compares 4x4 texels around a point with the plane of the surface it is on. Returns how many are covered by something in
 // front of it: 0 means that nothing near the point casts a shadow on it, 16 that all of it is in shadow. The least depth that
 // counts as in front changes linearly across the map: limit is the one at center, where four texels meet, slope the change
 // from one texel to the next. Raises nearest to the depth of what is closest to the light among it.
-int countCovered(sampler2D map, vec2 center, float limit, vec2 slope, inout float nearest) {
+int countCovered(sampler2D map, ivec2 origin, vec2 center, float limit, vec2 slope, inout float nearest) {
     // in the order of textureGather
     vec4 limits = limit + vec4(slope.y - slope.x, slope.x + slope.y, slope.x - slope.y, -slope.x - slope.y) * 0.5;
+    vec2 inTexture = center + vec2(origin);
+    vec2 size = vec2(textureSize(map, 0));
     int covered = 0;
 
     for (int i = 0; i < 4; i++) {
         vec2 offset = vec2((i & 1) * 2 - 1, (i >> 1) * 2 - 1);
         // the map is 0 where it is empty
-        vec4 depths = textureGather(map, (center + offset) / SHADOW_MAP_SIZE);
+        vec4 depths = textureGather(map, (inTexture + offset) / size);
         bvec4 isCovered = greaterThan(depths, max(limits + dot(slope, offset), 0.0));
         nearest = max(nearest, max(max(depths.x, depths.y), max(depths.z, depths.w)));
         covered += int(isCovered.x) + int(isCovered.y) + int(isCovered.z) + int(isCovered.w);
@@ -49,7 +50,7 @@ int countCovered(sampler2D map, vec2 center, float limit, vec2 slope, inout floa
 
 // Whether the shadow map leaves no doubt about a point. If so, isLit is the answer. If not, nothing that matters is closer to
 // the light than clearance, as a part of the way to the point.
-bool isKnownFromShadowMap(vec3 lightToFrag, vec3 normal, float radius, float brightness, int flags, out bool isLit, out float clearance) {
+bool isKnownFromShadowMap(vec3 lightToFrag, vec3 normal, float radius, float brightness, LightMaps maps, out bool isLit, out float clearance) {
     int face = directionToFace(lightToFrag);
     vec3 faceSpace = directionToFaceSpace(lightToFrag, face);
     vec2 texel = (faceSpace.xy / faceSpace.z * 0.5 + 0.5) * SHADOW_FACE_SIZE;
@@ -64,8 +65,8 @@ bool isKnownFromShadowMap(vec3 lightToFrag, vec3 normal, float radius, float bri
 
     center.x += float(face) * SHADOW_FACE_SIZE;
     float nearest = 0.0;
-    int covered = countCovered(u_ShadowTex, center, limit, slope, nearest);
-    bool isTinted = covered < 16 && (flags & FLAG_TRANSLUCENT) != 0 && countCovered(u_TranslucentDepthTex, center, limit, slope, nearest) > 0;
+    int covered = countCovered(u_ShadowTex, shadowMapOrigin(maps.solid), center, limit, slope, nearest);
+    bool isTinted = covered < 16 && (maps.flags & FLAG_TRANSLUCENT) != 0 && countCovered(u_TranslucentDepthTex, shadowMapOrigin(maps.tint), center, limit, slope, nearest) > 0;
 
     clearance = shadowDepthToDistance(nearest, radius) / faceSpace.z;
     isLit = covered < 8;
@@ -74,19 +75,19 @@ bool isKnownFromShadowMap(vec3 lightToFrag, vec3 normal, float radius, float bri
 
 #include <vibrancy:traced_penumbra.glsl>
 
-vec3 terrainShadow(vec3 lightToFrag, vec3 normal, float radius, float brightness, int flags) {
+vec3 terrainShadow(vec3 lightToFrag, vec3 normal, float radius, float brightness, LightMaps maps) {
     TracedLight light = TracedLight(u_ShadowData.zw);
 
-    if ((flags & FLAG_SOFT) != 0 && brightness >= FAINT) {
-        return softShadow(light, lightToFrag, normal, radius, flags);
+    if ((maps.flags & FLAG_SOFT) != 0 && brightness >= FAINT) {
+        return softShadow(light, lightToFrag, normal, radius, maps);
     }
 
     bool isLit;
     float clearance = 0.0;
-    bool isKnown = (flags & FLAG_ONLY_EDGES) != 0 && isKnownFromShadowMap(lightToFrag, normal, radius, brightness, flags, isLit, clearance);
+    bool isKnown = (maps.flags & FLAG_ONLY_EDGES) != 0 && isKnownFromShadowMap(lightToFrag, normal, radius, brightness, maps, isLit, clearance);
 
     // the map doesn't have mobs in it
-    if (isKnown && (!isLit || (flags & FLAG_MOBS) == 0 || brightness < FAINT)) {
+    if (isKnown && (!isLit || (maps.flags & FLAG_MOBS) == 0 || brightness < FAINT)) {
         return vec3(isLit ? 1.0 : 0.0);
     }
 
@@ -100,7 +101,7 @@ vec3 terrainShadow(vec3 lightToFrag, vec3 normal, float radius, float brightness
     vec3 direction = toLight / distanceToLight;
     vec3 transmitted = vec3(1.0);
 
-    if ((flags & FLAG_MOBS) != 0) {
+    if ((maps.flags & FLAG_MOBS) != 0) {
         transmitted = lightPastMobs(light.mobScene, light.mobTable, light.mobMask, light.position - toLight, direction, distanceToLight - SHADOW_NEAR);
 
         if (isKnown || transmitted == vec3(0.0)) {

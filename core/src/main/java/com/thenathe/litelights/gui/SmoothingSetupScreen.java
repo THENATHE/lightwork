@@ -3,6 +3,8 @@ package com.thenathe.litelights.gui;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.litelights.config.FirstSetup;
 import com.thenathe.litelights.config.FirstSetup.Smoothing;
+import com.thenathe.litelights.config.FirstSetup.Tier;
+import com.thenathe.litelights.config.LiteLightsOptions.AntiAliasing;
 import com.thenathe.litelights.gui.widget.Ink;
 import com.thenathe.litelights.gui.widget.LiteButton;
 import java.util.ArrayList;
@@ -12,11 +14,12 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The first-time setup's second question (1.3.1): how edges are smoothed. It follows the computer
- * question in the same panel style: the five answers on the left, FSR 3 chosen to start with and
- * marked recommended, a box on the right saying what the pointed-at answer does, and under them the
+ * question in the same panel style: the five answers on the left, the one recommended for that
+ * computer (FSR 1 for the weakest, else FSR 3) marked and chosen to start with, a box on the right saying what the pointed-at answer does, and under them the
  * render scale while an FSR answer is chosen. Done applies the answer (FirstSetup.chooseSmoothing);
  * Escape leaves anti-aliasing and upscaling as they are.
  */
@@ -34,7 +37,9 @@ public final class SmoothingSetupScreen extends Screen {
     private final List<LiteButton> scaleButtons = new ArrayList<>();
     private final List<Integer> scaleOrder = Smoothing.FSR3.scales();
     private LiteButton doneButton;
-    private Smoothing chosen = Smoothing.RECOMMENDED;
+    /** The answer to the computer question, null if it didn't name one. */
+    private final @Nullable Tier tier;
+    private Smoothing chosen;
     private int scale = FirstSetup.RECOMMENDED_SCALE;
     /** What the box describes: an answer, or a render scale's percent. */
     private Object described;
@@ -51,17 +56,20 @@ public final class SmoothingSetupScreen extends Screen {
     private int footerY;
     private List<FormattedCharSequence> subtitle = List.of();
 
-    private SmoothingSetupScreen(Screen parent) {
+    private SmoothingSetupScreen(Screen parent, @Nullable Tier tier) {
         super(Component.translatable(KEY + "title"));
         this.parent = parent;
+        this.tier = tier;
+        chosen = Smoothing.recommendedFor(tier);
     }
 
     /**
      * The question, to show after the computer question; or straight back to {@code parent} while
-     * LiteLights is switched off on this backend, where none of its rows do anything.
+     * LiteLights is switched off on this backend, where none of its rows do anything. {@code tier} is
+     * what was answered there, null for an answer that doesn't name a computer.
      */
-    public static Screen after(Screen parent) {
-        return VulkanOnly.switchedOff() ? parent : new SmoothingSetupScreen(parent);
+    public static Screen after(Screen parent, @Nullable Tier tier) {
+        return VulkanOnly.switchedOff() ? parent : new SmoothingSetupScreen(parent, tier);
     }
 
     @Override
@@ -96,7 +104,7 @@ public final class SmoothingSetupScreen extends Screen {
         for (Smoothing smoothing : Smoothing.values()) {
             LiteButton button = new LiteButton(left, y, leftW, BUTTON_H, name(smoothing), () -> choose(smoothing));
             button.chosenWhen(() -> chosen == smoothing);
-            if (smoothing == Smoothing.RECOMMENDED) {
+            if (smoothing == Smoothing.recommendedFor(tier)) {
                 button.tag(Component.translatable(KEY + "recommended"));
             }
             answerButtons.add(addRenderableWidget(button));
@@ -177,7 +185,7 @@ public final class SmoothingSetupScreen extends Screen {
     }
 
     private void done() {
-        FirstSetup.chooseSmoothing(chosen, chosen.upscales() ? scale : FirstSetup.RECOMMENDED_SCALE);
+        FirstSetup.chooseSmoothing(chosen, chosen.upscales() ? scale : FirstSetup.RECOMMENDED_SCALE, tier);
         minecraft.gui.setScreen(parent);
     }
 
@@ -190,12 +198,18 @@ public final class SmoothingSetupScreen extends Screen {
     private int tallestDescription() {
         int tallest = 0;
         for (Smoothing smoothing : Smoothing.values()) {
-            tallest = Math.max(tallest, font.split(Component.translatable(KEY + key(smoothing) + ".description"), boxW - 2 * BOX_PAD).size());
+            tallest = Math.max(tallest, font.split(description(smoothing), boxW - 2 * BOX_PAD).size());
         }
         for (int percent : scaleOrder) {
             tallest = Math.max(tallest, font.split(scaleDescription(percent), boxW - 2 * BOX_PAD).size());
         }
         return BOX_PAD + LINE + 2 + tallest * LINE + BOX_PAD;
+    }
+
+    /** That of FSR 1 names the anti-aliasing it comes with here. */
+    private Component description(Smoothing smoothing) {
+        boolean hasFxaa = smoothing == Smoothing.FSR1 && FirstSetup.underFsr1(tier) == AntiAliasing.FXAA;
+        return Component.translatable(KEY + key(smoothing) + (hasFxaa ? ".description.fxaa" : ".description"));
     }
 
     private static Component scaleDescription(int percent) {
@@ -257,7 +271,7 @@ public final class SmoothingSetupScreen extends Screen {
         } else {
             Smoothing shown = described instanceof Smoothing pointed ? pointed : chosen;
             heading = name(shown);
-            body = Component.translatable(KEY + key(shown) + ".description");
+            body = description(shown);
         }
         graphics.text(font, heading, x, y, Theme.TEXT_STRONG, true);
         y += LINE + 2;

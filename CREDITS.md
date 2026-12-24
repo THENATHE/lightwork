@@ -46,8 +46,11 @@ The original author is not involved in this fork and has not endorsed it. Its fa
 - **FSR 1 and FSR 3 upscaling** (Upscaling on the General page, Experimental): ported from AMD's FidelityFX SDK 1.1.4, FSR 1 (EASU and RCAS) and the FSR 3.1 upscaler (not its frame generation), MIT licensed, Copyright (C) 2024 Advanced Micro Devices, Inc. The compute passes are rewritten as fragment passes for the game's render API; AMD's licence text ships in the jar as `META-INF/AMD-FidelityFX-LICENSE.txt`. Nothing was taken from any other FSR port. Thank you.
 - **Two small pieces of Vectors** by xsoras: MIT, version 1.6.0. See "What came from Vectors" below. Thank you.
 - **"Hash without Sine"** by Dave Hoskins (MIT, Copyright (c)2014 David Hoskins, https://www.shadertoy.com/view/4djSRW): the three small hash functions in `shaders/include/noise.glsl` and `shaders/include/particle/haze.glsl` are his widely shared snippet. Thank you.
+- **"Minimal AgX Implementation"** by Benjamin Wrensch (MIT, Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch), https://iolite-engine.com/blog_posts/minimal_agx_implementation): the matrices, range and polynomial of the AgX-style tone curve, in `shaders/post/tonemap.fsh` and `ColourGradeMath.java`. He took their values from Troy Sobotka's AgX (https://github.com/sobotka/AgX). In the mod since November 2026, without this credit until the likeness audit of 2026-12-23 found it. Thank you.
+- **MJP's Catmull-Rom texture filter** (MIT, Copyright (c) 2019 MJP, https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1): anti-aliasing reads its earlier frames with it (`shaders/post/taa.fsh`), with five reads instead of nine. Credited since the same audit. Thank you.
+- **Sodium Density Culling** by ol1v3 (MIT, Copyright (c) 2026 ol1v3, version 1.0.1): density culling follows his step by step in how it picks who is left out of a crowd and how its distances and counts are read (`DensityPlan.java`, `DensityTiers.java`). The lines are written anew. Earlier versions called this an idea only, which was too little. Thank you.
 - **Big Water's vanilla-style water and lava textures** (`assets/litelights/textures/fluid/`) by Tec: CC0 1.0 Universal. What was changed (lossless recompression, and only the shown frames of `lava_flow.png` kept) is in `assets/litelights/textures/fluid/license-bigwater-textures.txt`, beside them. Thank you.
-- **Minecraft's core shaders:** the files in `shaders/core/` are modified copies of Mojang's vanilla shaders, and three in `shaders/particle/` (`soft.vsh`, `soft.fsh`, `ember_vein.vsh`) began as its particle shader. They are still Mojang's and aren't covered by the MIT licence; only the changes are. `shaders/core/readme.txt` says the same.
+- **Minecraft's core shaders:** the files in `shaders/core/` are modified copies of Mojang's vanilla shaders, and three in `shaders/particle/` (`soft.vsh`, `soft.fsh`, `ember_vein.vsh`) began as its particle shader. Five more shaders have a part of one of Mojang's in them: `farterrain/far_land.fsh`, `include/lightmap.glsl`, `include/skyfog/atmosphere.glsl`, `include/hooks/sky_fog.glsl` and `particle/ember_vein.fsh`. What is Mojang's isn't covered by the MIT licence; only the changes are. `shaders/core/readme.txt` says the same.
 - **Soft rain splash sprites** (`textures/particle/rain_splash_soft_0` to `_3`): the same shapes as vanilla's rain splashes, recoloured white. They are a few pixels each, and we treat them as free use.
 - **Mod icon:** an oak tree made from vanilla's oak log and leaf textures (`tools/render_icon.py`). Our position is that it's a transparent, actively artistic free use of them.
 - **Layered Clouds** (nested in the jar) and the **overlays module** (first released as Dynamic Overlays) are THENATHE's own work, MIT.
@@ -119,7 +122,8 @@ These projects had the idea first. Lightwork's version of each is its own. If yo
 
 ### Culling
 
-- **Leaf culling** (the inside of trees left out, with the choices None, Hollow, Solid and Solid (Aggressive)) and **density culling** (only some mobs of a crowd drawn from a distance, with its steps, choices and default numbers): ideas by ol1v3 (Sodium Leaf Culling, Sodium Density Culling). Written from a description of what the two mods do. Of their sources only the classes for their settings were read, to take a player's settings over from them. No code used, though their licence would allow it. Thank you.
+- **Leaf culling** (the inside of trees left out, with the choices None, Hollow, Solid and Solid (Aggressive)): idea by ol1v3 (Sodium Leaf Culling). Its source was read, and its rules for which faces go were written down in words; the code here was written from those and is its own. Thank you.
+- **Density culling** (only some mobs of a crowd drawn from a distance, with its steps, choices and default numbers): idea by ol1v3 too (Sodium Density Culling), and more than the idea, see "Code and assets by others". Thank you.
 
 ### Far terrain
 
@@ -144,7 +148,7 @@ Code likeness audits compare the mod with the projects it took ideas from: names
 
 ## Which of them were opened
 
-- **Squall**, **Tempestra**, **Weather Glass**, **Particle Rain** and **Wakes** (with its port Wakes Reforged): none of their code, shaders or textures were opened. Lightning in the clouds, branching bolts, weather on glass, drips, wall streaks and wakes were written from their public descriptions (for Wakes also its changelog and pictures) only.
+- **Squall**, **Tempestra**, **Weather Glass**, **Particle Rain** and **Wakes** (with its port Wakes Reforged): none of their code, shaders or textures were opened by whoever built those features. They were read once, on 2026-12-23, for the likeness audit, after everything here was written. Lightning in the clouds, branching bolts, weather on glass, drips, wall streaks and wakes were written from their public descriptions (for Wakes also its changelog and pictures) only.
 - Others were studied to learn how they work, or to run well beside them. Where an entry above says so, that is how the idea came here. Studying never meant copying.
 
 ## Links
@@ -154,6 +158,8 @@ Code likeness audits compare the mod with the projects it took ideas from: names
 | Vibrancy | The Typhothanian | Code, shaders, light data and textures | MIT | https://modrinth.com/mod/vibrancy |
 | Big Shot Lib | The Typhothanian | Reference for fog in the Vibrancy module | MIT | https://github.com/TheTypholorian/big_shot_lib |
 | Hash without Sine | Dave Hoskins | Code: three hash functions | MIT | https://www.shadertoy.com/view/4djSRW |
+| Minimal AgX Implementation | Benjamin Wrensch | Code: the AgX tone curve | MIT | https://iolite-engine.com/blog_posts/minimal_agx_implementation |
+| Catmull-Rom texture filter | MJP | Code: a texture filter, adapted | MIT | https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1 |
 | ImmersiveVFX | Shinyflvres | Ideas: cached shadow map, forward-shaded effects, biome atmosphere | All Rights Reserved | https://www.curseforge.com/minecraft/mc-mods/immersivevfx |
 | Realistic Biomes | Oreville Studios | Inspiration behind ImmersiveVFX's atmosphere effects | Marketplace content; none found | https://www.minecraft.net/en-us/article/lets-play-realistic-biomes |
 | Big Water | Tec | Idea (large water and lava textures) and its vanilla-style textures (CC0-1.0) | CC0-1.0 (repository), CC-BY-4.0 (Modrinth) | https://modrinth.com/mod/big-water |
@@ -183,7 +189,7 @@ Code likeness audits compare the mod with the projects it took ideas from: names
 | AsyncParticles | Harvey_Husky | Ideas (leaves safe on other threads, fewer particle groups) | LGPL-3.0-only | https://modrinth.com/mod/asyncparticles |
 | Entity Culling | tr7zw | Idea ("in water" read from the world) | Its own licence | https://modrinth.com/mod/entityculling |
 | Sodium Leaf Culling | ol1v3 | Idea (leaf culling) | MIT | https://modrinth.com/mod/sodiumleafculling |
-| Sodium Density Culling | ol1v3 | Idea (density culling) | MIT | https://modrinth.com/mod/sodium-density-culling |
+| Sodium Density Culling | ol1v3 | Code (density culling, adapted) and its idea | MIT | https://modrinth.com/mod/sodium-density-culling |
 | Blindspot | Cheter0410 | Ideas (sidebar, player list, friends list and boat checks remembered) | LGPL-3.0 | https://modrinth.com/mod/blindspot |
 | Afterburner | HamdanProfessional | Ideas (faster start and loading, less memory, small savings on the screen, structure search, unchanged player files left alone, resting items, network, world generation and saving) | MIT | https://modrinth.com/mod/afterburner |
 | CrankShaft | movblock | Ideas (mobs built on the graphics card, slower animation far away) | MIT, one module LGPL-3.0 | https://modrinth.com/mod/crankshaft |

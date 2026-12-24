@@ -38,8 +38,9 @@ import org.jspecify.annotations.Nullable;
  * inside the level just before translucent terrain, lit and hazed as the near land is.
  *
  * <p>Off by default. While off nothing runs: no thread, no file, no video memory, no draw, no
- * frame bit; the chunk and block listeners return at once. Turning it off stops the drawing at
- * once and lets go of everything a minute later (SessionRule), or at once on leaving the world.
+ * frame bit; the chunk and block listeners return at once. Turning it off stops the drawing
+ * and the work of its threads at once and lets go of everything a minute later (SessionRule), or
+ * at once on leaving the world.
  */
 public final class FarLand implements FarTerrainState {
     private static final FarLand INSTANCE = new FarLand();
@@ -248,12 +249,18 @@ public final class FarLand implements FarTerrainState {
             }
             case WAIT -> {
                 if (!switchedOn) {
+                    if (session != null) {
+                        session.pause();
+                    }
                     return "far terrain is switched off (its land is kept for a minute in case it is switched back on)";
                 }
                 retryFrames++;
                 return "it is waiting to retry after a failure";
             }
             case RUN -> {
+                if (session != null) {
+                    session.resume();
+                }
             }
         }
         try {

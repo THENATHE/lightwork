@@ -65,6 +65,11 @@ final class CoreRenderPasses implements RenderPasses {
     }
 
     @Override
+    public ScreenTexture pictureTexture(String label) {
+        return PostTexture.forPicture(label);
+    }
+
+    @Override
     public void beginTiming(TimedSection section) {
         PostTimings.begin(sectionIndex(section));
     }

@@ -51,6 +51,10 @@ void lite_light_surface(inout vec4 color, LiteSurface surface) {
         }
     }
 #endif
+    // On an HDR screen light sources pass white, the brightest most. After the mark, so bloom stays the same.
+    if (emissive && LiteUpscale.y > 0.0) {
+        color.rgb *= 1.0 + LiteUpscale.y * lite_glow_amount(color.rgb);
+    }
 }
 
 #else

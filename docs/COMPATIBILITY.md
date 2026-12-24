@@ -49,14 +49,14 @@ here said "Handled by" (or why they can't be used, for CrankShaft, Polymer and A
 
 | Mod (id) | Rows that step aside | Notes |
 |---|---|---|
-| Afterburner (`afterburner`) | Leaf culling, Structure search without a freeze, and 14 rows of the Optimizations page: empty sign lines, explosion particles, Faster menus and HUD, frame limit in the background, and the ten for starting and memory | Only what it does without being asked. What is off in both until somebody picks it stays free |
+| Afterburner (`afterburner`) | Leaf culling, Structure search without a freeze, and 16 rows of the Optimizations page: empty sign lines, explosion particles, Faster menus and HUD, frame limit in the background, and the twelve for starting and memory | Only what it does without being asked. Quicker texture filtering, which starts off here, goes to it too once it is on. What is off in both until somebody picks it stays free |
 | AntiXray (`antixray`) | Compact chunks, Remember chunks and Share chunk packets, also with On | On servers. It changes chunks as they are sent, so these rows say "Unavailable" with that as the reason. The version of the stand-in is made up |
 | Async Locator (`asynclocator`) | Structure search without a freeze | No 26.4 build yet |
 | BadOptimizations (`badoptimizations`) | Faster block entity lookup | |
 | Bellows (`bellows`) | Read only the data asked for | |
 | Big Water (`bigwater`) | Large water textures and their two sizes | |
 | Blindspot (`blindspot`) | The four that remember the friends list, the sidebar, the tab list and the blocks under a boat | |
-| CrankShaft (`crankshaft`) | Build mobs once for all shadows, Slower animation far away, Draw mobs of a kind together and Draw moving chests together, also with On | It draws mobs in its own way. These rows say "Unavailable" with that as the reason, not "Handled by" |
+| CrankShaft (`crankshaft`) | Build mobs once for all shadows, Slower animation far away, Draw mobs of a kind together, Draw moving chests together and One texture for mobs, also with On | It draws mobs in its own way. These rows say "Unavailable" with that as the reason, not "Handled by" |
 | Distant Horizons (`distanthorizons`), Voxy (`voxy`) | No row; the Far Terrain page says why it is off | Far terrain and Far shadows stay off. Voxy has no 26.4 build yet |
 | Dynamic Overlays (`dynamic_overlays`) | No row; the Overlays page says why it is off | The overlays module is the same mod |
 | Falling Leaves (`fallingleaves`) | Falling leaves | |
@@ -64,7 +64,8 @@ here said "Handled by" (or why they can't be used, for CrankShaft, Polymer and A
 | Immersive Storms (`immersive-storms`) | Sandstorms, their dust and fog, drifting sand, sand drifts, Storm atmosphere | 2.0.0 is `immersive_storms` and still provides the old id |
 | Krypton (`krypton`) | Faster compression, Share chunk packets, and Share mob packets, which starts off | |
 | Meshelium (`meshelium`), Nvidium (`nvidium`) | Mesh shader terrain, also with On | Both replace Sodium's terrain drawing. Meshelium has no 26.4 build yet, and Nvidium needs an NVIDIA card |
-| Moonrise (`moonrise`) | Share chunk packets, Plain random numbers, Faster entity tracking; also with On: Quieter chunk tickets, Limit early saves, Repair damaged world files | It has methods of its own where the last three would patch the game's, which ended the game as soon as a world was opened. They say "Unavailable" with that as the reason |
+| ModernFix (`modernfix`) | Load models later | The version of the stand-in is made up |
+| Moonrise (`moonrise`) | Share chunk packets, Plain random numbers, Faster entity tracking; also with On: Quieter chunk tickets, Limit early saves, Repair damaged world files, Render distance up to 64 | It has methods of its own where the last four would patch the game's, which ended the game as soon as a world was opened. They say "Unavailable" with that as the reason |
 | More Culling (`moreculling`) | Leaf culling | It has no Automatic, so it can't be taken back with More Culling installed |
 | Particle Rain (`particlerain`) | Rain and snow, sandstorms and their dust, wall streaks, snow and sand sprites | |
 | Polydium (`polydium`) | Text cache | |
@@ -91,7 +92,7 @@ All of these ran with Lightwork on 26.4, unless it says otherwise.
 | Lithium (`lithium`) | 0.27.1+mc26.4 | It has the ambient particles of biomes |
 | ScalableLux (`scalablelux`) | 0.3.0-alpha.0.11+26.4.1 | It has the limit on light updates and Leave out light that is the same, two rows that start off |
 | FerriteCore (`ferritecore`) | 9.0.0 | Nothing |
-| C2ME (`c2me`) | 0.4.2-alpha.0.172+26.4.1 | Far terrain builds its structures on several threads. It has Chunk order, Quieter chunk tickets, Lighter chunk packing and Limit early saves |
+| C2ME (`c2me`) | 0.4.2-alpha.0.172+26.4.1 | Far terrain builds its structures on several threads. It has Chunk order, Quieter chunk tickets, Lighter chunk packing, Limit early saves and Render distance up to 64 |
 | Better Block Entities (`betterblockentities`) | 1.5.0+mc26.4 | Its chests, signs and beds get Lightwork's shading and shadows |
 | Joinery (`joinery`) | 0.8.0+26.4 | Every block of a shared space casts its shadow |
 | Vanilla+ Features (`vanilla_plus_features`) | 1.3.1+26.4 | Nothing |
@@ -107,7 +108,7 @@ hashes were written down with the runs. The run scripts under `qa/` are not part
 | Run | With | What it showed |
 |---|---|---|
 | `stack` | Sodium 0.9.4, Lithium, ScalableLux, FerriteCore, C2ME, Better Block Entities, Joinery, Vanilla+ Features, all at once | A normal world, a walk in Vanilla, Lite, Realtime and Ray Traced, the rows left to Lithium and ScalableLux with their names on the settings screen, then every row that has a switch turned on, by day and by night. Under the validation layer the only message is from the game itself, when the test makes the window larger |
-| `conflicts` | A stand-in for each of the 30 mods | Above |
+| `conflicts` | A stand-in for each of the 31 mods | Above |
 | `breaks` | A stand-in for each of the six ids | Above |
 | `old-jars` | Stand-ins, then the real jars | Above |
 | `with` | LambDynamicLights, LambdaBetterGrass and Entity Culling, one at a time | The game starts, and nothing steps aside |

@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.lightpost;
 
+import com.thenathe.litelights.api.LightShafts;
 import com.thenathe.litelights.config.DimensionOptions.Aspect;
 import com.thenathe.litelights.config.GlintScale;
 import com.thenathe.litelights.render.LiteMath;
@@ -16,6 +17,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.LightLayer;
+import org.joml.Matrix4fc;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+import org.joml.Vector4fc;
 
 /**
  * Light-post's part of each frame, worked out once before the LiteFrame block is uploaded: the
@@ -35,6 +40,9 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
     private static final float THUNDER_EASE_SECONDS = 8.0f;
     /** While the settings screen previews a weather the beams follow it at once, so the preview shows the storm's look. */
     private static final float PREVIEW_THUNDER_EASE_SECONDS = 0.3f;
+
+    /** How far around a sunlit spot ray landing looks for shade, in blocks. */
+    private static final float LANDING_REACH = 1.75f;
 
     private final BlockPos.MutableBlockPos cameraBlock = new BlockPos.MutableBlockPos();
     private boolean surfaceRowsReady;
@@ -77,6 +85,7 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
             landing = rayLandingStrength(lighting);
             if (landing > 0.0f) {
                 flags |= FrameFlags.FEATURE_RAY_LANDING;
+                setLandingSteps(frame.sunShadowMatrix, frame.shadowLightDirection, frame.rayLanding);
             }
         } else {
             frame.featureFlags &= ~FrameFlags.FEATURE_ENHANCED_LIGHT;
@@ -86,6 +95,8 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
         }
         frame.featureFlags |= flags;
         frame.featureValuesC.set(waterGlintTuning(lighting), glintSwitches(lighting), 1.0f, landing);
+
+        prepareLightShafts(lighting);
 
         if (!surfaceRowsReady) {
             // The surface effects draw from the first world frame on (the shaders compiled, or the
@@ -117,6 +128,28 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
             GlintScale.waterIntensity(lighting.glintWaterIntensity()));
     }
 
+    /**
+     * The steps ray landing takes across the light to see whether a sunlit spot has shade around it, as
+     * the sun map sees them. They are the same for every pixel, so the shader looks a spot up once and
+     * adds these instead of putting four more points through the matrix.
+     */
+    static void setLandingSteps(Matrix4fc toMap, Vector4fc light, Vector4f[] steps) {
+        Vector3f along = new Vector3f(light.x(), light.y(), light.z());
+        Vector3f side = along.cross(Math.abs(along.y) < 0.95f ? new Vector3f(0.0f, 1.0f, 0.0f) : new Vector3f(1.0f, 0.0f, 0.0f),
+            new Vector3f()).normalize();
+        Vector3f across = along.cross(side, new Vector3f());
+        steps[0].set(toMap.transformDirection(side.mul(LANDING_REACH)), 0.0f);
+        steps[1].set(toMap.transformDirection(across.mul(LANDING_REACH)), 0.0f);
+    }
+
+    /** Rays are sent through a scene that is brought up to date with the level, so it has to be asked for before. */
+    private void prepareLightShafts(RenderSettings.Lighting lighting) {
+        LightShafts.Source source = LightShafts.source();
+        if (source != null && !underwater && lightAllowed() && LightShaftsPass.wanted(lighting)) {
+            source.prepare(lighting.sunbeams() && sunInView(), lighting.lampShafts());
+        }
+    }
+
     private float rayLandingStrength(RenderSettings.Lighting lighting) {
         if (!overworldSky || sunPower <= 0.0f) {
             return 0.0f;
@@ -144,6 +177,11 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
 
     boolean underwater() {
         return underwater;
+    }
+
+    /** Whether there can be sunbeams where the camera is: the sun is up, and in air its map is drawn and the sky not far. */
+    boolean sunInView() {
+        return overworldSky && sunPower > 0.01f && (underwater || sunMap && cameraSkyLight != 0);
     }
 
     /** The cached sun shadow map is drawn and bound this frame. */

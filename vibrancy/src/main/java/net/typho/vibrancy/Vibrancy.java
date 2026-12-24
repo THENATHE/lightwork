@@ -10,9 +10,11 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.headroom.culling.FaceCulling;
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.RoundShadows;
+import com.thenathe.litelights.api.LightShafts;
 import com.thenathe.litelights.api.SunLight;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.vibrancyvulkanized.air.HiddenLight;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientLight;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientTerrain;
 import com.thenathe.vibrancyvulkanized.ambient.EntityIllumination;
@@ -27,9 +29,10 @@ import com.thenathe.vibrancyvulkanized.render.LightFrame;
 import com.thenathe.vibrancyvulkanized.render.LightPipelines;
 import com.thenathe.vibrancyvulkanized.render.QuadIndices;
 import com.thenathe.vibrancyvulkanized.render.SpriteScaling;
-import com.thenathe.vibrancyvulkanized.render.SubtleLightAtlas;
+import com.thenathe.vibrancyvulkanized.render.SubtleLightRenderer;
 import com.thenathe.vibrancyvulkanized.render.TranslucentDepth;
 import com.thenathe.vibrancyvulkanized.render.VanillaEntityShadows;
+import com.thenathe.vibrancyvulkanized.render.TracedLightShafts;
 import com.thenathe.vibrancyvulkanized.render.TracedSunShadows;
 import com.thenathe.vibrancyvulkanized.render.WorldSunShadows;
 import com.thenathe.vibrancyvulkanized.rt.RayTracing;
@@ -234,6 +237,7 @@ public final class Vibrancy implements ClientModInitializer {
 
     public static void onSectionAdded(RenderSection section) {
         sectionsChangedThisFrame++;
+        HiddenLight.onSectionAdded(section);
         invalidateLightsNear(section);
     }
 
@@ -310,7 +314,7 @@ public final class Vibrancy implements ClientModInitializer {
         EntityShadowMaps.close();
         EntityGeometry.stop();
         EntityLayers.close();
-        SubtleLightStorage.stop();
+        SubtleLightRenderer.stop();
         SkyLight.stop();
         SurfaceShading.close();
     }
@@ -333,7 +337,7 @@ public final class Vibrancy implements ClientModInitializer {
         BlockLightRenderer.prepare(prepared);
 
         if (VibrancySettings.subtleLightsEnabled) {
-            SubtleLightStorage.prepare(prepared);
+            SubtleLightRenderer.prepare(prepared, sectionManager);
         }
 
         SkyLight.prepare(prepared);
@@ -362,7 +366,7 @@ public final class Vibrancy implements ClientModInitializer {
         BlockLightRenderer.render(pass, frame, translucent);
 
         if (VibrancySettings.subtleLightsEnabled) {
-            SubtleLightStorage.render(pass, frame, translucent);
+            SubtleLightRenderer.render(pass, frame, translucent);
         }
 
         SkyLight.render(pass, frame, translucent);
@@ -431,6 +435,7 @@ public final class Vibrancy implements ClientModInitializer {
         RoundShadows.giveWayTo(new VanillaEntityShadows());
         SunLight.offer(new WorldSunShadows());
         SunLight.offer(new TracedSunShadows());
+        LightShafts.offer(new TracedLightShafts());
         FaceCulling.keepBeside(state -> BlockLightType.Raytraced.registry.containsKey(state));
 
         ClientTickEvents.END_CLIENT_TICK.register(minecraft -> {
@@ -455,7 +460,7 @@ public final class Vibrancy implements ClientModInitializer {
             SkyLight.getShadows().close();
             EntityGeometry.close();
             EntityLayers.close();
-            SubtleLightAtlas.close();
+            SubtleLightRenderer.close();
             AmbientLight.stop();
             SurfaceShading.close();
             CoveredSprite.close();

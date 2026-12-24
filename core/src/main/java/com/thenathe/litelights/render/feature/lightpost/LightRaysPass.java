@@ -30,6 +30,8 @@ import org.lwjgl.system.MemoryStack;
  * with distance, and a moving wave pattern cuts it into shafts. The result is screen blended onto
  * the level (by the FXAA pass instead when FXAA is on) through a depth-aware upsample
  * (light_post/rays_composite.glsl), so beams don't spill across silhouettes.
+ *
+ * <p>The Ray traced quality is {@link LightShaftsPass}'s, which this one stands in for at Ultra.
  */
 final class LightRaysPass implements PostPass {
     private static final RenderPipeline MARCH = PostPipelines.fullScreen("light_rays", "light_rays",
@@ -45,6 +47,9 @@ final class LightRaysPass implements PostPass {
     private static final float AIR_FIRST_SLICE = 1.5f;
     /** The share of the shadow map's reach the farthest slice goes to: the map is reliable to there. */
     private static final float AIR_REACH_SHARE = 0.95f;
+    /** How much of the light air scatters goes on forwards, and the share that goes evenly everywhere. */
+    static final float AIR_ASYMMETRY = 0.65f;
+    static final float AIR_ISOTROPIC = 0.05f;
     static final int WATER_SLICES = 10;
     private static final float WATER_FIRST_SLICE = 0.75f;
     private static final float WATER_FARTHEST = 28.0f;
@@ -57,6 +62,7 @@ final class LightRaysPass implements PostPass {
 
     private final LightPostFrame lightPost;
     private final FxaaPass fxaa;
+    private final LightShaftsPass shafts = new LightShaftsPass();
     /** Made again only when the quality's resolution changes. */
     private PostTexture rays = new PostTexture("light rays", GpuFormat.RGBA16_FLOAT, RenderSettings.SunbeamQuality.MEDIUM.divisor());
     private int raysDivisor = RenderSettings.SunbeamQuality.MEDIUM.divisor();
@@ -78,8 +84,14 @@ final class LightRaysPass implements PostPass {
         boolean underwater = lightPost.underwater();
         RenderFeature feature = underwater ? RenderFeature.UNDERWATER_RAYS : RenderFeature.LIGHT_RAYS;
         float intensity = intensity(context.settings().lighting(), underwater) * lightPost.thunderClear();
-        if (intensity <= 0.0f || !RenderFeatureStatus.mayRun(feature) || !lightPost.lightAllowed() || !lightPost.overworldSky()
-            || lightPost.sunPower() <= 0.01f || (!underwater && (!lightPost.sunMap() || lightPost.cameraSkyLight() == 0))) {
+        boolean anySunbeams = intensity > 0.0f && RenderFeatureStatus.mayRun(feature) && lightPost.lightAllowed() && lightPost.sunInView();
+        if (!underwater && lightPost.lightAllowed() && LightShaftsPass.wanted(context.settings().lighting())) {
+            float strength = anySunbeams ? airStrength(context.frame(), intensity * lightPost.sunPower()) : 0.0f;
+            if (shafts.draw(context, strength, context.settings().shadows().reach() * AIR_REACH_SHARE)) {
+                return;
+            }
+        }
+        if (!anySunbeams) {
             return;
         }
         try {
@@ -169,15 +181,22 @@ final class LightRaysPass implements PostPass {
             medium.set(1.0f, 0.07f, 1.0f, 0.35f);
             return;
         }
-        float farthest = shadowDistance * AIR_REACH_SHARE;
-        int count = AIR_SLICES * sliceFactor;
+        spreadSlices(slices, AIR_SLICES * sliceFactor, shadowDistance * AIR_REACH_SHARE);
+        light.set(airStrength(frame, strength), 0.0f, 0.0f, AIR_ASYMMETRY);
+        lightColour.set(frame.sunColor.x, frame.sunColor.y, frame.sunColor.z, 0.0f);
+        medium.set(1.0f, 0.0f, 0.0f, AIR_ISOTROPIC);
+    }
+
+    /** Slices at growing distances up to the farthest, as the marches in air read them. */
+    static void spreadSlices(Vector4f slices, int count, float farthest) {
         float ratio = (float) Math.pow(farthest / AIR_FIRST_SLICE, 1.0 / count);
         slices.set(count, AIR_FIRST_SLICE, ratio, farthest);
-        // A low sun lights a longer path of air and makes the beams stand out against the shade.
+    }
+
+    /** A low sun lights a longer path of air and makes the beams stand out against the shade. */
+    private static float airStrength(FrameState frame, float strength) {
         float lowSun = 1.0f - Math.clamp(frame.sunDirection.w, 0.0f, 1.0f);
-        light.set(0.006f * strength * (0.45f + 0.55f * lowSun), 0.0f, 0.0f, 0.65f);
-        lightColour.set(frame.sunColor.x, frame.sunColor.y, frame.sunColor.z, 0.0f);
-        medium.set(1.0f, 0.0f, 0.0f, 0.05f);
+        return 0.006f * strength * (0.45f + 0.55f * lowSun);
     }
 
     /**
@@ -209,6 +228,11 @@ final class LightRaysPass implements PostPass {
             pass.pushConstants(push);
             pass.draw(3, 1, 0, 0);
         }
+    }
+
+    /** The world was left: nothing of it is kept. */
+    void onWorldLeft() {
+        shafts.onWorldLeft();
     }
 
     /** In air, rays show only along view lines that pass through shade (see light_rays.fsh). */

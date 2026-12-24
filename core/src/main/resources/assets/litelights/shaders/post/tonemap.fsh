@@ -32,6 +32,7 @@ const int CURVE_ACES = 1;
 const int CURVE_AGX = 2;
 const int CURVE_HABLE = 3;
 const int FLAG_HAND = 64;        // bit 6: a hand was drawn this frame, HandDepthSampler is its depth
+const int FLAG_HDR = 128;        // bit 7: light may pass white, and the screen's peak is where it levels off (hdr_encode.fsh)
 const float HAND_DEPTH_CLEAR = 0.0;   // BloomPass.HAND_DEPTH_CLEAR
 
 layout(location = 0) in vec2 texCoord;
@@ -81,6 +82,30 @@ vec3 hable(vec3 x) {
     const float F = 0.30;
     return (x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F) - E / F;
 }
+
+// The AgX curve below is adapted from "Minimal AgX Implementation" by Benjamin Wrensch,
+// https://iolite-engine.com/blog_posts/minimal_agx_implementation, whose matrices, range and
+// polynomial it has. He took their values from Troy Sobotka's AgX, https://github.com/sobotka/AgX. His notice:
+
+/* Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE. */
 
 // AgX: inset matrix, log2 encoding over -12.47 to +4.03 stops, the default contrast curve (sixth-order
 // fit), outset matrix, then back to linear with the 2.2 display power. Matrices are column-major.
@@ -140,6 +165,7 @@ void main() {
     vec4 sceneWithAlpha = texture(SceneSampler, texCoord);
     vec3 scene = sceneWithAlpha.rgb;
     int flags = int(Extra.w + 0.5);
+    bool hdr = (flags & FLAG_HDR) != 0;
     if ((flags & FLAG_SHOW_ALPHA) != 0) {
         float alpha = sceneWithAlpha.a;
         fragColor = vec4(alpha < LITE_EMISSIVE_ALPHA_LIMIT ? vec3(1.0, 0.2, 0.0) : vec3(alpha * 0.5), 1.0);
@@ -156,16 +182,22 @@ void main() {
         && sceneWithAlpha.a >= LITE_EMISSIVE_ALPHA_LIMIT;
     if ((flags & FLAG_BLOOM) != 0 && !handCovers) {
         vec3 bloom = (texture(BloomNearSampler, texCoord).rgb * 0.6 + texture(BloomWideSampler, texCoord).rgb * 0.4) * Extra.z;
-        color += clamp(bloom, 0.0, 1.0) * (1.0 - color);
+        color += clamp(bloom, 0.0, 1.0) * (hdr ? vec3(1.0) : 1.0 - color);
     }
     if ((flags & FLAG_GRADE) != 0) {
         color = grade(color);
     }
     int curve = (flags >> 4) & 3;
-    color = toneCurve(color, curve);
+    if (!hdr) {
+        color = toneCurve(color, curve);
+    } else if (curve != 0) {
+        // A film curve keeps its look up to white; a brighter colour gets the look of its own hue at white.
+        float overWhite = max(max(color.r, max(color.g, color.b)), 1.0);
+        color = toneCurve(color / overWhite, curve) * overWhite;
+    }
     vec3 encoded = lite_linear_to_srgb(color);
     if (curve != 0) {
-        encoded = clamp(encoded + dither(gl_FragCoord.xy) / 255.0, 0.0, 1.0);
+        encoded = clamp(encoded + dither(gl_FragCoord.xy) / 255.0, 0.0, hdr ? 64.0 : 1.0);
     }
     fragColor = vec4(encoded, 1.0);
 }
