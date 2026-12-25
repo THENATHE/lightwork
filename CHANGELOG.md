@@ -2,9 +2,34 @@
 
 ## Unreleased
 
+## 2.0.0-alpha.4.1+26.4
+
+The fourth alpha with its timings, 2026-12-25. The mod is the same as 2.0.0-alpha.4+26.4: no code of it changed, only its version, the documents and the timing plans. All numbers are in docs/TIMINGS-ALPHA-4.md, measured on the released alpha 4 jar on one computer (Ryzen 7 5800X3D, Radeon RX 9070 XT, 1080p).
+
+- **Realtime takes 3 to 10 % longer than Lite,** standing still, with the sun moving, turning and flying. In the third alpha it was 16 to 25 %. Of the Shadow updates rates, 20 a second is the cheapest (5 to 7 %), 60 a second costs 7 to 13 % and every frame 22 to 50 %.
+- **Reflections:** over a lake that fills the view, Screen-space adds 1.1 to 1.2 ms to a frame of 1.3 to 1.4 ms and Ray Traced 2.2 to 2.4 ms. "Reflections on smooth blocks" is about half of that. In a street with one pool they add 0.2 to 0.5 ms. The lighting mode makes no difference to it.
+- **Ray Traced among lamps** takes two to two and a half times a frame of Lite. "Smooth ray traced edges", new and on by default, is most of it: off, a frame is 39 % shorter in a village street at night and 21 % shorter before 81 torches.
+- **The new defaults cost nothing that can be measured in Lite:** shadows of mobs out to 64 blocks, Smooth gradients and Pixel-locked shadows.
+- **Shadows:** the detail of the sun's map makes no measurable difference in Lite. Sunbeams are a fifth of a frame by day. Among 300 mobs their shadows are a quarter of the frame. A ray traced sun with hard edges adds 0.5 to 1.1 ms; "Sun rays only at shadow edges" saves 7 to 8 % with soft edges, where the README said 11 to 14 %.
+- **Dropped items at rest:** 2.2 instead of 9.2 ms a tick with 3,000 stacks, also when they age and merge. Before the repair in the fourth alpha it was 6.9 against 10.2.
+- **TNT:** 1.3 instead of 6.3 ms a tick with 1,500 waiting. With 25 going off every second, which had never been run, the rows together halve the tick.
+- **40 players and 400 mobs:** all server rows together make a tick 25 % shorter.
+- **Mobs:** sharing model geometry makes a frame among 300 mobs 21 to 31 % shorter. Instancing, measured within one game for the first time, 5 to 11 % among mobs and nothing among armour stands. "Far mobs move in steps" shows no gain.
+- **Mesh terrain** is level with Sodium in Lite as well, and 3 to 7 % ahead while turning at render distance 20.
+- **Far terrain** costs 0.35 to 0.8 ms with all land there. High and Ultra detail cost 28 % and 60 % more than Medium, much more than the first alpha's table says.
+
+**Slower than before, cause not found:**
+
+- Lamps cost more than in the second alpha: 1.19 against 0.81 ms in a cave full of them, 1.50 against 0.93 before 81 torches, 2.05 against 1.89 in a crowd.
+- Lite takes 1.27 ms in open land where the same run took 1.21 in the middle of the pass, 1.28 against 1.19 in the forest and 1.38 against 1.12 in the village. Different games, so part of it is noise; the village is not.
+
+**In the timing plans:** the reflections run for Lite started in Ray Traced and is corrected; `new_defaults` is new.
+
+Not timed: rain and snow, a held light, swaying plants, relief, bounced light, HDR, the upscalers, start-up and anything beside Lithium.
+
 ## 2.0.0-alpha.4+26.4
 
-The fourth alpha, 2026-12-25. A pass to make the mod simpler to set up and cheaper to run: Realtime does its sunlight the way Lite does and costs much less, the three modes with shadows have the same colours, ray tracing turns on and off while you play, the settings are regrouped, and a shadows setup chooses shadows, lamps, bounced light and reflections in four questions. New are reflections in three kinds, effects that always follow the resource pack's pixels, Smooth gradients and Sun and moon size. Shadows of torches, relief, bounced light, the sea's swell, rain mist and swaying plants are repaired, and two reviews of the whole code brought more repairs and savings. Apart from Realtime against Lite, nothing in it has been timed yet.
+The fourth alpha, 2026-12-25. A pass to make the mod simpler to set up and cheaper to run: Realtime does its sunlight the way Lite does and costs much less, the three modes with shadows have the same colours, ray tracing turns on and off while you play, the settings are regrouped, and a shadows setup chooses shadows, lamps, bounced light and reflections in four questions. New are reflections in three kinds, effects that always follow the resource pack's pixels, Smooth gradients and Sun and moon size. Shadows of torches, relief, bounced light, the sea's swell, rain mist and swaying plants are repaired, and two reviews of the whole code brought more repairs and savings. Apart from Realtime against Lite, nothing in it had been timed at its release; 2.0.0-alpha.4.1 has the timings.
 
 - **The game starts again with HDR on.** With HDR saved as on and the screen in HDR, it crashed before the loading screen ("Failed to find or load pipeline litelights:pipeline/post/hdr_encode"), in 2.0.0-alpha.2 and alpha.3. The loading screen is now shown without HDR, and HDR comes on by itself as loading ends.
 - A resource pack that breaks HDR's shader turns HDR off, with a line on its row that says so, instead of crashing the game.

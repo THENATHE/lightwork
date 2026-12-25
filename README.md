@@ -4,7 +4,7 @@
 
 Lightwork is a Fabric mod for Minecraft 26.4 that adds shadows, coloured light, better water, sky, weather and far terrain while keeping the look of vanilla, together with a large set of optimizations. Every effect has its own setting, so you can use all of it or only the parts you like. It replaces two older mods, LiteLights and Vibrancy: Vulkanized, and includes a third, Headroom, that was never released on its own.
 
-**This is a test build:** the fourth alpha, `2.0.0-alpha.4+26.4`. It works, but some parts are new, some are marked Experimental, and it has only been tried on one graphics card so far. Back up worlds you care about, and see [Known faults and limits](#known-faults-and-limits) before you install it.
+**This is a test build:** the fourth alpha with its timings, `2.0.0-alpha.4.1+26.4`. The mod is the same as `2.0.0-alpha.4+26.4`; what is new are the measurements. It works, but some parts are new, some are marked Experimental, and it has only been tried on one graphics card so far. Back up worlds you care about, and see [Known faults and limits](#known-faults-and-limits) before you install it.
 
 ## Contents
 
@@ -94,7 +94,7 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 | Realtime | Sunlight and moonlight with shadows that follow the sky all the time and glide from frame to frame, coloured by stained glass. One large shadow map does near and far. Needs Sodium |
 | Ray Traced | Torch shadows are traced with the graphics card's ray tracing. The sun and moon have a choice of their own: Realtime, Lite, Off or Ray Traced. Needs Sodium and a card with ray tracing |
 
-The three modes with shadows have the same colours. On the test computer a frame in Realtime took 5 to 13 % longer than in Lite at 1080p; in the third alpha it was 16 to 25 %. All modes, ray tracing included, change while you play, without a restart.
+The three modes with shadows have the same colours. On the test computer a frame in Realtime takes 3 to 10 % longer than in Lite at 1080p; in the third alpha it was 16 to 25 %. Ray Traced costs about what Realtime does by day, and two to two and a half times a frame of Lite at night among lamps, most of it for "Smooth ray traced edges". All modes, ray tracing included, change while you play, without a restart.
 
 **Light**
 
@@ -116,7 +116,7 @@ The three modes with shadows have the same colours. On the test computer a frame
 - **Shadows of torches are as dark as the sun's.** Placed torches, lanterns and held lights all keep the same share of light in their shadows, and follow the same darkness settings. Their edges are a little soft and move steadily.
 - **Sunlight on mobs**, and **even shading on mobs**. *Even shading is off by default.*
 - **Gliding shadows** in Lite, redraw by the sun's movement or by time, and limits for how many lamps are drawn and redrawn.
-- **Shadow updates** in Realtime: Gliding (default), or drawn anew 20, 40, 60, 80 or 100 times a second or in every frame.
+- **Shadow updates** in Realtime: Gliding (default), or drawn anew 20, 40, 60, 80 or 100 times a second or in every frame. Over Lite, with the sun moving, 20 a second cost 5 to 7 %, Gliding 6 to 10 %, 60 a second 7 to 13 % and every frame 22 to 50 %.
 - **Skip hidden light:** lamps in caves and rooms that are sealed off from where you are aren't drawn and need no shadow maps, and with Realtime the sun is left out where the sky can't reach. A lamp around a corner or behind glass still counts. Break the wall and the lamps are lit in the same frame.
 - **Light everything in one go:** the ground, mobs, armour stands and chests are lit by all lamps at once instead of one lamp after the other. Some colours come out a tiny step (1 of 255) lighter or darker, too little to see. Turning it off brings the old way back.
 - **Shadow offset**, to trade tiny shadows at the ground against speckles on slopes. *Experimental.*
@@ -127,7 +127,7 @@ The three modes with shadows have the same colours. On the test computer a frame
 - **Soft shadows:** more rays for each shadow, from 1 to 16, and how large a flame counts as.
 - **Ray traced mobs**, for mob shadows by rays instead of shadow maps. *Shadow maps by default.*
 - **Rays only at shadow edges**, which looks nearly the same for much less work, and limits for how many torches are ray traced and how far away.
-- **Smooth ray traced edges:** softens the ray traced shadows of torches without sending more rays.
+- **Smooth ray traced edges:** softens the ray traced shadows of torches without sending more rays. It is not cheap: turning it off made a frame 39 % shorter in a village street at night and 21 % shorter before 81 torches.
 - If the game doesn't reach its first picture with the graphics card prepared for ray tracing, the next start leaves ray tracing out and says so on the Lighting and shadows row. After two such starts it stays off until you press Retry or update the driver. A crash of another mod while loading counts as such a start too.
 
 **Bounced light** (global illumination). *Off by default.*
@@ -198,7 +198,7 @@ The three modes with shadows have the same colours. On the test computer a frame
 <summary><b>Water and lava</b></summary>
 
 - **Water colours:** Vanilla, Enhanced or Natural, with the colour of the biome and darker water with depth.
-- **Reflections** in three kinds and three levels of detail. They change while you play.
+- **Reflections** in three kinds and three levels of detail. They change while you play. Over a lake that fills the view, Screen-space added 1.1 to 1.2 ms to a frame of 1.3 to 1.4 ms and Ray Traced 2.2 to 2.4 ms; with "Reflections on smooth blocks" off, about half of that. In a street with one pool they added 0.2 to 0.5 ms.
   - Current (default): water and the tops of ice mirror what is on the screen in coarse steps, with a plain sky behind.
   - Screen-space: follows what is on the screen exactly, with the real sky, clouds, stars and moon behind it. Ice on all sides, puddles, metal, gems, polished stone and stained glass reflect too; "Reflections on smooth blocks" turns those off.
   - Ray Traced: also shows what is behind you, above the picture or hidden, with one ray for each pixel up to 80 blocks. Needs Sodium and a graphics card with ray tracing. *Experimental.*
@@ -281,7 +281,7 @@ The three modes with shadows have the same colours. On the test computer a frame
 
 This is the Headroom part of the mod. Each optimization has its own switch, and most look and play exactly as before. Ones that change how the game looks, sounds or plays say so in the settings and start off, apart from Leaf culling and "Skip tiny armour and held items".
 
-Many of these rows are set to Automatic. That means on, unless another mod you have already does the same thing or your computer wouldn't gain from it. **What was measured.** Everything was timed on one computer (Ryzen 7 5800X3D, Radeon RX 9070 XT, 1080p, render distance 12), so take the numbers as a guide. In open land a frame takes 0.27 ms with Sodium alone and about 1.3 ms with Lightwork as it installs; with every effect switched off Lightwork adds 0.09 ms. The optimizations that paid most: lighting everything in one go together with leaving out hidden lamps (since the second alpha a frame is 50 to 63 % shorter in a cave full of lamps, 29 to 41 % among 81 torches and 16 to 32 % in a crowd by lamplight), dropped items at rest (6.9 instead of 10.2 ms a tick with 3,000 full stacks, measured before a repair in the fourth alpha that should make it better, and not timed again), and upscaling. Lit TNT at rest took 1.0 instead of 6.4 ms a tick with 1,500 of them, but that was timed with explosions switched off, so it covers the waiting only. The third and fourth alphas' changes were tested for working and mostly not timed yet; where a number is given, it was measured. Of the fourth alpha only Realtime against Lite was timed: the new reflections, the lamp shadows and the savings named in the changelog were not. Most of the small rows made no difference that could be measured on this computer, and do no harm either.
+Many of these rows are set to Automatic. That means on, unless another mod you have already does the same thing or your computer wouldn't gain from it. **What was measured.** Everything was timed on one computer (Ryzen 7 5800X3D, Radeon RX 9070 XT, 1080p, render distance 12), so take the numbers as a guide. In open land a frame takes 0.27 ms with Sodium alone and about 1.3 ms with Lightwork as it installs; with every effect switched off Lightwork adds 0.09 ms. The optimizations that paid most: lighting everything in one go together with leaving out hidden lamps (since the second alpha a frame is 50 to 63 % shorter in a cave full of lamps, 29 to 41 % among 81 torches and 16 to 32 % in a crowd by lamplight), dropped items at rest (2.2 instead of 9.2 ms a tick with 3,000 stacks), lit TNT (1.3 instead of 6.3 ms a tick with 1,500 waiting, and half the tick with 25 going off every second), sharing the models of mobs (a frame among 300 mobs is 21 to 31 % longer without it), and upscaling. With 40 players and 400 mobs the server rows together make a tick 25 % shorter. Mesh terrain is level with Sodium in Lite too, and 3 to 7 % ahead while turning at render distance 20. The fourth alpha was timed after its release, and those numbers are in this README and in [docs/TIMINGS-ALPHA-4.md](docs/TIMINGS-ALPHA-4.md). They also show two things that got slower: lamps cost more than in the second alpha (a frame before 81 torches takes 1.5 ms where it took 0.9), and Lite is 5 to 7 % slower in open land than it was in the middle of the pass, and more in a village. Neither cause is found yet. Most of the small rows made no difference that could be measured on this computer, and do no harm either.
 
 "No gain measured" in the tables means that it is built and works, but made no measurable difference on that computer, so it stays off.
 
@@ -351,7 +351,7 @@ Many of these rows are set to Automatic. That means on, unless another mod you h
 | Faster sign letters | Doesn't sort sign letters when that can't be seen, and remembers the outlines of glowing signs | Automatic, leaves it to ImmediatelyFast |
 | Skip clouds outside the view | Layered clouds behind you are not drawn | On |
 | Sunbeams over two frames | Ultra sunbeams look at half as many points each frame and join the last frames. About 5 % less work for the graphics card | On |
-| Sun rays only at shadow edges | The Ray traced sun only sends rays where the Realtime map can't tell whether a spot is lit. Saves 11 to 14 % with soft shadows and hardly anything without; tiny spots of light under leaves go missing | Off |
+| Sun rays only at shadow edges | The Ray traced sun only sends rays where the Realtime map can't tell whether a spot is lit. Saves 7 to 8 % of a frame with soft shadows and nothing without; tiny spots of light under leaves go missing | Off |
 | Group distant drops and flakes | At the Heavy and Dense weather densities, drops and flakes more than about eight blocks away are drawn two or four at a time. Just as many fall, and each still lands by itself. 23 % less processor work for a frame in a Dense blizzard, 11 % in Dense rain | On |
 | Detail follows upscaling | With upscaling on, far land gets coarser a little nearer to you, to match the smaller picture. Bigger steps can show on slopes and trees | Off |
 | Graphics memory given back | Lamp shadow pages, mob shadow maps, far terrain pages and effect textures leave the card when nothing needs them any more (always on, no row) | On |
@@ -487,7 +487,7 @@ Lithium, ScalableLux and C2ME also take over a few rows. Weather Glass is looked
 
 - Only one graphics card: an AMD Radeon RX 9070 XT on Linux with the Mesa driver (RADV). NVIDIA and Intel cards, Windows and AMD's own drivers have not been tried. Reports from them are very welcome.
 - Performance has been measured on that one computer only. The older mods, LiteLights and Vibrancy: Vulkanized, were not timed against it.
-- Nothing has been timed yet while the sun or the player moves, with a held light, in rain (apart from grouped drops), or beside Lithium. The server rows for packets were timed by the tick only, on a flat world.
+- Realtime and Lite were timed with the sun and the player moving. Nothing else was, and nothing has been timed with a held light, in rain (apart from grouped drops), or beside Lithium. The server rows for packets were timed by the tick only, on a flat world.
 - HDR was checked by reading back the signal. Nobody has looked at it on an HDR screen yet. If highlights look flat, set Peak brightness by hand.
 - Lightwork has not been run on a Mac.
 
@@ -509,6 +509,7 @@ Lithium, ScalableLux and C2ME also take over a few rows. Weather Glass is looked
 - Gliding shadows in Realtime move without jumps but not at a perfectly even speed: over two degrees of the sun's way an edge strays about 3 pixels.
 - A light held in the hand still wavers slightly at its shadows' edges. With LambDynamicLights drawing held lights itself, their shadows still move in steps in Realtime.
 - The shadow that a swaying plant casts on the ground stands still.
+- Lamps cost more than in the second alpha, and Lite costs somewhat more than in the middle of this pass (see What was measured). "Smooth ray traced edges" is on by default and is most of what Ray Traced costs over Lite among lamps.
 - With Ray Traced lamps, shadow maps for lamps and mobs are kept as well while shadow darkness is above 0, so "Ray traced mobs" no longer saves video memory.
 - **Ray traced reflections:** mobs, chests, items and particles are only in them while they are on the screen. Clear glass doesn't reflect. Only Sodium's nearby terrain is traced; far water mirrors the screen. Places off the screen are lit more simply, without lamp shadows, bounced light, relief or fog, and there are no reflections inside reflections.
 - Screen-space and Ray Traced reflections with "Reflections on smooth blocks" on take a copy of the picture in every frame, also when nothing in view reflects. They were not tried with HDR, with each upscaler, or in the Nether and End.
