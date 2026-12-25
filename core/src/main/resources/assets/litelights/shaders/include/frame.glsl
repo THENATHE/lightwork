@@ -8,8 +8,8 @@
 // vanilla's and Sodium's vertex shaders already compute before the view rotation.
 layout(std140) uniform LiteFrame {
     mat4 LiteSunShadowMatrix;        // camera-relative position -> sun shadow clip space (current map)
-    mat4 LiteSunShadowMatrixPrev;    // the same for the map being faded out after a swap; with a Realtime sun, for its maps (sun_fisheye.glsl)
-    mat4 LiteMobShadowMatrix;        // camera-relative position -> mob shadow clip space; unused with a Realtime sun
+    mat4 LiteSunShadowMatrixPrev;    // the same for the map being faded out after a swap, or for the other of the two maps that the light is in between of
+    mat4 LiteMobShadowMatrix;        // camera-relative position -> mob shadow clip space
     mat4 LiteViewProjection;         // camera-relative position -> clip space, this frame (unjittered)
     mat4 LiteViewProjectionPrev;     // last frame's, rebased onto this frame's camera (for reprojection)
     mat4 LiteInverseViewProjection;  // clip space -> camera-relative position, this frame
@@ -21,7 +21,7 @@ layout(std140) uniform LiteFrame {
     ivec4 LiteCameraBlock;           // camera block position, w = dimension kind (see LITE_DIMENSION_*)
     vec4 LiteCameraFraction;         // camera position minus LiteCameraBlock; w unused
     vec4 LiteTime;                   // x day fraction 0..1, y seconds wrapped at 3600, z the falling-star or meteor-shower preview's elevation in radians (0 = no preview), w its bearing (radians from north, turning east)
-    vec4 LiteWeather;                // x rain 0..1, y thunder 0..1; z, w unused
+    vec4 LiteWeather;                // x rain 0..1, y thunder 0..1, z how much of it falls on the land around the camera, as rain or snow (0 in a desert); w unused
     // Lightning (storm099, render.feature.lightning.CloudLightning; see include/skyfog/lightning.glsl).
     // [0] xyz unit vector toward the flashes lighting the air, w how much they light it (0 with Hide Lightning Flashes);
     // [1], [2] the two flashes shown in the clouds: xyz camera-relative centre at the cloud base, w strength;
@@ -35,7 +35,7 @@ layout(std140) uniform LiteFrame {
     vec4 LiteFeatureValuesA;         // sky-fog: x, y vanilla's sky occluder's start and end angles in degrees (it fades the sky into the fog colour from x to y), z 1 while the sky picture (Improved Fog) is drawn, w unused
     vec4 LiteFeatureValuesB;         // xyz the Mist field's noise drift in blocks, wrapped at 2048 (particles-weather, fog097, include/particle/haze.glsl); w unused
     vec4 LiteFeatureValuesC;         // light-post: x water glint softness and intensity (packed), y glint switches with the ground's softness and intensity above them, z night tone strength, w ray landing strength
-    vec4 LiteFeatureValuesD;         // x unused; y wind heading in radians (particles-weather); z sway switches, w sway amplitude (vegetation)
+    vec4 LiteFeatureValuesD;         // x texels to a block of the water (pixel_lock.glsl); y wind heading in radians (particles-weather); z sway switches, w sway amplitude (vegetation)
     // Sky and fog (sky-fog stream, render.feature.skyfog). Positions and heights are in blocks.
     vec4 LiteHazeColor;              // rgb haze colour lit for the time of day, a = haze density per block at its base height
     vec4 LiteHazeShape;              // x haze height falloff per block, y camera height above the haze base, z ground mist amount, w camera height above the ground
@@ -50,7 +50,7 @@ layout(std140) uniform LiteFrame {
     vec4 LiteGlassCold;              // x frost 0..1, y snow 0..1, z dust 0..1, w 1 for red sand
     vec4 LiteGlassInfo;              // x texels per block (0 = nothing to draw); y, z, w unused
     // Puddles (rain099, render.feature.weather.Puddles; see include/weather/puddles.glsl).
-    vec4 LitePuddles;                // x how far the puddles have grown, 0 (none) to 1.3 (a long thunderstorm); y rain falling on them 0..1; z the biome's water tint packed 0xRRGGBB; w unused
+    vec4 LitePuddles;                // x how far the puddles have grown, 0 (none) to 1.3 (a long thunderstorm); y rain falling on them 0..1; z the biome's water tint packed 0xRRGGBB; w 1 while previewed rain falls on any land
     // Snowy leaves and ground (snowleaves099, render.feature.weather.SnowyLeaves; see include/weather/snow_cover.glsl).
     vec4 LiteSnowCover;              // x how much snow has gathered, 0 (none) to 1; y 1 while the settings screen previews snow, which shows on canopies in any biome; z 1 while plants standing in snow are whitened; w unused
     // Swinging lanterns, chains and hanging signs (lanterns099, render.feature.vegetation.SwingingLanterns;
@@ -63,9 +63,9 @@ layout(std140) uniform LiteFrame {
     // that (a), [2i + 1] its texels' lowest and highest luma (xy); z, w unused. Glint on ores.
     vec4 LiteOreRocks[6];
     // The render scale (render.feature.upscale.WorldScale).
-    vec4 LiteUpscale;                // x the texture LOD bias for the world's own textures (negative: sharper; 0 without FSR 3), y how much brighter HDR draws glowing texels (0 without HDR), zw unused
-    // The sun or moon of the lighting modes that add its light to the game's (api.SunShadows; see shadow.glsl and lighting.glsl).
-    vec4 LiteRealtimeSun;            // rgb the light added to what the sun reaches, w how far its shadow maps reach in blocks (0 = none, the kept map does it all)
+    vec4 LiteUpscale;                // x the texture LOD bias for the world's own textures (negative: sharper; 0 without FSR 3), y how much brighter HDR draws glowing texels (0 without HDR), z one step of the 8-bit picture (0 with Smooth gradients off or half floats; smooth_gradients.glsl), w how large the sun and moon are drawn (1 as vanilla)
+    // The sun or moon of the lighting modes that add its light to the game's (api.SunShadows; see lighting.glsl).
+    vec4 LiteAddedSun;               // rgb the light added to what the sun reaches, w 0 = none, 1, and 1 more if not on mobs and 2 more if not on glass and water
     uvec4 LiteTracedSun;             // xy the address of what rays to the sun need (vibrancy:traced_sun.glsl), 0 = no rays; zw unused
     // What far water reflects with Shiny surfaces at Full (api.SkyReflections; see farterrain/far_shine.glsl):
     // [0] rgb the sky above, w how strongly (0 = nothing); [1] rgb the sky at the horizon; [2] rgb sunrise
@@ -112,9 +112,6 @@ const int LITE_FEATURE_END_TINT = 1 << 30;         // sky-fog
 
 // LiteFlags.y
 const int LITE_LOCK_SHADOWS = 1;
-const int LITE_LOCK_CAUSTICS = 2;
-const int LITE_LOCK_WATER_SURFACE = 4;
-const int LITE_LOCK_GLINT = 8;
 const int LITE_LOCK_LIGHT_RAYS = 16;
 
 // LiteFlags.z: 1 in a world pass, 2 for the first-person hand, 0 (neutral) anywhere else. Anything

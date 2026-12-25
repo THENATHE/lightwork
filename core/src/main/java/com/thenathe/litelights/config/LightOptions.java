@@ -18,6 +18,8 @@ public final class LightOptions {
     static final String TRACED_MOBS_FEATURE = "ray_traced_mobs";
     /** Rays for sunbeams and lamp shafts, which need {@link #RAY_TRACING_FEATURE} and can fail on their own (LIGHT_SHAFTS). */
     static final String TRACED_SUNBEAMS_FEATURE = "ray_traced_sunbeams";
+    /** Rays for reflections, which need {@link #RAY_TRACING_FEATURE} and can fail on their own. */
+    static final String TRACED_REFLECTIONS_FEATURE = "ray_traced_reflections";
     static final String BOUNCED_LIGHT_FEATURE = "bounced_light";
     static final String TRACED_BOUNCES_FEATURE = "ray_traced_bounced_light";
     static final String SMOOTH_LIGHT_FEATURE = "smooth_light";
@@ -27,6 +29,10 @@ public final class LightOptions {
         Feature.of(TRACED_SUNBEAMS_FEATURE).stateFrom(() -> {
             RowState rays = Feature.of(RAY_TRACING_FEATURE).state();
             return rays instanceof RowState.Ready ? Feature.of("light_shafts").state() : rays;
+        });
+        Feature.of(TRACED_REFLECTIONS_FEATURE).stateFrom(() -> {
+            RowState rays = Feature.of(RAY_TRACING_FEATURE).state();
+            return rays instanceof RowState.Ready ? Feature.of("traced_reflections").state() : rays;
         });
     }
 
@@ -87,9 +93,6 @@ public final class LightOptions {
             .choiceCost(TracedSun.OFF, Cost.FREE).choiceFeature(TracedSun.LITE, "shadows")
             .choiceFeature(TracedSun.RAY_TRACED, TRACED_SUN_FEATURE)
             .enabledWhen(LightOptions::rayTraced).register();
-    public static final BoolOption LITE_SHADE = onOff("lighting.lite_shade", false)
-            .at(Pages.SHADOWS, "light_and_shadows").feature("shadows").cost(Cost.HIGH)
-            .enabledWhen(LightingPlan::realtimeSun).register();
     public static final BoolOption TORCH_SHADOWS = onOff("lights.torch_shadows", true)
             .at(Pages.SHADOWS, "light_and_shadows").cost(Cost.HIGH)
             .forcedWhen(LightOptions::rayTraced, true, "litelights.tag.always_with_ray_traced").register();
@@ -112,7 +115,7 @@ public final class LightOptions {
             .at(Pages.SHADOWS, "light").enabledWhen(LightOptions::anyLampOrGlow).register();
     public static final BoolOption SMALL_GLOW = onOff("lights.small_glow", true)
             .at(Pages.SHADOWS, "light").cost(Cost.LOW).register();
-    public static final FloatOption SUNLIGHT_BRIGHTNESS = percent("lights.sunlight_brightness", 0.1F, 2.0F, 0.05F)
+    public static final FloatOption SUNLIGHT_BRIGHTNESS = percent("lights.sunlight_brightness", 0.0F, 2.0F, 0.05F)
             .at(Pages.SHADOWS, "light").enabledWhen(LightingPlan::realtimeSun).register();
     public static final BoolOption ON_WATER_AND_GLASS = onOff("lights.on_water_and_glass", true)
             .at(Pages.SHADOWS, "light").cost(Cost.LOW)
@@ -137,14 +140,14 @@ public final class LightOptions {
                     new NamedStep("automatic", "litelights.option.lighting.bounces.automatic"), "lighting.bounces", 1, 6, 1)
             .followsDefault().needsMod(RequiredMod.SODIUM)
             .at(Pages.SHADOWS, "bounced_light").feature(BOUNCED_LIGHT_FEATURE).enabledWhen(LightOptions::bounces)
-            .detail(LightDetails::bounces).setOnRelease().notBuilt().register();
+            .lowestLabel(LightDetails::automaticBounces).detail(LightDetails::bounces).setOnRelease().notBuilt().register();
 
     // Mobs
 
     public static final BoolOption CHESTS = onOff("shadows.chests", true).slowDefault(false)
             .at(Pages.SHADOWS, "mobs").cost(Cost.LOW)
             .enabledWhen(values -> LightingPlan.anyLamp(values) || LightingPlan.realtimeSun(values)).register();
-    /** For the sun and moon. Lamps use half of it, and Lite, whose map is a small one, less ({@link LightingPlan}). */
+    /** Lamps use half of it, the sun and moon all of it up to {@link LightingPlan#LONGEST_SUN_MOB_DISTANCE}. */
     public static final IntOption MOB_DISTANCE = IntOption.builder("shadows.mob_distance", 64, 8, 192, 8).slowDefault(32)
             .at(Pages.SHADOWS, "mobs").cost(Cost.MEDIUM).format(ValueFormat.BLOCKS)
             .enabledWhen(values -> anyShadow(values) && values.get(LiteLightsOptions.MOB_SHADOWS) != LiteLightsOptions.MobShadows.OFF)
@@ -163,6 +166,9 @@ public final class LightOptions {
     public static final EnumOption<RaysPerShadow> RAYS = choice("shadows.rays", RaysPerShadow.class, RaysPerShadow.RAYS_1)
             .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).cost(Cost.HIGH).choiceCost(RaysPerShadow.RAYS_1, Cost.FREE)
             .enabledWhen(LightOptions::rayTraced).notBuilt().register();
+    /** Neighbouring pixels share their rays, so that shadows of lamps have soft edges with one ray as well. */
+    public static final BoolOption SMOOTH_RAYS = onOff("shadows.smooth_rays", true)
+            .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).enabledWhen(LightOptions::rayTraced).notBuilt().register();
     /** How large a lamp counts as, which is how soft its shadows get. */
     public static final FloatOption LIGHT_SIZE = FloatOption.builder("shadows.light_size", 0.15F, 0.05F, 0.5F, 0.05F)
             .followsDefault().needsMod(RequiredMod.SODIUM)
@@ -180,7 +186,7 @@ public final class LightOptions {
     /** Only where a shadow map leaves open whether a spot is lit. */
     public static final BoolOption RAYS_AT_EDGES = onOff("shadows.rays_at_edges", true)
             .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).enabledWhen(LightOptions::rayTraced).register();
-    /** The same for the sun and moon, by the map that Realtime draws. */
+    /** The same for the sun and moon, by LiteLights' map of them. */
     public static final BoolOption SUN_RAYS_AT_EDGES = onOff("shadows.sun_rays_at_edges", false)
             .at(Pages.SHADOWS, "ray_traced").feature(TRACED_SUN_FEATURE).enabledWhen(LightOptions::tracedSun).register();
 

@@ -97,7 +97,7 @@ public final class CasterMeshBuilder {
      * shared space casts only its host, in its normal place.
      */
     public CasterMesh build(SectionSnapshot section, BlockStateModelSet models, @Nullable Level level) {
-        writer.reset();
+        writer.reset(section.sectionKey());
         if (sortBlocks(section)) {
             for (Direction direction : DIRECTIONS) {
                 emitMergedFaces(section, direction);

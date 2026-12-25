@@ -6,7 +6,7 @@
 #endif
 
 // Where the vertex is on screen, relative to the camera: added up in the same order as in the terrain's own shader and moved
-// by the same wind, so that depth matches. Shadows go by where it is without wind, as that is how it casts them.
+// by the same wind, so that depth matches. Shadows, snow and the like go by where it is without wind.
 vec3 terrainPosition(vec3 regionOrigin) {
     vec3 position = (_vert_position + (regionOrigin + sectionOffset())) - u_CameraOffset;
 #ifdef LITE_TERRAIN_SWAY

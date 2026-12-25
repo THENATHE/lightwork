@@ -36,7 +36,19 @@ Ores are read differently, their gems stick out. Wool, grass, leaves, paths, gla
 
 It becomes shallower with distance, at a shallow angle, and where a texel is smaller than a pixel, so it is gone before it could shimmer. Small steps get no hard sides: round shapes are made of them, and would be covered in thin dark lines.
 
-Depth is drawn in every pass that shades terrain:
+## Form
+
+Seen straight on, no column hides another, and a light from straight ahead casts no shadow, so all of the above is gone there. What is left is the form of the relief (`SurfaceForm`, `reliefForm`): the ground of hollows and the feet of steps are a little darker and free edges a little brighter in any light, and slopes are brighter or darker by where the light comes from. For lamps that is the way to the lamp. The light of the sky and the sun has one fixed direction for it, from above and for floors a little from the south, so that every lighting mode shows the same.
+
+- **Worked out once,** when resources load, from the same heights. It shares the texture that has these, so no pass reads more.
+- **It goes with the colour of the texture,** in the terrain's own shader and in every light that is added to it.
+- **Stone and others that are drawn with little contrast** have no heights, but faint slopes from what is drawn on them. Textures of one colour, and grain such as dirt and sand, have none.
+- **Up to 2.4 times as strong at a shallow angle** as from straight ahead, on top of what the depth itself shows there.
+- **Depth intensity** scales it with the depth.
+
+## Where it is drawn
+
+Depth and form are in every pass that shades terrain:
 
 - **LiteLights' terrain shader**, through `hooks/relief.glsl`, with the sun's and moon's shadows of its own.
 - **Sodium's terrain shader**, through `SodiumShaderPatch`, where LiteLights doesn't draw terrain.
@@ -48,7 +60,7 @@ Not included: entities, items, far terrain, translucent blocks, and the outline 
 
 ### Samplers
 
-The heights are a texture with the layout of the block atlas, eight bits each for the height, the column, the row and the size of the sprite. Only with Deep on, terrain reads one more texture and one more uniform block: 15 textures instead of 14 in the fullest variant (smooth light, ray traced bounced light and depth in LiteLights' shader). The light passes read one more as well.
+The heights are a texture with the layout of the block atlas and four channels of 16 bits. The lower bytes are the height, the column, the row and the size of the sprite, the upper ones the light and the slopes of the form. That is eight bytes for each texel of the atlas, four more than before there was a form. Only with Deep on, terrain reads one more texture and one more uniform block: 15 textures instead of 14 in the fullest variant (smooth light, ray traced bounced light and depth in LiteLights' shader). The light passes read one more as well.
 
 ### When a shader doesn't compile
 
@@ -72,6 +84,7 @@ A map of another size than its texture is left out with a warning in the log. De
 
 ## Known limits
 
+- Side light and Bumps by themselves have no form: in Lite only lamps show them, and Side light needs light from the side.
 - The model reads pictures. It can be wrong for textures of resource packs that are drawn very differently; `shape` and `height` are there for those.
 - Where two blocks meet, depth ends at the edge. The joint along the edge of a brick block meets the next block's face without a corner.
 - In packs with a higher resolution a texel is smaller than a pixel sooner, so depth ends closer to the camera.
@@ -79,4 +92,4 @@ A map of another size than its texture is left out with a warning in the log. De
 
 ## Tested
 
-`relief`, `relief-walk`, `relief-weather` and `relief-pack` of `ReliefQa`, and `DEEP` and `ALL_DEEP` in `hook`. `qa/relief_sheet.py` puts the pictures of a run side by side. No timings yet.
+`relief`, `relief-angles`, `relief-walk`, `relief-weather` and `relief-pack` of `ReliefQa`, and `DEEP` and `ALL_DEEP` in `hook`. `qa/relief_sheet.py` puts the pictures of a run side by side. No timings yet.

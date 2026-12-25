@@ -1,10 +1,13 @@
 package com.thenathe.vibrancyvulkanized.rt;
 
 import com.thenathe.headroom.vulkan.DeviceMemory;
+import com.thenathe.litelights.api.SunGlide;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.render.LightFrame;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.util.Mth;
+import net.typho.vibrancy.SkyLight;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
@@ -20,7 +23,16 @@ final class SunRays implements AutoCloseable {
      */
     static final float SUN_SIZE = 0.012F;
 
+    /**
+     * How far a ray jumps when it follows the sun in steps, in radians. Shadows locked to the pixels of a texture would go from
+     * one row of them to the next at once, so rays take turns in jumping and count for nothing while they do. At the usual
+     * speed of the day a step takes two seconds, and the edge of a shadow ten blocks away is as wide as a pixel.
+     */
+    private static final float STEP = (float) Math.toRadians(0.6);
+
     private final TracedScene scene;
+    /** Only for whether the light is on the move. */
+    private final SunGlide movement = new SunGlide(1.0F);
     private DeviceMemory.@Nullable Buffer record;
     private boolean isPlaced;
 
@@ -90,13 +102,15 @@ final class SunRays implements AutoCloseable {
             flags |= SunRecord.ONLY_EDGES;
         }
         BlockPos origin = scene.origin();
+        float angle = SkyLight.getLightAngle();
+        Vector3f turn = movement.isTurning(angle, System.nanoTime()) ? SkyLight.directionAt(angle + Mth.HALF_PI).mul(STEP) : new Vector3f();
         SunRecord.write(record.mapped, scene.structures.sceneAddress(), scene.structures.sectionTableAddress(),
                 mobs == null ? 0L : mobs.sceneAddress(), mobs == null ? 0L : mobs.tableAddress(),
                 relative(frame.camera.x, frame.camera.y, frame.camera.z, origin.getX(), origin.getY(), origin.getZ()), SUN_SIZE,
                 relative(coverage.minX() * 16, coverage.minY() * 16, coverage.minZ() * 16, frame.camera.x, frame.camera.y, frame.camera.z),
                 SunCoverage.REACH,
                 relative(coverage.maxX() * 16 + 16, coverage.maxY() * 16 + 16, coverage.maxZ() * 16 + 16, frame.camera.x, frame.camera.y, frame.camera.z),
-                flags, VibrancySettings.raysPerShadow);
+                flags, VibrancySettings.raysPerShadow, turn, Mth.frac(angle / STEP));
     }
 
     private void updateCoverage(TracedTerrain terrain, SectionPos center) {

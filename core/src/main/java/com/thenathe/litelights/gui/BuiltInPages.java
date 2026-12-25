@@ -41,12 +41,12 @@ final class BuiltInPages {
         Pages.placeSectionFirst(Pages.GENERAL, "former_vibrancy");
         Pages.placeSectionFirst(Pages.GENERAL, "getting_started");
         // Each storm type's sub-heading carries the weather preview's icon for it.
-        PageModel.subheadingIcon(Pages.WEATHER, "storms/rain", Glyphs.RAIN);
-        PageModel.subheadingIcon(Pages.WEATHER, "storms/thunderstorm", Glyphs.STORM);
-        PageModel.subheadingIcon(Pages.WEATHER, "storms/snow", Glyphs.SNOW);
-        PageModel.subheadingIcon(Pages.WEATHER, "storms/blizzard", Glyphs.BLIZZARD);
-        PageModel.subheadingIcon(Pages.WEATHER, "storms/sandstorm", Glyphs.SANDSTORM);
-        PageModel.subheadingIcon(Pages.WEATHER, "storms/haboob", Glyphs.SAND_THUNDER);
+        PageModel.subheadingIcon(Pages.WEATHER, "storm_fog/rain", Glyphs.RAIN);
+        PageModel.subheadingIcon(Pages.WEATHER, "storm_fog/thunderstorm", Glyphs.STORM);
+        PageModel.subheadingIcon(Pages.WEATHER, "storm_fog/snow", Glyphs.SNOW);
+        PageModel.subheadingIcon(Pages.WEATHER, "storm_fog/blizzard", Glyphs.BLIZZARD);
+        PageModel.subheadingIcon(Pages.WEATHER, "storm_fog/sandstorm", Glyphs.SANDSTORM);
+        PageModel.subheadingIcon(Pages.WEATHER, "storm_fog/haboob", Glyphs.SAND_THUNDER);
         Pages.contribute(Pages.GENERAL, BuiltInPages::formerVibrancy);
         Pages.contribute(Pages.GENERAL, BuiltInPages::gettingStarted);
         Pages.contribute(Pages.GENERAL, CompatibilityNotices::contribute);
@@ -137,6 +137,9 @@ final class BuiltInPages {
                         ModStatus.recommendedInstalled(), Pages.ABOUT, "about_recommended")
                 .note(Component.translatable("litelights.getting_started.tip.gpu"))
                 .note(Component.translatable("litelights.getting_started.tip.preview"))
+                .subScreen(Component.translatable("litelights.shadow_setup.row"),
+                        Component.translatable("litelights.shadow_setup.row.description"),
+                        Component.translatable("litelights.shadow_setup.row.button"), ShadowSetupScreen::new)
                 .subScreen(Component.translatable("litelights.setup.again"),
                         Component.translatable("litelights.setup.again.description"),
                         Component.translatable("litelights.setup.again.button"), FirstSetupScreen::new);

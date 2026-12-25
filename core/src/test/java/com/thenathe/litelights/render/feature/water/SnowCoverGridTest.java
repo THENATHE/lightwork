@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Where snow gathers on leaves and under trees, as include/weather/snow_cover.glsl reads it. */
@@ -92,5 +93,26 @@ class SnowCoverGridTest {
         assertTrue(snow.contains("const int LITE_SNOW_GROUND = " + SnowCoverGrid.GROUND + ";"));
         String uniforms = Files.readString(SHADERS.resolve("water/uniforms.glsl"));
         assertTrue(uniforms.contains("const int LITE_WATER_SNOW_COVER = " + WaterFlags.SNOW_COVER + ";"));
+    }
+
+    /** A chunk that a scan finds the same isn't written to the texture again, so nothing may be missing from this. */
+    @Test
+    void whatIsRecordedOfAColumnTellsEveryChangeOfIt() {
+        SnowCoverGrid snow = new SnowCoverGrid();
+        snow.set(3, 5, SnowCoverGrid.PLANT_IN_SNOW, 78, 70);
+        snow.setFan(3, 5, SnowFanField.UNDER_TREE, -20);
+        long before = snow.get(3, 5);
+        snow.set(3, 5, SnowCoverGrid.OVERHANG, 78, 70);
+        assertNotEquals(before, snow.get(3, 5));
+        snow.set(3, 5, SnowCoverGrid.PLANT_IN_SNOW, 79, 70);
+        assertNotEquals(before, snow.get(3, 5));
+        snow.set(3, 5, SnowCoverGrid.PLANT_IN_SNOW, 78, 71);
+        assertNotEquals(before, snow.get(3, 5));
+        snow.set(3, 5, SnowCoverGrid.PLANT_IN_SNOW, 78, 70);
+        assertEquals(before, snow.get(3, 5));
+        snow.setFan(3, 5, SnowFanField.SOURCE, -20);
+        assertNotEquals(before, snow.get(3, 5));
+        snow.setFan(3, 5, SnowFanField.UNDER_TREE, 236);
+        assertNotEquals(before, snow.get(3, 5), "the fanning compares whole heights");
     }
 }

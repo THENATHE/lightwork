@@ -7,6 +7,8 @@ import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.thenathe.litelights.api.MovingLights;
+import com.thenathe.litelights.api.ShadowDepth;
+import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.render.LightFrame;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -29,6 +31,8 @@ import org.jspecify.annotations.Nullable;
 public final class OwnLights {
     private static final int LEVEL = 16;
     private static final int BRIGHTEST = 240;
+    /** Around the levels that a torch gives, this power of a change in brightness is that in level. */
+    private static final double LEVEL_OF_BRIGHTNESS = 0.4;
     /** Their number, and for each where it is and how bright. As in {@code held_lights.glsl}. */
     private static final int UNIFORM_BYTES = 16 + DynamicLights.MOST * 16;
 
@@ -96,7 +100,7 @@ public final class OwnLights {
 
             // whoever carries it is always in it
             if (reached > level) {
-                level = Math.max(level, light.entityId == entity.getId() ? reached : reached * light.sightOf(entity, place));
+                level = Math.max(level, light.entityId == entity.getId() ? reached : reached * withShade(light, light.sightOf(entity, place)));
             }
         }
 
@@ -116,11 +120,18 @@ public final class OwnLights {
             float reached = light.shownLevelAt(place);
 
             if (reached > level) {
-                level = Math.max(level, reached * light.sightOf(world, pos, place));
+                level = Math.max(level, reached * withShade(light, light.sightOf(world, pos, place)));
             }
         }
 
         return atLeast(coords, level);
+    }
+
+    /** What is left of the level in the shadow of the light, as on the ground around it. */
+    private static float withShade(DynamicLight light, float sight) {
+        float kept = 1.0F - ShadowDepth.forExtraDarkness(VibrancySettings.extraShadowDarkness) * VibrancySettings.shadowDarkness;
+        float inShade = (float) Math.pow(kept, LEVEL_OF_BRIGHTNESS) * light.goingAround();
+        return Math.max(sight, inShade);
     }
 
     static int atLeast(int coords, float level) {

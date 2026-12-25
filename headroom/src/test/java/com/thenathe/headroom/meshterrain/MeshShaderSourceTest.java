@@ -117,7 +117,7 @@ class MeshShaderSourceTest {
         int functions = 0;
         for (String statement : MeshShaderSource.split(vertexShader.replaceAll("(?m)^\\s*#.*$", ""))) {
             if (statement.endsWith("}")) {
-                String expected = statement.replace("void main()", "void meshVertexMain()").replace("gl_Position", "meshPosition");
+                String expected = statement.replace("void main()", "void meshVertexMain()").replace("gl_Position", "meshPosition").replace("gl_VertexIndex", "meshVertexIndex");
                 assertTrue(meshWithoutSpaces.contains(expected.replaceAll("\\s+", "")), "another version of " + statement);
                 functions++;
             }
@@ -153,7 +153,7 @@ class MeshShaderSourceTest {
     @Test
     @DisplayName("a shader that needs something a mesh shader doesn't have is refused with the reason")
     void refusesWhatItCannotDo() {
-        assertRefused("uses gl_VertexIndex", "void main() { gl_Position = vec4(gl_VertexIndex); }");
+        assertRefused("uses gl_InstanceIndex", "void main() { gl_Position = vec4(gl_InstanceIndex); }");
         assertRefused("not in the vertex format", "layout(location = 0) in vec3 position; void main() { gl_Position = vec4(position, 1.0); }");
         assertRefused("input or output", "out vec3 colour; void main() { colour = vec3(1.0); }");
         assertRefused("the name meshPosition", "vec4 meshPosition; void main() { gl_Position = meshPosition; }");

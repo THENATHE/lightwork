@@ -8,9 +8,8 @@
 #include <litelights:light_post/highlights.glsl>
 #include <litelights:light_post/reflections.glsl>
 
-// Before the air, which hides it as it does the water. texelsPerBlock is the near water's (lite_mirror_grid),
-// or 1 where the water is drawn too far away for its pixels to show.
-void lite_far_shine(inout vec4 color, LiteSurface surface, float roughness, float texelsPerBlock) {
+// Before the air, which hides it as it does the water.
+void lite_far_shine(inout vec4 color, LiteSurface surface, float roughness) {
     if (LiteShine[0].w <= 0.0) {
         return;
     }
@@ -23,7 +22,7 @@ void lite_far_shine(inout vec4 color, LiteSurface surface, float roughness, floa
     if (lite_feature(LITE_FEATURE_SHADOWS) && dot(surface.normal, toLight) > 0.0) {
         vec3 highlight = lite_shine_highlight(surface.normal, vec3(0.0), roughness, toCamera, toLight, color.rgb)
             * LiteShine[3].rgb * (surface.shadow * lite_cloud_shade(surface.position).y * skyLevel * LiteShine[0].w);
-        shine += lite_unshown(highlight, toLight, surface, texelsPerBlock, color.a);
+        shine += lite_unshown(highlight, toLight, surface, color.a);
     }
     // Added to what is seen, but the blend only lets the water's own share through.
     color.rgb += shine * (1.0 - clamp(color.rgb, 0.0, 1.0)) / max(color.a, 0.05);

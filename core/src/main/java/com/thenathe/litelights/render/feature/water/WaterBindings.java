@@ -31,11 +31,17 @@ public final class WaterBindings implements AutoCloseable {
     public static final String FLUID_DATA = "LiteFluidData";
     public static final String ATLAS = "LiteWaterAtlas";
 
+    /** Both only for the kinds of reflections other than Current: the sky and the depth of the screen in tiles, and the last frame's scene. */
+    public static final String REFLECTIONS = "LiteReflections";
+    public static final String LAST_SCENE = "LiteLastScene";
+
     public static final BindGroupLayout LAYOUT = BindGroupLayout.builder()
         .withUniform(WATER, UniformType.UNIFORM_BUFFER)
         .withUniform(SCENE, UniformType.COMBINED_IMAGE_SAMPLER)
         .withUniform(FLUID_DATA, UniformType.COMBINED_IMAGE_SAMPLER)
         .withUniform(ATLAS, UniformType.COMBINED_IMAGE_SAMPLER)
+        .withUniform(REFLECTIONS, UniformType.COMBINED_IMAGE_SAMPLER)
+        .withUniform(LAST_SCENE, UniformType.COMBINED_IMAGE_SAMPLER)
         .build();
 
     private final GpuTexture placeholder;
@@ -45,6 +51,8 @@ public final class WaterBindings implements AutoCloseable {
     private @Nullable GpuTextureView scene;
     private @Nullable GpuTextureView fluidData;
     private @Nullable GpuTextureView atlas;
+    private @Nullable GpuTextureView reflections;
+    private @Nullable GpuTextureView lastScene;
 
     WaterBindings(GpuBuffer uniforms) {
         this.uniforms = uniforms;
@@ -64,6 +72,11 @@ public final class WaterBindings implements AutoCloseable {
         scene = sceneCopy;
     }
 
+    void setReflections(@Nullable GpuTextureView maps, @Nullable GpuTextureView lastSceneCopy) {
+        reflections = maps;
+        lastScene = lastSceneCopy;
+    }
+
     void setTextures(@Nullable GpuTextureView fluidDataView, @Nullable GpuTextureView blockAtlas) {
         fluidData = fluidDataView;
         atlas = blockAtlas;
@@ -75,6 +88,8 @@ public final class WaterBindings implements AutoCloseable {
         pass.setUniform(SCENE, orPlaceholder(scene), samplers.getClampToEdge(FilterMode.NEAREST));
         pass.setUniform(FLUID_DATA, orPlaceholder(fluidData), samplers.getClampToEdge(FilterMode.NEAREST, true));
         pass.setUniform(ATLAS, orPlaceholder(atlas), samplers.getClampToEdge(FilterMode.NEAREST, true));
+        pass.setUniform(REFLECTIONS, orPlaceholder(reflections), samplers.getClampToEdge(FilterMode.LINEAR));
+        pass.setUniform(LAST_SCENE, orPlaceholder(lastScene), samplers.getClampToEdge(FilterMode.NEAREST));
     }
 
     private GpuTextureView orPlaceholder(@Nullable GpuTextureView view) {

@@ -37,7 +37,7 @@ public final class FrameUniforms implements AutoCloseable {
         .putVec4().putVec4().putVec4().putVec4().putVec4().putVec4()
         // The render scale's texture LOD bias.
         .putVec4()
-        // The Realtime sun, and its rays.
+        // The light that the sun adds, and its rays.
         .putVec4().putIVec4()
         // What far water reflects.
         .putVec4().putVec4().putVec4().putVec4()
@@ -142,8 +142,8 @@ public final class FrameUniforms implements AutoCloseable {
             for (int at = 0; at < rocks.length; at += 4) {
                 builder.putVec4(rocks[at], rocks[at + 1], rocks[at + 2], rocks[at + 3]);
             }
-            builder.putVec4(state.mipBias, state.hdrGlow, 0.0f, 0.0f);
-            builder.putVec4(state.realtimeSun);
+            builder.putVec4(state.mipBias, state.hdrGlow, state.smoothingStep, state.sunAndMoonSize);
+            builder.putVec4(state.addedSun);
             builder.putIVec4((int) state.tracedSun, (int) (state.tracedSun >>> 32), 0, 0);
             for (Vector4f value : state.shine) {
                 builder.putVec4(value);

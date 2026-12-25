@@ -34,6 +34,10 @@ public enum RenderFeature {
     TAA("taa"),
     ENCHANTMENT_OUTLINES("outlines"),
     WATER("water.palette"),
+    /** The Screen-space and Ray Traced kinds of reflections. Current stands in while they can't be drawn. */
+    SCREEN_REFLECTIONS("screen_space_reflections"),
+    /** The rays of the Ray Traced kind. Screen-space stands in without them. */
+    TRACED_REFLECTIONS("traced_reflections"),
     LARGE_WATER_TEXTURES("large_water_textures"),
     UNDERWATER_BLUR("water.underwater_blur"),
     /** The water of a small body the camera is in (a fish tank), laid over the view as from the air. */

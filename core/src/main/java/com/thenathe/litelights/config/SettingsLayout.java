@@ -2,6 +2,7 @@ package com.thenathe.litelights.config;
 
 import com.thenathe.litelights.api.ModuleSettings;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,7 +43,7 @@ public final class SettingsLayout {
             return this;
         }
 
-        /** A section that is closed until the player opens it. */
+        /** A section that is closed until the player opens it. Of one that only has sub-sections, those are written as folded. */
         PagePlan folded(String id, String... optionIds) {
             sections.add(new Written(id, true, List.of(optionIds)));
             return this;
@@ -52,75 +53,145 @@ public final class SettingsLayout {
     public static final List<Page> PAGES = List.of(
             page(Pages.GENERAL), new Page(Pages.SHADOWS, "litelights.page.lighting_and_shadows"),
             new Page(Pages.LIGHTING, "litelights.page.glow_and_sunbeams"), page(Pages.SURFACES), page(Pages.COLOUR_GRADING),
-            page(Pages.SKY), page(Pages.FOG), page(Pages.WATER), page(ModuleSettings.FAR_TERRAIN_PAGE), page(Pages.VEGETATION),
-            page(Pages.PARTICLES), page(Pages.WEATHER), page(Pages.VISUAL_SNOW), page(Pages.OUTLINES), page(Pages.DIMENSIONS),
+            page(Pages.SKY), page(Pages.FOG), page(Pages.WEATHER), page(Pages.VISUAL_SNOW), page(Pages.PARTICLES), page(Pages.WATER),
+            page(Pages.VEGETATION), page(ModuleSettings.FAR_TERRAIN_PAGE), page(Pages.DIMENSIONS), page(Pages.OUTLINES),
             page(Pages.OVERLAYS), page(Pages.OPTIMIZATIONS), page(Pages.ABOUT));
 
     /** Rows that live on another page than the one they were registered with, by option id. */
     private static final Map<String, String> MOVED = new LinkedHashMap<>();
-    /** Rows a field's page lists although they are at home on another field's page, by page. */
-    private static final Map<String, Written> MIRRORED = Map.of(
-            ModuleSettings.FAR_TERRAIN_PAGE, new Written("from_shadows", false, List.of("shadows.far", "shadows.reach")),
-            Pages.VISUAL_SNOW, new Written("far_snow", false, List.of("weather.visual_snow.far")));
     private static final Map<String, PagePlan> PLANS = new LinkedHashMap<>();
 
+    // What most players set comes first and is open. What only tunes it is in a folded section of its own right below.
     static {
-        plan(Pages.GENERAL).section("everything").section("image").section("upscaling").section("hdr").section("world_colours")
-                .section("compatibility").section("tools");
+        plan(Pages.GENERAL)
+                .section("everything")
+                .section("image", "general.anti_aliasing", "general.smooth_gradients", "general.soft_highlights",
+                        "general.upscaling", "general.render_scale", "general.upscale_sharpness")
+                .section("hdr")
+                .section("world_colours")
+                .folded("compatibility", "general.shader_loop_caps", "headroom.world.region_repair");
         plan(Pages.SHADOWS)
-                .section("light_and_shadows", "lighting.mode", "lighting.traced_sun", "lighting.lite_shade", "shadows.light_model",
-                        "lights.torch_shadows", "lights.dynamic_shadows", "lights.draw_held", "lights.hide_own_shadow")
+                .section("light_and_shadows", "lighting.mode", "lighting.traced_sun", "lights.torch_shadows",
+                        "lights.dynamic_shadows", "lights.draw_held", "lights.hide_own_shadow")
                 .section("shadows", "shadows.darkness", "shadows.sun_brightness", "shadows.reach", "shadows.detail",
-                        "shadows.custom_size", "shadows.in_water", "shadows.far", "general.pixel_lock.shadows")
-                .section("light", "lights.brightness", "lights.flicker", "lights.small_glow", "lights.sunlight_brightness",
-                        "shadows.sunlight_colour", "lights.on_water_and_glass", "lights.coloured_sunlight", "lights.smooth")
+                        "shadows.custom_size", "shadows.realtime_updates", "shadows.far")
+                .folded("shadows_more", "shadows.redraw", "shadows.redraw_angle", "shadows.redraw_seconds", "shadows.glide",
+                        "shadows.offset", "shadows.in_water", "general.pixel_lock.shadows")
+                .section("sunlight", "shadows.light_model", "lights.sunlight_brightness", "shadows.sunlight_colour",
+                        "lights.coloured_sunlight")
+                .section("light", "lights.brightness", "lights.flicker", "lights.small_glow", "lights.small_brightness")
+                .folded("fine_tuning", "lights.smooth", "lights.on_water_and_glass", "lights.most", "lights.redraws",
+                        "lights.moving_redraws", "lights.together", "lights.skip_hidden")
+                .section("mobs", "shadows.mobs", "shadows.mob_distance", "shadows.mob_distance_torches", "shadows.mobs_traced")
+                .folded("mobs_more", "shadows.round", "shadows.chests", "lights.sunlight_on_mobs", "lights.even_mob_shading",
+                        "shadows.mob_torches")
                 .section("bounced_light", "lighting.bounce", "lighting.bounce_strength", "lighting.bounce_rays", "lighting.bounces")
-                .section("mobs", "shadows.mobs", "shadows.chests", "shadows.mob_distance", "shadows.round",
-                        "lights.sunlight_on_mobs", "lights.even_mob_shading")
-                .section("ray_traced", "shadows.rays", "shadows.light_size", "shadows.mobs_traced", "shadows.traced_most",
-                        "shadows.traced_distance", "shadows.rays_at_edges", "shadows.sun_rays_at_edges")
-                .folded("fine_tuning", "shadows.offset", "shadows.glide", "shadows.redraw", "shadows.redraw_angle",
-                        "shadows.redraw_seconds", "lights.most", "lights.skip_hidden", "lights.together", "lights.redraws",
-                        "lights.moving_redraws", "shadows.mob_torches",
-                        "shadows.mob_distance_torches", "lights.small_brightness");
-        plan(Pages.SURFACES).section("shine").section("relief")
-                .section("glint", "lighting.glint_water", "lighting.water_sparkle", "lighting.glint_water_softness",
-                        "lighting.glint_water_intensity", "lighting.glint_ice_snow", "lighting.glint_metal_glass",
-                        "lighting.glint_sand_stone", "lighting.glint_ores", "lighting.ore_sparkle", "lighting.glint_ground_softness",
-                        "lighting.glint_ground_intensity", "lighting.submerged_glint", "general.pixel_lock.glint");
-        // far terrain's own rows are registered later than these, by its module
-        plan(ModuleSettings.FAR_TERRAIN_PAGE).section("far_land", "far_terrain.enabled", "far_terrain.distance", "far_terrain.detail",
-                "far_terrain.detail_follows_upscaling", "headroom.terrain.long_distance", "far_terrain.video_memory", "far_terrain.threads", "headroom.terrain.far_pacing");
-        plan(Pages.PARTICLES).section("particles", "particles.density", "particles.snow_sand_sprites", "particles.distance",
-                "particles.distance_fill", "general.speed_ups.ambient_particle_cache");
+                .section("ray_traced", "shadows.rays", "shadows.smooth_rays", "shadows.light_size", "shadows.traced_most",
+                        "shadows.traced_distance", "shadows.rays_at_edges", "shadows.sun_rays_at_edges");
+        plan(Pages.LIGHTING)
+                .section("bloom", "lighting.halo", "lighting.halo_strength")
+                .section("glow_and_heat", "lighting.glow_heat", "lighting.heat_shimmer", "lighting.night_tone")
+                .section("light_rays", "lighting.sunbeams", "lighting.sunbeam_strength", "lighting.underwater_sunbeams",
+                        "lighting.underwater_sunbeam_strength", "lighting.sunbeam_quality", "lighting.lamp_shafts")
+                .folded("light_rays_more", "lighting.sunbeam_landing", "lighting.sunbeam_quick_edges", "lighting.sunbeam_quick_shadows",
+                        "general.speed_ups.gathered_sunbeams", "general.pixel_lock.sunbeams");
+        plan(Pages.SURFACES)
+                .section("shine")
+                .section("relief")
+                .section("glint", "lighting.glint_water", "lighting.water_sparkle", "lighting.submerged_glint", "lighting.glint_ice_snow",
+                        "lighting.glint_metal_glass", "lighting.glint_sand_stone", "lighting.glint_ores", "lighting.ore_sparkle")
+                .folded("glint_more", "lighting.glint_water_softness", "lighting.glint_water_intensity", "lighting.glint_ground_softness",
+                        "lighting.glint_ground_intensity");
+        plan(Pages.COLOUR_GRADING)
+                .section("grading")
+                .section("grade", gradeSliders("exposure", "contrast", "shadows", "midtones", "highlights", "saturation", "vibrance",
+                        "temperature", "tint", "hue_shift"))
+                .folded("colour_channels", gradeSliders("red_strength", "green_strength", "blue_strength", "red_hue", "green_hue",
+                        "blue_hue"));
+        plan(Pages.SKY)
+                .section("sky", "sky.palette", "sky.sun_and_moon_size", "sky.falling_stars")
+                .section("clouds", "sky.clouds", "sky.cloud_layers", "sky.cloud_height", "sky.cloud_reach", "sky.cloud_shadows",
+                        "sky.cloud_levels")
+                .folded("cloud_shape", "sky.cloud_density", "sky.cloud_density_shared", "sky.cloud_detail", "sky.cloud_largest",
+                        "sky.cloud_size_variation", "sky.cloud_tall", "sky.cloud_clear_patches", "general.speed_ups.clouds_in_view");
+        plan(Pages.FOG)
+                .section("fog", "fog.look", "fog.density", "fog.biome_haze_tint", "fog.sun_glow")
+                .section("mist", "fog.mist_banks", "weather.mist_distance", "weather.mist_layers", "fog.mist_wisps");
+        plan(Pages.WEATHER)
+                .section("rain_snow")
+                .section("storms", "weather.storm_atmosphere", "weather.cloud_lightning", "weather.branching_lightning",
+                        "weather.sandstorms");
+        for (LiteLightsOptions.StormType type : LiteLightsOptions.StormType.values()) {
+            String storm = EnumOption.storedName(type);
+            plan(Pages.WEATHER).folded("storm_fog/" + storm, "weather.storms." + storm + ".fog", "weather.storms." + storm + ".clouds");
+        }
+        plan(Pages.WEATHER)
+                .section("details", "weather.rain_drips", "weather.wall_streaks", "weather.puddles", "weather.drifting_sand",
+                        "weather.sand_drifts");
+        plan(Pages.VISUAL_SNOW)
+                .section("visual_snow", "weather.visual_snow", "weather.visual_snow.more_flakes")
+                .section("visual_snow/on_blocks")
+                .section("visual_snow/sheltered")
+                .section("visual_snow/plants")
+                .section("snowy_leaves")
+                .section("far_snow", "weather.visual_snow.far");
+        plan(Pages.PARTICLES)
+                .section("particles", "particles.density", "particles.distance", "particles.distance_fill",
+                        "general.speed_ups.ambient_particle_cache");
+        plan(Pages.WATER)
+                .section("colour")
+                .section("reflections")
+                .section("foam", "water.edge_foam", "water.edge_foam_blocks_only", "water.foam_min_blocks", "water.foam_motion")
+                .section("ocean_waves", "water.ocean_waves", "water.shore_run_up", "water.shore_film", "water.wave_foam")
+                .section("surface", "water.caustics", "water.underwater_blur", "water.floating_leaves", "water.lava_crust")
+                .section("splashes", "water.jump_splash", "water.wakes", "water.wake_strength", "water.wake_foam")
+                .folded("large_textures", "water.large_textures", "water.large_water_scale", "water.large_lava_scale");
+        // far terrain's own rows are registered later than the others, by its module
+        plan(ModuleSettings.FAR_TERRAIN_PAGE)
+                .section("far_land", "far_terrain.enabled", "far_terrain.distance", "far_terrain.detail",
+                        "far_terrain.detail_follows_upscaling", "far_terrain.from_saves")
+                .section("far_look", "far_terrain.lights", "far_terrain.ambient_occlusion", "far_terrain.water_look",
+                        "far_terrain.fog_blend", "far_terrain.grass_sides", "weather.visual_snow.far")
+                .section("from_shadows", "shadows.far", "shadows.reach")
+                .section("far_seed_generation", "far_terrain.seed_generation", "far_terrain.seed_wait_for_detail",
+                        "far_terrain.seed_first_fill", "far_terrain.seed_refining", "far_terrain.seed_refine_features",
+                        "far_terrain.seed_refine_passes")
+                .section("far_progress", "far_terrain.progress", "far_terrain.progress_style", "far_terrain.progress_position")
+                .folded("far_speed", "far_terrain.video_memory", "far_terrain.threads", "headroom.terrain.long_distance",
+                        "headroom.terrain.far_pacing", "far_terrain.seed_refine_impact", "far_terrain.seed_refine_pause");
+        plan(Pages.OUTLINES)
+                .section("outlines", "outlines.enabled", "outlines.colour", "outlines.intensity", "outlines.size")
+                .folded("outlines_more", "outlines.saturation", "outlines.diffusion", "outlines.worn_armour", "outlines.hide_shimmer",
+                        "outlines.trim_colours", "headroom.client.half_outline");
         // On the fields' pages the rows are where they always were, so this list only decides their order here.
         plan(Pages.OPTIMIZATIONS)
-                .section("shadows_and_light",
-                        "shadows.redraw", "shadows.redraw_angle", "shadows.redraw_seconds", "lights.most", "lights.skip_hidden", "lights.together",
-                        "lights.redraws", "lights.moving_redraws", "shadows.mob_torches", "shadows.rays_at_edges", "shadows.sun_rays_at_edges",
-                        "shadows.traced_most", "shadows.traced_distance", "lighting.sunbeam_landing", "lighting.sunbeam_quick_edges",
-                        "lighting.sunbeam_quick_shadows",
+                .folded("shadows_and_light",
+                        "shadows.redraw", "shadows.redraw_angle", "shadows.redraw_seconds", "lights.most", "lights.redraws",
+                        "lights.moving_redraws", "lights.together", "lights.skip_hidden", "shadows.mob_torches", "shadows.traced_most",
+                        "shadows.traced_distance", "shadows.rays_at_edges", "shadows.sun_rays_at_edges", "lighting.sunbeam_landing",
+                        "lighting.sunbeam_quick_edges", "lighting.sunbeam_quick_shadows",
                         "headroom.client.light_budget")
-                .section("rendering",
+                .folded("rendering",
                         "general.upscaling", "general.render_scale", "fog.mist_wisps", "headroom.client.fast_filtering",
                         "headroom.client.single_clear", "headroom.client.half_outline", "headroom.client.lowres_blur",
-                        "general.speed_ups.clouds_in_view", "general.speed_ups.gathered_sunbeams", "headroom.client.menu_freeze", "headroom.client.unfocused_fps", "headroom.client.loading_screen_cap",
-                        "headroom.client.gpu_hint")
-                .section("terrain_and_chunks",
+                        "general.speed_ups.clouds_in_view", "general.speed_ups.gathered_sunbeams", "headroom.client.menu_freeze",
+                        "headroom.client.unfocused_fps", "headroom.client.loading_screen_cap", "headroom.client.gpu_hint")
+                .folded("terrain_and_chunks",
                         "culling.leaves.mode", "mesh_terrain.mode", "far_terrain.threads", "far_terrain.video_memory",
-                        "headroom.terrain.far_pacing", "far_terrain.seed_refine_impact", "far_terrain.seed_refine_pause")
-                .section("entities",
+                        "headroom.terrain.long_distance", "headroom.terrain.far_pacing", "far_terrain.seed_refine_impact",
+                        "far_terrain.seed_refine_pause")
+                .folded("entities",
                         "culling.density.mode", "culling.density.tiers", "culling.density.per_type", "culling.density.only_living",
                         "culling.density.keep_named", "culling.density.excluded", "culling.density.margin", "culling.density.update_ticks",
                         "headroom.entities.tiny_layers", "headroom.entities.shared_geometry", "headroom.entities.animation_throttle",
                         "headroom.entities.instancing", "headroom.entities.block_entity_instancing", "headroom.entities.texture_atlas",
                         "general.speed_ups.renderer_lookup", "headroom.client.sign_empty_lines", "headroom.client.sign_letters")
-                .section("small_work",
+                .folded("small_work",
                         "general.speed_ups.ambient_particle_cache", "headroom.client.explosion_particles",
                         "headroom.client.explosion_sound_cap", "general.speed_ups.still_sound_listener", "headroom.client.text_cache",
                         "headroom.client.fast_gui", "headroom.client.sidebar_cache", "headroom.client.tab_list_cache",
                         "headroom.client.friends_cache", "headroom.client.boat_cache")
-                .section("memory_and_loading",
+                .folded("memory_and_loading",
                         "general.speed_ups.early_pipelines", "headroom.client.lazy_shaders", "headroom.client.kept_shaders",
                         "headroom.client.idle_shader_compiler",
                         "headroom.client.late_models",
@@ -147,6 +218,7 @@ public final class SettingsLayout {
         for (String page : List.of(Pages.SHADOWS, Pages.SURFACES, Pages.PARTICLES)) {
             PLANS.get(page).sections.forEach(section -> section.optionIds().forEach(id -> MOVED.put(id, page)));
         }
+        MOVED.put("weather.visual_snow.more_flakes", Pages.VISUAL_SNOW);
         MOVED.put("general.speed_ups.still_sound_listener", Pages.OPTIMIZATIONS);
         MOVED.put("general.speed_ups.renderer_lookup", Pages.OPTIMIZATIONS);
         MOVED.put("general.speed_ups.clouds_in_view", Pages.OPTIMIZATIONS);
@@ -159,6 +231,12 @@ public final class SettingsLayout {
 
     private static Page page(String id) {
         return new Page(id, "litelights.page." + id);
+    }
+
+    /** The ids of these sliders for the whole day and for each time of day, of which the page shows one set. */
+    private static String[] gradeSliders(String... names) {
+        return Arrays.stream(names).flatMap(name -> Arrays.stream(LiteLightsOptions.GradeTime.values())
+                .map(time -> "colour_grade." + EnumOption.storedName(time) + "." + name)).toArray(String[]::new);
     }
 
     private static PagePlan plan(String page) {
@@ -187,7 +265,6 @@ public final class SettingsLayout {
         }
         String optionId = option.id();
         return page.equals(Pages.OPTIMIZATIONS) && option.optimizationsSection() != null
-                || MIRRORED.containsKey(page) && MIRRORED.get(page).optionIds().contains(optionId)
                 || PLANS.containsKey(page) && PLANS.get(page).sections.stream().anyMatch(section -> section.optionIds().contains(optionId));
     }
 
@@ -222,21 +299,18 @@ public final class SettingsLayout {
                 sectionOf(sections, option.optimizationsSection()).rows().add(new Row(option, true));
             }
         }
-        Written mirrored = MIRRORED.get(page);
-        if (mirrored != null) {
-            for (String id : mirrored.optionIds()) {
-                Option<?> option = registry.get(id);
-                if (option != null) {
-                    sectionOf(sections, mirrored.id()).rows().add(new Row(option, true));
-                }
-            }
-        }
         for (Option<?> option : registry.all()) {
             if (option.above() != null && !written.contains(option.id())) {
                 sections.values().forEach(section -> placeBelow(section.rows(), option));
             }
         }
         return sections.values().stream().filter(section -> !section.rows().isEmpty()).toList();
+    }
+
+    /** The section that lists the option on its home page. */
+    public static String sectionOf(Option<?> option, OptionRegistry registry) {
+        return sections(homeOf(option), registry).stream().filter(section -> section.rows().stream().anyMatch(row -> row.option() == option))
+                .map(Section::id).findFirst().orElse(option.section());
     }
 
     /** Puts the row under the one it belongs to, after those that are there already. */

@@ -26,6 +26,11 @@ public final class FrameClock {
     /** The level's overworld clock as read by {@link #update} this frame, and the frame it was read in. */
     private static long clockTime;
     private static long clockTimeFrame = -1L;
+    /**
+     * Holds the shaders' clock (waves, foam, caustics, glint, sway) at this many seconds, and the wind's
+     * heading with it, for pictures that must match pixel for pixel; below 0, the clock runs.
+     */
+    private static float heldSeconds = Float.parseFloat(System.getProperty("litelights.debug.shaderSeconds", "-1"));
 
     private FrameClock() {
     }
@@ -78,6 +83,21 @@ public final class FrameClock {
     /** The shaders' clock in seconds, wrapped at an hour; stands still while the game is paused. */
     public static float animationSeconds() {
         return (float) ANIMATION.seconds();
+    }
+
+    /** What the shaders are told: {@link #animationSeconds}, unless a test holds their clock. */
+    public static float shaderSeconds() {
+        return heldSeconds >= 0.0f ? heldSeconds : animationSeconds();
+    }
+
+    /** The game time the wind's heading goes by, which stands still while a test holds the shaders' clock. */
+    public static double windTime(ClientLevel level) {
+        return heldSeconds >= 0.0f ? heldSeconds * TimeFlow.NORMAL_TICK_RATE : level.getGameTime();
+    }
+
+    /** For QA pictures: holds the shaders' clock at a moment of its choice, or lets it run again below 0. */
+    public static void holdShaderSecondsForQa(float seconds) {
+        heldSeconds = seconds;
     }
 
     /** Real seconds this frame moved the animation clock on: 0 while the game is paused. */

@@ -84,11 +84,41 @@ class HeadroomSettingsTest {
         statuses.put("signs", new RowStatus.HandledBy("Lithium"));
         assertEquals(new RowState.HandledBy("Lithium"), signs.state());
         statuses.put("signs", new RowStatus.WaitingForRestart(true));
-        assertEquals(new RowState.RestartNeeded("headroom.status.on_after_restart"), signs.state());
+        assertEquals(new RowState.RestartNeeded("headroom.status.on_after_restart", true), signs.state());
         statuses.put("signs", new RowStatus.Failed("its patches were not loaded"));
-        assertEquals(new RowState.Unavailable("its patches were not loaded"), signs.state());
-        statuses.put("signs", new RowStatus.AwaitingNumber());
-        assertEquals(RowState.READY, signs.state());
+        assertEquals(new RowState.Failed("its patches were not loaded", null), signs.state());
+        assertEquals(RowOutcome.FAILED, RowOutcome.of(signs));
+        assertTrue(signs.editable(), "it can still be turned off");
+        signs.set(false);
+        assertEquals(RowState.READY, signs.state(), "off by hand, so it is no news that it doesn't run");
+        signs.set(true);
+        statuses.put("signs", new RowStatus.Partly("only the near ones"));
+        assertEquals(new RowState.Partly("only the near ones"), signs.state());
+        assertEquals(RowOutcome.PARTLY, RowOutcome.of(signs));
+        statuses.put("signs", new RowStatus.Unavailable("the graphics card lacks it"));
+        assertEquals(new RowState.Unavailable("the graphics card lacks it"), signs.state());
+        assertEquals(RowOutcome.NOT_WORKING, RowOutcome.of(signs));
+    }
+
+    @Test
+    void automaticSaysWhatItComesTo() {
+        connect();
+        assertEquals(RowOutcome.RUNNING, RowOutcome.of(cache));
+        statuses.put("cache", new RowStatus.AwaitingNumber());
+        assertEquals(new RowState.LeftOff("headroom.status.no_gain_yet"), cache.state());
+        assertEquals(RowOutcome.LEFT_OFF, RowOutcome.of(cache));
+        assertTrue(cache.editable());
+        cache.set(Automatic.OFF);
+        assertEquals(RowState.READY, cache.state());
+        assertEquals(RowOutcome.AS_SET, RowOutcome.of(cache));
+        cache.set(Automatic.AUTOMATIC);
+        statuses.put("cache", new RowStatus.HandledBy("Lithium"));
+        assertEquals(RowOutcome.LEFT_OFF, RowOutcome.of(cache));
+        statuses.put("cache", new RowStatus.WaitingForRestart(false));
+        assertEquals(RowOutcome.OFF_AFTER_RESTART, RowOutcome.of(cache));
+        statuses.put("cache", new RowStatus.On());
+        cache.set(Automatic.ON);
+        assertEquals(RowOutcome.AS_SET, RowOutcome.of(cache), "on by hand and working says nothing more");
     }
 
     @Test

@@ -34,6 +34,9 @@ public final class PackedGlyphs implements GlyphProvider {
     private static final Counter PACKED = Counter.of("client.packed_unifont.glyphs");
     private static final int HEIGHT = 16;
 
+    /** What the font in use was loaded with, null before it was. */
+    private static volatile @Nullable Boolean isLoadedPacked;
+
     /** Sorted, with the other arrays in the same order. */
     private final int[] codepoints;
     /** Two for each row, the left half first. The right one is left out for letters that have nothing there. */
@@ -41,6 +44,19 @@ public final class PackedGlyphs implements GlyphProvider {
     private final int[] starts;
     private final byte[] lefts;
     private final byte[] rights;
+
+    /** Whether to pack the font that is being loaded. */
+    public static boolean isWanted() {
+        boolean isWanted = StartupRows.PACKED_UNIFONT.isActive();
+        isLoadedPacked = isWanted;
+        return isWanted;
+    }
+
+    /** Whether the setting changed since the font was loaded, so that it has to be loaded again. */
+    public static boolean isOutdated() {
+        Boolean isPacked = isLoadedPacked;
+        return isPacked != null && isPacked != StartupRows.PACKED_UNIFONT.isActive();
+    }
 
     /** {@code glyphOf} has a letter for each of the codepoints. */
     public PackedGlyphs(int[] codepoints, IntFunction<Source> glyphOf) {

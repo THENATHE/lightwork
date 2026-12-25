@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 /**
- * The plugin of every mixin config whose mixins belong to rows. A row that is off, stands down or doesn't fit this version
+ * The plugin of every mixin config whose mixins belong to rows. A row that is off (unless it is made to be ready then), stands down or doesn't fit this version
  * of the game or of another mod patches nothing at all, and one that does gets all of its mixins.
  *
  * <p>{@code -Dheadroom.strict=true}, for tests, stops the game over a row that doesn't fit.
@@ -26,7 +26,7 @@ public final class RowMixinPlugin implements IMixinConfigPlugin {
         HeadroomCore core = HeadroomCore.get();
         String folder = (mixinPackage + ".").substring(MIXIN_ROOT.length());
         for (Optimization row : core.rows()) {
-            if (!row.startedOn() || row.mixins().stream().noneMatch(mixin -> mixin.startsWith(folder))) {
+            if (!row.needsPatches() || row.mixins().stream().noneMatch(mixin -> mixin.startsWith(folder))) {
                 continue;
             }
             String problem = findProblem(core.mods(), row);

@@ -51,9 +51,11 @@ float lite_sky_occluded(vec3 direction) {
     return across * across * (3.0 - 2.0 * across);
 }
 
-// Ground mist is the haze, a little paler.
-vec3 lite_mist_color() {
-    return LiteHazeColor.rgb + vec3(LiteFogRange.w);
+// Ground mist is the haze, a little paler. In rain and snow it is thick enough to hide the land, and
+// there it takes exactly the haze's colour, the sun's glow with it: what it hides has to end in the
+// colour of the sky behind, or trees and hills stand out against a sunset in flat grey blue.
+vec3 lite_mist_color(vec3 direction) {
+    return mix(LiteHazeColor.rgb + vec3(LiteFogRange.w), lite_haze_color(direction), LiteWeather.z);
 }
 
 // Optical depth of an exponential height haze from the camera to a camera-relative position.
@@ -164,7 +166,7 @@ vec4 lite_air(vec3 position, float skyLight) {
     if (total <= 1.0e-5) {
         return vec4(0.0);
     }
-    vec3 scattered = (depths.x * lite_haze_color(position / distance) + depths.y * lite_mist_color() + depths.z * LiteStormFog.rgb) / total;
+    vec3 scattered = (depths.x * lite_haze_color(position / distance) + depths.y * lite_mist_color(position / distance) + depths.z * LiteStormFog.rgb) / total;
     scattered += lite_flash_air(position / distance);
     return vec4(scattered * lite_air_light(skyLight), 1.0 - exp(-total));
 }

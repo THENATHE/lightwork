@@ -39,8 +39,8 @@ public final class DynamicLight extends RaytracedLight {
             new BlockLightType.Raytraced.Info(new Vector3f(1.0F), Glow.REACH + MOST_OFFSET, new Vector3f(), 0.0F);
     /** How far it can move, in blocks, before its surroundings are collected again. */
     private static final float MARGIN = 1.0F;
-    /** Less than this can't be seen. */
-    private static final double LEAST_MOVEMENT = 0.01;
+    /** Less than this can't be seen, even where a shadow is much larger than what casts it. */
+    private static final double LEAST_MOVEMENT = 0.002;
 
     final int entityId;
     /** Its place in the texture with everyone's {@link LightFloor}. */
@@ -60,6 +60,7 @@ public final class DynamicLight extends RaytracedLight {
     int number;
     private final Sight entitySight = new Sight();
     private final Sight blockSight = new Sight();
+    private final Sight cameraSight = new Sight();
     private float strength;
     private int framesBehind;
     private double collectedX;
@@ -115,7 +116,17 @@ public final class DynamicLight extends RaytracedLight {
         return blockSight.to(pos.asLong(), place, partialTick(), to -> isClear(level, to, pos));
     }
 
+    /**
+     * How much of what it gives places in its shadow is there, from 0 to 1. That of a lamp in the world goes around things but
+     * not through walls. There is nothing to tell the two apart by here, so it takes a light that is in sight.
+     */
+    float goingAround() {
+        Vec3 camera = Minecraft.getInstance().gameRenderer.mainCamera().position();
+        return cameraSight.to(0L, camera, partialTick(), to -> isClear(Minecraft.getInstance().level, to, null));
+    }
+
     void tickSight(Level level) {
+        cameraSight.tick(to -> isClear(level, to, null));
         entitySight.tick(to -> isClear(level, to, null));
         blockSight.tick(to -> isClear(level, to, BlockPos.containing(to)));
     }
@@ -216,9 +227,10 @@ public final class DynamicLight extends RaytracedLight {
         return false;
     }
 
+    /** The game's light around a lamp also gets to faces that are turned away from it. */
     @Override
     protected boolean drawsEveryFace() {
-        return !isOwn;
+        return true;
     }
 
     @Override
@@ -250,7 +262,7 @@ public final class DynamicLight extends RaytracedLight {
     @Override
     protected PushConstants terrainConstants(RenderRegion region, LightFrame frame, int flags, float share) {
         if (isOwn) {
-            return super.terrainConstants(region, frame, flags, share).vec4(number, share, 0.0F, 0.0F);
+            return super.terrainConstants(region, frame, flags, share).vec4(number, share, goingAround(), 0.0F);
         }
 
         PushConstants constants = PushConstants.begin()
@@ -289,7 +301,7 @@ public final class DynamicLight extends RaytracedLight {
     /** Everything in here is relative to where its shadows come from. Entities have their layers in place of the region's id. */
     private PushConstants writeGlow(PushConstants constants, float regionAge, float regionId, float share) {
         return constants
-                .vec4((float) (glow.x() - x), (float) (glow.y() - y), (float) (glow.z() - z), glow.luminance())
+                .vec4((float) (glow.x() - x), (float) (glow.y() - y), (float) (glow.z() - z), glow.luminance() + goingAround() * 0.5F)
                 .vec4(regionAge, regionId, row, shadowPlaces())
                 .vec4(
                         (float) (floor.cornerX - x),

@@ -1,5 +1,7 @@
 // Moves pos to where the centre of the texel under it is. The derivatives are the caller's, so that this can be used
-// after an early return.
+// after an early return. LiteLights has the same in lite_find_texel (litelights:pixel_lock.glsl), which counts in texels,
+// never moves further than a block and keeps what it found for the whole shader. The two differ in how far a move may go
+// and in when a face counts as edge on, so one can't stand in for the other without pixels changing.
 vec3 alignPixel(vec2 textureSize, vec2 texCoord, vec3 pos, vec2 texCoordDx, vec2 texCoordDy, vec3 posDx, vec3 posDy) {
     vec2 texelPos = texCoord * textureSize;
     vec2 d = (floor(texelPos) + 0.5 - texelPos) / textureSize;
@@ -21,4 +23,11 @@ vec3 alignPixel(vec2 textureSize, vec2 texCoord, vec3 pos, vec2 texCoordDx, vec2
 vec3 faceNormal(vec3 viewPositionDx, vec3 viewPositionDy, vec3 viewPosition) {
     vec3 normal = normalize(cross(viewPositionDx, viewPositionDy));
     return dot(normal, viewPosition) > 0.0 ? -normal : normal;
+}
+
+// The same for terrain, by the derivatives of where it is without wind. Swaying tilts a face by a degree or two, which is enough
+// to turn one that light only grazes to and from it. Which side is seen goes by where the face is now.
+vec3 stillNormal(vec3 stillPositionDx, vec3 stillPositionDy, vec3 viewPositionDx, vec3 viewPositionDy, vec3 viewPosition) {
+    vec3 normal = normalize(cross(stillPositionDx, stillPositionDy));
+    return dot(cross(viewPositionDx, viewPositionDy), viewPosition) > 0.0 ? -normal : normal;
 }

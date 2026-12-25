@@ -2,6 +2,7 @@ package com.thenathe.vibrancyvulkanized.rt;
 
 import com.thenathe.headroom.culling.LeafCulling;
 import com.thenathe.headroom.culling.LeafMode;
+import com.thenathe.headroom.vulkan.DeviceMemory;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import java.util.ArrayList;
@@ -20,6 +21,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.typho.vibrancy.storage.RaytracedLight;
 import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 /**
@@ -39,6 +41,8 @@ final class TracedTerrain implements AutoCloseable {
     private static final int MAX_BUILDS_PER_FRAME = 32;
     /** How much further, as a multiple of its margin, the sections around a light that moves are built. */
     private static final int LOOKAHEAD = 5;
+    /** Each is close to twelve thousand lookups on the render thread. */
+    private static final int MAX_LIGHT_READS_PER_FRAME = 3;
     private static final long KEEP_UNUSED = TimeUnit.SECONDS.toNanos(10);
     private static final long KEEP_SCRATCH = TimeUnit.SECONDS.toNanos(5);
     /** How often to look for sections that nothing needs any more. */
@@ -60,6 +64,10 @@ final class TracedTerrain implements AutoCloseable {
         AccelerationStructures.@Nullable Section section;
         /** Null as well if they are in {@link #section}. */
         AccelerationStructures.@Nullable Section plants;
+        /** What reflections need of it, null without them. */
+        DeviceMemory.@Nullable Buffer looks;
+        DeviceMemory.@Nullable Buffer light;
+        boolean isLightOld;
         /** Whether the structure shows this section, if maybe not its latest changes. */
         boolean isBuilt;
         boolean isDirty = true;
@@ -86,6 +94,14 @@ final class TracedTerrain implements AutoCloseable {
             }
             if (plants != null) {
                 plants.release();
+            }
+            if (looks != null) {
+                looks.release();
+                looks = null;
+            }
+            if (light != null) {
+                light.release();
+                light = null;
             }
         }
 
@@ -126,6 +142,8 @@ final class TracedTerrain implements AutoCloseable {
     private final ClientLevel level;
     private final AccelerationStructures structures;
     private final @Nullable TracedSurfaces surfaces;
+    /** Where what reflections need goes, null without them. */
+    private final @Nullable DeviceMemory looksMemory;
     private final MeshInputs inputs;
     private final SectionMesher mesher;
     private final Long2ObjectOpenHashMap<Entry> entries = new Long2ObjectOpenHashMap<>();
@@ -142,6 +160,7 @@ final class TracedTerrain implements AutoCloseable {
     private int waiting;
     /** Whether any section could need a mesh that nobody has asked for. Saves going through all of them in every frame. */
     private boolean mayNeedMeshes = true;
+    private boolean mayNeedLight;
     private long lastCleanup;
     private long lastVersion;
     private boolean sceneChanged = true;
@@ -152,12 +171,14 @@ final class TracedTerrain implements AutoCloseable {
     private long lastBuild = now;
     private int sceneBuilds;
 
-    TracedTerrain(Minecraft client, ClientLevel level, AccelerationStructures structures, @Nullable TracedSurfaces surfaces) {
+    TracedTerrain(Minecraft client, ClientLevel level, AccelerationStructures structures, @Nullable TracedSurfaces surfaces,
+            @Nullable DeviceMemory looksMemory) {
         this.level = level;
         this.structures = structures;
         this.surfaces = surfaces;
+        this.looksMemory = looksMemory;
         inputs = MeshInputs.of(client);
-        mesher = new SectionMesher(client, surfaces != null);
+        mesher = new SectionMesher(client, surfaces != null, looksMemory != null);
         minSectionY = level.getMinSectionY();
         maxSectionY = level.getMaxSectionY();
     }
@@ -187,7 +208,7 @@ final class TracedTerrain implements AutoCloseable {
      * around that. Returns whether anything is different from the last time.
      */
     boolean select(List<RaytracedLight> nearest, SectionPos camera, boolean isSunlit) {
-        SectionPos center = surfaces == null && !isSunlit ? null : camera;
+        SectionPos center = surfaces == null && looksMemory == null && !isSunlit ? null : camera;
         if (Objects.equals(center, this.center) && isSunlit == this.isSunlit && areSameLights(nearest)) {
             return false;
         }
@@ -230,11 +251,11 @@ final class TracedTerrain implements AutoCloseable {
         return true;
     }
 
-    /** What global illumination or the sun needs around the camera, whichever is more. */
+    /** What global illumination, or the sun and reflections, need around the camera, whichever is more. */
     private long[] around(SectionPos center, boolean isSunlit) {
         int horizontal = surfaces == null ? 0 : TracedSurfaces.RADIUS + 1;
         int vertical = surfaces == null ? 0 : TracedSurfaces.RADIUS_Y + 1;
-        if (isSunlit) {
+        if (isSunlit || looksMemory != null) {
             horizontal = Math.max(horizontal, SunCoverage.RADIUS);
             vertical = Math.max(vertical, SunCoverage.RADIUS_Y);
         }
@@ -288,6 +309,38 @@ final class TracedTerrain implements AutoCloseable {
         }
     }
 
+    void lightChanged(long section) {
+        Entry entry = looksMemory == null ? null : entries.get(section);
+        if (entry != null && entry.light != null) {
+            entry.isLightOld = true;
+            mayNeedLight = true;
+        }
+    }
+
+    /** Reads the light again where it changed, a few sections in each frame. */
+    private void updateLight() {
+        if (!mayNeedLight) {
+            return;
+        }
+        int read = 0;
+        for (Entry entry : entries.values()) {
+            if (!entry.isLightOld || entry.light == null) {
+                continue;
+            }
+            if (read++ == MAX_LIGHT_READS_PER_FRAME) {
+                return;
+            }
+            entry.isLightOld = false;
+            // The frame before can still be reading it, which shows it a byte of the new light early at worst.
+            writeLight(entry.light, SectionLooks.readLight(level, entry.origin));
+        }
+        mayNeedLight = false;
+    }
+
+    private static void writeLight(DeviceMemory.Buffer target, byte[] light) {
+        MemoryUtil.memByteBuffer(target.mapped, light.length).put(light);
+    }
+
     /** Everything is placed relative to another point from now on. */
     void originChanged() {
         sceneChanged = true;
@@ -298,6 +351,7 @@ final class TracedTerrain implements AutoCloseable {
         now = System.nanoTime();
         dropUnused();
         requestMeshes();
+        updateLight();
         if (now - lastBuild > KEEP_SCRATCH) {
             structures.releaseScratch();
         }
@@ -447,6 +501,9 @@ final class TracedTerrain implements AutoCloseable {
             entry.section = sections.get(i);
             entry.plants = sections.get(meshes.size() + i);
             entry.isBuilt = true;
+            if (looksMemory != null) {
+                uploadLooks(entry, meshes.get(i));
+            }
         }
         if (surfaces != null) {
             for (int i = 0; i < built.size(); i++) {
@@ -460,18 +517,34 @@ final class TracedTerrain implements AutoCloseable {
         lastBuild = now;
     }
 
+    private void uploadLooks(Entry entry, SectionMesh mesh) {
+        if (mesh.light == null) {
+            return;
+        }
+        if (mesh.looks != null && mesh.sides != null && entry.section != null) {
+            entry.looks = looksMemory.upload(mesh.looks.bytes(mesh.sides.length), DeviceMemory.STORAGE);
+            mesh.looks.write(entry.looks.mapped, mesh.opaqueQuads, mesh.sides);
+        }
+        if (entry.hasStructures()) {
+            entry.light = looksMemory.upload(SectionLooks.LIGHT_BYTES, DeviceMemory.STORAGE);
+            writeLight(entry.light, mesh.light);
+        }
+    }
+
     private List<AccelerationStructures.Placement> placements() {
         List<AccelerationStructures.Placement> placements = new ArrayList<>();
         for (Entry entry : entries.values()) {
             if (!entry.isWanted) {
                 continue;
             }
+            long light = entry.light == null ? 0L : entry.light.address;
             if (entry.section != null) {
                 long lit = surfaces == null ? 0L : surfaces.address(entry.key);
-                placements.add(new AccelerationStructures.Placement(entry.section, entry.origin, lit, AccelerationStructures.MASK_TERRAIN));
+                long looks = entry.looks == null ? 0L : entry.looks.address;
+                placements.add(new AccelerationStructures.Placement(entry.section, entry.origin, lit, looks, light, AccelerationStructures.MASK_TERRAIN));
             }
             if (entry.plants != null) {
-                placements.add(new AccelerationStructures.Placement(entry.plants, entry.origin, 0L, AccelerationStructures.MASK_PLANTS));
+                placements.add(new AccelerationStructures.Placement(entry.plants, entry.origin, 0L, 0L, light, AccelerationStructures.MASK_PLANTS));
             }
         }
         return placements;
@@ -527,10 +600,12 @@ final class TracedTerrain implements AutoCloseable {
         long structureBytes = 0;
         long builtBytes = 0;
         long shadingBytes = 0;
+        long looksBytes = 0;
         for (Entry entry : entries.values()) {
             if (!entry.hasStructures()) {
                 empty++;
             }
+            looksBytes += (entry.looks == null ? 0L : entry.looks.size) + (entry.light == null ? 0L : entry.light.size);
             for (AccelerationStructures.Section section : new AccelerationStructures.Section[] {entry.section, entry.plants}) {
                 if (section != null) {
                     sections++;
@@ -549,7 +624,7 @@ final class TracedTerrain implements AutoCloseable {
         }
         return "lights=" + ready + "/" + lights.size() + " sections=" + sections + " empty=" + empty + " quads=" + quads
                 + " structures=" + structureBytes / 1024 + " KB (before compaction " + builtBytes / 1024 + " KB) shading=" + shadingBytes / 1024
-                + " KB meshed=" + mesher.meshed() + " averageMesh=" + "%.2f".formatted(mesher.averageMilliseconds()) + " ms sceneBuilds=" + sceneBuilds;
+                + " KB" + (looksMemory == null ? "" : " looks=" + looksBytes / 1024 + " KB") + " meshed=" + mesher.meshed() + " averageMesh=" + "%.2f".formatted(mesher.averageMilliseconds()) + " ms sceneBuilds=" + sceneBuilds;
     }
 
     @Override

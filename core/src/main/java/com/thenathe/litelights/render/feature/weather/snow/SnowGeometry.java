@@ -99,18 +99,18 @@ final class SnowGeometry {
             }
         }
         if (ledge && snow.blocks() && !footSnowed) {
-            long[] ring = SnowLedges.exposed(region, pos, state);
-            if (ring != null) {
-                int layers = FakeSnow.onLedge(snow, region, biome, pos, true);
-                if (layers > 0) {
+            int layers = FakeSnow.onLedge(snow, region, biome, pos, true);
+            if (layers > 0) {
+                long[] ring = SnowLedges.exposed(region, pos, state);
+                if (ring != null) {
                     ledgeSnow(snow, emitter, region, pos, SnowLedges.of(state), ring, layers);
                 }
             }
         }
         if (snow.blocks() && !host.tops().isEmpty()) {
-            SnowSurfaces reached = FakeSnow.openSurfaces(region, pos, state);
-            int layers = reached == null ? 0 : FakeSnow.onOpenTop(snow, region, biome, pos, true);
-            if (layers > 0) {
+            int layers = FakeSnow.onOpenTop(snow, region, biome, pos, true);
+            SnowSurfaces reached = layers > 0 ? FakeSnow.openSurfaces(region, pos, state) : null;
+            if (reached != null) {
                 tops(snow, emitter, region, pos, reached, layers, snow.drips() && SnowHosts.takesDrips(state));
             }
         }
@@ -138,6 +138,10 @@ final class SnowGeometry {
      */
     private static void board(SnowState snow, QuadEmitter emitter, BlockAndTintGetter region, Holder<Biome> biome,
                               BlockPos pos, BlockState state, SignBoards.Board board) {
+        int layers = FakeSnow.onOpenTop(snow, region, biome, pos, true);
+        if (layers <= 0) {
+            return;
+        }
         long[] open = FakeSnow.openTop(region, pos, state);
         if (open == null) {
             return;
@@ -147,10 +151,6 @@ final class SnowGeometry {
             if ((under[word] & ~open[word]) != 0L) {
                 return;
             }
-        }
-        int layers = FakeSnow.onOpenTop(snow, region, biome, pos, true);
-        if (layers <= 0) {
-            return;
         }
         TextureAtlasSprite sprite = snow.sprite();
         float[] x = board.x();

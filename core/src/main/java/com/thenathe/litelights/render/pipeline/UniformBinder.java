@@ -121,9 +121,8 @@ public final class UniformBinder implements AutoCloseable {
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         pass.setUniform(LiteBindings.FRAME, frame);
         pass.setUniform(LiteBindings.SUN_SHADOW, orPlaceholder(sunShadow), nearest);
-        // A Realtime sun's maps are drawn after they were set here, by passes that get these bindings as well.
-        pass.setUniform(LiteBindings.SUN_SHADOW_PREVIOUS, orPlaceholder(readableIn(pass, sunShadowPrevious)), nearest);
-        pass.setUniform(LiteBindings.MOB_SHADOW, orPlaceholder(readableIn(pass, mobShadow)), nearest);
+        pass.setUniform(LiteBindings.SUN_SHADOW_PREVIOUS, orPlaceholder(sunShadowPrevious), nearest);
+        pass.setUniform(LiteBindings.MOB_SHADOW, orPlaceholder(mobShadow), nearest);
         pass.setUniform(LiteBindings.MATERIALS, materials != null ? materials : placeholderMaterialsView, nearest);
         boolean shaded = cloudShade != null && !cloudShade.isClosed();
         pass.setUniform(LiteBindings.CLOUD_SHADE, shaded ? cloudShade : placeholderCloudShadeView,
@@ -149,10 +148,6 @@ public final class UniformBinder implements AutoCloseable {
         pass.setUniform(LiteBindings.CLOUD_SHADE, placeholderCloudShadeView, nearest);
         pass.setUniform(LiteBindings.SKY_PICTURE, placeholderCloudShadeView, nearest);
         pass.setUniform(LiteBindings.TRACED_ATLAS, placeholderCloudShadeView, nearest);
-    }
-
-    private static @Nullable GpuTextureView readableIn(RenderPass pass, @Nullable GpuTextureView view) {
-        return view != null && !view.isClosed() && GuardedRenderPass.drawsInto(pass, view.texture()) ? null : view;
     }
 
     private GpuTextureView orPlaceholder(@Nullable GpuTextureView view) {

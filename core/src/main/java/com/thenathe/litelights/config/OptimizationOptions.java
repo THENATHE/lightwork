@@ -148,7 +148,7 @@ public final class OptimizationOptions {
         onOff("headroom.profiler.network", false, "measuring").register();
         onOff("headroom.check_mode", false, "measuring").register();
 
-        // Not optimizations, so on the page of their field only
+        // At home on the page of their field
         onOff("headroom.terrain.long_distance", true, ModuleSettings.FAR_TERRAIN_PAGE, "far_land").register();
         onOff("headroom.world.region_repair", false, Pages.GENERAL, "tools").register();
     }

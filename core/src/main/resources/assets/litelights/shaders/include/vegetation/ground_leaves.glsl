@@ -57,7 +57,7 @@ void lite_ground_leaves(inout vec4 color, vec4 vertexColor, vec3 position, vec3 
     float fade = (1.0 - smoothstep(LITE_GROUND_LEAVES_FADE_START, LITE_GROUND_LEAVES_FADE_END, distance)) * smoothstep(0.0, 12.0, float(toEdge));
     uint look;
     ivec2 leafTexel;
-    if (lite_leaf_scatter(lite_water_anchored(position), float(density) / 15.0 * LITE_GROUND_LEAVES_THICKER * fade, 0.0, 0.0, look, leafTexel) == 0.0) {
+    if (lite_leaf_scatter(lite_water_anchored(position + lite_toTexelCentre), float(density) / 15.0 * LITE_GROUND_LEAVES_THICKER * fade, 0.0, 0.0, look, leafTexel) == 0.0) {
         return;
     }
     vec3 canopy = clamp(vec3(texel.rgb) / 64.0 * vertexColor.rgb, 0.0, 1.0);

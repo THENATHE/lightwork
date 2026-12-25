@@ -79,6 +79,50 @@ class OceanSwellTest {
     }
 
     @Test
+    void aTrainKeepsItsLaneWhileTheWindTurns() {
+        for (double heading = 0.0; heading < TAU; heading += 0.01) {
+            OceanSwell swell = settled(heading);
+            for (int train = 0; train < OceanSwell.TRAINS; train++) {
+                if (swell.trainValue(train, 3) > 0.0f) {
+                    double angle = Math.atan2(swell.trainValue(train, 1), swell.trainValue(train, 0));
+                    int direction = (int) Math.floorMod(Math.round(angle / (TAU / 16.0)), 16L);
+                    assertEquals(direction % OceanSwell.TRAINS, train, "heading " + heading);
+                }
+            }
+        }
+    }
+
+    @Test
+    void aTurnOfTheWindNeverMovesTheGusts() {
+        OceanSwell swell = settled(0.3);
+        // An hour and a half at sea, through the shaders' hourly wrap and the drift's own.
+        for (int step = 0; step < 6 * 3600; step++) {
+            swell.update(0.3, CALM, CALM, AFTERNOON, 0.25);
+        }
+        double x = swell.driftX();
+        double z = swell.driftZ();
+        // The wind swings right round, and the world's time is put right by the server: no time passes.
+        swell.update(3.4, CALM, CALM, AFTERNOON, 0.0);
+        assertEquals(x, swell.driftX());
+        assertEquals(z, swell.driftZ());
+        swell.update(3.4, CALM, CALM, AFTERNOON, 0.016);
+        assertEquals(0.016, Math.hypot(swell.driftX() - x, swell.driftZ() - z), 0.002, "a frame's own drift");
+    }
+
+    @Test
+    void theDriftStartsOverWhereEveryNoiseRepeats() {
+        // The cells each noise of waves.glsl repeats after, and its share of the drift.
+        double[][] noises = {{64, 0.1}, {32, 0.05}, {128, 0.08}, {1024, 0.8}};
+        for (double[] noise : noises) {
+            double repeats = OceanSwell.DRIFT_WRAP * noise[1] / noise[0];
+            assertEquals(Math.rint(repeats), repeats, 1.0e-9, noise[0] + " cells");
+        }
+        OceanSwell swell = settled(Math.PI);
+        swell.update(Math.PI, CALM, CALM, AFTERNOON, 0.25);
+        assertEquals(OceanSwell.DRIFT_WRAP - 0.25, swell.driftX(), 0.01, "west of the start");
+    }
+
+    @Test
     void phasesRunOnSmoothlyThroughTheHourlyWrap() {
         OceanSwell swell = settled(0.3);
         float lastShore = swell.shorePhase();

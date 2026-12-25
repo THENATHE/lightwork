@@ -6,8 +6,15 @@ uniform usamplerBuffer u_LampLists;
 struct Lamp {
     vec3 position; // relative to the camera's block
     float radius; // 0 while it isn't drawn
-    vec3 color;
+    vec3 color; // of the part that is drawn with its shadow map
+    vec3 fullColor;
     int flags;
+};
+
+// What the game's own light has of a lamp
+struct LampSource {
+    float level; // at the lamp itself
+    float fade; // below 1 for one that comes or goes
 };
 
 // Where the list of a place is, which starts with how many lamps there are in it. 0 if none reaches it.
@@ -35,14 +42,21 @@ Lamp readLamp(int index) {
     vec4 sphere = uintBitsToFloat(texelFetch(u_Lamps, index * 3));
 
     if (sphere.w <= 0.0) {
-        return Lamp(vec3(0.0), 0.0, vec3(0.0), 0);
+        return Lamp(vec3(0.0), 0.0, vec3(0.0), vec3(0.0), 0);
     }
 
     uvec4 light = texelFetch(u_Lamps, index * 3 + 1);
-    return Lamp(sphere.xyz, sphere.w, uintBitsToFloat(light.rgb), int(light.a));
+    vec3 color = uintBitsToFloat(light.rgb);
+    float share = uintBitsToFloat(texelFetch(u_Lamps, index * 3 + 2).a);
+    return Lamp(sphere.xyz, sphere.w, color * share, color, int(light.a));
 }
 
 // The rest of what readLightMaps takes
 int readLampPlaces(int index) {
     return int(texelFetch(u_Lamps, index * 3 + 2).r);
+}
+
+LampSource readLampSource(int index) {
+    vec2 source = uintBitsToFloat(texelFetch(u_Lamps, index * 3 + 2).gb);
+    return LampSource(source.x, source.y);
 }

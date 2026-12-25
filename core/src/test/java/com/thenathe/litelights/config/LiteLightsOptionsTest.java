@@ -37,7 +37,8 @@ class LiteLightsOptionsTest {
 
     @Test
     void defaultsMatchThePlan() {
-        assertTrue(LiteLightsOptions.PIXEL_LOCK.on());
+        assertTrue(LiteLightsOptions.PIXEL_LOCK_SHADOWS.on());
+        assertTrue(LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.on());
         assertEquals(LiteLightsOptions.AntiAliasing.OFF, LiteLightsOptions.ANTI_ALIASING.get());
         assertEquals(LiteLightsOptions.Clouds.LAYERED, LiteLightsOptions.CLOUDS.get(), "Layered since 1.3.1 (defaults131)");
         assertEquals(2, LiteLightsOptions.CLOUD_LAYERS.value());
@@ -70,7 +71,6 @@ class LiteLightsOptionsTest {
         assertEquals(LiteLightsOptions.PrecipitationLook.LITELIGHTS, LiteLightsOptions.PRECIPITATION.get());
         assertTrue(LiteLightsOptions.STORM_ATMOSPHERE.on());
         assertTrue(LiteLightsOptions.GLASS_WEATHER.on());
-        assertEquals(LiteLightsOptions.GlassDetail.TEXELS_16, LiteLightsOptions.GLASS_DETAIL.get());
         assertTrue(LiteLightsOptions.GLASS_FROST.on());
         assertTrue(LiteLightsOptions.GLASS_DUST.on());
         assertEquals(LiteLightsOptions.FoamMotion.DRIFTING, LiteLightsOptions.FOAM_MOTION.get());
@@ -241,34 +241,23 @@ class LiteLightsOptionsTest {
 
     @Test
     void subSwitchesFollowTheirMasterSwitch() {
-        assertTrue(LiteLightsOptions.PIXEL_LOCK_GLINT.active());
-        LiteLightsOptions.PIXEL_LOCK.set(false);
-        assertFalse(LiteLightsOptions.PIXEL_LOCK_GLINT.active());
-        assertTrue(LiteLightsOptions.PIXEL_LOCK_GLINT.on(), "greying out never changes the value");
-        LiteLightsOptions.PIXEL_LOCK.reset();
+        assertTrue(LiteLightsOptions.GLASS_FROST.active());
+        LiteLightsOptions.GLASS_WEATHER.set(false);
+        assertFalse(LiteLightsOptions.GLASS_FROST.active());
+        assertTrue(LiteLightsOptions.GLASS_FROST.on(), "greying out never changes the value");
+        LiteLightsOptions.GLASS_WEATHER.reset();
     }
 
     @Test
-    void everyRowHasEnglishText() throws IOException {
-        JsonObject english;
-        try (var stream = getClass().getResourceAsStream("/assets/litelights/lang/en_us.json")) {
-            assertNotNull(stream, "en_us.json");
-            english = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
-        }
-        // A module's rows have their text in its own namespace's file, and so do those of the unified pages; the game reads every namespace's.
-        for (String namespace : List.of("litelights_farterrain", "litelights_unified")) {
-            try (var stream = getClass().getResourceAsStream("/assets/" + namespace + "/lang/en_us.json")) {
-                assertNotNull(stream, namespace + "'s en_us.json");
-                JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject().entrySet()
-                    .forEach(entry -> english.add(entry.getKey(), entry.getValue()));
-            }
-        }
+    void everyRowHasEnglishText() {
+        JsonObject english = UnifiedConfig.english();
         List<String> missing = new ArrayList<>();
         Set<String> ids = new HashSet<>();
         for (Option<?> option : LiteLightsConfig.registry().all()) {
             assertTrue(ids.add(option.id()), "unique id " + option.id());
+            String section = SettingsLayout.sectionOf(option, LiteLightsConfig.registry());
             List<String> keys = new ArrayList<>(List.of(option.labelKey(), option.descriptionKey(),
-                    Pages.captionKey(option.section()), Pages.captionKey(Pages.parentSection(option.section())),
+                    Pages.captionKey(section), Pages.captionKey(Pages.parentSection(section)),
                     "litelights.page." + option.page()));
             if (option.creditKey() != null) {
                 keys.add(option.creditKey());

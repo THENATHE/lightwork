@@ -111,7 +111,7 @@ public final class ParticleSystem {
     private static final float FIREWORK_SOUND_VOLUME = 0.33f;
     /** Rows of features this system draws, marked ready on its first frame unless another mod handles them. */
     private static final String[] PARTICLE_ROWS = {
-        "particles", "ambient_particles", "particles.snow_sand_sprites", "particles.enhanced_fire", "particles.ember_veins",
+        "particles", "ambient_particles", "particles.enhanced_fire", "particles.ember_veins",
         "particles.burn_marks", "weather.precipitation", "weather.rain_mist", "weather.drifting_sand", "weather.sand_drifts",
         "weather.sandstorms", "weather.storm_atmosphere", "end_motes", "end_mist", "dimensions.nether.ash_haze", "weather.rain_drips",
         "weather.wall_streaks"
@@ -229,7 +229,6 @@ public final class ParticleSystem {
     private static void markHandledRows() {
         if (WeatherCompat.precipitationHandledElsewhere()) {
             Feature.of("weather.precipitation").markHandledBy(WeatherCompat.PARTICLE_RAIN);
-            Feature.of("particles.snow_sand_sprites").markHandledBy(WeatherCompat.PARTICLE_RAIN);
         }
         if (WeatherCompat.sandstormsHandledElsewhere()) {
             Feature.of("weather.sandstorms").markHandledBy(WeatherCompat.sandstormHandler());
@@ -263,7 +262,7 @@ public final class ParticleSystem {
 
     private static boolean handledElsewhere(String row) {
         return switch (row) {
-            case "weather.precipitation", "particles.snow_sand_sprites" -> WeatherCompat.precipitationHandledElsewhere();
+            case "weather.precipitation" -> WeatherCompat.precipitationHandledElsewhere();
             case "weather.sandstorms" -> WeatherCompat.sandstormsHandledElsewhere();
             case "weather.drifting_sand", "weather.sand_drifts" -> WeatherCompat.windHandledElsewhere();
             case "weather.storm_atmosphere" -> WeatherCompat.stormAtmosphereHandledElsewhere();
@@ -299,6 +298,7 @@ public final class ParticleSystem {
             stepDone = true;
             auroraColdness.reset();
             sky.resetRainbows();
+            showGround.use(level);
             lastLevel = level;
         }
         if (minecraft.isPaused()) {
@@ -591,6 +591,7 @@ public final class ParticleSystem {
     public void onAtlasUploaded(TextureAtlas atlas) {
         if (atlas.location().equals(TextureAtlas.LOCATION_PARTICLES)) {
             quads.finish();
+            ParticleGrid.use(ParticleGrid.read(Minecraft.getInstance().getResourceManager()));
             sprites.forget();
         }
     }
@@ -604,6 +605,7 @@ public final class ParticleSystem {
         clear();
         quads.stop();
         auroraColdness.reset();
+        showGround.use(null);
         lastLevel = null;
         surroundings.level = null;
         hasLastView = false;
@@ -649,11 +651,10 @@ public final class ParticleSystem {
     }
 
     private void prepareFrame(CameraRenderState camera, float worldPartialTicks, FrameState frame, RenderSettings settings) {
-        boolean hdStyle = settings.particles().snowSandSprites() == RenderSettings.SnowSandSprites.DETAILED;
         // A late step leaves last tick's particles published: hold them at their newest position.
         float partialTick = stepLate || heldForQa ? 1.0f : worldPartialTicks;
         renderer.prepare(published, camera.pos.x, camera.pos.y, camera.pos.z, camera.orientation, frame.viewProjection, partialTick,
-            hdStyle, rangeScales, stormFogOverParticles(frame));
+            rangeScales, stormFogOverParticles(frame));
         framePrepared = true;
     }
 
@@ -802,7 +803,7 @@ public final class ParticleSystem {
         ClientLevel level = Minecraft.getInstance().level;
         if (level != null) {
             long seed = WorldSeedHash.forLooks();
-            frame.featureValuesD.y = (float) Wind.heading(seed, FrameClock.overworldClockTime(level), level.getGameTime());
+            frame.featureValuesD.y = (float) Wind.heading(seed, FrameClock.overworldClockTime(level), FrameClock.windTime(level));
         }
     }
 

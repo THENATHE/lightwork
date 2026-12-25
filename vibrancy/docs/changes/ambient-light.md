@@ -29,7 +29,7 @@ Written before 0.3.0, when the mod was in Kotlin. The class of a `.kt` file name
 | `bounces` | `lighting.bounces` | Integer | `0`, automatic | 1 to 6 |
 | `vanillaLight` (existing) | `appearance.vanillaLight` | `VanillaLightMode` | `UNCHANGED` | |
 
-All of them apply at once, except that "Ray Traced" can need a restart, see below. Terrain is not built again.
+All of them apply at once. Terrain is not built again.
 
 The last two came with 2.0.0 and are described under [Rays and bounces](#rays-and-bounces).
 
@@ -161,11 +161,11 @@ Compare within a row only. The card's clock differs between runs, and with it al
 - A change shows after 7 ticks in the test scene, and after 2 with "On". Until then the old light stays. In generated land everything in range is final after 7 to 11 seconds, and "On" after 2.5 to 3.
 - Graphics memory: 70 MB of textures at all times, and 3 MB in the test scenes to 29 MB in generated land for structures and tables. The structures are shared with ray traced shadows. The 16 MB of "On" come on top.
 - Sections around the camera are meshed once more on a background thread, about 1 ms each.
-- "Off" and "On" do none of this. With both ray tracing settings off, the Vulkan device is made as the game does it.
+- "Off" and "On" do none of this. With both ray tracing settings off, nothing of ray tracing is on the graphics card.
 
 ### Starting and falling back
 
-- The Vulkan device needs its ray tracing features from the start. They are asked for if ray traced shadows **or** this choice are saved in the config file. Chosen in a game that was started without either, it looks like "On" until a restart, and the setting says so.
+- The Vulkan device needs its ray tracing features from the start, so every start asks for them. If a start failed over that, the next one leaves them out, and the choice looks like "On" and says why ([RT-DESIGN.md](../RT-DESIGN.md#asking-for-the-features)).
 - With OpenGL, without the extensions, or with `-Dvibrancy.rt.disable=true` the choice reads "Ray Traced (Unavailable)", with the reason in its description, and one line in the log each time it is chosen. The picture is exactly that of "On". The saved setting isn't changed.
 - After an error while tracing, "On" takes over in the same frame. Choosing something else and then "Ray Traced" again tries once more.
 

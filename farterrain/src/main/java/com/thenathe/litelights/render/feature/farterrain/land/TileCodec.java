@@ -164,8 +164,27 @@ public final class TileCodec {
         }
     }
 
-    /** Reads a tile written by any version this build knows. */
-    public static TileVoxels decode(byte[] data) throws IOException {
+    /**
+     * Only which columns were seen, as {@link TileVoxels#known} has them. The whole tile is still taken out of its
+     * compression, whose checksum tells a damaged one, so this fails with what {@link #decode} fails with there.
+     */
+    static long[] decodeKnown(byte[] data) throws IOException {
+        header(data);
+        return readKnown(inflate(data));
+    }
+
+    private static long[] readKnown(Reader in) throws IOException {
+        long[] known = new long[TileVoxels.COLUMNS / Long.SIZE];
+        for (int i = 0; i < known.length; i++) {
+            known[i] = in.readLong();
+        }
+        return known;
+    }
+
+    private record Header(int version, int level, int minY, int height) {
+    }
+
+    private static Header header(byte[] data) throws IOException {
         if (data.length < 8) {
             throw new IOException("Far terrain tile too short: " + data.length + " bytes");
         }
@@ -179,12 +198,18 @@ public final class TileCodec {
         if (level < 0 || level > TileKey.MAX_LEVEL || height <= 0 || height > 4096) {
             throw new IOException("Far terrain tile header is damaged (level " + level + ", height " + height + ")");
         }
-        TileVoxels tile = new TileVoxels(level, minY, height);
-        tile.hasInsets = version >= VERSION;
+        return new Header(version, level, minY, height);
+    }
+
+    /** Reads a tile written by any version this build knows. */
+    public static TileVoxels decode(byte[] data) throws IOException {
+        Header header = header(data);
+        int height = header.height;
+        TileVoxels tile = new TileVoxels(header.level, header.minY, height);
+        tile.hasInsets = header.version >= VERSION;
         Reader in = inflate(data);
-        for (int i = 0; i < tile.known.length; i++) {
-            tile.known[i] = in.readLong();
-        }
+        long[] known = readKnown(in);
+        System.arraycopy(known, 0, tile.known, 0, known.length);
         for (int i = 0; i < TileVoxels.COLUMNS; i++) {
             tile.biomes[i] = (short) in.readShort();
         }

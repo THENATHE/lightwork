@@ -2,6 +2,7 @@ package com.thenathe.litelights.render.feature.clouds;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.layeredclouds.FairClouds;
 import com.thenathe.layeredclouds.LayeredBuild;
 import com.thenathe.layeredclouds.LayeredBuilder;
@@ -719,6 +720,33 @@ public final class LayeredClouds {
         double dx = cameraX - shownDriftX - build.cameraX();
         double dz = cameraZ - shownDriftZ - build.cameraZ();
         return dx * dx + dz * dz > blocks * blocks;
+    }
+
+    /**
+     * The clouds from above, for what mirrors them off the screen. Null while there are none.
+     *
+     * @param light    how much light comes through them, a byte for each place
+     * @param cornerX  the corner of that map, camera-relative
+     * @param width    its width in blocks
+     * @param height   the height the clouds are taken to be at, camera-relative
+     * @param reach    how far there are clouds, in blocks
+     * @param opacity  of a cloud, less while the first ones fade in
+     */
+    public record FromAbove(GpuTextureView light, float cornerX, float cornerZ, float width, float height, float reach, float opacity,
+                            float red, float green, float blue) {
+    }
+
+    /** From when the clouds of this frame are worked out until those of the next are. */
+    public @Nullable FromAbove fromAbove() {
+        LayeredBuild.ShadowMap map = draw == null ? null : draw.shownShadow();
+        GpuTextureView light = draw == null ? null : draw.shadowView();
+        if (map == null || light == null || shown == null || shownPlacement == null || !chosen(RenderSettingsAccess.current())) {
+            return null;
+        }
+        float width = LayeredBuild.ShadowMap.SIZE * LayeredBuild.ShadowMap.TEXEL;
+        return new FromAbove(light, (float) (map.cornerX() + shownDriftX - cameraX), (float) (map.cornerZ() + shownDriftZ - cameraZ), width,
+            (float) (shownFloor + SHADOWS_CAST_FROM - cameraY), Math.min(shownReach, width * 0.5f), leaving == null ? shownWhole : 1.0f,
+            colourRed, colourGreen, colourBlue);
     }
 
     /** Whether a pass before translucent terrain is wanted this frame (mixin.water.LevelRendererWaterMixin). */

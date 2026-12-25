@@ -11,9 +11,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * The settings pages, in the order the navigation shows them, and what modules add to them.
  *
  * <p>A page lists its options by section, as {@link SettingsLayout} arranges them. Sections can
- * start folded. A section id with a slash, such as {@code storms/rain}, is a sub-section: its
- * options show in the {@code storms} section under a "Rain" sub-heading
- * ({@code litelights.section.storms.rain}), and Sodium's screen gives it a group of its own.
+ * start folded. A section id with a slash, such as {@code storm_fog/rain}, is a sub-section: its
+ * options show in the {@code storm_fog} section under a "Rain" sub-heading
+ * ({@code litelights.section.storm_fog.rain}), and Sodium's screen gives it a group of its own.
  * Modules can add pages of their own and add rows (notes, buttons, sub-screens,
  * rows bound to their own data) to any page through a {@link PageContributor}.
  */
@@ -117,7 +117,7 @@ public final class Pages {
         }
     }
 
-    /** The section a section id shows in: {@code storms} for {@code storms/rain}, the id itself otherwise. */
+    /** The section a section id shows in: {@code storm_fog} for {@code storm_fog/rain}, the id itself otherwise. */
     public static String parentSection(String section) {
         int slash = section.indexOf('/');
         return slash < 0 ? section : section.substring(0, slash);
@@ -128,7 +128,7 @@ public final class Pages {
         return section.indexOf('/') >= 0;
     }
 
-    /** The caption's translation key: {@code litelights.section.storms.rain} for {@code storms/rain}. */
+    /** The caption's translation key: {@code litelights.section.storm_fog.rain} for {@code storm_fog/rain}. */
     public static String captionKey(String section) {
         return "litelights.section." + section.replace('/', '.');
     }

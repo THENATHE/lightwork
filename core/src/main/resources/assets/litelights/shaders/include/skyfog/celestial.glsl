@@ -9,7 +9,8 @@
 #include <litelights:frame.glsl>
 #include <litelights:noise.glsl>
 
-// Sizes in units of the tangent plane at the body (tan of the angle from its centre).
+// Sizes in units of the tangent plane at the body (tan of the angle from its centre), at vanilla's size: LiteUpscale.w
+// scales them (Sun and moon size).
 const float LITE_SUN_PIXEL = 0.3 / 16.0;    // a 32-pixel square, as big as vanilla's sun quad
 const float LITE_MOON_PIXEL = 0.2 / 8.0;    // a 16-pixel square, as big as vanilla's moon quad
 const float LITE_STREAK_PIXEL = 0.0032;
@@ -34,7 +35,7 @@ bool lite_body_pixel(vec3 direction, vec3 body, float pixel, out vec2 pixelCoord
 // of the square empty, like vanilla's sun texture.
 vec3 lite_sun(vec3 direction) {
     vec2 pixel;
-    if (!lite_body_pixel(direction, LiteSunDirection.xyz, LITE_SUN_PIXEL, pixel)) {
+    if (!lite_body_pixel(direction, LiteSunDirection.xyz, LITE_SUN_PIXEL * LiteUpscale.w, pixel)) {
         return vec3(0.0);
     }
     float ring = max(abs(pixel.x), abs(pixel.y));
@@ -68,7 +69,7 @@ bool lite_moon_crater(vec2 pixel) {
 // 4 new, 5-7 waxing), and a faint halo whose strength follows how much of it is lit.
 vec3 lite_moon(vec3 direction) {
     vec2 pixel;
-    if (!lite_body_pixel(direction, LiteMoonDirection.xyz, LITE_MOON_PIXEL, pixel)) {
+    if (!lite_body_pixel(direction, LiteMoonDirection.xyz, LITE_MOON_PIXEL * LiteUpscale.w, pixel)) {
         return vec3(0.0);
     }
     int phase = int(LiteSkyInfo.x + 0.5) & 7;

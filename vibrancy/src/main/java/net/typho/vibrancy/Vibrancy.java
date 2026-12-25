@@ -11,6 +11,7 @@ import com.thenathe.headroom.culling.FaceCulling;
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.RoundShadows;
 import com.thenathe.litelights.api.LightShafts;
+import com.thenathe.litelights.api.ReflectionRays;
 import com.thenathe.litelights.api.ShadowsInView;
 import com.thenathe.litelights.api.SunLight;
 import com.thenathe.litelights.api.VulkanOnly;
@@ -36,10 +37,12 @@ import com.thenathe.vibrancyvulkanized.render.SubtleLightRenderer;
 import com.thenathe.vibrancyvulkanized.render.TranslucentDepth;
 import com.thenathe.vibrancyvulkanized.render.VanillaEntityShadows;
 import com.thenathe.vibrancyvulkanized.render.TracedLightShafts;
+import com.thenathe.vibrancyvulkanized.render.TracedReflections;
 import com.thenathe.vibrancyvulkanized.render.TracedSunShadows;
 import com.thenathe.vibrancyvulkanized.render.WorldSunShadows;
 import com.thenathe.vibrancyvulkanized.rt.RayTracing;
 import com.thenathe.vibrancyvulkanized.surface.SurfaceFiles;
+import com.thenathe.vibrancyvulkanized.render.SunTint;
 import com.thenathe.vibrancyvulkanized.surface.SurfaceShading;
 import java.util.ArrayList;
 import java.util.List;
@@ -323,7 +326,7 @@ public final class Vibrancy implements ClientModInitializer {
         Vec3 camera = from.position();
         view.look(from.getViewRotationProjectionMatrix(new Matrix4f()), camera);
 
-        int skyDistance = SkyLight.hasShadows() ? VibrancySettings.skyLightEntityShadowDistance : 0;
+        int skyDistance = SkyLight.isRendered() || RayTracing.hasMobsInSun() ? VibrancySettings.skyLightEntityShadowDistance : 0;
         int blockLightDistance = BlockLightRenderer.getVisible().isEmpty() ? 0 : VibrancySettings.entityShadowDistance + RaytracedLight.MAX_LIGHT_RADIUS;
         int litDistance = EntityIllumination.isActive() ? EntityIllumination.DISTANCE : 0;
 
@@ -467,6 +470,7 @@ public final class Vibrancy implements ClientModInitializer {
         SunLight.offer(new WorldSunShadows());
         SunLight.offer(new TracedSunShadows());
         LightShafts.offer(new TracedLightShafts());
+        ReflectionRays.offer(new TracedReflections());
         WorldPipelines.expect(LightPipelines::usualOnes);
         FaceCulling.keepBeside(state -> BlockLightType.Raytraced.registry.containsKey(state));
 
@@ -564,6 +568,7 @@ public final class Vibrancy implements ClientModInitializer {
             EntityGeometry.retry();
             AmbientTerrain.retry();
             SurfaceShading.retry();
+            SunTint.retry();
         }));
         resources.addListenerOrdering(ResourceReloaderKeys.Client.SHADERS, retryShaders);
     }

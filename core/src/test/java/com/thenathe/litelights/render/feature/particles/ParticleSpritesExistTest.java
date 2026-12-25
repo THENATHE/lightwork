@@ -25,13 +25,13 @@ class ParticleSpritesExistTest {
             if (Modifier.isStatic(field.getModifiers()) && field.getType() == ParticleKind.class) {
                 ParticleKind kind = (ParticleKind) field.get(null);
                 if (kind.groupSize > 1) {
-                    // Made from the single ones while the game starts (DropGroupSprites).
+                    // Made from the single ones while the game starts (SizedSprites).
                     kind = kind.member;
                 }
                 for (String sprite : kind.sprites) {
                     addIfMissing(missing, sprite);
                 }
-                for (String sprite : kind.hdSprites) {
+                for (String sprite : kind.fineSprites) {
                     addIfMissing(missing, sprite);
                 }
             }

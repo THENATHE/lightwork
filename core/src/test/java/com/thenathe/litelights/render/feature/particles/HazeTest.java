@@ -1,5 +1,11 @@
 package com.thenathe.litelights.render.feature.particles;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -87,5 +93,50 @@ class HazeTest {
         assertEquals(FieldGround.bankLift(10, 20, 100.0, 50.0), FieldGround.bankLift(10, 20, 100.0 + 2048.0, 50.0), 1.0e-5f);
         // Drifting moves the pattern with the drift.
         assertEquals(FieldGround.bankLift(10, 20, 0.0, 0.0), FieldGround.bankLift(10 + 16, 20, 64.0, 0.0), 1.0e-5f);
+    }
+
+    /**
+     * Over the border between rain and a desert the mist turns into dust within a few seconds. Its
+     * pattern may change shape then but not travel, wherever in the world it is.
+     */
+    @Test
+    void theMistKeepsItsPlaceWhileItTurnsToDust() throws IOException {
+        String shader = Files.readString(Path.of("src/main/resources/assets/litelights/shaders/post/mist_field.fsh"));
+        double streak = constant(shader, "DUST_STREAK");
+        double contrast = constant(shader, "DUST_STREAK_CONTRAST");
+        double most = 0.0;
+        for (double x = 3.0; x < HazeDrift.WRAP; x += 41.0) {
+            for (double dust = 0.0; dust < 1.0; dust += 0.05) {
+                most = Math.max(most, Math.abs(streaks(x, dust + 0.05, streak, contrast) - streaks(x, dust, streak, contrast)));
+            }
+        }
+        assertTrue(most < 0.08, "changes by up to " + most + " of the noise's range a tick");
+        for (double x = 0.0; x < 64.0; x += 1.7) {
+            assertEquals(streaks(x, 1.0, streak, contrast), streaks(x + HazeDrift.WRAP, 1.0, streak, contrast), 1.0e-9, "no seam where positions wrap");
+        }
+    }
+
+    /** lite_field_streaks in mist_field.fsh along the wind, on a line of noise. */
+    private static double streaks(double x, double dust, double streak, double contrast) {
+        double mean = 0.5 * (noise(x - streak * dust) + noise(x + streak * dust));
+        return 0.5 + (mean - 0.5) * (1.0 + contrast * dust);
+    }
+
+    /** Smooth noise on cells of 16 blocks, repeating every 2048 as the shaders' does. */
+    private static double noise(double x) {
+        double cell = Math.floor(x / 16.0);
+        double f = x / 16.0 - cell;
+        double blend = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+        return hash((long) cell) * (1.0 - blend) + hash((long) cell + 1) * blend;
+    }
+
+    private static double hash(long cell) {
+        return new Random(Math.floorMod(cell, 128) * 7919L).nextDouble();
+    }
+
+    private static double constant(String shader, String name) {
+        Matcher matcher = Pattern.compile("const float " + name + " = ([0-9.]+);").matcher(shader);
+        assertTrue(matcher.find(), name + " is in the shader");
+        return Double.parseDouble(matcher.group(1));
     }
 }

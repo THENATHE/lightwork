@@ -6,6 +6,7 @@ import com.thenathe.litelights.api.ModuleSettings.RowCost;
 import com.thenathe.litelights.api.ModuleSettings.ToggleSetting;
 import com.thenathe.litelights.api.ModuleSettings;
 import com.thenathe.litelights.api.WorkProgress;
+import java.util.Locale;
 import java.util.function.Predicate;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.network.chat.Component;
@@ -20,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 public final class FarLandSettings {
     public static final String FEATURE = "far_terrain";
     private static final String SECTION = "far_land";
+    private static final String AUTO_MEMORY_KEY = "litelights.option.far_terrain.video_memory.auto_is";
     static final String SEED_SECTION = "far_seed_generation";
     private static final String EXPERIMENTAL = "litelights.tag.experimental";
     /** Beside this mod the game's features fail on predicted land, so Features keeps the stand-in trees (DECISIONS, seedgen-124). */
@@ -254,6 +256,8 @@ public final class FarLandSettings {
             .feature(FEATURE).needs(enabled).choice(VideoMemory.class, VideoMemory.AUTO);
         threads = rows.row("far_terrain.threads").at(ModuleSettings.FAR_TERRAIN_PAGE, SECTION)
             .feature(FEATURE).needs(enabled).choice(Threads.class, Threads.AUTO);
+        threads.labels(choice -> choice == Threads.AUTO ? autoLabel(Component.literal(String.valueOf(meshThreads())))
+            : choiceName("threads", choice));
         lights = rows.row("far_terrain.lights").at(ModuleSettings.FAR_TERRAIN_PAGE, SECTION).cost(RowCost.LOW)
             .feature(FEATURE).needs(enabled).toggle(true);
         ambientOcclusion = rows.row("far_terrain.ambient_occlusion").at(ModuleSettings.FAR_TERRAIN_PAGE, SECTION).cost(RowCost.LOW)
@@ -296,6 +300,19 @@ public final class FarLandSettings {
             .feature(FEATURE).needs(progress).choice(WorkProgress.Style.class, WorkProgress.Style.BOSS_BAR);
         progressPosition = rows.row("far_terrain.progress_position").at(ModuleSettings.FAR_TERRAIN_PAGE, SEED_SECTION)
             .feature(FEATURE).needs(progress).choice(WorkProgress.Position.class, WorkProgress.Position.AUTO);
+        progressPosition.labels(choice -> choice == WorkProgress.Position.AUTO
+            ? autoLabel(choiceName("progress_position", progressStyle.get().automaticPosition())) : choiceName("progress_position", choice));
+        videoMemory.labels(choice -> choice == VideoMemory.AUTO
+            ? autoLabel(Component.translatable(AUTO_MEMORY_KEY, automaticMemory() >> 20)) : choiceName("video_memory", choice));
+    }
+
+    /** "Auto: 6". The rows' own names say Auto, so what it comes to is in the same words as the other choices. */
+    private static Component autoLabel(Component comesTo) {
+        return Component.translatable("litelights.option.far_terrain.auto_is", comesTo);
+    }
+
+    private static Component choiceName(String row, Enum<?> choice) {
+        return Component.translatable("litelights.option.far_terrain." + row + "." + choice.name().toLowerCase(Locale.ROOT));
     }
 
     /** Grass on all sides' default: on beside LambdaBetterGrass, whose near grass it matches, off without it. */
@@ -341,14 +358,16 @@ public final class FarLandSettings {
             return budgetForQa;
         }
         int megabytes = videoMemory.get().megabytes;
-        if (megabytes == 0) {
-            float levelDistance = detail.get().levelDistance;
-            if (seedGeneration.on() && refining.on()) {
-                levelDistance = PredictedLand.refinedDistance(levelDistance, refinePasses.get().passes);
-            }
-            return automaticMemory(distance.get().blocks, levelDistance);
+        return megabytes == 0 ? automaticMemory() : (long) megabytes << 20;
+    }
+
+    /** What Auto comes to with the distance and detail that are set. */
+    private long automaticMemory() {
+        float levelDistance = detail.get().levelDistance;
+        if (seedGeneration.on() && refining.on()) {
+            levelDistance = PredictedLand.refinedDistance(levelDistance, refinePasses.get().passes);
         }
-        return (long) megabytes << 20;
+        return automaticMemory(distance.get().blocks, levelDistance);
     }
 
     /** What Auto goes up to for finer detail: past it the detail gives way instead (MemoryFit). */

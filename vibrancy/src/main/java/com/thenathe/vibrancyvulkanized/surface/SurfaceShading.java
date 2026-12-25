@@ -17,6 +17,7 @@ import com.thenathe.vibrancyvulkanized.SurfaceDepth;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientTerrain;
 import java.nio.ByteBuffer;
+import java.util.Collection;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
@@ -79,6 +80,7 @@ public final class SurfaceShading {
 
     private static boolean isBroken;
     private static boolean isDepthBroken;
+    private static boolean isTerrainBroken;
     private static boolean hasSkySheen;
 
     private SurfaceShading() {
@@ -144,6 +146,34 @@ public final class SurfaceShading {
     }
 
     /**
+     * What land has to do itself in Realtime, where the sun's light is added while it is drawn. Empty if there is nothing, or
+     * the light isn't added there. Depth isn't in it, which land always does itself.
+     */
+    public static String terrainVariant() {
+        if (atlas == null || isTerrainBroken || !SkyLight.isAddedByTerrain()) {
+            return "";
+        }
+
+        String variant = variant(false);
+        return variant.substring(0, variant.length() - depthVariant(false).length());
+    }
+
+    /** What the shader of that land needs. */
+    public static void configureTerrain(Collection<String> flags, Collection<BindGroupLayout> layouts) {
+        if (isShiny()) {
+            flags.add(SHINE_DEFINE);
+        }
+
+        if (isBumpy(false)) {
+            flags.add(BUMPS_DEFINE);
+        } else if (isRaked(false)) {
+            flags.add(RAKING_DEFINE);
+        }
+
+        layouts.add(BIND_GROUP_LAYOUT);
+    }
+
+    /**
      * Has to come after the pipeline's blending is set. Relief also makes hollows darker than the game draws them, which
      * needs the alpha of the shader's output as a factor for the colour that is there.
      */
@@ -204,9 +234,18 @@ public final class SurfaceShading {
         }
     }
 
+    /** When land can't be drawn with the sun on its textures. The sky's reflection is then added by a pass of its own again. */
+    public static void giveUpTerrain() {
+        if (!isTerrainBroken) {
+            isTerrainBroken = true;
+            LOGGER.error("(Vibrancy) Textures can't have side light and highlights of the sun in Realtime on {}", RenderSystem.getDevice().getDeviceInfo().name());
+        }
+    }
+
     /** Resource packs can replace the shaders, so what was rejected before may work now. */
     public static void retry() {
         isBroken = false;
+        isTerrainBroken = false;
         isDepthBroken = false;
     }
 

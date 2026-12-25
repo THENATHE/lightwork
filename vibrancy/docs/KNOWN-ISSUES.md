@@ -10,7 +10,7 @@ What is known to be wrong or missing in 0.3.0+26.4. The rewrite in Java changed 
 - **At most six lights in one spot can keep someone out of their rays.** Lights that can't reach each other's carriers don't count against each other. In a burning crowd, the rest of the burning mobs, glowing items and the like have shadow maps for the mobs around them, also with ray traced mobs.
 - **Another mod's terrain shader** still turns Smooth vanilla light and Global Illumination off. The log says so once, and the config screen shows both as unavailable, with the reason. The mod only learns about the other shader once terrain was drawn, so in the config screen opened from the title screen both can still be chosen.
 - **Far land has no Shiny surfaces.** Far water and ice reflect as near water does. Ground, leaves and buildings in far terrain don't, which can be seen on smooth blocks at a very short render distance.
-- **With "Lite's shade underneath" the sun has two shadows.** That choice is for players who had both mods' suns on: Realtime light on top of Lite's shade, each with shadows of its own. Without it a Realtime sun has one shadow for everything. Lit ground is brighter than in Lite either way, by about 20 of 255 in the morning.
+- **Lit ground is brighter in Realtime and Ray Traced than in Lite,** by a fifth to a quarter at noon, less with a low sun. The colours are the same. Water comes out a little bluer, as it gains more from the same light than the ground under it, most of all in the shade at noon in Realtime.
 
 ## Everywhere
 

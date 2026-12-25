@@ -1694,6 +1694,11 @@ final class FarLandSession implements AutoCloseable {
         return !waterDraws.isEmpty() || !lightDraws.isEmpty() || storage.beacons().size() > 0;
     }
 
+    /** Whether this frame has far water to draw, the one of them that reads the scene copy. */
+    boolean drawsWater() {
+        return !waterDraws.isEmpty();
+    }
+
     /**
      * Draws this frame's far water over the copied scene, then the lights, then the beacons' beams
      * from where the game's own stop out to {@code farDistance} (just before translucent terrain).

@@ -255,7 +255,6 @@ public final class BlockLightRenderer {
         return !together.canDrawTerrain(false)
                 || !together.canDrawTerrain(true)
                 || light instanceof DynamicLight
-                || darkensShadows()
                 || shadows != shadowMaps && shareOf(light, shadows) > 0.0F;
     }
 
@@ -268,7 +267,8 @@ public final class BlockLightRenderer {
     private static void updateEntityMaps(LightFrame frame) {
         mapped.clear();
         mapped.addAll(visible);
-        mapped.removeIf(light -> shareOf(light, shadows) >= 1.0F && shadows.hasEntityShadows(light));
+        // but the shadows in the game's own light always come from maps
+        mapped.removeIf(light -> shareOf(light, shadows) >= 1.0F && shadows.hasEntityShadows(light) && (light instanceof DynamicLight || !LampsTogether.wantsShade()));
         int others = visible.size() - mapped.size();
         EntityShadowMaps.update(mapped, VibrancySettings.maxEntityShadowLights - others, frame);
         mapped.clear();
@@ -333,9 +333,9 @@ public final class BlockLightRenderer {
         return traced;
     }
 
-    /** Every light that isn't only drawn with rays needs a shadow map. */
+    /** Every light that isn't only drawn with rays needs a shadow map, and so do shadows in the game's own light. */
     private static void updateMapsBesideRays(LightFrame frame) {
-        if (VibrancySettings.raysOnlyAtShadowEdges) {
+        if (VibrancySettings.raysOnlyAtShadowEdges || LampsTogether.wantsShade()) {
             shadowMaps.update(lights, visible, frame);
         } else {
             mapped.clear();
@@ -410,7 +410,7 @@ public final class BlockLightRenderer {
     public static void render(RenderPass pass, LightFrame frame, boolean translucent) {
         if (!translucent) {
             shadeMovingLights(pass, frame);
-            darkenShadows(pass, frame);
+            together.shadeTerrain(pass, frame);
             rendered = 0;
         }
 
@@ -462,10 +462,6 @@ public final class BlockLightRenderer {
         }
     }
 
-    private static boolean darkensShadows() {
-        return VibrancySettings.extraShadowDarkness > 0.0F && VibrancySettings.shadowDarkness > 0.0F;
-    }
-
     /** Before any light is added as well, as what the lights of another mod gave is only in what the game drew. */
     private static void shadeMovingLights(RenderPass pass, LightFrame frame) {
         for (LightShadowProvider provider : providers()) {
@@ -480,19 +476,6 @@ public final class BlockLightRenderer {
 
     private static boolean isShaded(RaytracedLight light, LightShadowProvider provider) {
         return light instanceof DynamicLight dynamic && !dynamic.isOwn() && dynamic.isShown() && shareOf(light, provider) > 0.0F;
-    }
-
-    /** Before any light is added, so that no light gets darker in the shadow of another. */
-    private static void darkenShadows(RenderPass pass, LightFrame frame) {
-        if (!darkensShadows()) {
-            return;
-        }
-
-        for (LightShadowProvider provider : providers()) {
-            if (isAnyDrawn(provider, false)) {
-                render(pass, frame, provider, LightPipelines.blockLightDarkness(provider, null), false);
-            }
-        }
     }
 
     private static boolean isAnyDrawn(LightShadowProvider provider, boolean translucent) {
@@ -573,10 +556,7 @@ public final class BlockLightRenderer {
 
         if (!translucent) {
             shadeEntities(pass, frame);
-
-            if (darkensShadows()) {
-                renderEntities(pass, frame, false, providers(), true);
-            }
+            together.shadeEntities(pass, frame);
         }
 
         pass.disableScissor();
@@ -586,31 +566,31 @@ public final class BlockLightRenderer {
             providers.remove(shadowMaps);
         }
 
-        renderEntities(pass, frame, translucent, providers, false);
+        renderEntities(pass, frame, translucent, providers);
 
         for (RaytracedLight light : visible) {
             if (DynamicLights.isOwn(light)) {
-                renderEntities(pass, frame, light, translucent, providers(), false);
+                renderEntities(pass, frame, light, translucent, providers());
             }
         }
 
         pass.disableScissor();
     }
 
-    private static void renderEntities(RenderPass pass, LightFrame frame, boolean translucent, List<LightShadowProvider> providers, boolean darkens) {
+    private static void renderEntities(RenderPass pass, LightFrame frame, boolean translucent, List<LightShadowProvider> providers) {
         for (RaytracedLight light : visible) {
             if (!(light instanceof DynamicLight)) {
-                renderEntities(pass, frame, light, translucent, providers, darkens);
+                renderEntities(pass, frame, light, translucent, providers);
             }
         }
     }
 
-    private static void renderEntities(RenderPass pass, LightFrame frame, RaytracedLight light, boolean translucent, List<LightShadowProvider> providers, boolean darkens) {
+    private static void renderEntities(RenderPass pass, LightFrame frame, RaytracedLight light, boolean translucent, List<LightShadowProvider> providers) {
         for (LightShadowProvider provider : providers) {
             float share = shareOf(light, provider);
 
             if (share > 0.0F) {
-                light.renderDynamic(pass, frame, provider, share, translucent, darkens);
+                light.renderDynamic(pass, frame, provider, share, translucent);
             }
         }
     }
@@ -622,7 +602,7 @@ public final class BlockLightRenderer {
             for (LightShadowProvider provider : providers) {
                 if (isShaded(light, provider)) {
                     DynamicLights.bind(pass);
-                    light.renderDynamic(pass, frame, provider, shareOf(light, provider), false, false);
+                    light.renderDynamic(pass, frame, provider, shareOf(light, provider), false);
                 }
             }
         }

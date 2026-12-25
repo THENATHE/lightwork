@@ -17,6 +17,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VK12;
+import org.lwjgl.vulkan.VkPhysicalDevice;
+import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,6 +39,10 @@ import org.slf4j.LoggerFactory;
 public final class OptionalFeatures {
     private static final Logger LOGGER = LoggerFactory.getLogger("Headroom");
     private static final List<OptionalFeatures> REGISTERED = new CopyOnWriteArrayList<>();
+    /** The game has two frames on their way to the graphics card at most, so the first one is through when the third is sent. */
+    private static final int FRAMES_UNTIL_STARTED = 3;
+
+    private static int framesShown;
 
     private final String user;
     private final BooleanSupplier isWanted;
@@ -42,13 +50,13 @@ public final class OptionalFeatures {
     private final String disableProperty;
     private final boolean simulateMissing;
     private final Supplier<FeatureSet> features;
+    private final @Nullable StartGuard guard;
 
     /** The device is made only once, with or without the features. */
     private boolean isRequested;
     private @Nullable FeatureSet featureSet;
     private @Nullable VulkanDevice device;
     private @Nullable String unavailableReason;
-    private boolean needsRestart;
 
     /**
      * {@code user} is what needs the features, such as "ray tracing". {@code isWanted} is asked when the device is made: some
@@ -56,7 +64,13 @@ public final class OptionalFeatures {
      * when a Vulkan device is, so nothing of Vulkan is loaded without one.
      */
     public OptionalFeatures(String user, String propertyPrefix, Supplier<FeatureSet> features, BooleanSupplier isWanted) {
+        this(user, propertyPrefix, features, isWanted, null);
+    }
+
+    /** With a guard for features that are asked for although the player may never use them. */
+    public OptionalFeatures(String user, String propertyPrefix, Supplier<FeatureSet> features, BooleanSupplier isWanted, @Nullable StartGuard guard) {
         this.user = user;
+        this.guard = guard;
         this.isWanted = isWanted;
         this.disableProperty = propertyPrefix + ".disable";
         this.isDisabled = Boolean.getBoolean(disableProperty);
@@ -68,6 +82,20 @@ public final class OptionalFeatures {
         Set<String> extensions = new HashSet<>(features.extensions());
         extensions.add("VK_HEADROOM_not_a_real_extension");
         return new FeatureSet(features.name(), extensions, features.features());
+    }
+
+    /** The game asks the condition only where the device has everything in the set, and makes the device right after. */
+    private static FeatureSet withGuard(FeatureSet features, StartGuard guard) {
+        return new FeatureSet(features.name(), features.extensions(), features.features(),
+                device -> features.checkCondition(device) && guard.mayStart(describeDriver(device)));
+    }
+
+    private static String describeDriver(VkPhysicalDevice device) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            var properties = VkPhysicalDeviceProperties.malloc(stack);
+            VK12.vkGetPhysicalDeviceProperties(device, properties);
+            return "%s, %x:%x, driver %x".formatted(properties.deviceNameString(), properties.vendorID(), properties.deviceID(), properties.driverVersion());
+        }
     }
 
     public void register() {
@@ -88,9 +116,23 @@ public final class OptionalFeatures {
         return sets;
     }
 
+    /** After every frame. */
+    public static void frameShown() {
+        if (framesShown < FRAMES_UNTIL_STARTED && ++framesShown == FRAMES_UNTIL_STARTED) {
+            for (OptionalFeatures features : REGISTERED) {
+                if (features.guard != null) {
+                    features.guard.started();
+                }
+            }
+        }
+    }
+
     public synchronized FeatureSet featureSet() {
         if (featureSet == null) {
             featureSet = simulateMissing ? withMissingExtension(features.get()) : features.get();
+            if (guard != null) {
+                featureSet = withGuard(featureSet, guard);
+            }
         }
         return featureSet;
     }
@@ -110,12 +152,6 @@ public final class OptionalFeatures {
     public @Nullable String unavailableReason() {
         detect();
         return unavailableReason;
-    }
-
-    /** Whether the device has the features, but was made without them because they were not wanted then. */
-    public boolean needsRestart() {
-        detect();
-        return needsRestart;
     }
 
     public VulkanDevice device() {
@@ -175,8 +211,10 @@ public final class OptionalFeatures {
             return "the graphics driver does not support " + missingFeatures;
         }
         if (!isRequested) {
-            needsRestart = true;
             return "it was off when the game started, and needs a restart to be turned on";
+        }
+        if (guard != null && guard.state() != null && guard.state() != StartGuard.State.TRIED) {
+            return "the game stopped before its first picture when it was last started with it";
         }
         return "the game did not enable the features for " + user;
     }

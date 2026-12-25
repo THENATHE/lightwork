@@ -55,7 +55,8 @@ import org.lwjgl.system.MemoryUtil;
  * are scanned per frame, nearest first.
  *
  * <p>The scan also finds where falling water lands, for the waterfall foam and mist particles,
- * where rain stops in each column ({@link RainTopGrid}), for weather on glass, while foam drifts,
+ * where rain stops in each column ({@link RainTopGrid}), for weather on glass, while there are puddles
+ * whether it is rain that falls there, while foam drifts,
  * which way the water at each surface flows ({@link FluidFlowGrid}), and while the ocean waves are
  * on, which water is in an ocean biome and still ({@link OceanColumns}), from which a background
  * job works out the {@link ShoreField} whenever the columns have changed. While Leaves under trees is
@@ -67,6 +68,8 @@ final class FluidColumnMap implements AutoCloseable {
     private static final int CHUNKS = FluidColumnGrid.SIZE / 16;
     private static final int SLOT_COUNT = CHUNKS * CHUNKS;
     private static final int SCANS_PER_FRAME = 6;
+    /** Chunks a frame whose columns are asked whether it rains on them (256 biome lookups each). */
+    private static final int RAIN_NOTES_PER_FRAME = 2;
     private static final long NO_CHUNK = Long.MIN_VALUE;
     /** Taller drops than this aren't followed down; the landing is simply not recorded. */
     private static final int LONGEST_FALL = 96;
@@ -92,7 +95,10 @@ final class FluidColumnMap implements AutoCloseable {
     private final Reference2BooleanOpenHashMap<Block> conifers = new Reference2BooleanOpenHashMap<>();
     private final long[] slotChunk = new long[SLOT_COUNT];
     private final boolean[] needsScan = new boolean[SLOT_COUNT];
+    /** Whether a slot's next scan counts as a change whatever it finds: more than a block may have changed since the last. */
+    private final boolean[] countsAsChanged = new boolean[SLOT_COUNT];
     private final boolean[] needsUpload = new boolean[SLOT_COUNT];
+    private final boolean[] needsRainNote = new boolean[SLOT_COUNT];
     private boolean shoreOnlyAgainstBlocks;
     private int foamMinBlocks;
     private final int[] reflectiveColumns = new int[SLOT_COUNT];
@@ -103,6 +109,10 @@ final class FluidColumnMap implements AutoCloseable {
     private final int[] slotHighestSurface = new int[SLOT_COUNT];
     /** Whether each slot's snow cover texels, as last written, have a plant standing in snow. */
     private final boolean[] slotPlantsInSnow = new boolean[SLOT_COUNT];
+    /** What the grids held of a chunk before it was scanned again, and what they hold after. */
+    private final long[] columnsBefore = new long[16 * 16 * 3];
+    private final long[] columnsAfter = new long[16 * 16 * 3];
+    private final int[] tintsBefore = new int[16 * 16];
     private final LongArrayList[] landingPositions = new LongArrayList[SLOT_COUNT];
     private final IntArrayList[] landingDrops = new IntArrayList[SLOT_COUNT];
     private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
@@ -124,6 +134,10 @@ final class FluidColumnMap implements AutoCloseable {
     private long changes;
     /** Some chunk was marked for scanning since the last walk over the window that found nothing left. */
     private boolean scanWanted;
+    /** Some chunk may be ready to be asked whether it rains on it. */
+    private boolean rainNotesWanted;
+    /** Whether the columns are asked whether rain falls on them (only while there are puddles or rain to make them). */
+    private boolean recordRain;
     /** Whether scans record the surface flow (only while foam drifts: it reads a few more blocks per water column). */
     private boolean recordFlow;
     /** Whether scans record the ocean columns and the shore field is kept (only while Ocean waves is on). */
@@ -179,9 +193,10 @@ final class FluidColumnMap implements AutoCloseable {
             // data are worked out again, so nothing stale from before the move remains there.
             markWindowEdgeForUpload();
         }
-        // Where it snows changes with the season: every canopy is noted again.
+        // Where it snows changes with the season: every canopy is noted again, and where it rains.
         if (climateChanges != LocalClimate.changes()) {
             climateChanges = LocalClimate.changes();
+            noteRainEverywhere();
             if (recordSnowCover) {
                 rescanEverything();
             }
@@ -203,6 +218,9 @@ final class FluidColumnMap implements AutoCloseable {
                 fanStale = false;
                 snowCover.computeFan(originChunkX * 16, originChunkZ * 16, (x, z) -> markUpload(x >> 4, z >> 4));
             }
+        }
+        if (recordRain && rainNotesWanted) {
+            noteRain(currentLevel);
         }
         uploadChanged(target);
         if (recordWaves) {
@@ -301,10 +319,24 @@ final class FluidColumnMap implements AutoCloseable {
         for (int slot = 0; slot < SLOT_COUNT; slot++) {
             if (slotChunk[slot] != NO_CHUNK) {
                 needsScan[slot] = true;
+                countsAsChanged[slot] = true;
                 scanWanted = true;
                 complete = false;
             }
         }
+    }
+
+    /** Starts or stops asking whether rain falls on each column, for the puddles. Starting asks again everywhere. */
+    void setRecordRain(boolean record) {
+        if (record != recordRain) {
+            recordRain = record;
+            noteRainEverywhere();
+        }
+    }
+
+    private void noteRainEverywhere() {
+        Arrays.fill(needsRainNote, true);
+        rainNotesWanted = true;
     }
 
     /**
@@ -321,6 +353,7 @@ final class FluidColumnMap implements AutoCloseable {
         for (int slot = 0; slot < SLOT_COUNT; slot++) {
             if (slotChunk[slot] != NO_CHUNK) {
                 needsScan[slot] = true;
+                countsAsChanged[slot] = true;
                 scanWanted = true;
                 complete = false;
             }
@@ -377,6 +410,7 @@ final class FluidColumnMap implements AutoCloseable {
         for (int slot = 0; slot < SLOT_COUNT; slot++) {
             if (slotChunk[slot] != NO_CHUNK) {
                 needsScan[slot] = true;
+                countsAsChanged[slot] = true;
                 scanWanted = true;
                 complete = false;
             }
@@ -386,6 +420,16 @@ final class FluidColumnMap implements AutoCloseable {
     /** How long the last shore field took to work out on its background thread, in milliseconds (for QA). */
     double shoreFieldMillis() {
         return shoreFieldReady == null ? Double.NaN : shoreFieldReady.nanos / 1.0e6;
+    }
+
+    /** The shore field's texel at a world column (0 outside the field or without one), for QA. */
+    int shoreFieldForQa(int x, int z) {
+        ShoreFieldJob shown = shoreFieldReady;
+        if (shown == null || x < shown.minX || z < shown.minZ
+            || x >= shown.minX + ShoreField.SIZE || z >= shown.minZ + ShoreField.SIZE) {
+            return 0;
+        }
+        return shown.texels[x - shown.minX + (z - shown.minZ) * ShoreField.SIZE];
     }
 
     /** Whether a shore field for the current columns is in the texture, so the waves may read it. */
@@ -400,22 +444,31 @@ final class FluidColumnMap implements AutoCloseable {
     void markBlock(int x, int z) {
         int chunkX = x >> 4;
         int chunkZ = z >> 4;
-        markChunk(chunkX, chunkZ);
+        markBlocksOf(chunkX, chunkZ);
         if (!recordFlow) {
             return;
         }
         int inX = x & 15;
         int inZ = z & 15;
         if (inX == 0 || inX == 15) {
-            markChunk(chunkX + (inX == 0 ? -1 : 1), chunkZ);
+            markBlocksOf(chunkX + (inX == 0 ? -1 : 1), chunkZ);
         }
         if (inZ == 0 || inZ == 15) {
-            markChunk(chunkX, chunkZ + (inZ == 0 ? -1 : 1));
+            markBlocksOf(chunkX, chunkZ + (inZ == 0 ? -1 : 1));
         }
     }
 
-    /** A chunk arrived, left, or had a block changed. */
+    /** A chunk arrived or left. */
     void markChunk(int chunkX, int chunkZ) {
+        int slot = slotOf(chunkX, chunkZ);
+        if (slotChunk[slot] == chunkKey(chunkX, chunkZ)) {
+            countsAsChanged[slot] = true;
+        }
+        markBlocksOf(chunkX, chunkZ);
+    }
+
+    /** Blocks of a chunk changed, most often ones its columns don't show: a farm, a door, redstone. */
+    private void markBlocksOf(int chunkX, int chunkZ) {
         int slot = slotOf(chunkX, chunkZ);
         if (slotChunk[slot] == chunkKey(chunkX, chunkZ)) {
             needsScan[slot] = true;
@@ -565,6 +618,8 @@ final class FluidColumnMap implements AutoCloseable {
                     landingDrops[slot].clear();
                     reflectiveColumns[slot] = 0;
                     needsScan[slot] = true;
+                    needsRainNote[slot] = true;
+                    rainNotesWanted = true;
                     scanWanted = true;
                     needsUpload[slot] = true;
                     complete = false;
@@ -615,9 +670,21 @@ final class FluidColumnMap implements AutoCloseable {
                 }
                 continue;
             }
+            boolean mayBeUnchanged = !countsAsChanged[slot];
+            countsAsChanged[slot] = false;
+            if (mayBeUnchanged) {
+                readColumns(chunkX * 16, chunkZ * 16, columnsBefore);
+                groundLeaves.copyTints(chunkX, chunkZ, tintsBefore);
+            }
             scan(chunk, slot);
-            markUploadAround(chunkX, chunkZ);
             scanned++;
+            if (mayBeUnchanged && holdsSameColumns(chunkX, chunkZ)) {
+                continue;
+            }
+            // Rain turns to snow with height, and a neighbour of this chunk may have waited for it.
+            needsRainNote[slot] = true;
+            rainNotesWanted = true;
+            markUploadAround(chunkX, chunkZ);
             changed++;
         }
         complete = allDone;
@@ -626,6 +693,71 @@ final class FluidColumnMap implements AutoCloseable {
             changes++;
         }
         return changed;
+    }
+
+    /** Whether a scan found a chunk's columns just as they were, with their ground in the same colours. */
+    private boolean holdsSameColumns(int chunkX, int chunkZ) {
+        readColumns(chunkX * 16, chunkZ * 16, columnsAfter);
+        return Arrays.equals(columnsBefore, columnsAfter)
+            && (!recordGroundLeaves || groundLeaves.hasSameTints(chunkX, chunkZ, tintsBefore, minY, groundTints));
+    }
+
+    /** Everything a scan notes of a chunk's columns that the texture or the fields worked out from them show. */
+    private void readColumns(int baseX, int baseZ, long[] out) {
+        int index = 0;
+        for (int z = baseZ; z < baseZ + 16; z++) {
+            for (int x = baseX; x < baseX + 16; x++) {
+                out[index++] = (long) grid.get(x, z) << 32 | (long) rainTops.get(x, z) << 16 | flows.get(x, z) & 0xFFFF;
+                out[index++] = groundLeaves.get(x, z) | (long) oceanColumns.get(x, z) << 56;
+                out[index++] = snowCover.get(x, z);
+            }
+        }
+    }
+
+    /**
+     * Asks the game whether rain falls on the columns of a few chunks, nearest first. The game blends
+     * biomes a few blocks across their borders, so a chunk waits for the eight around it: beside one
+     * that isn't loaded the answer could be wrong. Until then its columns count as dry.
+     */
+    private void noteRain(ClientLevel currentLevel) {
+        int centreX = originChunkX + CHUNKS / 2;
+        int centreZ = originChunkZ + CHUNKS / 2;
+        int noted = 0;
+        for (int[] offset : OFFSETS_NEAREST_FIRST) {
+            int chunkX = centreX + offset[0];
+            int chunkZ = centreZ + offset[1];
+            int slot = slotOf(chunkX, chunkZ);
+            if (!needsRainNote[slot] || needsScan[slot] || !loadedAllRound(currentLevel, chunkX, chunkZ)) {
+                continue;
+            }
+            if (noted == RAIN_NOTES_PER_FRAME) {
+                return;
+            }
+            boolean changed = false;
+            for (int z = chunkZ * 16; z < chunkZ * 16 + 16; z++) {
+                for (int x = chunkX * 16; x < chunkX * 16 + 16; x++) {
+                    // Over the block the rain stops on, where the game's own rain asks.
+                    probeCursor.set(x, RainTopGrid.rainTopY(rainTops.get(x, z), minY) + 1, z);
+                    changed |= rainTops.setRains(x, z, LocalClimate.fallAt(currentLevel, probeCursor) == Biome.Precipitation.RAIN);
+                }
+            }
+            needsRainNote[slot] = false;
+            // The chunk's own rain texels only; nothing in its neighbours is worked out from them.
+            needsUpload[slot] |= changed;
+            noted++;
+        }
+        rainNotesWanted = false;
+    }
+
+    private static boolean loadedAllRound(ClientLevel level, int chunkX, int chunkZ) {
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                if (!level.hasChunk(chunkX + dx, chunkZ + dz)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private void markWindowEdgeForUpload() {
@@ -993,8 +1125,10 @@ final class FluidColumnMap implements AutoCloseable {
      */
     private void updateShoreField(FluidDataTexture target) {
         if (shoreFieldJob != null && shoreFieldJob.isDone()) {
-            ShoreFieldJob finished = shoreFieldJob.join();
+            // Let go of first: a failed one throws here, and would again in every frame.
+            CompletableFuture<ShoreFieldJob> done = shoreFieldJob;
             shoreFieldJob = null;
+            ShoreFieldJob finished = done.join();
             if (finished.minX == originBlockX() && finished.minZ == originBlockZ()) {
                 spareShoreFieldJob = shoreFieldReady;
                 shoreFieldReady = finished;
@@ -1062,7 +1196,7 @@ final class FluidColumnMap implements AutoCloseable {
 
     /** Covered water carries on into a neighbouring chunk: scan that one again, seeded by this one's water. */
     private void coveredWaterCarriesOn(int x, int z) {
-        markChunk(x >> 4, z >> 4);
+        markBlocksOf(x >> 4, z >> 4);
     }
 
     /**

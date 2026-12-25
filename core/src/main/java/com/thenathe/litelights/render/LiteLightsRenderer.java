@@ -8,12 +8,14 @@ import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.CameraView;
 import com.thenathe.litelights.api.RealShadows;
 import com.thenathe.litelights.api.RoundShadows;
+import com.thenathe.litelights.api.ShadowDepth;
 import com.thenathe.litelights.api.SunLight;
 import com.thenathe.litelights.api.SkyReflections;
 import com.thenathe.litelights.api.SunShadows;
 import com.thenathe.litelights.config.LightOptions;
 import com.thenathe.litelights.config.DimensionOptions;
 import com.thenathe.litelights.config.Feature;
+import com.thenathe.litelights.config.LiteLightsOptions;
 import com.thenathe.litelights.config.ShadowMapSizes;
 import com.thenathe.litelights.render.api.LiteRenderEvents;
 import com.thenathe.litelights.render.api.RenderFeature;
@@ -36,10 +38,11 @@ import com.thenathe.litelights.render.pipeline.TracedSunVariants;
 import com.thenathe.litelights.render.pipeline.UniformBinder;
 import com.thenathe.litelights.render.compat.SodiumSupport;
 import com.thenathe.litelights.render.post.PostTexture;
+import com.thenathe.litelights.render.post.SmoothGradients;
 import com.thenathe.litelights.render.shadow.MobShadowMap;
+import com.thenathe.litelights.render.shadow.RedrawPace;
 import com.thenathe.litelights.render.shadow.UnseenCasters;
 import com.thenathe.litelights.render.shadow.ShadowCasterStore;
-import com.thenathe.litelights.render.shadow.ShadowDepth;
 import com.thenathe.litelights.render.shadow.ShadowRedrawRules;
 import com.thenathe.litelights.render.shadow.SunShadowMap;
 import com.thenathe.litelights.render.shadow.TerrainCasterRenderer;
@@ -69,6 +72,7 @@ import net.minecraft.world.level.material.FogType;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
+import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
 
@@ -88,11 +92,6 @@ public final class LiteLightsRenderer {
     /** Pretends the device can't make larger shadow maps, to try the smaller-tier fallback. */
     private static final int SHADOW_MAP_SIZE_LIMIT = Integer.getInteger("litelights.debug.shadowMapLimit", Integer.MAX_VALUE);
     /**
-     * Holds the shaders' clock (waves, foam, caustics, glint) at this many seconds, for pictures that
-     * must match pixel for pixel between builds; below 0, the clock runs.
-     */
-    private static final float FROZEN_SHADER_SECONDS = Float.parseFloat(System.getProperty("litelights.debug.shaderSeconds", "-1"));
-    /**
      * Shadows switched off for this long give their video memory back (the sun map, the caster
      * meshes, the mob map: up to about 600 MiB at Ultra). A quick off and on in the settings keeps it.
      */
@@ -108,6 +107,8 @@ public final class LiteLightsRenderer {
     private final Matrix4f drawViewProjection = new Matrix4f();
     private final Matrix4f previousViewProjection = new Matrix4f();
     private final Matrix4f scratchViewProjection = new Matrix4f();
+    private final RedrawPace redrawPace = new RedrawPace();
+    private final Vector3f scratchRayDirection = new Vector3f();
     private final Vector3d previousCamera = new Vector3d();
     private final Vector3d camera = new Vector3d();
     private boolean hasPreviousFrame;
@@ -125,11 +126,10 @@ public final class LiteLightsRenderer {
     private boolean retryWantedDetail;
     private @Nullable ClientLevel level;
     private RenderSettings settings = RenderSettings.DEFAULTS;
+    /** Whether the kept sun map is drawn and read. */
     private boolean shadowsActive;
-    /** Whether the kept sun map is drawn and read: always with shadows, unless it failed and a Realtime sun does without it. */
-    private boolean keptMapActive;
-    /** The shadows near the camera when the lighting mode has a method of its own for them, see {@link SunLight}. */
-    private SunShadows.@Nullable Placed realtimeSun;
+    /** The light that Realtime and Ray Traced add to what the sun reaches, and the rays that find out where that is if it has any. */
+    private SunShadows.@Nullable AddedLight addedLight;
     private boolean rowsMarkedReady;
     private long lastRedrawNanos;
     /** When the last redraw was swapped in: Timed redraws count from here, so they never stack. */
@@ -399,12 +399,10 @@ public final class LiteLightsRenderer {
         boolean shadowsWanted = hasSun && settings.shadows().enabled() && DimensionGate.allows(DimensionOptions.Aspect.SHADOWS);
         boolean shadowsShown = shadowsWanted && (!cameraUnderwater || settings.shadows().inWater());
         TracedSunVariants.use(null);
-        realtimeSun = shadowsShown ? placeRealtimeSun(sunAngle) : null;
-        keptMapActive = shadowsShown && RenderFeatureStatus.mayRun(RenderFeature.SHADOWS);
+        shadowsActive = shadowsShown && RenderFeatureStatus.mayRun(RenderFeature.SHADOWS);
         updateSunShadows(minecraft);
-        shadowsActive = keptMapActive || realtimeSun != null;
-        // A Realtime sun has a map of its own for mobs.
-        boolean mobMapWanted = shadowsWanted && settings.shadows().entityShadows() && realtimeSun == null;
+        addedLight = shadowsActive ? sunInFirstDraw(sunAngle) : null;
+        boolean mobMapWanted = shadowsWanted && settings.shadows().entityShadows();
         mobShadowsActive = mobMapWanted && shadowsActive && RenderFeatureStatus.mayRun(RenderFeature.MOB_SHADOWS);
         releaseShadowMemoryWhenOff(shadowsWanted, mobMapWanted);
 
@@ -412,54 +410,53 @@ public final class LiteLightsRenderer {
         fillFrame(gameRenderer, currentLevel, rain, thunder, cameraUnderwater);
         LiteRenderEvents.FRAME_UPDATE.invoker().onFrameUpdate(frame, settings);
         uniforms.update(frame);
-        GpuTextureView keptMap = keptMapActive && sunMap != null ? sunMap.frontView() : null;
-        binder.setTracedAtlas(realtimeSun == null || realtimeSun.rays() == null ? null : realtimeSun.rays().blockAtlas());
-        if (realtimeSun != null) {
-            binder.setShadowMaps(keptMap, realtimeSun.solid(), realtimeSun.moving());
-        } else {
-            binder.setShadowMaps(keptMap, keptMap == null ? null : sunMap.previousView(),
-                mobShadowsActive && mobMap != null ? mobMap.view() : null);
-        }
+        GpuTextureView keptMap = shadowsActive && sunMap != null ? sunMap.frontView() : null;
+        SunShadows.Rays rays = addedLight == null ? null : addedLight.rays();
+        binder.setTracedAtlas(rays == null ? null : rays.blockAtlas());
+        binder.setShadowMaps(keptMap, keptMap == null ? null : sunMap.previousView(),
+            mobShadowsActive && mobMap != null ? mobMap.view() : null);
         StartupTrace.frameSetUpDone();
     }
 
-    /** Has the chosen method say where its shadows are this frame, or null for the kept map alone. */
-    private SunShadows.@Nullable Placed placeRealtimeSun(float sunAngle) {
-        if (!SodiumSupport.shaderOverrideEnabled()) {
-            // Terrain wouldn't have these shadows, so the light brings its own.
-            return null;
-        }
+    /**
+     * What the sun adds in Realtime and Ray Traced, or null if the light has to be drawn by itself, with shadows of its own.
+     * Only where all terrain is drawn by shaders that know of it.
+     */
+    private SunShadows.@Nullable AddedLight sunInFirstDraw(float sunAngle) {
         RenderSettings.Shadows shadows = settings.shadows();
-        SunShadows provider = SunLight.shadowsFor(shadows.method());
+        SunShadows provider = SodiumSupport.shaderOverrideEnabled() ? SunLight.shadowsFor(shadows.method()) : null;
         if (provider == null) {
             return null;
         }
-        SunShadows.Placed placed = provider.place(
-            new SunShadows.Placement(sunAngle, celestial.moonCastsShadows(), camera.x, camera.y, camera.z, shadows.reach()));
-        if (placed != null && placed.rays() != null) {
+        SunShadows.AddedLight added = provider.addedLight(new SunShadows.Placement(
+            sunAngle, celestial.moonCastsShadows(), camera.x, camera.y, camera.z, shadows.reach(), shadows.glide()));
+        if (added != null && added.rays() != null) {
             TracedSunVariants.use(provider);
         }
-        return placed;
+        return added;
     }
 
     private void updateSunShadows(Minecraft minecraft) {
-        if (!keptMapActive) {
+        if (!shadowsActive) {
             casters.clearChanges();
             return;
         }
         int wantedSize = wantedSunMapSize(settings.shadows());
         int distance = settings.shadows().reach();
-        if (sunMap == null || wantedSize != sunMapWantedSize || sunMap.shadowDistance() != distance || retryWantedDetail) {
+        boolean keepsPace = settings.shadows().redraw() == RenderSettings.ShadowRedraw.EVERY_FRAME;
+        boolean glides = keepsPace && settings.shadows().glide();
+        if (sunMap == null || wantedSize != sunMapWantedSize || sunMap.shadowDistance() != distance
+            || sunMap.keepsPace() != keepsPace || sunMap.glides() != glides || retryWantedDetail) {
             retryWantedDetail = false;
             closeShadowMaps();
             String outerStep = StartupTrace.beginStep("making the sun shadow map");
             try {
-                sunMap = createSunMap(wantedSize, distance);
+                sunMap = createSunMap(wantedSize, distance, keepsPace, glides);
                 sunMapWantedSize = wantedSize;
                 ShadowMapSizes.setInUse(sunMap.size());
             } catch (RuntimeException error) {
                 RenderFeatureStatus.failed(RenderFeature.SHADOWS, error);
-                keptMapActive = false;
+                shadowsActive = false;
                 return;
             } finally {
                 StartupTrace.endStep(outerStep);
@@ -468,10 +465,19 @@ public final class LiteLightsRenderer {
         casters.update(camera.x, camera.z, sunMap.coverageRadius() * CASTER_RANGE_FACTOR);
         try {
             GpuTextureView blockAtlas = minecraft.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
+            if (keepsPace) {
+                if (glides) {
+                    glideAlong(distance, blockAtlas);
+                } else {
+                    redrawInThisFrameIfDue(distance, blockAtlas);
+                }
+                RenderFeatureStatus.succeeded(RenderFeature.SHADOWS);
+                return;
+            }
             // When the time of day jumps or races, the map follows the sun at once rather than
             // waiting for a fade, and a jump restarts a redraw that is still drawing the old light.
             boolean hurried = FrameClock.timeHurried();
-            if (hurried || realtimeSun != null) {
+            if (hurried) {
                 sunMap.endFade();
             }
             if (!sunMap.isDrawing() && !sunMap.isFading() || FrameClock.timeJumped()) {
@@ -483,22 +489,82 @@ public final class LiteLightsRenderer {
                 terrainCasters.draw(sunMap, batch, casters, blockAtlas, clear);
                 StartupTrace.shadowSectionsDrawn(batch.size());
                 if (!sunMap.isDrawing()) {
-                    // The Realtime maps are bound in the old map's place, and what is far away doesn't need the fade.
-                    sunMap.finishRedraw(settings.shadows().glide() && realtimeSun == null);
-                    lastRedrawFinishedNanos = System.nanoTime();
-                    StartupTrace.shadowRedrawFinished();
-                    if (!rowsMarkedReady) {
-                        rowsMarkedReady = true;
-                        RenderFeatureStatus.markReady("shadows", "mob_shadows", "underwater_shadows", "pixel_lock");
-                        showDetailFallback();
-                    }
+                    sunMap.finishRedraw(settings.shadows().glide());
+                    redrawFinished();
                 }
             }
             RenderFeatureStatus.succeeded(RenderFeature.SHADOWS);
         } catch (RuntimeException error) {
             RenderFeatureStatus.failed(RenderFeature.SHADOWS, error);
-            keptMapActive = false;
+            shadowsActive = false;
         }
+    }
+
+    private void redrawFinished() {
+        lastRedrawFinishedNanos = System.nanoTime();
+        StartupTrace.shadowRedrawFinished();
+        if (!rowsMarkedReady) {
+            rowsMarkedReady = true;
+            RenderFeatureStatus.markReady("shadows", "mob_shadows", "underwater_shadows", "pixel_lock");
+            showDetailFallback();
+        }
+    }
+
+    /**
+     * Realtime and Ray Traced: shadows are blended from a map of where the light was a moment ago to one of where it will be,
+     * so that they are where the light is in every frame, and only one of the two is drawn when the light has passed the other.
+     */
+    private void glideAlong(int distance, GpuTextureView blockAtlas) {
+        Vector3d anchor = sunMap.frontAnchor();
+        double nearestChange = sunMap.hasMap()
+            ? casters.nearestChangeWithin(anchor.x, anchor.z, sunMap.coverageRadius(), camera.x, camera.z)
+            : Double.POSITIVE_INFINITY;
+        long now = System.nanoTime();
+        boolean castersChanged = ShadowRedrawRules.casterChangeIsDueForGlide(nearestChange, now - lastRedrawNanos);
+        boolean cameraLeft = sunMap.hasMap() && ShadowRedrawRules.cameraLeftArea(anchor.x, anchor.z, camera.x, camera.z, distance);
+        float angle = celestial.shadowLightAngle();
+        if (sunMap.placeForGlide(angle, camera, castersChanged || cameraLeft, !Double.isInfinite(nearestChange), isZeroToOneDepth(), now)) {
+            noteRedraw(cameraLeft ? ShadowRedrawRules.Reason.CAMERA_MOVED
+                : castersChanged ? ShadowRedrawRules.Reason.CASTERS_CHANGED : ShadowRedrawRules.Reason.LIGHT_MOVED, nearestChange);
+            StartupTrace.shadowSectionsDrawn(terrainCasters.drawFrame(sunMap, casters, blockAtlas));
+            sunMap.finishHalf();
+            redrawFinished();
+        }
+        sunMap.blendHalves(angle);
+    }
+
+    /**
+     * The same without gliding: draws the whole map now if it would come out differently than it is, for the light of this very frame,
+     * in every frame or as many times a second as the player chose. If the next frame is going to draw it again, only what this
+     * view can show is drawn. A light that stands still gets all of it, and then the map is left alone.
+     */
+    private void redrawInThisFrameIfDue(int distance, GpuTextureView blockAtlas) {
+        long now = System.nanoTime();
+        int perSecond = settings.shadows().redrawsPerSecond();
+        boolean isEveryFrame = redrawPace.coversEveryFrame(perSecond, now);
+        Vector3d anchor = sunMap.frontAnchor();
+        Matrix4f viewProjection = scratchViewProjection.set(projection.unjittered()).mul(viewRotation);
+        double nearestChange = sunMap.hasMap()
+            ? casters.nearestChangeWithin(anchor.x, anchor.z, sunMap.coverageRadius(), camera.x, camera.z)
+            : Double.POSITIVE_INFINITY;
+        boolean cameraLeft = ShadowRedrawRules.cameraLeftArea(anchor.x, anchor.z, camera.x, camera.z, distance);
+        boolean lacksCasters = sunMap.lacksCasters(camera, viewProjection);
+        ShadowRedrawRules.Reason reason = ShadowRedrawRules.decideEveryFrame(sunMap.drawnLightDirection(), celestial.shadowLightDirection(),
+            cameraLeft, !Double.isInfinite(nearestChange), lacksCasters);
+        // What would leave places without shadows, or with ones from another time of day, doesn't wait for its turn.
+        boolean isUrgent = !sunMap.hasMap() || cameraLeft || lacksCasters || FrameClock.timeJumped();
+        if (reason == ShadowRedrawRules.Reason.NONE || !isUrgent && !redrawPace.isDue(now)) {
+            return;
+        }
+        redrawPace.drawn(perSecond, now);
+        noteRedraw(reason, nearestChange);
+        boolean onlyInView = isEveryFrame && reason == ShadowRedrawRules.Reason.LIGHT_MOVED && !SunShadowMap.wholeForQa
+            && !AbTiming.flipped(TerrainCasterRenderer.DRAW_ALL);
+        sunMap.placeForFrame(celestial.shadowLightDirection(), camera, viewProjection, isZeroToOneDepth(), onlyInView);
+        int sections = terrainCasters.drawFrame(sunMap, casters, blockAtlas);
+        StartupTrace.shadowSectionsDrawn(sections);
+        sunMap.finishFrame();
+        redrawFinished();
     }
 
     /**
@@ -509,7 +575,7 @@ public final class LiteLightsRenderer {
     private void releaseShadowMemoryWhenOff(boolean shadowsWanted, boolean mobShadowsWanted) {
         long now = System.nanoTime();
         if (shadowsOff.releaseDue(shadowsWanted, now)) {
-            long sunBytes = sunMap == null ? 0L : sunMapBytes(sunMap.size());
+            long sunBytes = sunMap == null ? 0L : sunMap.bytes();
             long casterBytes = casters.memory().reservedBytes();
             closeShadowMaps();
             casters.releaseMeshes();
@@ -522,10 +588,6 @@ public final class LiteLightsRenderer {
             mobMap.close();
             mobMap = null;
         }
-    }
-
-    private static long sunMapBytes(int size) {
-        return 2L * size * size * Float.BYTES;
     }
 
     /** Measures how long something has been unwanted, and says once per such stretch when to free it. */
@@ -568,7 +630,7 @@ public final class LiteLightsRenderer {
      * The Shadows row says when a smaller size is in use, with a Retry that tries the chosen one
      * again. Throws only when even Fastest can't be made.
      */
-    private SunShadowMap createSunMap(int wantedSize, int distance) {
+    private SunShadowMap createSunMap(int wantedSize, int distance, boolean keepsPace, boolean glides) {
         int[] sizes = RenderSettings.ShadowDetail.sizesToTry(wantedSize, largestSunMapSize());
         if (sizes.length == 0) {
             throw new IllegalStateException("This device can't make a " + RenderSettings.ShadowDetail.FASTEST.mapSize() + " shadow map");
@@ -578,7 +640,7 @@ public final class LiteLightsRenderer {
             int size = sizes[attempt];
             long started = System.nanoTime();
             try {
-                SunShadowMap map = new SunShadowMap(size, distance);
+                SunShadowMap map = new SunShadowMap(size, distance, keepsPace, glides);
                 StartupTrace.sunShadowMapMade(size, System.nanoTime() - started);
                 showDetailFallback();
                 return map;
@@ -614,15 +676,19 @@ public final class LiteLightsRenderer {
         ShadowRedrawRules.Reason reason = ShadowRedrawRules.decide(sunMap.drawnLightDirection(), celestial.shadowLightDirection(),
             anchor.x, anchor.z, camera.x, camera.z, distance, castersChanged, lightRule(settings.shadows()), now - lastRedrawFinishedNanos);
         if (reason != ShadowRedrawRules.Reason.NONE) {
-            if (reason == ShadowRedrawRules.Reason.CASTERS_CHANGED && nearestChange <= ShadowRedrawRules.NEAR_CHANGE_BLOCKS) {
-                nearChangeRedrawCount++;
-            }
-            casters.clearChanges();
-            lastRedrawNanos = System.nanoTime();
-            redrawCount++;
-            lastRedrawReason = reason;
+            noteRedraw(reason, nearestChange);
             sunMap.beginRedraw(celestial.shadowLightDirection(), camera, casters, isZeroToOneDepth(), hurried);
         }
+    }
+
+    private void noteRedraw(ShadowRedrawRules.Reason reason, double nearestChange) {
+        if (reason == ShadowRedrawRules.Reason.CASTERS_CHANGED && nearestChange <= ShadowRedrawRules.NEAR_CHANGE_BLOCKS) {
+            nearChangeRedrawCount++;
+        }
+        casters.clearChanges();
+        lastRedrawNanos = System.nanoTime();
+        redrawCount++;
+        lastRedrawReason = reason;
     }
 
     /** The Shadow redraw setting as the redraw rules take it, made again only when the settings change. */
@@ -666,8 +732,7 @@ public final class LiteLightsRenderer {
             }
         }
         // Mob shadows use the same light direction as the cached map, so both maps agree.
-        var light = sunMap != null && sunMap.hasMap() ? sunMap.frontSpace().lightDirection() : celestial.shadowLightDirection();
-        mobMap.place(light, camera, isZeroToOneDepth());
+        mobMap.place(drawnLightDirection(), camera, settings.shadows().mobReach(), isZeroToOneDepth(), sunMap != null && sunMap.keepsPace());
     }
 
     /** After the frame's entity draws are prepared, inside LevelRenderer.render, with no pass open. */
@@ -705,9 +770,12 @@ public final class LiteLightsRenderer {
         frame.screen.set(target.width, target.height, 1.0f / target.width, 1.0f / target.height);
         frame.mipBias = WorldScale.get().mipBias();
         frame.hdrGlow = HdrOutput.glowScale() - 1.0f;
+        frame.smoothingStep = SmoothGradients.step();
+        frame.sunAndMoonSize = LiteLightsOptions.SUN_AND_MOON_SIZE.get().scale();
 
         frame.featureFlags = featureFlags(cameraUnderwater);
         frame.pixelLockFlags = pixelLockFlags(settings.pixelLock());
+        frame.featureValuesD.x = PackResolution.packedWaterGrid();
         frame.materialGridShift = materials.gridShift();
         System.arraycopy(materials.oreRocks(), 0, frame.oreRocks, 0, frame.oreRocks.length);
         SkyReflections.current().write(frame.shine);
@@ -745,17 +813,17 @@ public final class LiteLightsRenderer {
         frame.dimensionKind = dimensionKind(currentLevel);
 
         float sunAngleTurns = (float) (Math.atan2(-celestial.sunDirection().x, celestial.sunDirection().y) / (Math.PI * 2.0));
-        float seconds = FROZEN_SHADER_SECONDS >= 0.0f ? FROZEN_SHADER_SECONDS : FrameClock.animationSeconds();
-        frame.time.set(sunAngleTurns - (float) Math.floor(sunAngleTurns), seconds, 0.0f, 0.0f);
+        frame.time.set(sunAngleTurns - (float) Math.floor(sunAngleTurns), FrameClock.shaderSeconds(), 0.0f, 0.0f);
         frame.weather.set(rain, thunder, 0.0f, 0.0f);
     }
 
     /** The light the shadows on screen were drawn with, which the sun itself may have left behind a little. */
-    private Vector3fc drawnLightDirection() {
-        if (realtimeSun != null) {
-            return realtimeSun.toLight();
+    private Vector3f drawnLightDirection() {
+        if (addedLight != null && addedLight.rays() != null) {
+            return scratchRayDirection.set(addedLight.rays().toLight());
         }
-        return sunMap != null && sunMap.hasMap() ? sunMap.frontSpace().lightDirection() : celestial.shadowLightDirection();
+        boolean isKept = sunMap != null && sunMap.hasMap() && !sunMap.keepsPace();
+        return isKept ? sunMap.frontSpace().lightDirection() : celestial.shadowLightDirection();
     }
 
     private void fillShadowInfo() {
@@ -768,13 +836,12 @@ public final class LiteLightsRenderer {
         if (mobMap != null) {
             frame.mobShadowMatrix.set(mobMap.cameraRelativeMatrix());
         }
-        if (realtimeSun != null) {
-            frame.sunShadowMatrixPrevious.set(realtimeSun.toMap());
-            frame.realtimeSun.set(realtimeSun.light(), realtimeSun.halfWidth());
-            frame.tracedSun = realtimeSun.rays() == null ? 0L : realtimeSun.rays().address();
-        } else {
-            frame.realtimeSun.zero();
+        if (addedLight == null) {
+            frame.addedSun.zero();
             frame.tracedSun = 0L;
+        } else {
+            frame.addedSun.set(addedLight.color(), FrameFlags.addedSun(addedLight.onMobs(), addedLight.onGlass()));
+            frame.tracedSun = addedLight.rays() == null ? 0L : addedLight.rays().address();
         }
         frame.shadowMapInfo.set(
             sunMap == null ? 1 : sunMap.size(), sunMap == null ? 1 : (float) sunMap.blocksPerTexel(),
@@ -786,7 +853,7 @@ public final class LiteLightsRenderer {
     private int featureFlags(boolean cameraUnderwater) {
         RenderSettings.Shadows shadows = settings.shadows();
         int flags = 0;
-        boolean sunMapReady = keptMapActive && sunMap != null && sunMap.hasMap();
+        boolean sunMapReady = shadowsActive && sunMap != null && sunMap.hasMap();
         if (shadowsActive) {
             flags |= FrameFlags.FEATURE_SHADOWS;
             if (shadows.lightModel() == RenderSettings.LightModel.RELIT) {
@@ -799,8 +866,7 @@ public final class LiteLightsRenderer {
                 flags |= FrameFlags.FEATURE_SUN_MAP_FADING;
             }
         }
-        boolean realtimeMobs = realtimeSun != null && realtimeSun.moving() != null;
-        if (realtimeMobs || mobShadowsActive && mobMap != null) {
+        if (mobShadowsActive && mobMap != null) {
             flags |= FrameFlags.FEATURE_MOB_SHADOWS | FrameFlags.FEATURE_MOB_MAP;
         }
         if (cameraUnderwater) {
@@ -823,11 +889,8 @@ public final class LiteLightsRenderer {
 
     private static int pixelLockFlags(RenderSettings.PixelLock lock) {
         int flags = 0;
-        flags |= lock.locksShadows() ? FrameFlags.LOCK_SHADOWS : 0;
-        flags |= lock.locksCaustics() ? FrameFlags.LOCK_CAUSTICS : 0;
-        flags |= lock.locksWaterSurface() ? FrameFlags.LOCK_WATER_SURFACE : 0;
-        flags |= lock.locksGlint() ? FrameFlags.LOCK_GLINT : 0;
-        flags |= lock.locksSunbeams() ? FrameFlags.LOCK_LIGHT_RAYS : 0;
+        flags |= lock.shadows() ? FrameFlags.LOCK_SHADOWS : 0;
+        flags |= lock.sunbeams() ? FrameFlags.LOCK_LIGHT_RAYS : 0;
         return flags;
     }
 
@@ -870,7 +933,17 @@ public final class LiteLightsRenderer {
         if (sunMap == null || sunMap.drawnLightDirection() == null) {
             return 0.0f;
         }
-        return (float) Math.toDegrees(sunMap.drawnLightDirection().angle(celestial.shadowLightDirection()));
+        Vector3f shown = new Vector3f(sunMap.drawnLightDirection());
+        if (sunMap.glides() && sunMap.isFading()) {
+            shown.lerp(sunMap.previousSpace().lightDirection(), 1.0f - sunMap.fadeWeight()).normalize();
+        }
+        Vector3fc light = celestial.shadowLightDirection();
+        return (float) Math.toDegrees(Math.atan2(shown.cross(light, new Vector3f()).length(), shown.dot(light)));
+    }
+
+    /** QA: the light the shadows on screen were drawn with, whichever method they come from. */
+    public Vector3f drawnLightDirectionForQa() {
+        return new Vector3f(drawnLightDirection());
     }
 
     public ShadowRedrawRules.Reason lastRedrawReason() {
@@ -908,7 +981,7 @@ public final class LiteLightsRenderer {
     }
 
     public int casterSectionsPending() {
-        return casters == null || !keptMapActive ? 0 : casters.pendingInRange();
+        return casters == null || !shadowsActive ? 0 : casters.pendingInRange();
     }
 
     public boolean shadowsActive() {
@@ -926,15 +999,17 @@ public final class LiteLightsRenderer {
     /**
      * How much of a real shadow the mob map gives an entity, for vanilla's round one to give way to:
      * none out of the sky's reach (a cave, a closed room) or with the sun or moon at the horizon, and all
-     * of it as soon as the shadow is clearly there. Vanilla draws the round one up to 16 blocks away, where
-     * the map still reaches in full.
+     * of it as soon as the shadow is clearly there. Past Mob shadow distance the round one is all there is.
      */
     private float creatureShadowStrength(EntityRenderState state) {
         if (!mobShadowsActive) {
             return 0.0f;
         }
         float skyReach = Math.min((state.lightCoords >> 20 & 0xF) / 4.0f, 1.0f);
-        return skyReach * Math.min(celestial.lightStrength() * settings.shadows().darkness() * 4.0f, 1.0f);
+        float reach = settings.shadows().mobReach();
+        // The end of the reach as the shader fades it (lite_mob_shadow).
+        float inReach = Math.clamp((reach - (float) Math.sqrt(state.distanceToCameraSq)) * 16.0f / reach, 0.0f, 1.0f);
+        return inReach * skyReach * Math.min(celestial.lightStrength() * settings.shadows().darkness() * 4.0f, 1.0f);
     }
 
     /** How many of the shadow maps (two sun map textures count as one) hold GPU memory now. */

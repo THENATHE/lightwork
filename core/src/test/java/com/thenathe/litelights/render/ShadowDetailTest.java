@@ -24,17 +24,12 @@ class ShadowDetailTest {
     @Test
     void videoMemoryMatchesTheDescription() {
         // Two 4-byte depth textures for the sun map, one for the mob map.
-        assertEquals(12 * MIB, ShadowDetail.FASTEST.videoMemoryBytes());
-        assertEquals(144 * MIB, ShadowDetail.SHARPEST.videoMemoryBytes());
-        assertEquals(528 * MIB, ShadowDetail.ULTRA.videoMemoryBytes());
-        assertEquals(512 * MIB, ShadowDetail.ULTRA.videoMemoryBytes() - 16 * MIB);
-    }
-
-    @Test
-    void mobMapIsSharperFromSharpestUp() {
-        assertEquals(1024, ShadowDetail.SHARP.mobMapSize());
-        assertEquals(2048, ShadowDetail.SHARPEST.mobMapSize());
-        assertEquals(2048, ShadowDetail.ULTRA.mobMapSize());
+        assertEquals(12 * MIB, ShadowDetail.FASTEST.videoMemoryBytes(64));
+        assertEquals(144 * MIB, ShadowDetail.SHARPEST.videoMemoryBytes(64));
+        assertEquals(528 * MIB, ShadowDetail.ULTRA.videoMemoryBytes(64));
+        assertEquals(76 * MIB, ShadowDetail.SHARP.videoMemoryBytes(32));
+        assertEquals(88 * MIB, ShadowDetail.SHARP.videoMemoryBytes(64), "a larger map for mobs that cast shadows further away");
+        assertEquals(512 * MIB, ShadowDetail.ULTRA.videoMemoryBytes(64) - 16 * MIB);
     }
 
     @Test
@@ -76,11 +71,11 @@ class ShadowDetailTest {
     void customSizeAndMobMapFollowTheTypedSize() {
         RenderSettings.Shadows defaults = RenderSettings.Shadows.DEFAULTS;
         RenderSettings.Shadows custom = new RenderSettings.Shadows(true, defaults.lightModel(), 1, 0, 1, 192, ShadowDetail.CUSTOM,
-            true, true, true, defaults.farShadows(), defaults.offset(), 3584, defaults.redraw(), 0.5f, 2.0f, defaults.method());
+            true, 32, true, true, defaults.farShadows(), defaults.offset(), 3584, defaults.redraw(), 0.5f, 2.0f, 0, defaults.method());
         assertEquals(3584, custom.sunMapSize());
         assertEquals(1024, custom.mobMapSize());
         RenderSettings.Shadows large = new RenderSettings.Shadows(true, defaults.lightModel(), 1, 0, 1, 192, ShadowDetail.CUSTOM,
-            true, true, true, defaults.farShadows(), defaults.offset(), 4096, defaults.redraw(), 0.5f, 2.0f, defaults.method());
+            true, 32, true, true, defaults.farShadows(), defaults.offset(), 4096, defaults.redraw(), 0.5f, 2.0f, 0, defaults.method());
         assertEquals(2048, large.mobMapSize());
         assertEquals(4096, defaults.sunMapSize());
     }

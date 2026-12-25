@@ -2,6 +2,7 @@ package com.thenathe.litelights.render.feature.water.splash;
 
 import com.thenathe.litelights.api.MovingLights;
 import com.thenathe.litelights.render.LiteMath;
+import com.thenathe.litelights.render.feature.particles.ParticleGrid;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.SingleQuadParticle;
@@ -10,23 +11,23 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 
 /**
  * The Advanced splash's square ring, lying on the water around the exact landing point. Its quad
  * never changes size: the ring spreads by stepping through frames drawn at one pixel per sixteenth
- * of a block, so it keeps the blocks' pixel size as it grows. Square to the world's axes, like the
- * blocks around it, and fading as it goes.
+ * of a block, so it keeps the blocks' pixel size as it grows ({@link WaterParticleSprites} for other packs).
+ * Square to the world's axes and on the water's texels, and fading as it goes.
  */
 final class SquareRingParticle extends SingleQuadParticle {
-    /** Half the side of the 88-pixel sprite, in blocks. */
-    private static final float HALF_SIDE = 88.0f / 32.0f;
     private static final float FIRST_REACH_PIXELS = 3.0f;
     private static final float PIXELS_PER_FRAME = 2.0f;
     /** The box's height: it lies flat on the water. */
     private static final float BOX_HEIGHT = 0.1f;
 
     private final TextureAtlasSprite[] frames;
+    private final float halfSide;
     private final float reachPixels;
     private final int delay;
     private final float startAlpha;
@@ -36,11 +37,12 @@ final class SquareRingParticle extends SingleQuadParticle {
                        float startAlpha, int tint) {
         super(level, x, y, z, WaterParticleSprites.frames(WaterParticleSprites.Set.SQUARE_RING)[0]);
         this.frames = WaterParticleSprites.frames(WaterParticleSprites.Set.SQUARE_RING);
+        this.halfSide = WaterParticleSprites.halfSide(WaterParticleSprites.Set.SQUARE_RING, frames[0]);
         this.reachPixels = reachBlocks * 16.0f;
         this.delay = delay;
         this.startAlpha = startAlpha;
         this.lifetime = lifetime + delay;
-        this.quadSize = HALF_SIDE;
+        this.quadSize = halfSide;
         this.hasPhysics = false;
         this.gravity = 0.0f;
         this.xd = 0.0;
@@ -48,7 +50,7 @@ final class SquareRingParticle extends SingleQuadParticle {
         this.zd = 0.0;
         // The box holds the whole sprite, so culling by box (Particle Core's Bounding Box mode)
         // keeps a ring whose middle is just off screen.
-        setSize(2.0f * HALF_SIDE, BOX_HEIGHT);
+        setSize(2.0f * halfSide, BOX_HEIGHT);
         setColor(LiteMath.red(tint), LiteMath.green(tint), LiteMath.blue(tint));
         setAlpha(0.0f);
     }
@@ -68,7 +70,7 @@ final class SquareRingParticle extends SingleQuadParticle {
 
     @Override
     public float getQuadSize(float partialTick) {
-        return HALF_SIDE;
+        return halfSide;
     }
 
     @Override
@@ -82,7 +84,10 @@ final class SquareRingParticle extends SingleQuadParticle {
         float reach = Mth.lerp(eased, FIRST_REACH_PIXELS, reachPixels);
         int frame = Math.clamp(Math.round((reach - FIRST_REACH_PIXELS) / PIXELS_PER_FRAME), 0, frames.length - 1);
         setSprite(frames[frame]);
-        extractRotatedQuad(state, camera, flat, partialTick);
+        int texels = ParticleGrid.current().waterTexels();
+        Vec3 eye = camera.position();
+        extractRotatedQuad(state, flat, (float) (ParticleGrid.onTexels(x, halfSide, texels) - eye.x), (float) (y - eye.y),
+            (float) (ParticleGrid.onTexels(z, halfSide, texels) - eye.z), partialTick);
     }
 
     /**

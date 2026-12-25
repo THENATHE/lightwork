@@ -34,6 +34,8 @@ public abstract sealed class Option<T> permits BoolOption, EnumOption, IntOption
     private final String creditKey;
     private final String tagKey;
     private final String lockedTagKey;
+    private final @Nullable Condition otherLockWhen;
+    private final @Nullable String otherLockedTagKey;
     private final BoolOption needs;
     private final Condition enabledWhen;
     private final BooleanSupplier shownWhen;
@@ -87,6 +89,8 @@ public abstract sealed class Option<T> permits BoolOption, EnumOption, IntOption
         this.creditKey = builder.creditKey;
         this.tagKey = builder.tagKey;
         this.lockedTagKey = builder.lockedTagKey;
+        this.otherLockWhen = builder.otherLockWhen;
+        this.otherLockedTagKey = builder.otherLockedTagKey;
         this.needs = builder.needs;
         this.enabledWhen = builder.enabledWhen;
         this.shownWhen = builder.shownWhen;
@@ -167,7 +171,7 @@ public abstract sealed class Option<T> permits BoolOption, EnumOption, IntOption
 
     /** The tag shown instead while the row is greyed out, saying why (such as "Layered clouds only"), or null. */
     public String lockedTagKey() {
-        return lockedTagKey;
+        return otherLockWhen != null && otherLockWhen.holds(OptionValues.LIVE) ? otherLockedTagKey : lockedTagKey;
     }
 
     /** A switch that must be on for this option to matter (bloom intensity needs bloom), or null. */
@@ -299,7 +303,10 @@ public abstract sealed class Option<T> permits BoolOption, EnumOption, IntOption
         if (handler != null) {
             return new RowState.HandledBy(handler);
         }
-        return forced() ? new RowState.Forced(forcedTagKey) : feature.state();
+        if (forced()) {
+            return new RowState.Forced(forcedTagKey);
+        }
+        return feature.state();
     }
 
     /**
@@ -308,7 +315,12 @@ public abstract sealed class Option<T> permits BoolOption, EnumOption, IntOption
      */
     public boolean editable() {
         RowState state = state();
-        return state.editable() || state instanceof RowState.HandledBy && defaultValue instanceof LiteLightsOptions.Automatic;
+        return state.editable() || state instanceof RowState.HandledBy && hasAutomatic();
+    }
+
+    /** Whether the row has Automatic, On and Off. */
+    public boolean hasAutomatic() {
+        return defaultValue instanceof LiteLightsOptions.Automatic;
     }
 
     /** Leaves what the option is for to an installed mod until the game is closed. The saved value stays. */
@@ -521,6 +533,8 @@ public abstract sealed class Option<T> permits BoolOption, EnumOption, IntOption
         private String creditKey;
         private String tagKey;
         private String lockedTagKey;
+        private Condition otherLockWhen;
+        private String otherLockedTagKey;
         private BoolOption needs;
         private Condition enabledWhen;
         private BooleanSupplier shownWhen;
@@ -588,6 +602,13 @@ public abstract sealed class Option<T> permits BoolOption, EnumOption, IntOption
         /** While the row is greyed out, a small tag saying why, such as {@code litelights.tag.layered_clouds_only}. */
         public B lockedTag(String translationKey) {
             this.lockedTagKey = translationKey;
+            return (B) this;
+        }
+
+        /** Another reason for being greyed out, which is shown in place of the {@link #lockedTag} while the condition holds. */
+        public B lockedTagWhen(Condition condition, String translationKey) {
+            this.otherLockWhen = condition;
+            this.otherLockedTagKey = translationKey;
             return (B) this;
         }
 

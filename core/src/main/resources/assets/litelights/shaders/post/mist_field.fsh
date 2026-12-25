@@ -28,7 +28,7 @@ layout(push_constant) uniform MistField {
     vec4 FieldLayer;   // x bottom and y top of the layer over its base; z share that is dust (streaked along the wind); w reach over the ground, in blocks
     vec4 FieldLight;   // xy block and sky light where the camera is (vanilla's light coordinates, 0 to 240); z how much of the layer lies on the land (its base the ground there, otherwise the camera); w the map's reference height, camera-relative
     vec4 FieldMap;     // xy the map's north-west corner, camera-relative; zw the lowest and highest the layer reaches anywhere, camera-relative
-    vec4 FieldStack;   // x how many layers lie on one another (1 to 4), y how far up the layer's height each next one starts; zw unused
+    vec4 FieldStack;   // x how many layers lie on one another (1 to 4), y how far up the layer's height each next one starts; z share that is rain or snow mist; w unused
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -63,6 +63,10 @@ const float STORM_NEAR_START = 4.0;
 const float STORM_NEAR_END = 16.0;
 // The finer noise octave is only worth its cost close by; past this it fades out.
 const float FINE_REACH = 40.0;
+// How far to each side along the wind dust is drawn out into streaks, in blocks, and the contrast
+// that takes from the noise.
+const float DUST_STREAK = 8.0;
+const float DUST_STREAK_CONTRAST = 0.35;
 // What the scene's distance reads as where there is only sky.
 const float SKY_DISTANCE = 60000.0;
 
@@ -107,6 +111,22 @@ float lite_field_seen(vec3 position, float distance) {
         depth += lite_storm_depth(distance);
     }
     return exp(-depth);
+}
+
+// The mist's coarse noise, drawn out along the wind where the mist is dust: the mean of two samples
+// apart along it, with the contrast a mean loses given back. The samples stay within DUST_STREAK
+// blocks of the point, so the pattern keeps its pace while the dust's share or the wind's heading
+// changes. Scaling the position along the wind instead moves the pattern by the change times the
+// distance from the noise's origin, up to a thousand blocks and more: over the border between rain
+// and a desert the mist raced off for seconds.
+float lite_field_streaks(vec3 world, vec3 along) {
+    float dust = FieldLayer.z;
+    if (dust < 0.01) {
+        return lite_haze_noise(world, 16.0);
+    }
+    vec3 apart = along * (DUST_STREAK * dust);
+    float mean = 0.5 * (lite_haze_noise(world - apart, 16.0) + lite_haze_noise(world + apart, 16.0));
+    return 0.5 + (mean - 0.5) * (1.0 + DUST_STREAK_CONTRAST * dust);
 }
 
 // The part of the line of sight inside the slab the layer lies in, as distances from the eye.
@@ -167,8 +187,7 @@ void main() {
             continue;
         }
         vec3 world = lite_haze_world(position);
-        world -= along * (dot(world, along) * 0.5 * FieldLayer.z);
-        float coarse = lite_haze_noise(world, 16.0);
+        float coarse = lite_field_streaks(world, along);
         float fineWeight = 1.0 - smoothstep(FINE_REACH * 0.75, FINE_REACH, distance);
         float noise = coarse;
         if (fineWeight > 0.0) {

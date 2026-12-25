@@ -4,6 +4,7 @@ import com.thenathe.litelights.api.WorldAccess;
 import com.thenathe.litelights.api.WorldIdentity;
 import com.thenathe.litelights.util.WorldSeedHash;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -26,6 +27,15 @@ import org.jspecify.annotations.Nullable;
  * it (no seed helper on the server) the address's newest folder is used (WorldSeedHash).
  */
 final class CoreWorldAccess implements WorldAccess {
+    /**
+     * The last answer, with the level and the seed hash it was worked out for. Far terrain asks in every frame, and on
+     * a server without a known seed the answer takes a look through the servers folder. Weak, so that a level that was
+     * left isn't kept. Render thread.
+     */
+    private WeakReference<ClientLevel> answeredFor = new WeakReference<>(null);
+    private OptionalLong answeredSeedHash = OptionalLong.empty();
+    private @Nullable WorldIdentity answer;
+
     @Override
     public @Nullable WorldIdentity current() {
         Minecraft minecraft = Minecraft.getInstance();
@@ -33,8 +43,19 @@ final class CoreWorldAccess implements WorldAccess {
         if (level == null) {
             return null;
         }
-        String dimension = level.dimension().identifier().toString();
         IntegratedServer server = minecraft.getSingleplayerServer();
+        // A server's seed can get known after the world was joined (the seed helper's reply), and changes the folder.
+        OptionalLong seedHash = server != null ? OptionalLong.empty() : WorldSeedHash.known();
+        if (answer == null || answeredFor.get() != level || !answeredSeedHash.equals(seedHash)) {
+            answer = identityOf(minecraft, level, server, seedHash);
+            answeredFor = new WeakReference<>(level);
+            answeredSeedHash = seedHash;
+        }
+        return answer;
+    }
+
+    private static WorldIdentity identityOf(Minecraft minecraft, ClientLevel level, @Nullable IntegratedServer server, OptionalLong seedHash) {
+        String dimension = level.dimension().identifier().toString();
         if (server != null) {
             Path save = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
             String key = fileSafe(save.getFileName() == null ? "world" : save.getFileName().toString());
@@ -43,7 +64,6 @@ final class CoreWorldAccess implements WorldAccess {
         ServerData serverData = minecraft.getCurrentServer();
         String address = serverData == null ? "unknown-server" : serverData.ip;
         Path servers = FabricLoader.getInstance().getGameDir().resolve("litelights").resolve("servers");
-        OptionalLong seedHash = WorldSeedHash.known();
         String key = seedHash.isPresent() ? fileSafe(address) + "-" + seedTag(seedHash.getAsLong()) : keyWithoutSeed(servers, fileSafe(address));
         return new WorldIdentity(key, servers.resolve(key), false, dimension);
     }

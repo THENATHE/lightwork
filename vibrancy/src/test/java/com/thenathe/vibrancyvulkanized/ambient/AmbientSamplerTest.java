@@ -36,11 +36,11 @@ class AmbientSamplerTest {
     }
 
     @Test
-    @DisplayName("brightness is added in the game's own curve")
-    void addsBrightnessInTheGamesCurve() {
-        assertEquals(0.4F, AmbientSampler.addBrightness(0.4F, 0.0F), 1e-4F);
-        assertEquals(1.0F, AmbientSampler.addBrightness(1.0F, 0.5F), 1e-4F);
-        float level = AmbientSampler.addBrightness(0.0F, 0.25F);
-        assertEquals(0.25F, level / (4 - 3 * level), 1e-4F);
+    @DisplayName("bounced light fills in the dark, in the game's own curve")
+    void fillsInTheGamesCurve() {
+        assertEquals(0.4F, AmbientSampler.addBounce(0.4F, 0.0F), 1e-4F);
+        assertEquals(1.0F, AmbientSampler.addBounce(1.0F, 0.5F), 1e-4F);
+        float level = AmbientSampler.addBounce(0.0F, 100.0F);
+        assertEquals(AmbientSampler.MOST_FILLED, level / (4 - 3 * level), 1e-4F);
     }
 }

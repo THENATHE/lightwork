@@ -82,13 +82,19 @@ public final class DropGroups {
          */
         public void place(ParticleKind kind, int seed, float lifeTicks, float size, float speedX, float speedY, float speedZ,
                           float x, float y, float z) {
+            ParticleGrid grid = ParticleGrid.current();
+            int picture;
             if (kind.shape == ParticleKind.Shape.STREAK) {
-                faceAlong(x, y, z, -speedX * ParticleRenderer.STREAK_LENGTH, -speedY * ParticleRenderer.STREAK_LENGTH,
-                    -speedZ * ParticleRenderer.STREAK_LENGTH, size);
+                float speed = Mth.sqrt(speedX * speedX + speedY * speedY + speedZ * speedZ);
+                picture = grid.picture(kind, speed * ParticleRenderer.STREAK_LENGTH);
+                float stretch = speed > 1.0e-5f ? -grid.halfHeight(kind, picture) / speed : 0.0f;
+                faceAlong(x, y, z, speedX * stretch, speedY * stretch, speedZ * stretch, grid.halfWidth(kind, picture));
             } else {
-                face(x, y, z, size, size, swaySideways(seed, lifeTicks), swayUpAndDown(seed, lifeTicks));
+                picture = grid.picture(kind, size);
+                float half = grid.halfWidth(kind, picture);
+                face(x, y, z, half, half, swaySideways(seed, lifeTicks), swayUpAndDown(seed, lifeTicks));
             }
-            DropGroupLayout layout = kind.layout(seed);
+            DropGroupLayout layout = grid.layout(kind, seed, picture);
             for (int member = 0; member < kind.groupSize; member++) {
                 float right = layout.right(member);
                 float up = layout.up(member);

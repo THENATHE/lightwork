@@ -29,9 +29,9 @@ Upstream has no hardware ray tracing. Its "raytraced lights" use shadow maps in 
 | `vibrancy_rt.mixins.json` | Mixins of this part, apart from the others |
 | `shaders/include/ray_query_term.glsl` | `terrainShadow` with a look at the shadow map and a ray query |
 | `shaders/raytraced_light/render_ray_query.fsh` | Fragment shader with the GLSL version and extensions that ray queries need |
-| `config/HardwareRayTracing.java` | What the config screen says: not available, needs a restart, or stopped working |
+| `config/HardwareRayTracing.java` | What the config screen says: not available, left out of this start, or stopped working |
 | `src/test/java/.../rt/` | 19 unit tests: section selection, packing, limits and fading, joined faces |
-| `src/clientqa/java/.../qa/RayTracingQa.java` | Scenarios `rt`, `rt-terrain`, `rt-bench`, `rt-budget`, `rt-plants`, `rt-unavailable`, `rt-restart` |
+| `src/clientqa/java/.../qa/RayTracingQa.java` | Scenarios `rt`, `rt-terrain`, `rt-bench`, `rt-budget`, `rt-plants`, `rt-unavailable`, `rt-left-out`. `rt-live` is in `LiveRaysQa.java` |
 | `src/clientqa/java/.../qa/GpuTimer.java` | Time the graphics card spends on the main render pass and on what is prepared before it, for `rt-bench` and `ambient-traced-bench` |
 
 Settings:
@@ -47,14 +47,13 @@ The last three apply at once. A light that changes between rays and shadow map i
 
 `rayTracing.enabled` in detail:
 
-| When the game starts | Change while it runs | Effect |
-|---|---|---|
-| Off | | The Vulkan device is made exactly as without the mod |
-| Off | Turned on | Saved. The tooltip asks for a restart, shadow maps stay until then |
-| On | Turned off | At once |
-| On | Turned off and on again | At once, and another try after a failure |
+| Change while the game runs | Effect |
+|---|---|
+| Turned on | At once |
+| Turned off | At once, and everything is freed |
+| Turned off and on again | At once, and another try after a failure |
 
-`-Dvibrancy.rt.disable=true` keeps the device untouched even if the setting is on.
+Every start asks the Vulkan device for what rays need, whatever the setting is. `-Dvibrancy.rt.disable=true` keeps the device untouched.
 
 ## Changed
 

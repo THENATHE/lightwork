@@ -8,8 +8,8 @@ import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.api.ShadowMethod;
+import com.thenathe.litelights.api.SunGlide;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.air.HiddenLight;
 import java.util.ArrayList;
@@ -41,6 +41,9 @@ import org.jspecify.annotations.Nullable;
  * One map around the camera that gets coarser with distance. Terrain is only drawn again when the light turned, the camera
  * left the block the map is centred on, or terrain on the map changed; entities are in a map of their own.
  *
+ * <p>Where LiteLights has the shadows, only what colours the light is drawn, and while the light turns there are two maps of
+ * that side by side, a small step apart, that are blended ({@link SunGlide}).
+ *
  * <p>With {@link HiddenLight#isLeftOut} sections in which no face has light of the sky are left out. Sunlight that gets to one
  * has come more than 14 blocks under something else, and what it lights behind that is dark as well.
  */
@@ -50,9 +53,13 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
     private static final int FLAG_DYNAMIC_TINT = 4;
     /** The map's centre moves in steps of this many blocks. */
     private static final int CENTER_STEP = 2;
+    /** While the light turns, each half of the map is drawn again soon anyway and can be this many blocks off until then. */
+    private static final int GLIDING_CENTER_DISTANCE = 4;
 
     /** At least how often changes to terrain show while the game's time stands still. */
     private static final long REDRAW_NANOSECONDS = 50_000_000L;
+    /** While chunks load in only one half is drawn for each change, until there was none for this long. */
+    private static final long LOOK_AHEAD_NANOSECONDS = 100_000_000L;
 
     private static final List<TerrainRenderPass> TRANSLUCENT_PASSES = List.of(DefaultTerrainRenderPasses.TRANSLUCENT);
 
@@ -74,42 +81,80 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         }
     }
 
+    /** One of the squares that terrain is drawn into, side by side in the same texture. */
+    private static final class Half {
+        final Matrix4f matrix = new Matrix4f().zero();
+        /** The loaded regions that were on it when it was last drawn. */
+        final List<RenderRegion> regions = new ArrayList<>();
+        int centerX;
+        int centerY;
+        int centerZ;
+        boolean hasTranslucent;
+        /** Whether it was drawn without anything that tints light, so that it needn't be again. */
+        boolean isTintClear;
+        /** Whether terrain in it isn't where it was placed. */
+        boolean isOutdated;
+
+        void place(Matrix4fc skyMatrix, int x, int y, int z) {
+            matrix.set(skyMatrix);
+            centerX = x;
+            centerY = y;
+            centerZ = z;
+            isOutdated = true;
+        }
+
+        boolean isAt(int x, int y, int z) {
+            return centerX == x && centerY == y && centerZ == z;
+        }
+
+        /** From positions relative to a block to the map. */
+        Matrix4f from(int blockX, int blockY, int blockZ, Matrix4f result) {
+            return matrix.translate(blockX - centerX, blockY - centerY, blockZ - centerZ, result);
+        }
+    }
+
     /** Also has regions that have left the map. Their draws can be outdated. */
     private final Map<RenderRegion, RegionDraws> drawsByRegion = new IdentityHashMap<>();
-    /** The loaded regions that were on the map when it was last drawn. */
-    private final List<RenderRegion> mappedRegions = new ArrayList<>();
     private final BindGroupLayout tintLayout = tintLayout(BindGroupLayout.builder());
     private final BindGroupLayout bindGroupLayout = tintLayout(BindGroupLayout.builder()
             .withUniform("u_ShadowTex", UniformType.COMBINED_IMAGE_SAMPLER)
-            .withUniform("u_DynamicShadowTex", UniformType.COMBINED_IMAGE_SAMPLER));
+            .withUniform("u_DynamicShadowTex", UniformType.COMBINED_IMAGE_SAMPLER)
+            .withUniform("u_DynamicTintTex", UniformType.COMBINED_IMAGE_SAMPLER)
+            .withUniform("u_DynamicTintDepthTex", UniformType.COMBINED_IMAGE_SAMPLER));
 
     private @Nullable ShadowMap solid;
     private @Nullable ShadowMap translucent;
     private @Nullable ShadowMap dynamic;
     /** For slimes and other translucent models, created when there is one. */
     private @Nullable ShadowMap dynamicTint;
-    private boolean hasTranslucent;
     private boolean hasDynamic;
-    /** Whether anything is in {@link #dynamic}, which others may read whether or not there are entities. */
+    /** Whether anything is in {@link #dynamic}. */
     private boolean isDynamicDrawn;
     private boolean hasDynamicTint;
+    /** Whether only {@link #translucent} is drawn. The others don't exist then, and nor does this one while there is nothing for it. */
+    private boolean onlyTints;
+    /** What the maps are made for, 0 if they have to be made. */
+    private int size;
+    private boolean hasHalves;
+    private boolean canTint;
 
     private final Matrix4f shadowMatrix = new Matrix4f();
-    private final Matrix4f drawnMatrix = new Matrix4f().zero();
-    /** Whether terrain in the map isn't where it was placed. */
-    private boolean isOutdated;
-    private int centerX;
-    private int centerY;
-    private int centerZ;
+    /** Only the left one is in use while the light stands still. */
+    private final Half[] halves = {new Half(), new Half()};
+    private final SunGlide glide = new SunGlide(0.1F);
+    /** Whether both halves are in use. */
+    private boolean isTurning;
+    /** Whether a half that was drawn earlier can still show terrain that is gone. */
+    private boolean isOtherHalfStale;
+    private long terrainChangedNanoseconds;
     private long drawnTick = Long.MIN_VALUE;
     private long drawnNanoseconds;
+    private long gameTime;
     private int updates;
 
-    /** Finishes a layout with what colours the light. */
+    /** Finishes a layout with the map of what stands still and colours the light. */
     private static BindGroupLayout tintLayout(BindGroupLayout.Builder builder) {
         return builder
-                .withUniform("u_DynamicTintTex", UniformType.COMBINED_IMAGE_SAMPLER)
-                .withUniform("u_DynamicTintDepthTex", UniformType.COMBINED_IMAGE_SAMPLER)
                 .withUniform("u_TranslucentColorTex", UniformType.COMBINED_IMAGE_SAMPLER)
                 .withUniform("u_TranslucentDepthTex", UniformType.COMBINED_IMAGE_SAMPLER)
                 .build();
@@ -123,6 +168,8 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
     public Counts getCounts() {
         int sections = 0;
         int darkSections = 0;
+
+        List<RenderRegion> mappedRegions = halves[SunGlide.LEFT].regions;
 
         for (RenderRegion region : mappedRegions) {
             RegionDraws draws = drawsByRegion.get(region);
@@ -151,8 +198,13 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
     }
 
     @Override
-    public BindGroupLayout getBindGroupLayout(boolean isShared) {
-        return isShared ? tintLayout : bindGroupLayout;
+    public BindGroupLayout getBindGroupLayout() {
+        return bindGroupLayout;
+    }
+
+    @Override
+    public BindGroupLayout getTintLayout() {
+        return tintLayout;
     }
 
     @Override
@@ -176,35 +228,94 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
     }
 
     @Override
+    public boolean useOnlyTints(boolean onlyTints) {
+        if (this.onlyTints != onlyTints) {
+            close();
+            this.onlyTints = onlyTints;
+        }
+
+        return true;
+    }
+
+    @Override
     public void place(Matrix4fc skyMatrix, double x, double y, double z) {
         // as Sodium's CameraTransform does it
         int blockX = (int) x;
         int blockY = (int) y;
         int blockZ = (int) z;
-        int newX = Math.floorDiv(blockX, CENTER_STEP) * CENTER_STEP;
-        int newY = Math.floorDiv(blockY, CENTER_STEP) * CENTER_STEP;
-        int newZ = Math.floorDiv(blockZ, CENTER_STEP) * CENTER_STEP;
-        boolean moved = newX != centerX || newY != centerY || newZ != centerZ || !skyMatrix.equals(drawnMatrix);
+        int centerX = centerFor(blockX);
+        int centerY = centerFor(blockY);
+        int centerZ = centerFor(blockZ);
+        Half half = halves[SunGlide.LEFT];
 
-        if (resize() || moved) {
-            centerX = newX;
-            centerY = newY;
-            centerZ = newZ;
-            drawnMatrix.set(skyMatrix);
-            isOutdated = true;
+        if (resize(false) || !half.isAt(centerX, centerY, centerZ) || !skyMatrix.equals(half.matrix)) {
+            half.place(skyMatrix, centerX, centerY, centerZ);
         }
 
-        shadowMatrix.set(drawnMatrix).translate(blockX - centerX, blockY - centerY, blockZ - centerZ);
+        isTurning = false;
+        glide.forget();
+        half.from(blockX, blockY, blockZ, shadowMatrix);
     }
 
     @Override
-    public GpuTextureView getSolidDepth() {
-        return solid.getDepth();
+    public Glide placeGliding(LightPath path, float angle, boolean isTurning, double x, double y, double z) {
+        int blockX = (int) x;
+        int blockY = (int) y;
+        int blockZ = (int) z;
+        int centerX = centerFor(blockX);
+        int centerY = centerFor(blockY);
+        int centerZ = centerFor(blockZ);
+
+        if (resize(true)) {
+            glide.forget();
+        }
+
+        this.isTurning = isTurning;
+        int half = isTurning ? halfToDraw(angle, centerX, centerY, centerZ)
+                : glide.rest(angle) || !halves[SunGlide.LEFT].isAt(centerX, centerY, centerZ) ? SunGlide.LEFT : SunGlide.NONE;
+
+        if (half != SunGlide.NONE) {
+            halves[half].place(path.skyMatrix(glide.angleOf(half)), centerX, centerY, centerZ);
+        }
+
+        halves[SunGlide.LEFT].from(blockX, blockY, blockZ, shadowMatrix);
+        return new Glide(halves[SunGlide.RIGHT].from(blockX, blockY, blockZ, new Matrix4f()), glide.rightShare(angle));
     }
 
-    @Override
-    public @Nullable GpuTextureView getEntityDepth() {
-        return VibrancySettings.entityShadowsInSkyLight ? dynamic.getDepth() : null;
+    /** At most one in a frame, the other can wait for the next. */
+    private int halfToDraw(float angle, int centerX, int centerY, int centerZ) {
+        long now = System.nanoTime();
+
+        if (isOtherHalfStale || isTerrainDue(now) && hasTerrainChanged()) {
+            isOtherHalfStale = false;
+            terrainChangedNanoseconds = now;
+            glide.forget();
+        }
+
+        int half = glide.follow(angle, now - terrainChangedNanoseconds > LOOK_AHEAD_NANOSECONDS);
+        return half == SunGlide.NONE ? farthestFromCenter(centerX, centerY, centerZ) : half;
+    }
+
+    private static int centerFor(int block) {
+        return Math.floorDiv(block, CENTER_STEP) * CENTER_STEP;
+    }
+
+    /** The half that is too far from the block it should be around, if one is. */
+    private int farthestFromCenter(int x, int y, int z) {
+        int farthest = SunGlide.NONE;
+        int most = GLIDING_CENTER_DISTANCE;
+
+        for (int i = SunGlide.LEFT; i <= SunGlide.RIGHT; i++) {
+            Half half = halves[i];
+            int distance = Math.max(Math.abs(half.centerX - x), Math.max(Math.abs(half.centerY - y), Math.abs(half.centerZ - z)));
+
+            if (glide.has(i) && distance > most) {
+                farthest = i;
+                most = distance;
+            }
+        }
+
+        return farthest;
     }
 
     @Override
@@ -212,39 +323,67 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         ShadowMap.getEmpty(); // has to exist before the render pass that binds it
 
         long now = System.nanoTime();
-        boolean isDue = drawnTick != frame.gameTime || now - drawnNanoseconds > REDRAW_NANOSECONDS;
+        gameTime = frame.gameTime;
 
-        // chunks loading in change terrain almost every frame, once per tick is enough for those
-        if (isOutdated || (isDue && hasTerrainChanged())) {
-            isOutdated = false;
-            drawnTick = frame.gameTime;
-            drawnNanoseconds = now;
-            drawTerrain();
-            updates++;
+        // while the light turns this was settled along with where the halves are
+        if (!isTurning && isTerrainDue(now) && hasTerrainChanged()) {
+            halves[SunGlide.LEFT].isOutdated = true;
         }
 
-        drawEntities(frame);
+        for (int i = SunGlide.LEFT; i <= SunGlide.RIGHT; i++) {
+            if (halves[i].isOutdated) {
+                halves[i].isOutdated = false;
+                drawnTick = gameTime;
+                drawnNanoseconds = now;
+                drawTerrain(i);
+                updates++;
+            }
+        }
+
+        if (!onlyTints) {
+            drawEntities(frame);
+        }
+    }
+
+    /** Chunks loading in change terrain almost every frame, once per tick is enough for those. */
+    private boolean isTerrainDue(long now) {
+        return drawnTick != gameTime || now - drawnNanoseconds > REDRAW_NANOSECONDS;
+    }
+
+    private static int largestSize() {
+        return RenderSystem.getDevice().getDeviceInfo().limits().maxTextureSizeForFormat(GpuFormat.D32_FLOAT);
     }
 
     /** Returns whether the maps were created or replaced. */
-    private boolean resize() {
-        int largest = RenderSystem.getDevice().getDeviceInfo().limits().maxTextureSizeForFormat(GpuFormat.D32_FLOAT);
-        int size = Math.clamp(VibrancySettings.skyLightResolution, 512, largest);
+    private boolean resize(boolean needsHalves) {
+        int size = Math.clamp(VibrancySettings.skyLightResolution, 512, largestSize());
 
-        if (solid != null && solid.width == size && (translucent != null) == VibrancySettings.skyLightTranslucentEnabled) {
+        if (this.size == size && hasHalves == needsHalves && canTint == VibrancySettings.skyLightTranslucentEnabled) {
             return false;
         }
 
         closeMaps();
+        this.size = size;
+        hasHalves = needsHalves;
+        canTint = VibrancySettings.skyLightTranslucentEnabled;
+
+        if (onlyTints) {
+            return true;
+        }
+
         solid = new ShadowMap(size, size, false, "Sky light shadow map");
         dynamic = new ShadowMap(size / 2, size / 2, false, "Sky light entity shadow map");
         isDynamicDrawn = true; // it has never been cleared
 
-        if (VibrancySettings.skyLightTranslucentEnabled) {
-            translucent = new ShadowMap(size / 2, size / 2, true, "Sky light tint map");
+        if (canTint) {
+            translucent = createTintMap();
         }
 
         return true;
+    }
+
+    private ShadowMap createTintMap() {
+        return new ShadowMap(hasHalves ? size : size / 2, size / 2, true, "Sky light tint map");
     }
 
     private static Collection<RenderRegion> loadedRegions() {
@@ -252,10 +391,10 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         return sectionManager == null ? List.of() : sectionManager.regions.getLoadedRegions();
     }
 
-    private boolean isOnMap(RenderRegion region) {
+    private static boolean isOnMap(RenderRegion region, Half half) {
         return SunMapArea.isTouchedBy(
-                drawnMatrix,
-                region.getOriginX() - centerX, region.getOriginY() - centerY, region.getOriginZ() - centerZ,
+                half.matrix,
+                region.getOriginX() - half.centerX, region.getOriginY() - half.centerY, region.getOriginZ() - half.centerZ,
                 RenderRegion.REGION_WIDTH_M, RenderRegion.REGION_HEIGHT_M, RenderRegion.REGION_LENGTH_M);
     }
 
@@ -281,10 +420,11 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
 
     /** Whether the map would look different. What isn't on it can change as it likes. */
     private boolean hasTerrainChanged() {
+        Half half = halves[isTurning && !glide.has(SunGlide.LEFT) ? SunGlide.RIGHT : SunGlide.LEFT];
         int onMap = 0;
 
         for (RenderRegion region : loadedRegions()) {
-            if (!isOnMap(region)) {
+            if (!isOnMap(region, half)) {
                 continue;
             }
 
@@ -296,10 +436,11 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         }
 
         // regions that were unloaded
-        return onMap != mappedRegions.size();
+        return onMap != half.regions.size();
     }
 
-    private void drawTerrain() {
+    private void drawTerrain(int index) {
+        Half half = halves[index];
         Collection<RenderRegion> regions = loadedRegions();
         Set<RenderRegion> loaded = Collections.newSetFromMap(new IdentityHashMap<>());
         loaded.addAll(regions);
@@ -313,18 +454,21 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
             return true;
         });
 
-        mappedRegions.clear();
+        half.regions.clear();
 
         for (RenderRegion region : regions) {
-            if (!isOnMap(region)) {
+            if (!isOnMap(region, half)) {
                 continue;
             }
 
-            mappedRegions.add(region);
+            half.regions.add(region);
 
             if (canBeDrawnAgain(region)) {
                 continue;
             }
+
+            // terrain can still change after the halves were placed
+            isOtherHalfStale |= isTurning && glide.has(1 - index) && !looksAsDrawn(region);
 
             RegionDraws old = drawsByRegion.put(region, collectDraws(region));
 
@@ -334,16 +478,25 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         }
 
         QuadIndices.upload();
-        drawTerrain(solid, false);
-        hasTranslucent = translucent != null && hasTranslucentDraws();
 
-        if (hasTranslucent) {
-            drawTerrain(translucent, true);
+        if (!onlyTints) {
+            drawTerrain(solid, index, false);
+        }
+
+        half.hasTranslucent = canTint && hasTranslucentDraws(half);
+
+        if (half.hasTranslucent && translucent == null) {
+            translucent = createTintMap();
+        }
+
+        if (half.hasTranslucent || !half.isTintClear && translucent != null) {
+            drawTerrain(translucent, index, true);
+            half.isTintClear = !half.hasTranslucent;
         }
     }
 
-    private boolean hasTranslucentDraws() {
-        for (RenderRegion region : mappedRegions) {
+    private boolean hasTranslucentDraws(Half half) {
+        for (RenderRegion region : half.regions) {
             if (drawsByRegion.get(region).translucent != null) {
                 return true;
             }
@@ -352,7 +505,7 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         return false;
     }
 
-    private static RegionDraws collectDraws(RenderRegion region) {
+    private RegionDraws collectDraws(RenderRegion region) {
         BitSet darkSections = darkSections(region);
         List<RenderSection> sections = new ArrayList<>();
 
@@ -363,7 +516,7 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         }
 
         return new RegionDraws(contentVersion(region), geometryVersion(region), HiddenLight.isLeftOut(), sections.size(), darkSections,
-                collectDraws(region, sections, Vibrancy.solidPasses), collectDraws(region, sections, TRANSLUCENT_PASSES));
+                onlyTints ? null : collectDraws(region, sections, Vibrancy.solidPasses), collectDraws(region, sections, TRANSLUCENT_PASSES));
     }
 
     /** Those with geometry that is left out, as the sky doesn't reach it. A roof that opens changes this without changing what is below. */
@@ -414,11 +567,15 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         return DrawList.Builder.build();
     }
 
-    private void drawTerrain(ShadowMap map, boolean isTranslucent) {
-        map.update(() -> "Update sky light " + (isTranslucent ? "translucent" : "solid") + " shadow map", pass -> drawRegions(pass, map.hasColor, isTranslucent));
+    private void drawTerrain(ShadowMap map, int index, boolean isTranslucent) {
+        RenderPass.RenderArea area = new RenderPass.RenderArea(index * map.height, 0, map.height, map.height);
+        map.update(() -> "Update sky light " + (isTranslucent ? "translucent" : "solid") + " shadow map", area, pass -> {
+            pass.setViewport(area.x(), area.y(), area.width(), area.height());
+            drawRegions(pass, halves[index], map.hasColor, isTranslucent);
+        });
     }
 
-    private void drawRegions(RenderPass pass, boolean hasColor, boolean isTranslucent) {
+    private void drawRegions(RenderPass pass, Half half, boolean hasColor, boolean isTranslucent) {
         if (!LightPipelines.use(pass, LightPipelines.skyLightShadowMap(hasColor, null))) {
             return;
         }
@@ -429,7 +586,7 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
                 RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
         QuadIndices.bind(pass);
 
-        for (RenderRegion region : mappedRegions) {
+        for (RenderRegion region : half.regions) {
             RegionDraws regionDraws = drawsByRegion.get(region);
             DrawList draws = isTranslucent ? regionDraws.translucent : regionDraws.solid;
             RenderRegion.DeviceResources resources = region.getResources();
@@ -439,8 +596,8 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
             }
 
             PushConstants.begin()
-                    .mat4(drawnMatrix)
-                    .vec4(region.getOriginX() - centerX, region.getOriginY() - centerY, region.getOriginZ() - centerZ, 0.0F)
+                    .mat4(half.matrix)
+                    .vec4(region.getOriginX() - half.centerX, region.getOriginY() - half.centerY, region.getOriginZ() - half.centerZ, 0.0F)
                     .push(pass);
             pass.setVertexBuffer(0, resources.getGeometryBuffer().slice());
             draws.draw(pass);
@@ -477,17 +634,18 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
 
         isDynamicDrawn = true;
 
-        Matrix4f matrix = drawnMatrix.translate(
-                (float) (frame.camera.x - centerX),
-                (float) (frame.camera.y - centerY),
-                (float) (frame.camera.z - centerZ),
+        Half around = halves[SunGlide.LEFT];
+        Matrix4f matrix = around.matrix.translate(
+                (float) (frame.camera.x - around.centerX),
+                (float) (frame.camera.y - around.centerY),
+                (float) (frame.camera.z - around.centerZ),
                 new Matrix4f());
 
         drawEntities(dynamic, matrix, camera, distance);
 
         if (hasDynamicTint) {
             if (dynamicTint == null) {
-                dynamicTint = new ShadowMap(solid.width / 4, solid.height / 4, true, "Sky light entity tint map");
+                dynamicTint = new ShadowMap(size / 4, size / 4, true, "Sky light entity tint map");
             }
 
             drawEntities(dynamicTint, matrix, camera, distance);
@@ -536,25 +694,34 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
     }
 
     @Override
-    public int bind(RenderPass pass, boolean isShared) {
+    public int bind(RenderPass pass) {
         GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        ShadowMap tint = hasTranslucent && translucent != null ? translucent : ShadowMap.getEmpty();
         ShadowMap entities = hasDynamic && dynamic != null ? dynamic : ShadowMap.getEmpty();
         ShadowMap entityTint = hasDynamicTint && dynamicTint != null ? dynamicTint : ShadowMap.getEmpty();
 
-        if (!isShared) {
-            pass.setUniform("u_ShadowTex", solid.getDepth(), sampler);
-            pass.setUniform("u_DynamicShadowTex", entities.getDepth(), sampler);
-        }
-
+        pass.setUniform("u_ShadowTex", solid.getDepth(), sampler);
+        pass.setUniform("u_DynamicShadowTex", entities.getDepth(), sampler);
         pass.setUniform("u_DynamicTintTex", entityTint.getColor(), sampler);
         pass.setUniform("u_DynamicTintDepthTex", entityTint.getDepth(), sampler);
-        pass.setUniform("u_TranslucentColorTex", tint.getColor(), sampler);
-        pass.setUniform("u_TranslucentDepthTex", tint.getDepth(), sampler);
+        bindTints(pass);
 
         return (hasDynamic ? FLAG_DYNAMIC : 0)
-                | (hasTranslucent ? FLAG_TRANSLUCENT : 0)
+                | (hasTints() ? FLAG_TRANSLUCENT : 0)
                 | (hasDynamicTint ? FLAG_DYNAMIC_TINT : 0);
+    }
+
+    @Override
+    public void bindTints(RenderPass pass) {
+        GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        ShadowMap tint = hasTints() && translucent != null ? translucent : ShadowMap.getEmpty();
+
+        pass.setUniform("u_TranslucentColorTex", tint.getColor(), sampler);
+        pass.setUniform("u_TranslucentDepthTex", tint.getDepth(), sampler);
+    }
+
+    @Override
+    public boolean hasTints() {
+        return halves[SunGlide.LEFT].hasTranslucent || glide.has(SunGlide.RIGHT) && halves[SunGlide.RIGHT].hasTranslucent;
     }
 
     private void closeMaps() {
@@ -562,8 +729,13 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         close(translucent);
         close(dynamic);
         close(dynamicTint);
+        size = 0;
         solid = null;
         translucent = null;
+        halves[SunGlide.LEFT].isTintClear = false;
+        halves[SunGlide.RIGHT].isTintClear = false;
+        hasDynamic = false;
+        hasDynamicTint = false;
         dynamic = null;
         dynamicTint = null;
     }
@@ -579,6 +751,10 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
         closeMaps();
         drawsByRegion.values().forEach(RegionDraws::close);
         drawsByRegion.clear();
-        mappedRegions.clear();
+
+        for (Half half : halves) {
+            half.regions.clear();
+            half.hasTranslucent = false;
+        }
     }
 }

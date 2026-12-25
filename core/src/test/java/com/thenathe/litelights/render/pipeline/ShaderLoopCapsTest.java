@@ -36,6 +36,7 @@ class ShaderLoopCapsTest {
     private static final Map<String, String> REVIEWED = Map.of(
         "include/water/reflection.glsl|i <= steps", "capped: LITE_WATER_TRACE_MAX_STEPS",
         "include/water/reflection.glsl|r < refinements", "capped: LITE_WATER_TRACE_MAX_REFINEMENTS",
+        "include/reflections/screen_trace.glsl|i < steps && t < lastT", "capped: LITE_SCREEN_TRACE_MAX_STEPS",
         "post/outline_level_spread.fsh|i <= reach", "capped: LITE_OUTLINE_MAX_REACH");
 
     @Test
@@ -80,6 +81,13 @@ class ShaderLoopCapsTest {
         assertEquals(2, calls, "water and ice each trace once");
         int refinementsCap = constant(reflection, "LITE_WATER_TRACE_MAX_REFINEMENTS");
         assertTrue(maxRefinements > 0 && refinementsCap > maxRefinements, "refinement cap " + refinementsCap + " against " + maxRefinements);
+    }
+
+    @Test
+    void screenTraceCapSitsAboveFineDetail() throws IOException {
+        int maxSteps = Arrays.stream(RenderSettings.MirrorDetail.values()).mapToInt(RenderSettings.MirrorDetail::screenSteps).max().orElseThrow();
+        int cap = constant(read("include/reflections/screen_trace.glsl"), "LITE_SCREEN_TRACE_MAX_STEPS");
+        assertTrue(cap >= maxSteps * 3 / 2, "step cap " + cap + " too close to " + maxSteps);
     }
 
     @Test

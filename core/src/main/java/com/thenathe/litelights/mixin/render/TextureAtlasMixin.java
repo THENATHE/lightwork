@@ -3,6 +3,7 @@ package com.thenathe.litelights.mixin.render;
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.litelights.render.LiteLightsRenderer;
+import com.thenathe.litelights.render.PackResolution;
 import com.thenathe.litelights.render.feature.particles.ParticleSystem;
 import com.thenathe.litelights.render.feature.water.WaterRenderer;
 import net.minecraft.client.renderer.texture.SpriteLoader;
@@ -26,6 +27,7 @@ abstract class TextureAtlasMixin {
         }
         TextureAtlas atlas = (TextureAtlas) (Object) this;
         if (atlas.location().equals(TextureAtlas.LOCATION_BLOCKS)) {
+            PackResolution.onBlockAtlasUploaded(preparations.regions());
             LiteLightsRenderer.get().onBlockAtlasUploaded(atlas, preparations.width(), preparations.height(), preparations.regions());
             ModuleEvents.BLOCK_ATLAS_STITCHED.invoker().onBlockAtlasStitched(atlas);
         }

@@ -72,18 +72,18 @@ public final class FakeSnow {
         if (level == null) {
             return 0;
         }
-        boolean open = world.getBrightness(LightLayer.SKY, openTo) >= FULL_SKY;
-        boolean cold = open && snow.climate().coldEnough(level, biome, pos);
+        if (world.getBrightness(LightLayer.SKY, openTo) < FULL_SKY) {
+            // No season brings snow here, and a change of its light builds the section again anyway.
+            return 0;
+        }
+        boolean cold = snow.climate().coldEnough(level, biome, pos);
         int area = snow.areaFor(snow.climate().area(level, biome));
         double point = SnowLayerRule.point(pos.getX(), pos.getZ());
         if (record) {
-            // Every host's section is noted, so a change of season or of a roof finds it; only a spot
+            // Every open host's section is noted, so a change of season finds it; only a spot
             // the season's snow can reach now counts its point, so a share passing a step builds
             // again only the sections where it can change what is drawn.
             SnowSections.note(pos, area, SnowLayerRule.bucket(point), cold);
-        }
-        if (!open) {
-            return 0;
         }
         int layers = cold ? snow.shares().layersAt(area, point) : 0;
         if (layers == 0 && !snow.shares().seasonal(area)) {
@@ -102,10 +102,9 @@ public final class FakeSnow {
      */
     public static int atBase(SnowState snow, BlockAndLightGetter world, Holder<Biome> biome, BlockPos pos, BlockState state,
                              boolean record) {
-        if (!baseOpen(snow, world, pos, state)) {
-            return 0;
-        }
-        return meetNeighbours(layers(snow, world, biome, pos, pos, record), world, pos);
+        // What lies over the block is looked through last: most spots are dark or have no snow this season.
+        int layers = meetNeighbours(layers(snow, world, biome, pos, pos, record), world, pos);
+        return layers > 0 && baseOpen(snow, world, pos, state) ? layers : 0;
     }
 
     /**
@@ -235,7 +234,12 @@ public final class FakeSnow {
 
     /** Layers of fake snow on the upward surfaces of a block real snow can't lie on, or 0. */
     public static int onTop(SnowState snow, BlockAndLightGetter world, Holder<Biome> biome, BlockPos pos, boolean record) {
-        return openSurfaces(world, pos, world.getBlockState(pos)) == null ? 0 : onOpenTop(snow, world, biome, pos, record);
+        BlockState state = world.getBlockState(pos);
+        if (SnowHosts.cached(state).tops().isEmpty()) {
+            return 0;
+        }
+        int layers = onOpenTop(snow, world, biome, pos, record);
+        return layers > 0 && openSurfaces(world, pos, state) != null ? layers : 0;
     }
 
     /**
@@ -253,8 +257,8 @@ public final class FakeSnow {
     }
 
     /**
-     * {@link #onTop} for a block whose top {@link #openSurfaces} has already found open: layers of
-     * fake snow on it, or 0 where the space over it is filled.
+     * {@link #onTop} without asking whether the snow reaches the block's top ({@link #openSurfaces}),
+     * which takes longer to find out: layers of fake snow on it, or 0 where the space over it is filled.
      */
     static int onOpenTop(SnowState snow, BlockAndLightGetter world, Holder<Biome> biome, BlockPos pos, boolean record) {
         BlockPos above = pos.above();

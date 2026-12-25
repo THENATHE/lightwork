@@ -1,7 +1,7 @@
 package com.thenathe.litelights.render.feature.weather;
 
 /**
- * How far the puddles around the camera have grown, from the rain over time: 0 is dry ground, 1
+ * How far the puddles have grown, from the rain over time: 0 is dry ground, 1
  * the puddles of a long rain, up to {@link #THUNDER_EXTRA} more in a thunderstorm. The shaders turn
  * it into how much of the low ground holds water, so the puddles grow out from the lowest spots and
  * dry back into them, edges first (include/weather/puddles.glsl).
@@ -13,8 +13,6 @@ package com.thenathe.litelights.render.feature.weather;
  *   Lighter rain fills them more slowly; a thunderstorm half again as fast, and further.</li>
  *   <li><b>After the rain</b> they stay as they are for {@link #LINGER_SECONDS}, then dry at a
  *   steady rate, from full to nothing in {@link #DRY_SECONDS}.</li>
- *   <li><b>Where it snows</b> (a cold biome) or nothing falls (a desert), no rain fills them and
- *   what is left goes faster and without waiting, frozen over or soaked up.</li>
  *   <li><b>Joining a world in the rain</b> (rain within its first {@link #JOIN_SECONDS}, as the
  *   server's weather can arrive a moment after the world), they start where that rain would have
  *   left them by now, as it has been falling for a while already.</li>
@@ -28,26 +26,19 @@ public final class PuddleWetness {
     /** How much bigger the puddles of a thunderstorm grow, and how much faster. */
     static final float THUNDER_EXTRA = 0.3f;
     static final float THUNDER_PACE = 0.5f;
-    /** Where it snows or never rains, what is left dries this many times faster. */
-    static final float COLD_DRYING = 4.0f;
-    static final float ARID_DRYING = 2.0f;
     /** Rain lighter than this counts as stopped. */
     static final float RAIN_STOPPED = 0.05f;
     static final float JOIN_SECONDS = 5.0f;
-
-    /** The weather at the camera this moment. */
-    public enum Fall { RAIN, SNOW, NONE }
 
     private float cover;
     private float sinceRain = Float.POSITIVE_INFINITY;
     private float joining = JOIN_SECONDS;
 
     /**
-     * Moves the puddles on by {@code seconds}. {@code fall} is what this biome brings in wet
-     * weather; {@code rain} and {@code thunder} the world's levels, 0 to 1.
+     * Moves the puddles on by {@code seconds}; {@code rain} and {@code thunder} are the world's levels, 0 to 1.
      */
-    public void update(float seconds, Fall fall, float rain, float thunder) {
-        boolean raining = fall == Fall.RAIN && rain >= RAIN_STOPPED;
+    public void update(float seconds, float rain, float thunder) {
+        boolean raining = rain >= RAIN_STOPPED;
         if (joining > 0.0f) {
             if (raining) {
                 joining = 0.0f;
@@ -73,12 +64,9 @@ public final class PuddleWetness {
             return;
         }
         sinceRain += seconds;
-        float drying = switch (fall) {
-            case SNOW -> COLD_DRYING;
-            case NONE -> ARID_DRYING;
-            case RAIN -> sinceRain > LINGER_SECONDS ? 1.0f : 0.0f;
-        };
-        cover = Math.max(0.0f, cover - seconds * drying / DRY_SECONDS);
+        if (sinceRain > LINGER_SECONDS) {
+            cover = Math.max(0.0f, cover - seconds / DRY_SECONDS);
+        }
     }
 
     /** How far the puddles of a long rain grow in this much thunder. */

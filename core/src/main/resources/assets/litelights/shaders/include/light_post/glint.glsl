@@ -92,7 +92,45 @@ float lite_lp_pixels_per_block(vec3 position) {
     return LiteScreen.y * 0.5 * scale / max(clip.w, 0.05);
 }
 
-// Sun sparkle on blocks and on the water surface. Each glint cell (a texel when pixel lock is on)
+// One glint cell: a texel of the texture on a block, or of the water's grid. Where texels are smaller
+// than a screen pixel (a high-resolution pack a little way off) a cell is 2 x 2 of them, 4 x 4 and so
+// on, still between the same lines, or the sparkles would only shimmer.
+struct LiteGlintCell {
+    vec3 centre;   // camera-relative
+    ivec3 place;   // the block, or on water the cell itself
+    ivec3 part;    // the cell inside the block's texture, and which way the face looks
+};
+
+int lite_lp_cell_doublings(float texelsPerPixel) {
+    return clamp(int(ceil(log2(max(texelsPerPixel, 1.0e-4)))), 0, 8);
+}
+
+LiteGlintCell lite_lp_block_cell(LiteSurface surface, vec3 axis) {
+    int doublings = lite_lp_cell_doublings(lite_texelsPerPixel);
+    ivec2 cell = lite_texel >> doublings;
+    vec2 toCentre = (vec2(cell) + 0.5) * float(1 << doublings) - (vec2(lite_texel) + 0.5);
+    vec3 texelCentre = surface.position + lite_toTexelCentre;
+    LiteGlintCell glint;
+    glint.centre = texelCentre + lite_texelU * toCentre.x + lite_texelV * toCentre.y;
+    glint.place = LiteCameraBlock.xyz + ivec3(floor(lite_block_local(texelCentre) - axis * (1.0 / 256.0)));
+    glint.part = ivec3(cell, int(dot(axis, vec3(1.0, 2.0, 3.0))));
+    return glint;
+}
+
+LiteGlintCell lite_lp_water_cell(vec3 position, vec3 axis, float texelsPerBlock, float texelsPerPixel) {
+    int doublings = lite_lp_cell_doublings(texelsPerPixel);
+    vec3 local = lite_block_local(position);
+    ivec3 origin = LiteCameraBlock.xyz * int(texelsPerBlock);
+    ivec3 cell = (origin + ivec3(floor((local - axis * (1.0 / 256.0)) * texelsPerBlock))) >> doublings;
+    vec3 centre = (vec3((cell << doublings) - origin) + 0.5 * float(1 << doublings)) / texelsPerBlock;
+    LiteGlintCell glint;
+    glint.centre = lite_camera_relative(mix(centre, local, step(vec3(0.5), abs(axis))));
+    glint.place = cell;
+    glint.part = ivec3(0);
+    return glint;
+}
+
+// Sun sparkle on blocks and on the water surface. Each glint cell (LiteGlintCell)
 // has its own fixed tilt: at low softness the tilts are large and the highlight sharp, so a few
 // cells flash; at high softness the highlight spreads into a sheen. Which cells catch the sun
 // depends on where they are seen from, so the sparkles shift as the viewer moves. On water a slow
@@ -136,13 +174,18 @@ vec3 lite_glint(LiteSurface surface) {
         return vec3(0.0);
     }
 
-    bool locked = lite_locked(LITE_LOCK_GLINT);
-    vec3 position = locked ? lite_pixel_lock_face(surface.position, axis) : surface.position;
-    float cellsPerBlock = locked ? LITE_TEXELS_PER_BLOCK : 48.0 * (1.0 + crisp);
-    vec3 inside = lite_lp_pattern_position(position) - axis * (0.25 / cellsPerBlock);
-    vec3 cell = floor(inside * cellsPerBlock);
-    vec3 random = lite_hash33(cell) - 0.5;
-    vec3 chance = lite_hash33(cell + vec3(71.0, 13.0, 37.0));
+    float pixelsPerBlock = 1.0;
+    LiteGlintCell cell;
+    if (water) {
+        float facing = max(abs(dot(normalize(surface.position - lite_view_origin()), axis)), 0.08);
+        pixelsPerBlock = lite_lp_pixels_per_block(surface.position) * facing;
+        float texelsPerBlock = lite_water_grid(axis);
+        cell = lite_lp_water_cell(surface.position, axis, texelsPerBlock, texelsPerBlock / pixelsPerBlock);
+    } else {
+        cell = lite_lp_block_cell(surface, axis);
+    }
+    vec3 random = lite_place_random(cell.place, cell.part, 0) - 0.5;
+    vec3 chance = lite_place_random(cell.place, cell.part, 1);
     float time = LiteTime.y;
     int motion = water ? (switches >> LITE_GLINT_MOTION_SHIFT) & 3 : 0;
 
@@ -164,7 +207,7 @@ vec3 lite_glint(LiteSurface surface) {
     vec3 microNormal = normalize(surface.normal + tilt);
     float shininess = mix(700.0, 28.0, smoothness) * (1.0 + 2.0 * crisp) / (1.0 + 4.0 * spread);
     float energy = mix(3.2, 0.35, smoothness) / (1.0 + 2.0 * spread);
-    vec3 viewDirection = normalize(position - lite_view_origin());
+    vec3 viewDirection = normalize(cell.centre - lite_view_origin());
 
     float highlight;
     if (underwater && water) {
@@ -177,11 +220,9 @@ vec3 lite_glint(LiteSurface surface) {
         vec3 halfway = normalize(LiteSunDirection.xyz - viewDirection);
         highlight = pow(max(dot(microNormal, halfway), 0.0), shininess);
         if (water) {
-            // Far water: once a cell is smaller than a pixel the dots would only shimmer, so they
-            // give way to a soft sheen around the sun's reflection.
-            float facing = max(abs(dot(viewDirection, axis)), 0.08);
-            float cellsPerPixel = cellsPerBlock / (lite_lp_pixels_per_block(surface.position) * facing);
-            float far = smoothstep(0.35, 1.2, cellsPerPixel);
+            // Far water: once a sixteenth of a block is smaller than a pixel the dots give way to a
+            // soft sheen around the sun's reflection, at the same distance whatever the pack.
+            float far = smoothstep(0.35, 1.2, 16.0 / pixelsPerBlock);
             float sheen = pow(max(dot(axis, halfway), 0.0), 90.0) * 0.12;
             return LiteSunColor.rgb * (mix(highlight * sparkle * energy, sheen, far) * strength);
         }

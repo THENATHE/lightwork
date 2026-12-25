@@ -5,6 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Where leaves lie under trees, as include/vegetation/ground_leaves.glsl reads it. */
@@ -96,5 +98,38 @@ class GroundLeavesGridTest {
         assertTrue(groundLeaves.contains("const int LITE_GROUND_LEAVES_Y = " + FluidDataTexture.GROUND_LEAVES_Y + ";"));
         String uniforms = Files.readString(SHADERS.resolve("water/uniforms.glsl"));
         assertTrue(uniforms.contains("const int LITE_WATER_GROUND_LEAVES = " + WaterFlags.GROUND_LEAVES + ";"));
+    }
+
+    /** A chunk that a scan finds the same isn't written to the texture again, so nothing may be missing from this. */
+    @Test
+    void whatIsRecordedOfAColumnTellsEveryChangeOfIt() {
+        GroundLeavesGrid ground = new GroundLeavesGrid();
+        ground.set(3, 5, OAK, 70, MIN_Y);
+        long before = ground.get(3, 5);
+        ground.set(3, 5, OAK, 70, MIN_Y);
+        assertEquals(before, ground.get(3, 5));
+        ground.set(3, 5, OAK + 1, 70, MIN_Y);
+        assertNotEquals(before, ground.get(3, 5));
+        ground.set(3, 5, OAK, 71, MIN_Y);
+        assertNotEquals(before, ground.get(3, 5));
+        ground.set(3, 5, -1, 70, MIN_Y);
+        assertNotEquals(before, ground.get(3, 5));
+        ground.set(3, 5, OAK, Integer.MIN_VALUE, MIN_Y);
+        assertNotEquals(before, ground.get(3, 5));
+        ground.set(3, 5, 0xFFFFFF, 4000, MIN_Y);
+        assertEquals(0, ground.get(3, 5) >>> 56, "the map keeps something else there");
+    }
+
+    @Test
+    void grassTurnedToDirtIsNoticedWhereItsTintWasUsed() {
+        GroundLeavesGrid ground = groundAround(0, 0, OAK);
+        ground.texel(1, 1, MIN_Y, columns(0, 0), GRASS);
+        int[] before = new int[256];
+        ground.copyTints(0, 0, before);
+        ground.set(1, 1, -1, 70, MIN_Y);
+        assertTrue(ground.hasSameTints(0, 0, before, MIN_Y, GRASS));
+        ground.set(1, 1, -1, 70, MIN_Y);
+        assertFalse(ground.hasSameTints(0, 0, before, MIN_Y, (x, y, z) -> 0xFFFFFF));
+        assertTrue(ground.hasSameTints(0, 0, new int[256], MIN_Y, (x, y, z) -> 0xFFFFFF), "no texel was made with it");
     }
 }

@@ -15,7 +15,7 @@
 // (their phase is the shore field's distance), which sharpen, break into a band of foam that
 // rushes in, and run up the beach as a thin sheet of water (the swash, drawn on the beach's own top
 // faces), which slides back and leaves the sand dark for a moment. Everything sits on the
-// 16-per-block texel grid, banded and dithered like the rest of the pixel art.
+// water's own texel grid, banded and dithered like the rest of the pixel art.
 
 const float LITE_WAVE_TAU = 6.28318530718;
 // Patterns along the shore and the swell's groups: whole multiples of 2*pi/2048, so they repeat
@@ -47,6 +47,16 @@ float lite_wave_distance_fade(vec3 position) {
     return 1.0 - smoothstep(80.0, 120.0, length(position.xz));
 }
 
+// How far from the camera a shore still turns the waves, for a point `distance` blocks out from it.
+// The shore field knows the land up to 112 blocks each way and takes in more in whole chunks, so out
+// there a coast would come in at once: its pull has to be gone before that, sooner the further the
+// waves are from the coast that turns them. The camera's distance is counted along x and z, as the
+// field is a square.
+float lite_wave_shore_known(vec3 position, float distance) {
+    float away = max(abs(position.x), abs(position.z)) + distance;
+    return 1.0 - smoothstep(82.0, 106.0, away);
+}
+
 // How many blocks one screen pixel covers on a level surface here: x across the view, y along it,
 // where a low view stretches the pixel. From the projection's focal length and the screen height,
 // so it needs no derivatives and works inside branches.
@@ -58,18 +68,18 @@ vec2 lite_wave_footprint(vec3 position) {
     return vec2(across, across / max(abs(view.y) / range, 0.05));
 }
 
-// 1 where a 1/16 block texel covers a pixel or more, 0 where three or more texels share one. The
+// 1 where a texel of the water covers a pixel or more, 0 where three or more texels share one. The
 // texel-grid details (the dither, the bands' steps, the grain) give way to their average there,
 // which is what the pixel would show, instead of beating against the screen's grid into stripes.
 float lite_wave_fine(vec2 footprint) {
-    float texelsPerPixel = sqrt(footprint.x * footprint.y) * 16.0;
+    float texelsPerPixel = sqrt(footprint.x * footprint.y) * lite_water_grid();
     return 1.0 - smoothstep(0.6, 1.6, texelsPerPixel);
 }
 
 // A subtle grain for foam and the swell's light, two texels' hash mixed so it has a little
 // structure: 0.93 to 1.05 times the colour, and 1 where texels are smaller than a pixel.
 float lite_wave_grain(vec2 anchored, float fine) {
-    ivec2 texel = ivec2(floor(anchored * 16.0));
+    ivec2 texel = lite_water_texel(anchored);
     float grain = 0.6 * lite_water_hash(texel) + 0.4 * lite_water_hash((texel >> 1) + ivec2(733, 211));
     return 1.0 + (grain - 0.6) * 0.12 * fine;
 }
@@ -115,14 +125,17 @@ LiteSwell lite_no_swell() {
 }
 
 // Two value noises for the price of one: each lattice point's hash gives both (lite_water_hash2).
-vec2 lite_wave_noise2(vec2 p) {
+// The noise repeats after `cells`, a power of two: as many as the 2048-block anchor holds, so the
+// pattern goes on across the line where the anchor starts over.
+vec2 lite_wave_noise2(vec2 p, int cells) {
     ivec2 cell = ivec2(floor(p));
+    int last = cells - 1;
     vec2 f = fract(p);
     vec2 s = f * f * (3.0 - 2.0 * f);
-    vec2 a = lite_water_hash2(cell);
-    vec2 b = lite_water_hash2(cell + ivec2(1, 0));
-    vec2 c = lite_water_hash2(cell + ivec2(0, 1));
-    vec2 d = lite_water_hash2(cell + ivec2(1, 1));
+    vec2 a = lite_water_hash2(cell & last);
+    vec2 b = lite_water_hash2((cell + ivec2(1, 0)) & last);
+    vec2 c = lite_water_hash2((cell + ivec2(0, 1)) & last);
+    vec2 d = lite_water_hash2((cell + ivec2(1, 1)) & last);
     return mix(mix(a, b, s.x), mix(c, d, s.x), s.y);
 }
 
@@ -151,11 +164,12 @@ LiteSwell lite_ocean_swell(vec3 surfacePosition) {
     // were); their own wander of phase (about 3 radians across 32 to 64 blocks, turning the crests by
     // up to ten degrees); and their own breaks along the crest every 16 blocks or so. The sea gets wave
     // groups and calm patches and short crests, as real seas have, instead of long parallel lines that
-    // read as stripes from high up. Driven by the shaders' clock, so it all stops when that does.
-    vec2 drift = LiteWaveWind.xy * LiteTime.y;
-    vec2 near = lite_wave_noise2(anchored / 32.0 + vec2(71.1, 9.7) - drift * 0.1);
-    vec2 wide = lite_wave_noise2(anchored / 64.0 + vec2(17.3, 41.9) - drift * 0.05);
-    vec2 crests = lite_wave_noise2(anchored / 16.0 + vec2(91.7, 13.3) - drift * 0.08);
+    // read as stripes from high up. The drift is added up on the CPU by the shaders' clock
+    // (OceanSwell), so it all stops when that does.
+    vec2 drift = LiteWaveWind.xy;
+    vec2 near = lite_wave_noise2(anchored / 32.0 + vec2(71.1, 9.7) - drift * 0.1, 64);
+    vec2 wide = lite_wave_noise2(anchored / 64.0 + vec2(17.3, 41.9) - drift * 0.05, 32);
+    vec2 crests = lite_wave_noise2(anchored / 16.0 + vec2(91.7, 13.3) - drift * 0.08, 128);
     vec2 gusts = vec2(near.x, mix(near.x, wide.x, 0.7));
     vec2 wander = (vec2(wide.y, near.y) - 0.5) * 3.2;
     vec2 shares = (0.25 + 1.1 * smoothstep(0.2, 0.8, gusts)) * (0.35 + 1.3 * smoothstep(0.25, 0.75, crests));
@@ -181,7 +195,8 @@ LiteSwell lite_ocean_swell(vec3 surfacePosition) {
     float shorePhase = LiteWaveInfo.z * max(field.distance, 0.0) + LiteWaveInfo.y + lite_wave_along_shore(anchored);
     float shoreHeight = cos(shorePhase) * shoreSeen;
     vec2 shoreSlope = sin(shorePhase) * LiteWaveInfo.z * field.toShore * shoreSeen;
-    float nearShore = (1.0 - smoothstep(5.0, 22.0, field.distance)) * step(1.0e-3, dot(field.toShore, field.toShore));
+    float nearShore = (1.0 - smoothstep(5.0, 22.0, field.distance)) * step(1.0e-3, dot(field.toShore, field.toShore))
+        * lite_wave_shore_known(surfacePosition, max(field.distance, 0.0));
     float height = mix(windHeight, shoreHeight, nearShore);
 
     // Storm waves break further out. The swell grows as the water shallows toward the break, and
@@ -194,13 +209,13 @@ LiteSwell lite_ocean_swell(vec3 surfacePosition) {
     float rise = clamp(0.5 + 0.5 * height, 0.0, 1.0);
     swell.crest = pow(rise, mix(1.4, 3.0, nearShore));
 
-    ivec2 texel = ivec2(floor(anchored * 16.0));
+    ivec2 texel = lite_water_texel(anchored);
     float dither = lite_wave_dither(texel);
     float thickness = lite_wave_foam_thickness();
     float foamCrest = lite_wave_foam_crest(swell.crest);
     // Whitecaps: in a strong wind the tops of the crests break at sea too.
     float whitecaps = smoothstep(0.45, 0.95, state) * (1.0 - 0.5 * nearShore);
-    float chop = lite_water_value_noise(anchored + LiteWaveWind.xy * (LiteTime.y * 0.8));
+    float chop = lite_water_value_noise(anchored + LiteWaveWind.xy * 0.8);
     float caps = smoothstep(0.86, 0.97, foamCrest) * whitecaps * smoothstep(0.45, 0.75, chop);
     // The crest whitens as it reaches the break line...
     float breaking = (1.0 - smoothstep(breakAt, breakAt + 2.5, field.distance)) * smoothstep(0.55, 0.9, foamCrest);
@@ -222,7 +237,7 @@ LiteSwell lite_ocean_swell(vec3 surfacePosition) {
 // keeps the bands and the foam from reading as flat colour.
 vec3 lite_ocean_swell_colour(vec3 seen, LiteSwell swell, vec3 light, vec3 surfacePosition) {
     vec2 anchored = lite_water_anchored(surfacePosition);
-    float dither = lite_wave_dither(ivec2(floor(anchored * 16.0)));
+    float dither = lite_wave_dither(lite_water_texel(anchored));
     float grain = lite_wave_grain(anchored, swell.fine);
     seen = mix(seen, vec3(0.90, 0.95, 1.0) * light * grain, swell.foam * 0.85);
     float bands = mix(swell.crest, floor(swell.crest * 4.0 + dither) / 4.0, swell.fine);
@@ -316,7 +331,7 @@ void lite_ocean_swash(inout vec4 color, LiteSurface surface) {
     if (surface.position.y > lite_fluid_highest_surface() + 0.6) {
         return;
     }
-    vec3 position = lite_locked(LITE_LOCK_WATER_SURFACE) ? lite_water_lock_horizontal(surface.position) : surface.position;
+    vec3 position = lite_water_lock_horizontal(surface.position);
     ivec2 worldColumn = lite_water_world_column(position - vec3(0.0, 0.02, 0.0));
     // Only beach columns carry a swell strength on land: everything else returns after one fetch.
     if (!lite_fluid_map_contains(worldColumn) || lite_shore_texel(worldColumn).a == 0) {
@@ -385,7 +400,7 @@ void lite_ocean_swash(inout vec4 color, LiteSurface surface) {
     // texel's width however thin the foam is set, so it never breaks up into dots. Shore water's foam
     // looks lay the foam over all the sheet covers, never past its front.
     float thickness = lite_wave_foam_thickness();
-    float frontWidth = max((0.18 + 0.1 * state) * thickness, 0.07);
+    float frontWidth = max((0.18 + 0.1 * state) * thickness, 1.12 / lite_water_grid());
     float frontFoam = covered * (1.0 - smoothstep(0.0, frontWidth, edge)) * (u < 0.55 ? 1.0 : 0.4);
     float lacing = lite_water_value_noise(anchored * 2.0 + vec2(0.0, wave * 5.0));
     float laceFoam = covered * smoothstep(0.55, 0.8, lacing) * (1.0 - draining) * 0.8 * thickness;
@@ -395,7 +410,7 @@ void lite_ocean_swash(inout vec4 color, LiteSurface surface) {
     }
     float foam = sheetFoam * min(1.0, sea * 1.5);
     float fine = lite_wave_fine(lite_wave_footprint(position));
-    float foamTexel = lite_wave_foam_cover(foam, lite_wave_dither(ivec2(floor(anchored * 16.0))), fine);
+    float foamTexel = lite_wave_foam_cover(foam, lite_wave_dither(lite_water_texel(anchored)), fine);
     color.rgb = mix(ground, vec3(0.90, 0.95, 1.0) * light * lite_wave_grain(anchored, fine), foamTexel * 0.9);
 }
 

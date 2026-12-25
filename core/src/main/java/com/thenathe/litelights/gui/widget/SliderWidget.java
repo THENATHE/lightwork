@@ -80,6 +80,9 @@ public final class SliderWidget extends AbstractSliderButton {
         double current = fraction(row, row.value());
         if (!isHeld && Math.abs(current - fraction(row, steppedValue())) > 1.0E-9) {
             value = current;
+        }
+        if (!isHeld) {
+            // what "Automatic" comes to depends on other rows
             updateMessage();
         }
         int x = getX();

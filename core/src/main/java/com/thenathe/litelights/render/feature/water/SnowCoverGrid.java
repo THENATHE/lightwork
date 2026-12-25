@@ -79,6 +79,13 @@ public final class SnowCoverGrid {
         fanHeights[index] = groundY;
     }
 
+    /** Everything recorded of a column, for the fanning too, in one number, to compare it with what was recorded before. */
+    public long get(int x, int z) {
+        int index = index(x, z);
+        return (flags[index] & 0xFFL) << 56 | (canopyHeights[index] & 0xFFL) << 48 | (groundHeights[index] & 0xFFL) << 40
+            | (fanKinds[index] & 0xFFL) << 32 | fanHeights[index] & 0xFFFFFFFFL;
+    }
+
     public void clearChunk(int chunkX, int chunkZ) {
         for (int z = 0; z < 16; z++) {
             for (int x = 0; x < 16; x++) {

@@ -102,6 +102,8 @@ public final class ShadowCasterStore implements AutoCloseable {
      */
     private final Long2ObjectOpenHashMap<PalettedContainer<BlockState>> frameCopies = new Long2ObjectOpenHashMap<>();
     private final CasterBufferPool buffers;
+    /** Everything in {@link #built}, for drawing many sections at once. */
+    private final CasterGroups groups = new CasterGroups();
     private @Nullable ClientLevel level;
     /** Counts level changes and releases; render thread only, handed to each build as it starts. */
     private long generation;
@@ -149,6 +151,7 @@ public final class ShadowCasterStore implements AutoCloseable {
         generation++;
         buffers.clear();
         built.clear();
+        groups.clear();
         inFlight.clear();
         changed.clear();
         finished.clear();
@@ -221,6 +224,7 @@ public final class ShadowCasterStore implements AutoCloseable {
             builtEmpty.remove(key);
             SectionCasters removed = built.remove(key);
             if (removed != null) {
+                groups.remove(removed);
                 buffers.release(removed.slot());
                 changed.add(key);
             }
@@ -479,6 +483,7 @@ public final class ShadowCasterStore implements AutoCloseable {
         if (mesh.isEmpty()) {
             if (previous != null) {
                 built.remove(key);
+                groups.remove(previous);
                 buffers.release(previous.slot());
                 changed.add(key);
             }
@@ -492,9 +497,12 @@ public final class ShadowCasterStore implements AutoCloseable {
             return;
         }
         // The vertices are copied out during the store, so their array can go back to the workers.
-        built.put(key, new SectionCasters(key, buffers.store(mesh.vertices(), mesh.byteCount()), mesh.quadCount(), mesh.hash()));
+        SectionCasters casters = new SectionCasters(key, buffers.store(mesh.vertices(), mesh.byteCount()), mesh.quadCount(), mesh.hash());
+        built.put(key, casters);
+        groups.add(casters);
         meshArrays.give(mesh.vertices());
         if (previous != null) {
+            groups.remove(previous);
             buffers.release(previous.slot());
         }
         changed.add(key);
@@ -556,6 +564,10 @@ public final class ShadowCasterStore implements AutoCloseable {
         }
     }
 
+    CasterGroups groups() {
+        return groups;
+    }
+
     /** GPU memory the caster meshes take: buffers, bytes reserved, bytes holding geometry. */
     public record Memory(int buffers, long reservedBytes, long usedBytes) {
     }
@@ -581,6 +593,7 @@ public final class ShadowCasterStore implements AutoCloseable {
         generation++;
         buffers.clear();
         built.clear();
+        groups.clear();
         builtEmpty.clear();
         dirty.clear();
         inFlight.clear();

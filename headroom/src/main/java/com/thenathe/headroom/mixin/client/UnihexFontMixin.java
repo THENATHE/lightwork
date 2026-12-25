@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class UnihexFontMixin {
     @ModifyReturnValue(method = "load", at = @At("RETURN"))
     private GlyphProvider headroom$pack(GlyphProvider font) {
-        if (!StartupRows.PACKED_UNIFONT.isActive()) {
+        if (!PackedGlyphs.isWanted()) {
             return font;
         }
         int[] codepoints = font.getSupportedGlyphs().toIntArray();

@@ -36,7 +36,7 @@ public final class PageModel implements PageContent {
     }
 
     /**
-     * A sub-heading inside a section, over the options of one sub-section ({@code storms/rain}),
+     * A sub-heading inside a section, over the options of one sub-section ({@code storm_fog/rain}),
      * with an optional pixel icon and hover text.
      */
     public record Subheading(String key, Component caption, Glyphs icon, Component tooltip) implements Entry {
@@ -140,13 +140,13 @@ public final class PageModel implements PageContent {
         }
         for (SettingsLayout.Section section : SettingsLayout.sections(page, LiteLightsConfig.registry())) {
             model.section(Pages.parentSection(section.id()));
+            model.current.startsFolded |= section.startsFolded();
             if (Pages.isSubsection(section.id())) {
                 // A sub-section whose rows are all hidden has no heading either.
                 if (section.rows().stream().anyMatch(row -> row.option().shown())) {
                     model.subheading(section.id());
                 }
             } else {
-                model.current.startsFolded = section.startsFolded();
                 String aboutKey = Pages.captionKey(section.id()) + ".about";
                 if (Language.getInstance().has(aboutKey)) {
                     model.current.entries.add(new Note(Component.translatable(aboutKey)));
@@ -177,7 +177,7 @@ public final class PageModel implements PageContent {
         return model;
     }
 
-    /** Gives a sub-section's heading a pixel icon (the Storms section's weather icons). */
+    /** Gives a sub-section's heading a pixel icon (the weather icons of the storms). */
     static void subheadingIcon(String page, String subsection, Glyphs icon) {
         SUBHEADING_ICONS.put(page + "/" + subsection, icon);
     }

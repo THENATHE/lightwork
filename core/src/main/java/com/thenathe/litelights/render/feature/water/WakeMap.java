@@ -110,7 +110,7 @@ final class WakeMap {
             return;
         }
         running = false;
-        finishStep();
+        waitForStep();
         field.clear();
         sources.clear();
         anythingShown = false;
@@ -137,10 +137,21 @@ final class WakeMap {
         return field;
     }
 
+    /** Waits for the step under way. Throws what it failed with, once: it is let go of first. */
     private void finishStep() {
-        if (step != null) {
-            step.join();
-            step = null;
+        CompletableFuture<WakeField> finished = step;
+        step = null;
+        if (finished != null) {
+            finished.join();
+        }
+    }
+
+    /** The same where the field is cleared anyway, so that a failed step doesn't matter any more. */
+    private void waitForStep() {
+        CompletableFuture<WakeField> finished = step;
+        step = null;
+        if (finished != null) {
+            finished.exceptionally(failure -> field).join();
         }
     }
 
@@ -212,7 +223,7 @@ final class WakeMap {
     }
 
     void reset() {
-        finishStep();
+        waitForStep();
         field.clear();
         sources.clear();
         anythingShown = false;

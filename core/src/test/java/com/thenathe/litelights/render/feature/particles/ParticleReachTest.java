@@ -19,7 +19,7 @@ class ParticleReachTest {
 
     private static RenderSettings.Particles particles(SpawnDistance distance, DistanceFill fill) {
         RenderSettings.Particles d = RenderSettings.Particles.DEFAULTS;
-        return new RenderSettings.Particles(d.density(), d.snowSandSprites(), d.fireflySwarms(), d.dustAboveGround(),
+        return new RenderSettings.Particles(d.density(), d.fireflySwarms(), d.dustAboveGround(),
             d.dustBelowGround(), d.pollen(), d.spores(), d.enhancedFire(), d.emberVeins(), d.burnMarks(), d.enhancedWater(),
             distance, fill, d.fallingLeaves());
     }

@@ -35,6 +35,10 @@ final class RayQueryProvider implements LightShadowProvider {
     private static final int FLAG_ONLY_EDGES = 8;
     private static final int FLAG_MOBS = 16;
     private static final int FLAG_SOFT = 32;
+    private static final int FLAG_SHARED = 64;
+
+    /** How large a lamp is, in blocks, for a single ray that is shared. The flame of a torch is about as wide. */
+    private static final float SMALL_LAMP = 0.07F;
 
     private final TracedScene scene;
     private final ShadowMapProvider maps;
@@ -48,7 +52,7 @@ final class RayQueryProvider implements LightShadowProvider {
     /** Null unless mobs are ray traced. */
     private @Nullable MobScene mobs;
     private int raysPerShadow = VibrancySettings.raysPerShadow;
-    private float lightSize = VibrancySettings.shadowLightSize;
+    private float lightSize = wantedLightSize();
     private final BindGroupLayout bindGroupLayout = BindGroupLayout.builder()
             .withUniform("u_TransmissionTex", UniformType.COMBINED_IMAGE_SAMPLER)
             .withUniform("u_ShadowTex", UniformType.COMBINED_IMAGE_SAMPLER)
@@ -101,9 +105,9 @@ final class RayQueryProvider implements LightShadowProvider {
             lightAddresses.clear();
         }
         updateMobs(visible, frame);
-        boolean isShapeNew = raysPerShadow != VibrancySettings.raysPerShadow || lightSize != VibrancySettings.shadowLightSize;
+        boolean isShapeNew = raysPerShadow != VibrancySettings.raysPerShadow || lightSize != wantedLightSize();
         raysPerShadow = VibrancySettings.raysPerShadow;
-        lightSize = VibrancySettings.shadowLightSize;
+        lightSize = wantedLightSize();
         // where the scene of mobs is can be different in every frame
         TracedTerrain terrain = scene.terrain();
         List<RaytracedLight> chosen = terrain == null ? List.of() : terrain.chosenLights();
@@ -121,6 +125,11 @@ final class RayQueryProvider implements LightShadowProvider {
         } catch (Throwable problem) {
             RayTracing.failSun(problem);
         }
+    }
+
+    /** The setting for the size is for more than one ray. */
+    private static float wantedLightSize() {
+        return VibrancySettings.raysPerShadow > 1 ? VibrancySettings.shadowLightSize : SMALL_LAMP;
     }
 
     SunRays sun() {
@@ -231,8 +240,11 @@ final class RayQueryProvider implements LightShadowProvider {
         if (hasEntityShadows(light)) {
             flags |= FLAG_MOBS;
         }
-        if (raysPerShadow > 1) {
+        if (raysPerShadow > 1 || VibrancySettings.smoothRays) {
             flags |= FLAG_SOFT;
+        }
+        if (VibrancySettings.smoothRays) {
+            flags |= FLAG_SHARED;
         }
         // a map that is waiting to be redrawn could be wrong about what changed
         return VibrancySettings.raysOnlyAtShadowEdges && !maps.isDirty(light) ? flags | FLAG_ONLY_EDGES : flags;

@@ -83,10 +83,10 @@ final class MeshShaderSource {
         StringBuilder whole = new StringBuilder("#version 460\n#extension GL_EXT_mesh_shader : require\n");
         source.extensions.stream().sorted().forEach(line -> whole.append(line).append('\n'));
         return whole.append(buffers)
-                .append("\nvec4 meshPosition;\n")
+                .append("\nvec4 meshPosition;\nint meshVertexIndex;\n")
                 .append(source.body)
                 .append(source.outputs)
-                .append("\nvoid meshReadVertex(uint vertex) {\n    uint first = vertex * ").append(FaceGroups.VERTEX_BYTES / Integer.BYTES).append("u;\n")
+                .append("\nvoid meshReadVertex(uint vertex) {\n    meshVertexIndex = int(vertex);\n    uint first = vertex * ").append(FaceGroups.VERTEX_BYTES / Integer.BYTES).append("u;\n")
                 .append(source.reading)
                 .append("}\n\nvoid meshWriteVertex(uint target) {\n")
                 .append(source.writing)
@@ -171,9 +171,9 @@ final class MeshShaderSource {
         return MAIN.matcher(withoutBuiltIns(function)).replaceFirst("void meshVertexMain()");
     }
 
-    /** The position is the one thing the built-in variables of the two kinds of shader have in common. */
+    /** The position and the number of the vertex are what a mesh shader has too, under names of its own. */
     private static String withoutBuiltIns(String code) throws Unsupported {
-        String translated = code.replaceAll("\\bgl_Position\\b", "meshPosition");
+        String translated = code.replaceAll("\\bgl_Position\\b", "meshPosition").replaceAll("\\bgl_VertexIndex\\b", "meshVertexIndex");
         Matcher builtIn = BUILT_IN.matcher(translated);
         if (builtIn.find()) {
             throw new Unsupported("it uses " + builtIn.group());

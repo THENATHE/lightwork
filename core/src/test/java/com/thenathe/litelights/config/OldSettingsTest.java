@@ -12,6 +12,7 @@ import com.thenathe.litelights.config.LightOptions.RoundShadows;
 import com.thenathe.litelights.config.LightOptions.Shine;
 import com.thenathe.litelights.config.LiteLightsOptions.LightingMode;
 import com.thenathe.litelights.config.LiteLightsOptions.MobShadows;
+import com.thenathe.litelights.config.LiteLightsOptions.RealtimeUpdates;
 import com.thenathe.litelights.config.LiteLightsOptions.ShadowDetail;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -102,6 +103,35 @@ class OldSettingsTest {
     }
 
     @Test
+    void pixelLockOffInLiteLightsMeansSmoothShadowsAndSunbeams() {
+        game.liteLightsOptions("\"general.pixel_lock\": false, \"general.pixel_lock.shadows\": true, \"general.pixel_lock.sunbeams\": true").start();
+        assertFalse(LiteLightsOptions.PIXEL_LOCK_SHADOWS.get());
+        assertFalse(LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.get());
+        LiteLightsOptions.PIXEL_LOCK_SHADOWS.set(true);
+        game.file.save();
+        game.start();
+        assertTrue(LiteLightsOptions.PIXEL_LOCK_SHADOWS.get(), "what was set here since stays");
+        assertFalse(LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.get());
+
+        game.liteLightsOptions("\"general.pixel_lock\": true, \"general.pixel_lock.shadows\": false, \"general.pixel_lock.sunbeams\": true").start();
+        assertTrue(LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.get());
+    }
+
+    @Test
+    void glidingShadowsOffInLiteLightsMeansEveryFrameInRealtime() {
+        game.liteLightsOptions("\"shadows.glide\": false").start();
+        assertEquals(RealtimeUpdates.EVERY_FRAME, LiteLightsOptions.REALTIME_UPDATES.get());
+        assertFalse(LiteLightsOptions.SHADOW_GLIDE.get(), "it keeps its value for the other modes");
+
+        // An install that took the file over before this was done has Gliding, and keeps it.
+        LiteLightsOptions.REALTIME_UPDATES.set(RealtimeUpdates.GLIDING);
+        game.file.save();
+        game.start();
+        assertEquals(RealtimeUpdates.GLIDING, LiteLightsOptions.REALTIME_UPDATES.get());
+        assertFalse(LiteLightsOptions.SHADOW_GLIDE.get());
+    }
+
+    @Test
     void anOldLiteLightsFileGoesThroughItsOwnStepsFirst() {
         game.liteLights("{\"schema\": 1, \"options\": {\"water.jump_splash\": false, \"sky.clouds\": \"dynamic\"}}").start();
         assertEquals(LiteLightsOptions.JumpSplash.OFF, LiteLightsOptions.JUMP_SPLASH.get());
@@ -129,7 +159,6 @@ class OldSettingsTest {
     void aPlayerOfVibrancyGetsRealtimeAndHisDefaults() {
         game.vibrancy("{\"blockLights.raytraced.brightness\": 0.8, \"globalIllumination.mode\": \"on\"}").start();
         assertEquals(LightingMode.REALTIME, LiteLightsOptions.LIGHTING_MODE.get());
-        assertFalse(LightOptions.LITE_SHADE.get());
         assertEquals(0.8F, LightOptions.BRIGHTNESS.get());
         assertEquals(1.0F, LightingPlan.smallLightBrightness(OptionValues.LIVE), "small lights stay as bright as they were");
         assertEquals(BouncedLight.ON, LightOptions.BOUNCE.get());
@@ -156,12 +185,12 @@ class OldSettingsTest {
     }
 
     @Test
-    void aPlayerOfBothKeepsBothSuns() {
+    void aPlayerOfBothGetsRealtimeAndTheLargerValues() {
         game.liteLightsOptions("\"shadows.world_shadows\": true, \"shadows.entities\": false, \"shadows.reach\": 192, \"shadows.detail\": \"ultra\"")
                 .vibrancy("{\"blockLights.raytraced.enabled\": false}").start();
         assertEquals(LightingMode.REALTIME, LiteLightsOptions.LIGHTING_MODE.get());
-        assertTrue(LightOptions.LITE_SHADE.get());
-        assertEquals(new LightingPlan.Switches(true, true, false, false), LightingPlan.switches(OptionValues.LIVE));
+        assertFalse(game.options().has("lighting.lite_shade"));
+        assertEquals(new LightingPlan.Switches(false, true, false, false), LightingPlan.switches(OptionValues.LIVE));
         // the three combinations that can't be kept: larger, or on, wins
         assertEquals(256, LiteLightsOptions.SHADOW_REACH.get());
         assertEquals(ShadowDetail.ULTRA, LiteLightsOptions.SHADOW_DETAIL.get());
@@ -302,7 +331,7 @@ class OldSettingsTest {
 
         game.liteLightsOptions("\"fog.density\": 1.5, \"shadows.world_shadows\": true").start();
         assertEquals(1.5F, LiteLightsOptions.FOG_DENSITY.get(), "tried again, and readable now");
-        assertTrue(LightOptions.LITE_SHADE.get());
+        assertEquals(LightingMode.REALTIME, LiteLightsOptions.LIGHTING_MODE.get());
 
         game.vibrancy("not json").start();
         assertEquals(0.5F, LightOptions.SUNLIGHT_BRIGHTNESS.get(), "a file that breaks later changes nothing");

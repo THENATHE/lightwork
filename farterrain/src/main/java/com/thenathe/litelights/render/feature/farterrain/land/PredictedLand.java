@@ -1055,11 +1055,11 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
             return false;
         }
         try {
-            TileVoxels seen = visited.read(key);
+            long[] seen = visited.readKnown(key);
             if (seen == null) {
                 return false;
             }
-            for (long word : seen.known) {
+            for (long word : seen) {
                 if (word != -1L) {
                     return false;
                 }

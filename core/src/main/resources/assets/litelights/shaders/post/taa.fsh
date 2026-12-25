@@ -2,6 +2,7 @@
 #extension GL_ARB_separate_shader_objects : require
 
 #include <litelights:post_common.glsl>
+#include <litelights:smooth_gradients.glsl>
 
 // Temporal anti-aliasing. The level is drawn with a sub-pixel jitter that changes every frame
 // (TaaJitter); this pass blends the new frame into a history of the earlier ones, found again by
@@ -229,7 +230,7 @@ void main() {
 
     if (Screen.z < 0.5) {
         vec3 steady = steadyFrame(neighbourMean);
-        fragColor = vec4(steady, scene.a);
+        fragColor = vec4(lite_smooth_gradient(steady), scene.a);
         historyOut = vec4(steady, sceneViewDepth);
         return;
     }
@@ -282,6 +283,6 @@ void main() {
     // Where the history is fully trusted the steady frame has no share: its five reads are skipped.
     vec3 current = trust >= 1.0 ? sharpened : mix(steadyFrame(neighbourMean), sharpened, trust);
     vec3 result = mix(history, current, weight);
-    fragColor = vec4(result, scene.a);
+    fragColor = vec4(lite_smooth_gradient(result), scene.a);
     historyOut = vec4(result, sceneViewDepth);
 }

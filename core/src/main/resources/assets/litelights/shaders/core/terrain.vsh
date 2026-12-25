@@ -17,6 +17,7 @@
 #include <litelights:frame.glsl>
 #include <litelights:material.glsl>
 #include <litelights:hooks.glsl>
+#include <litelights:corner_shade_vertex.glsl>
 #endif
 
 #ifdef MULTIDRAW_TERRAIN
@@ -36,6 +37,11 @@ layout(location = 5) out vec3 cameraRelativePosition;
 layout(location = 6) out vec2 lightCoord;
 #ifdef LITE_TERRAIN_FOG
 layout(location = 7) out float mistWisps;
+#endif
+#ifdef LITE_TERRAIN_SWAY
+// Where the vertex is without wind. That is how everything casts its shadow, and whatever is looked up
+// for a place on the surface (light, shadows, snow) is looked up from there, so that it sways along.
+layout(location = 8) out vec3 stillPosition;
 #endif
 
 // Since 26.4 vanilla's chunk meshes have no vertex attributes: the shader reads each corner from a
@@ -101,6 +107,7 @@ void main() {
     TerrainVertex vertex = lite_read_vertex(gl_VertexIndex);
     vec3 pos = vertex.position + (ChunkPosition - CameraBlockPos) + CameraOffset;
 #ifdef LITE_TERRAIN_SWAY
+    stillPosition = pos;
     if (lite_world_pass()) {
         vec3 unmoved = pos;
         // The vertex's corner of its sprite, from its own atlas coordinate and the opposite corner's.
@@ -114,6 +121,9 @@ void main() {
     sphericalVertexDistance = fog_spherical_distance(pos);
     cylindricalVertexDistance = fog_cylindrical_distance(pos);
     vertexColor = vertex.color;
+#ifdef LITE_TERRAIN_LITELIGHTS
+    lite_pass_corner_shade(vertex.color, vertex.corner);
+#endif
     texCoord0 = vertex.atlasUv;
     cameraRelativePosition = pos;
     lightCoord = vertex.lightCoord;

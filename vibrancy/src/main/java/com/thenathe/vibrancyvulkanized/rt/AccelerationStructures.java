@@ -43,7 +43,7 @@ final class AccelerationStructures {
     static final int TRIANGLES_PER_QUAD = 2;
     private static final int INDICES_PER_QUAD = 6;
     static final int INSTANCE_BYTES = 64;
-    private static final int SECTION_ENTRY_BYTES = 16;
+    private static final int SECTION_ENTRY_BYTES = 32;
     private static final int BOTTOM_FLAGS = KHRAccelerationStructure.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
             | KHRAccelerationStructure.VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR;
 
@@ -99,8 +99,8 @@ final class AccelerationStructures {
     /** Those that cast shadows from the sun and moon, which has a setting of its own and other distances. */
     static final int MASK_SUN_ENTITIES = 8;
 
-    /** Where a section stands in the world, and the address of its {@link SectionSurfaces} or 0. */
-    record Placement(Section section, BlockPos origin, long surfaces, int mask) {
+    /** Where a section stands in the world, and the addresses of its {@link SectionSurfaces}, its {@link SectionLooks} and the light in it, or 0. */
+    record Placement(Section section, BlockPos origin, long surfaces, long looks, long light, int mask) {
     }
 
     final class Structure {
@@ -472,6 +472,8 @@ final class AccelerationStructures {
             long entry = sectionTable.mapped + (long) index * SECTION_ENTRY_BYTES;
             MemoryUtil.memPutLong(entry, section.shading.address);
             MemoryUtil.memPutLong(entry + 8, placement.surfaces());
+            MemoryUtil.memPutLong(entry + 16, placement.looks());
+            MemoryUtil.memPutLong(entry + 24, placement.light());
             index++;
         }
 

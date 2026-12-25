@@ -44,6 +44,7 @@ public final class VibrancySwitches implements LightSettings {
             LightOptions.BOUNCES, List.of("lighting.bounces"),
             LightOptions.MOBS_TRACED, List.of("rayTracing.entityShadowMethod"),
             LightOptions.RAYS, List.of("shadows.rays"),
+            LightOptions.SMOOTH_RAYS, List.of("shadows.smooth_rays"),
             LightOptions.LIGHT_SIZE, List.of("shadows.light_size"),
             LightOptions.DYNAMIC_SHADOWS, List.of("lights.dynamic_shadows"),
             LightOptions.DRAW_HELD_LIGHTS, List.of("lights.draw_held"),
@@ -68,6 +69,7 @@ public final class VibrancySwitches implements LightSettings {
         heldLights();
         copied("lights.skip_hidden", LightOptions.SKIP_HIDDEN);
         copied("shadows.sun_rays_at_edges", LightOptions.SUN_RAYS_AT_EDGES);
+        copied("shadows.smooth_rays", LightOptions.SMOOTH_RAYS);
         followers();
         registry.addListener(option -> changed());
     }
@@ -144,6 +146,7 @@ public final class VibrancySwitches implements LightSettings {
         Feature.of(feature).stateFrom(() -> switch (state.get()) {
             case PartState.Ready ignored -> RowState.READY;
             case PartState.Unavailable unavailable -> new RowState.Unavailable(unavailable.reason());
+            case PartState.NotWorking waiting -> new RowState.NotWorking(waiting.reason());
             case PartState.RestartNeeded restart -> new RowState.RestartNeeded(restart.text());
             case PartState.Failed failed -> new RowState.Failed(failed.reason(), failed.retry());
         });
@@ -175,7 +178,8 @@ public final class VibrancySwitches implements LightSettings {
 
     private void lightingMode() {
         entries.put("skyLights.enabled", new Entry(values -> onOff(LightingPlan.realtimeSun(values)), value -> {
-            light(LightingPlan.liteSun(OptionValues.LIVE), value != null && value.getAsBoolean(), isRayTraced());
+            // without the light it adds, the sun still has shadows
+            light(LightingPlan.anySun(OptionValues.LIVE), value != null && value.getAsBoolean(), isRayTraced());
             if (value == null) {
                 afterReset();
             }
@@ -212,7 +216,6 @@ public final class VibrancySwitches implements LightSettings {
         LightOptions.TRACED_SUN.reset();
         if (!LightingPlan.realtimeSun(OptionValues.LIVE)) {
             LiteLightsOptions.LIGHTING_MODE.reset();
-            LightOptions.LITE_SHADE.reset();
         }
     }
 
@@ -227,9 +230,6 @@ public final class VibrancySwitches implements LightSettings {
         boolean keepsRays = choices.tracedSun() == TracedSun.REALTIME && LightOptions.TRACED_SUN.get() == TracedSun.RAY_TRACED;
         if (rayTracing && !keepsRays) {
             registry.choose(LightOptions.TRACED_SUN, choices.tracedSun());
-        }
-        if (realtimeSun) {
-            registry.choose(LightOptions.LITE_SHADE, choices.liteShade());
         }
     }
 

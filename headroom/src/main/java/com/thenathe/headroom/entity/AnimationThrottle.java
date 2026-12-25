@@ -37,7 +37,7 @@ public final class AnimationThrottle {
     private static final float USUAL_SIZE = 1.8f;
     /** Of the projection with a field of view of 70 degrees. */
     private static final float USUAL_VERTICAL_SCALE = 1.428148f;
-    /** LiteLights makes the sun shadows of nearby entities out of the game's picture, up to 24 blocks away. */
+    /** LiteLights makes the sun shadows of entities out of the game's picture, and up to here they are large enough to show it. */
     private static final double NEAR = 26;
     /** With few frames a second, steps of the same number of frames would be seen. */
     private static final long LONGEST = 55_000_000;

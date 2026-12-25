@@ -1,6 +1,5 @@
 package com.thenathe.headroom.mixin.client;
 
-import com.thenathe.headroom.client.StartupRows;
 import com.thenathe.headroom.client.WorkerThreads;
 import com.thenathe.litelights.api.VulkanOnly;
 import java.util.Optional;
@@ -17,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class WorkerThreadsLoadingMixin {
     @Inject(method = "<init>", at = @At("RETURN"))
     private void headroom$hurryWhileLoading(Minecraft client, ReloadInstance reload, Consumer<Optional<Throwable>> onFinish, boolean fadeIn, CallbackInfo callback) {
-        if (!VulkanOnly.switchedOff() && StartupRows.WORKER_PRIORITY.isActive()) {
+        if (!VulkanOnly.switchedOff()) {
             WorkerThreads.loading(reload.done());
         }
     }

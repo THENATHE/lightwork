@@ -32,6 +32,9 @@ public final class Traffic {
     /** Every open connection, with what its last line said. */
     private static final Map<TrafficMeter, Written> METERS = new ConcurrentHashMap<>();
 
+    /** After the file couldn't be written. */
+    private static volatile boolean hasStopped;
+
     private Traffic() {
     }
 
@@ -48,9 +51,16 @@ public final class Traffic {
             // the other end of a connection whose server is in this game as well
             return;
         }
+        if (hasStopped) {
+            return;
+        }
         TrafficMeter meter = new TrafficMeter(inbound);
         pipeline.addLast("headroom_traffic", meter);
         METERS.put(meter, new Written(0, 0));
+        if (hasStopped) {
+            // it stopped in between, and nobody will take this one out again
+            METERS.remove(meter);
+        }
     }
 
     public static List<TrafficMeter> meters() {
@@ -74,6 +84,8 @@ public final class Traffic {
             }
         } catch (IOException problem) {
             LOGGER.error("Couldn't write {}, traffic is no longer written down", file, problem);
+            hasStopped = true;
+            METERS.clear();
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
         }

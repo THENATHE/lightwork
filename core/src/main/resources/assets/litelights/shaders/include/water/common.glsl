@@ -2,6 +2,7 @@
 #define LITELIGHTS_WATER_COMMON_GLSL
 
 #include <litelights:frame.glsl>
+#include <litelights:pixel_lock.glsl>
 #include <litelights:water/uniforms.glsl>
 
 // Shared pieces of the water effects: hashing and noise, the column map, and positions that stay
@@ -23,33 +24,29 @@ ivec2 lite_water_world_column(vec3 cameraRelative) {
     return LiteCameraBlock.xz + ivec2(floor(lite_block_local(cameraRelative).xz));
 }
 
-// Snaps a horizontal surface position to the centre of its 1/16 texel, keeping the height.
+// Snaps a horizontal surface position to the centre of its texel on the water's grid, keeping the
+// height. The beach beside the water is snapped to it too, for what the waves leave there.
 vec3 lite_water_lock_horizontal(vec3 cameraRelative) {
+    float texelsPerBlock = lite_water_grid();
     vec3 local = lite_block_local(cameraRelative);
-    local.xz = (floor(local.xz * 16.0) + 0.5) / 16.0;
+    local.xz = (floor(local.xz * texelsPerBlock) + 0.5) / texelsPerBlock;
     return lite_camera_relative(local);
 }
 
-// Snaps a fluid surface position to the centre of its texel on a grid of texelsPerBlock, keeping
-// the axis along the face's normal. Like lite_pixel_lock_face, but for textures that aren't 16 to a
-// block (a high-resolution pack, Big Water's sprites squeezed onto another mod's fluid).
-vec3 lite_water_lock(vec3 cameraRelative, vec3 axisNormal, float texelsPerBlock) {
+// Snaps a point on a face of water to the centre of its texel on the water's grid, keeping the axis
+// along the face's normal. The tiny step against the normal makes a point on the edge of a block
+// pick the block its face belongs to.
+vec3 lite_water_lock(vec3 cameraRelative, vec3 axisNormal) {
+    float texelsPerBlock = lite_water_grid(axisNormal);
     vec3 local = lite_block_local(cameraRelative);
     vec3 inside = local - axisNormal * (1.0 / 256.0);
     vec3 snapped = (floor(inside * texelsPerBlock) + 0.5) / texelsPerBlock;
     return lite_camera_relative(mix(snapped, local, step(vec3(0.5), abs(axisNormal))));
 }
 
-// How many texels of the drawn texture span a block on this fragment, from the screen derivatives
-// of its texture coordinate against those of its position (the texture is laid on the face without
-// stretch, so the ratio is the same along every direction), rounded to a power of two from 4 to 256.
-float lite_water_texels_per_block(vec2 duvdx, vec2 duvdy, vec3 dpdx, vec3 dpdy, vec2 textureTexels) {
-    float texels = length(duvdx * textureTexels) + length(duvdy * textureTexels);
-    float blocks = length(dpdx) + length(dpdy);
-    if (blocks < 1.0e-6 || texels < 1.0e-6) {
-        return 16.0;
-    }
-    return exp2(clamp(round(log2(texels / blocks)), 2.0, 8.0));
+// The water texel a place from lite_water_anchored lies in, for dither, grain and hashes.
+ivec2 lite_water_texel(vec2 anchored) {
+    return ivec2(floor(anchored * lite_water_grid()));
 }
 
 // --- Hashing and noise ---

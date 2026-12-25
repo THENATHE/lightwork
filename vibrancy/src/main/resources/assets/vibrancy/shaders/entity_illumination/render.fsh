@@ -5,6 +5,8 @@
 #include <sodium:globals.glsl>
 #include <vibrancy:pixel_alignment.glsl>
 #include <vibrancy:light_fog.glsl>
+#include <vibrancy:bounce_fill.glsl>
+#include <litelights:smooth_gradients.glsl>
 #ifdef LAYERS
 #include <vibrancy:entity_layers.glsl>
 #endif
@@ -59,8 +61,8 @@ void main() {
         return;
     }
 
-    // like on terrain, what is bright already gets less
     vec3 before = texture(u_LightTex, v_LightCoord).rgb;
-    float darkness = max(1.0 - max(before.r, max(before.g, before.b)), 0.0);
-    fragColor = vec4(color.rgb * light.rgb / light.a * (color.a * darkness * u_Illumination.y * lightFogFade(v_ViewPosition)), 0.0);
+    vec3 bounced = bounceFill(light.rgb / light.a * u_Illumination.y, before, 1.0);
+    vec3 added = color.rgb * bounced * (color.a * lightFogFade(v_ViewPosition));
+    fragColor = vec4(lite_smooth_gradient(added, 0.25), 0.0);
 }

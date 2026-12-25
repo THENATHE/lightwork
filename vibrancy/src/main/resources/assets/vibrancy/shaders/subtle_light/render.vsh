@@ -4,6 +4,7 @@
 #include <sodium:globals.glsl>
 #include <vibrancy:terrain_position.glsl>
 #include <vibrancy:section_fade.glsl>
+#include <litelights:corner_shade_vertex.glsl>
 
 layout(push_constant) uniform SubtleLight {
     vec4 u_Origin; // region origin relative to the camera's block, w: brightness
@@ -19,6 +20,7 @@ layout(location = 4) out float v_Fade;
 layout(location = 5) out float v_Flicker;
 layout(location = 6) out vec2 v_LightCoord;
 layout(location = 7) flat out vec2 v_Tile;
+layout(location = 10) out vec3 v_StillPosition; // where it is without wind, relative to the camera
 
 // Where each section's tile starts in the light atlas, numbered like Sodium's times of when they were built
 uniform isamplerBuffer u_Tiles;
@@ -35,8 +37,10 @@ void main() {
 
     v_Position = _vert_position;
     v_ViewPosition = position;
+    v_StillPosition = _vert_position + (u_Origin.xyz + sectionOffset()) - u_CameraOffset;
     v_TexCoord = (_vert_tex_diffuse_coord_bias * u_TexCoordShrink) + _vert_tex_diffuse_coord;
     v_Color = _vert_color;
+    lite_pass_corner_shade(_vert_color, gl_VertexIndex);
     v_LightCoord = _vert_tex_light_coord * 256.0 - 8.0;
     v_Tile = tileOrigin();
     v_Fade = sectionFade(u_Region.x, u_Region.y);

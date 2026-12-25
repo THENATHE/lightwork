@@ -50,23 +50,27 @@ import org.lwjgl.system.MemoryStack;
  * so the cached map never has to include anything that moves. Entities outside the picture are among
  * those draws if their shadow can fall into it ({@link UnseenCasters}).
  *
+ * <p>It covers a square with room for a ball around the camera, as wide as the row Mob shadow distance says.
+ * Shaders leave out what lies past that ball, so shadows end at the same distance on all sides.
+ *
  * <p>Entities are not drawn again from scratch: the frame's prepared entity draws are replayed
  * through a {@link ShadowCasterPass}, with the projection swapped for the light's. The entity
  * shaders multiply by the view rotation, so the projection given to them is the light's matrix
  * times the inverse view rotation, which cancels it.
  */
 public final class MobShadowMap implements AutoCloseable {
-    /** Blocks from the camera that entity shadows reach. */
-    public static final double RADIUS = 24.0;
     /** How far casters may sit in front of or behind the camera along the light, in blocks. */
     static final float DEPTH_RADIUS = 192.0f;
 
     private final int size;
+    /** Blocks from the camera that entity shadows reach. */
+    private double reach;
     private final GpuTexture texture;
     private final GpuTextureView view;
     private final GpuBuffer projectionBuffer;
     private final Matrix4f inverseViewRotation = new Matrix4f();
     private final LightSpace space = new LightSpace();
+    private final SteadyTexels steadyTexels = new SteadyTexels();
     private final Matrix4f cameraRelative = new Matrix4f();
     private final Matrix4f entityProjection = new Matrix4f();
     private final ShadowCasterPass casterPass = new ShadowCasterPass();
@@ -122,7 +126,11 @@ public final class MobShadowMap implements AutoCloseable {
     }
 
     public double blocksPerTexel() {
-        return RADIUS * 2.0 / size;
+        return reach * 2.0 / size;
+    }
+
+    double reach() {
+        return reach;
     }
 
     public GpuTextureView view() {
@@ -142,9 +150,13 @@ public final class MobShadowMap implements AutoCloseable {
     /**
      * Places the map around the camera. Done before the frame's uniforms are written, so the
      * shaders and the replayed draws agree on the matrix.
+     *
+     * @param reach how far from the camera entities cast shadows, in blocks
+     * @param lightGlides whether the light turns a little in every frame, instead of in steps
      */
-    public void place(Vector3f light, Vector3d camera, boolean zeroToOneDepth) {
-        space.set(light, camera, RADIUS, size, DEPTH_RADIUS, zeroToOneDepth);
+    public void place(Vector3f light, Vector3d camera, double reach, boolean zeroToOneDepth, boolean lightGlides) {
+        this.reach = reach;
+        space.set(light, camera, reach, size, DEPTH_RADIUS, zeroToOneDepth, lightGlides ? steadyTexels : null);
         space.cameraRelative(camera.x, camera.y, camera.z, cameraRelative);
     }
 

@@ -35,7 +35,9 @@ final class LeafModels {
             current = new Known(models, new ConcurrentHashMap<>());
             known = current;
         }
-        return current.isFull.computeIfAbsent(state, key -> isFullBlock(models.get(key)));
+        // computeIfAbsent can take a lock even for a state it has
+        Boolean isFull = current.isFull.get(state);
+        return isFull != null ? isFull : current.isFull.computeIfAbsent(state, key -> isFullBlock(models.get(key)));
     }
 
     private static boolean isFullBlock(BlockStateModel model) {

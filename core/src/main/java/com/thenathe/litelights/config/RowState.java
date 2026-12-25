@@ -1,5 +1,7 @@
 package com.thenathe.litelights.config;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * What a feature's rows show besides their value. Feature owners set it through {@link Feature};
  * the settings screen reads it every frame, so a change shows at once.
@@ -26,8 +28,23 @@ public sealed interface RowState {
     record HandledBy(String modName) implements RowState {
     }
 
-    /** The feature hit an error. The row shows the reason and a Retry button that runs {@code retry}. */
-    record Failed(String reason, Runnable retry) implements RowState {
+    /**
+     * The feature hit an error. The row shows the reason and a Retry button that runs {@code retry}, or
+     * keeps its control where there is nothing to try again before the next start.
+     */
+    record Failed(String reason, @Nullable Runnable retry) implements RowState {
+    }
+
+    /** On, but some of it is done the usual way. */
+    record Partly(String reason) implements RowState {
+    }
+
+    /** What the row is set to has no effect until the player changes something else, which the reason names. */
+    record NotWorking(String reason) implements RowState {
+    }
+
+    /** Automatic keeps it off here, such as while no gain has been measured. */
+    record LeftOff(String reason) implements RowState {
     }
 
     /**
@@ -37,8 +54,28 @@ public sealed interface RowState {
     record Forced(String tagKey) implements RowState {
     }
 
-    /** The setting can be used, but the player has to do something before it works, mostly start the game again. {@code text} says what. */
-    record RestartNeeded(String text) implements RowState {
+    /**
+     * The setting only counts from the next start of the game. {@code willBeOn} says what it comes to then,
+     * for a row that shows that in place of its value; otherwise {@code text} is on the line under it.
+     */
+    record RestartNeeded(String text, @Nullable Boolean willBeOn) implements RowState {
+        public RestartNeeded(String text) {
+            this(text, null);
+        }
+    }
+
+    /** The setting only counts once the player has left the world or server and joined again. */
+    record RejoinNeeded(String text) implements RowState {
+        public RejoinNeeded() {
+            this("litelights.state.rejoin");
+        }
+    }
+
+    /** What the setting changes is loaded again as soon as the settings are closed. */
+    record ReloadsOnClose(String text) implements RowState {
+        public ReloadsOnClose() {
+            this("litelights.state.reload");
+        }
     }
 
     RowState READY = new Ready();
@@ -47,6 +84,6 @@ public sealed interface RowState {
 
     /** Whether the row's control can be used. */
     default boolean editable() {
-        return this instanceof Ready || this instanceof Failed || this instanceof RestartNeeded;
+        return !(this instanceof Unavailable || this instanceof HandledBy || this instanceof Forced);
     }
 }

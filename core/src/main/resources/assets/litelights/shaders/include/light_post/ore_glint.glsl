@@ -85,13 +85,14 @@ vec3 lite_ore_glint(LiteSurface surface) {
     }
     // The ground glint's sliders: intensity at its default (half) gives the full sparkle here.
     vec2 tuning = lite_lp_glint_tuning(switches >> 8);
-    float strength = 2.0 * tuning.y * (1.0 - lite_covered) * (1.0 - smoothstep(LITE_ORE_FADE_START, LITE_ORE_FADE_END, length(surface.position)));
+    float strength = 2.0 * tuning.y * (1.0 - lite_covered)
+        * (1.0 - smoothstep(LITE_ORE_FADE_START, LITE_ORE_FADE_END, length(surface.position + lite_toTexelCentre)));
     if (strength <= 0.001) {
         return vec3(0.0);
     }
 
     // The texture's own texel at full detail, before tint and light: is it ore, and what colour.
-    vec3 texel = texelFetch(LITE_HOST_BLOCK_ATLAS, ivec2(surface.uv * surface.textureTexels), 0).rgb;
+    vec3 texel = texelFetch(LITE_HOST_BLOCK_ATLAS, lite_texel, 0).rgb;
     float ore = crystal ? 1.0
         : smoothstep(LITE_ORE_EDGE_START, LITE_ORE_EDGE_END, lite_ore_outside(texel, surface.material - LITE_MATERIAL_ORE_STONE));
     if (ore <= 0.0) {
@@ -103,12 +104,11 @@ vec3 lite_ore_glint(LiteSurface surface) {
     vec3 colour = mix(texel / max(peak, 0.04), vec3(1.0), 0.3) * mix(0.35, 1.0, peak) * (ore * strength);
     vec3 glow = crystal ? vec3(0.0) : colour * LITE_ORE_GLOW;
 
-    // One sparkle cell per texel of the block grid, fixed in the world like the ground glint's.
+    // One sparkle cell per texel of the block's own texture, like the ground glint's.
     vec3 axis = lite_lp_axis_normal(surface.normal);
-    vec3 inside = lite_lp_pattern_position(lite_pixel_lock_face(surface.position, axis)) - axis * (0.25 / LITE_TEXELS_PER_BLOCK);
-    vec3 cell = floor(inside * LITE_TEXELS_PER_BLOCK);
-    vec3 random = lite_hash33(cell) - 0.5;
-    vec3 chance = lite_hash33(cell + vec3(71.0, 13.0, 37.0));
+    LiteGlintCell cell = lite_lp_block_cell(surface, axis);
+    vec3 random = lite_place_random(cell.place, cell.part, 0) - 0.5;
+    vec3 chance = lite_place_random(cell.place, cell.part, 1);
     if (chance.x > (crystal ? LITE_CRYSTAL_SHARE : LITE_ORE_SHARE)) {
         return glow;
     }
@@ -118,7 +118,7 @@ vec3 lite_ore_glint(LiteSurface surface) {
     float crisp = max(-tuning.x, 0.0);
     float shininess = mix(60.0, 18.0, softness) * (1.0 + 2.0 * crisp);
     vec3 microNormal = normalize(surface.normal + random * 1.6);
-    vec3 toEye = normalize(lite_view_origin() - surface.position);
+    vec3 toEye = normalize(lite_view_origin() - cell.centre);
     vec3 eye = lite_ore_eye(surface.normal, axis, toEye, fract(chance.zy * vec2(4.0, 8.0)),
         (switches & LITE_GLINT_ORES_STILL) != 0);
     float caught = pow(max(dot(microNormal, eye), 0.0), shininess);

@@ -119,6 +119,10 @@ void lite_snow_plant(inout vec4 color, vec4 vertexColor, vec3 position, float wh
     if (!snowy && beside.y != 0) {
         snowy = lite_snow_plant_at(block + ivec3(0, 0, beside.y));
     }
+    if (!snowy && beside.x != 0 && beside.y != 0) {
+        // shifted both ways, a corner of the plant hangs over the block across the corner
+        snowy = lite_snow_plant_at(block + ivec3(beside.x, 0, beside.y));
+    }
     if (!snowy) {
         return;
     }
@@ -159,8 +163,7 @@ void lite_snow_fanned(inout vec4 color, vec4 vertexColor, vec3 inside, ivec3 blo
     if (reach <= 0.0) {
         return;
     }
-    ivec3 face = ivec3(floor(inside * 16.0)) + ivec3(LiteWaterAnchor.x, LiteCameraBlock.y, LiteWaterAnchor.y) * 16;
-    float speckle = lite_water_hash(ivec2(face.x + face.y * 7, face.z - face.y * 13));
+    float speckle = lite_place_random(block, ivec3(lite_texel, 0), 0).x;
     float need = 0.04 + 0.92 * speckle;
     float snow = smoothstep(need - LITE_SNOW_FAN_SOFT, need + LITE_SNOW_FAN_SOFT, reach * LITE_SNOW_FAN_COVER) * LITE_SNOW_DUSTING;
     vec3 white = LITE_SNOW_WHITE * lite_snow_shading(vertexColor.rgb) * (0.94 + 0.06 * speckle);
@@ -201,6 +204,7 @@ void lite_snow_cover_surface(inout vec4 color, vec4 vertexColor, vec3 position, 
     if (lightCoord.y < LITE_SNOW_SKY_LIGHT && !(fanning && !leaves)) {
         return;
     }
+    position += lite_toTexelCentre;
     // Inside the block the face belongs to, so a face on a block boundary finds its own column.
     vec3 axis = sign(normal) * step(0.5, abs(normal));
     vec3 inside = lite_block_local(position) - axis * 0.02;
@@ -226,9 +230,8 @@ void lite_snow_cover_surface(inout vec4 color, vec4 vertexColor, vec3 position, 
     ivec2 inMap = block.xz - LiteWaterFlags.yz;
     int toEdge = min(min(inMap.x, inMap.y), min(255 - inMap.x, 255 - inMap.y));
     float amount = LiteSnowCover.x * smoothstep(0.0, 12.0, float(toEdge));
-    // The face's 1/16 texel, anchored to the world so the pattern stays put as the camera moves.
-    ivec3 face = ivec3(floor(inside * 16.0)) + ivec3(LiteWaterAnchor.x, LiteCameraBlock.y, LiteWaterAnchor.y) * 16;
-    float speckle = lite_water_hash(ivec2(face.x + face.y * 7, face.z - face.y * 13));
+    // A number of its own for each texel of the block's texture, so the pattern stays put as the camera moves.
+    float speckle = lite_place_random(block, ivec3(lite_texel, 0), 0).x;
     float snow;
 
     if (leaves) {

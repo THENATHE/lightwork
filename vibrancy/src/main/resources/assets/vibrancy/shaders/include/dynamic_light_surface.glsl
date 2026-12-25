@@ -6,7 +6,7 @@
 #include <vibrancy:light_fog.glsl>
 #include <vibrancy:shadow_term.glsl>
 #include <vibrancy:covered_sprite.glsl>
-#include <litelights:frame.glsl>
+#include <vibrancy:shadow_darkness.glsl>
 #ifdef LAYERS
 #include <vibrancy:entity_layers.glsl>
 #endif
@@ -28,10 +28,6 @@ const float FALLOFF = 15.0 / 7.75;
 const float FLOOR_SIZE = 20.0;
 const float FLOOR_LEVELS = 255.0 / 16.0;
 
-// How much of the light stays in its shadow, as with other lamps, whose shadows have the game's own light in them. Extra
-// darkness takes from that.
-const float LEFT_IN_SHADOW = 0.25;
-
 vec2 sampleFloorLayer(vec2 texel, float layer) {
     vec2 origin = vec2(layer, u_Surface.z) * FLOOR_SIZE;
     return textureLod(u_FloorTex, (origin + texel) / vec2(textureSize(u_FloorTex, 0)), 0.0).rg;
@@ -49,26 +45,35 @@ vec3 lightOf(float level) {
     return textureLod(u_LightTex, (vec2(level * 16.0, v_LightCoord.y) + 8.0) / 256.0, 0.0).rgb;
 }
 
-void main() {
+// What is in the way of the light, and what is left of the colour on screen in full shadow
+struct Shadow {
+    vec3 light;
+    vec3 left;
+    float strength;
+};
+
+Shadow findShadow() {
+    Shadow found = Shadow(vec3(1.0), vec3(1.0), 0.0);
     vec2 texCoordDx = dFdx(v_TexCoord);
     vec2 texCoordDy = dFdy(v_TexCoord);
-    vec3 positionDx = dFdx(v_ViewPosition);
-    vec3 positionDy = dFdy(v_ViewPosition);
+    // of where it is without wind, which everything on the surface goes by
+    vec3 positionDx = dFdx(v_Position);
+    vec3 positionDy = dFdy(v_Position);
+    vec3 viewPositionDx = dFdx(v_ViewPosition);
+    vec3 viewPositionDy = dFdy(v_ViewPosition);
     float radius = u_Origin.w;
 
-    fragColor = vec4(1.0);
-
     if (dot(v_Position, v_Position) > radius * radius || isCovered(u_BlockTex, v_TexCoord, texCoordDx, texCoordDy)) {
-        return;
+        return found;
     }
 
 #ifdef LAYERS
     if (isUnderLayer(u_Surface.y)) {
-        return;
+        return found;
     }
 #endif
 
-    vec3 normal = faceNormal(positionDx, positionDy, v_ViewPosition);
+    vec3 normal = stillNormal(positionDx, positionDy, viewPositionDx, viewPositionDy, v_ViewPosition);
     vec3 litNormal = normal;
     float towardsLight = dot(normal, normalize(-v_Position));
 
@@ -85,7 +90,9 @@ void main() {
     vec3 lightPosition = v_Position;
 #endif
 
-    float level = max(u_Glow.w - distance(lightPosition, u_Glow.xyz) * FALLOFF, 0.0);
+    // the part behind the comma is how much of the light goes around things
+    float luminance = floor(u_Glow.w);
+    float level = max(luminance - distance(lightPosition, u_Glow.xyz) * FALLOFF, 0.0);
     vec2 surrounding = sampleFloor(lightPosition);
     float left = surrounding.x;
     float drawn = v_LightCoord.x / 16.0;
@@ -100,7 +107,7 @@ void main() {
     strength *= lightFogFade(v_ViewPosition) * v_Fade;
 
     if (start - left < 0.05 || strength <= 0.0) {
-        return;
+        return found;
     }
 
     vec3 shadow = vec3(0.0);
@@ -108,16 +115,32 @@ void main() {
     if (towardsLight > 0.0) {
         // far enough in front for the pixels of a shadow map, which are long where light grazes a surface
         vec3 position = v_Position + litNormal * 0.05;
-        vec3 alignedPosition = alignPixel(vec2(textureSize(u_BlockTex, 0)), v_TexCoord, position, texCoordDx, texCoordDy, positionDx, positionDy);
-        shadow = blockLightShadow(alignedPosition, litNormal, radius, 1.0, readLightMaps(int(u_LightPosition.w), int(u_Surface.w)));
-        shadow *= smoothstep(0.0, 0.1, towardsLight);
+        vec3 shadowPosition = lite_locked(LITE_LOCK_SHADOWS)
+                ? alignPixel(vec2(textureSize(u_BlockTex, 0)), v_TexCoord, position, texCoordDx, texCoordDy, positionDx, positionDy)
+                : position;
+        shadow = blockLightShadow(shadowPosition, litNormal, radius, 1.0, readLightMaps(int(u_LightPosition.w), int(u_Surface.w)));
     }
 
-    float kept = LEFT_IN_SHADOW * clamp((1.0 - LiteShadowParams.y) / 0.54, 0.0, 1.0);
+    float around = fract(u_Glow.w) * 2.0;
+    float kept = (1.0 - LiteShadowParams.y) * around;
     vec3 before = max(lightOf(start), 1e-3);
-    vec3 inShadow = mix(lightOf(left), before, kept) / before;
-    vec3 factor = mix(vec3(1.0), mix(inShadow, vec3(1.0), shadow), LiteShadowParams.x);
+    found.left = mix(lightOf(left), before, kept) / before;
+    found.light = mix(vec3(TURNED_AWAY * around), shadow, smoothstep(0.0, 0.1, towardsLight));
+    found.strength = strength;
+    return found;
+}
+
+void main() {
+#ifdef RAY_QUERY
+    vec3 normal = stillNormal(dFdx(v_Position), dFdy(v_Position), dFdx(v_ViewPosition), dFdy(v_ViewPosition), v_ViewPosition);
+    startSharing(v_Position, normal, int(u_LightPosition.w));
+#endif
+    Shadow shadow = findShadow();
+#ifdef RAY_QUERY
+    shadow.light = sharedWithSquare(shadow.light, int(u_LightPosition.w));
+#endif
+    vec3 factor = mix(vec3(1.0), mix(shadow.left, vec3(1.0), shadow.light), LiteShadowParams.x);
 
     // two methods can share a light, and what both leave is multiplied
-    fragColor.rgb = pow(clamp(factor, 0.0, 1.0), vec3(strength));
+    fragColor = vec4(pow(clamp(factor, 0.0, 1.0), vec3(shadow.strength)), 1.0);
 }

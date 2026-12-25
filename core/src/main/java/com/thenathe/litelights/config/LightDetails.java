@@ -34,11 +34,12 @@ final class LightDetails {
 
     static @Nullable Component bounces() {
         int chosen = LightOptions.BOUNCES.value();
-        if (LightOptions.BOUNCES.isNamed(chosen)) {
-            return Component.translatable("litelights.detail.bounces", isRayTracedBounce() ? BOUNCES_RAY_TRACED : BOUNCES_ON);
-        }
         return !isRayTracedBounce() && chosen > MOST_BOUNCES_ON
                 ? Component.translatable("litelights.detail.bounces.most", MOST_BOUNCES_ON) : null;
+    }
+
+    static Component automaticBounces() {
+        return Component.translatable("litelights.option.lighting.bounces.automatic_is", isRayTracedBounce() ? BOUNCES_RAY_TRACED : BOUNCES_ON);
     }
 
     private static boolean isRayTracedBounce() {
@@ -46,8 +47,9 @@ final class LightDetails {
     }
 
     static @Nullable Component mobDistance() {
-        boolean isLite = LightingPlan.liteSun(OptionValues.LIVE) && LightingPlan.mobsInSun(OptionValues.LIVE);
-        return isLite ? Component.translatable("litelights.detail.mob_distance.lite", LightingPlan.liteMobDistance(OptionValues.LIVE)) : null;
+        int inSun = LightingPlan.sunMobDistance(OptionValues.LIVE);
+        boolean isShorter = LightingPlan.mobsInSun(OptionValues.LIVE) && LightingPlan.anySun(OptionValues.LIVE) && inSun < LightOptions.MOB_DISTANCE.get();
+        return isShorter ? Component.translatable("litelights.detail.mob_distance.sun", inSun) : null;
     }
 
     static @Nullable Component sunbeamQuality() {

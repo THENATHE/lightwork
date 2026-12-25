@@ -2,6 +2,7 @@
 #extension GL_ARB_separate_shader_objects : require
 
 #include <litelights:post_common.glsl>
+#include <litelights:smooth_gradients.glsl>
 
 // The water the camera is in, when it is a small body (CameraWaterBody, CameraWaterFog): the frame
 // was drawn as from the air, so each pixel takes vanilla's linear water fog over only the part of
@@ -40,5 +41,5 @@ void main() {
     float start = CameraWaterLow.w;
     float end = CameraWaterHigh.w;
     float fog = clamp((inWater - start) / max(end - start, 1.0e-3), 0.0, 1.0);
-    fragColor = vec4(mix(scene.rgb, CameraWaterColour.rgb, fog), scene.a);
+    fragColor = vec4(lite_smooth_gradient(mix(scene.rgb, CameraWaterColour.rgb, fog)), scene.a);
 }

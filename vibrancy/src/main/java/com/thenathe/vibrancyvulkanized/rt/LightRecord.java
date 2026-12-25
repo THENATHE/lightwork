@@ -11,7 +11,7 @@ final class LightRecord {
 
     /**
      * The position is relative to the origin of the acceleration structure. {@code size} is the radius of the lamp, and only
-     * matters with more than one ray. The addresses of mobs are 0 for a light that has none in its scene, {@code mobMask} is
+     * matters with more than one ray, or with one that is shared. The addresses of mobs are 0 for a light that has none in its scene, {@code mobMask} is
      * which of them it meets.
      */
     static void write(long target, float x, float y, float z, long sectionTable, float size, int rays, long mobScene, long mobTable, int mobMask) {

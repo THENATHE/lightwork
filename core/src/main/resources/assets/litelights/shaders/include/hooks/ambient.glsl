@@ -31,10 +31,10 @@ float lite_ambient_coord(inout vec2 lightCoord, vec3 cameraRelative, vec3 normal
 }
 
 // After the shadows have taken their part: adds bounced light, more of it the darker the place is, so
-// it fills shadows and leaves what is lit.
-vec3 lite_ambient_bounce(vec3 light, vec3 cameraRelative, vec3 normal) {
+// it fills shadows and leaves what is lit. facing is lite_light_facing: sides turned away from the light get theirs as well.
+vec3 lite_ambient_bounce(vec3 light, vec3 cameraRelative, vec3 normal, float facing) {
 #if defined(LITE_AMBIENT_HOOK) && defined(BOUNCED_LIGHT) && !defined(OIT_ALPHA_ONLY)
-    return addBouncedLight(light, normal, cameraRelative);
+    return addBouncedLight(light, normal, cameraRelative, facing);
 #else
     return light;
 #endif

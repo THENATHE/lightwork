@@ -13,6 +13,7 @@ import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
 import com.thenathe.litelights.api.DerivedPipelines;
+import com.thenathe.vibrancyvulkanized.render.SunTint;
 import com.thenathe.vibrancyvulkanized.rt.RayTracing;
 import com.thenathe.vibrancyvulkanized.rt.RayTracingSupport;
 import com.thenathe.vibrancyvulkanized.surface.SurfaceShading;
@@ -36,7 +37,7 @@ import org.slf4j.Logger;
  *
  * <ul>
  * <li>LiteLights has put its own shader in the pipeline, which is how it usually is. That shader has places for the
- * effects, {@code hooks/ambient.glsl} and {@code hooks/relief.glsl}, which are switched on by defines. Shadows, water, snow
+ * effects, {@code hooks/ambient.glsl}, {@code hooks/relief.glsl} and {@code hooks/sun_surface.glsl}, which are switched on by defines. Shadows, water, snow
  * and fog stay LiteLights'.
  * <li>Otherwise, or if LiteLights went back to Sodium's shader because its own didn't compile, the shaders are Sodium's with a
  * few lines added while they are loaded.
@@ -55,6 +56,8 @@ public final class AmbientTerrain {
     /** Switches the hook in LiteLights' shader on. The same name as in its {@code AmbientVariants}. */
     private static final String HOOK = "LITE_AMBIENT_HOOK";
     private static final String RELIEF_HOOK = "LITE_RELIEF_HOOK";
+    private static final String SUN_SURFACE_HOOK = "LITE_SUN_SURFACE_HOOK";
+    private static final String SUN_TINT_HOOK = "LITE_SUN_TINT_HOOK";
 
     private static final BindGroupLayout COMMON = BindGroupLayout.builder()
             .withUniform("u_Ambient", UniformType.UNIFORM_BUFFER)
@@ -65,7 +68,7 @@ public final class AmbientTerrain {
     private static final BindGroupLayout TRACED = textureLayout("u_TracedLight");
 
     /** What a pipeline of Sodium's is drawn with, and whether its shader has LiteLights' hook. */
-    private record Effects(boolean hooked, boolean smooth, boolean bounce, boolean traced, boolean depth) {
+    private record Effects(boolean hooked, boolean smooth, boolean bounce, boolean traced, boolean depth, String sunOnSurface, boolean tinted) {
         boolean isAmbient() {
             return smooth || bounce;
         }
@@ -77,6 +80,7 @@ public final class AmbientTerrain {
     private static final Set<RenderPipeline> COUNTED = new HashSet<>();
 
     private static int mostSamplers;
+    private static boolean hasSunOnSurfaces;
 
     private AmbientTerrain() {
     }
@@ -93,13 +97,31 @@ public final class AmbientTerrain {
     public static CompiledRenderPipeline replace(RenderPipeline pipeline, RenderPassLayout.Subpass subpass) {
         TerrainShader.follow(pipeline.getShaders().values());
 
-        if (isUnavailable() || (!AmbientLight.isSmooth() && !AmbientLight.hasBounce() && !SurfaceShading.hasDepth())) {
+        if (isUnavailable() || (!AmbientLight.isSmooth() && !AmbientLight.hasBounce() && !SurfaceShading.hasDepth() && SurfaceShading.terrainVariant().isEmpty() && !SunTint.isActive())) {
+            hasSunOnSurfaces = false;
             return null;
         }
 
-        var effects = new Effects(isHooked(pipeline, subpass), AmbientLight.isSmooth(), AmbientLight.hasBounce(), AmbientLight.isTraced(), SurfaceShading.hasDepth());
+        boolean isHooked = isHooked(pipeline, subpass);
+        String sunOnSurface = isHooked && !isTranslucent(pipeline) ? SurfaceShading.terrainVariant() : "";
+        var effects = new Effects(isHooked, AmbientLight.isSmooth(), AmbientLight.hasBounce(), AmbientLight.isTraced(), SurfaceShading.hasDepth(), sunOnSurface, isHooked && SunTint.isActive());
+
+        if (!effects.isAmbient() && !effects.depth && sunOnSurface.isEmpty() && !effects.tinted) {
+            return null;
+        }
+
         RenderPipeline variant = KINDS.computeIfAbsent(effects, AmbientTerrain::kind).of(pipeline);
         var compiled = RenderSystem.getCompiledPipelineNullable(variant, subpass);
+
+        if (compiled == null && effects.tinted) {
+            SunTint.giveUp();
+            return replace(pipeline, subpass);
+        }
+
+        if (compiled == null && !sunOnSurface.isEmpty()) {
+            SurfaceShading.giveUpTerrain();
+            return replace(pipeline, subpass);
+        }
 
         if (compiled == null && effects.depth) {
             SurfaceShading.giveUpDepth();
@@ -121,7 +143,20 @@ public final class AmbientTerrain {
             logSamplers(compiled);
         }
 
+        if (!isTranslucent(pipeline)) {
+            hasSunOnSurfaces = !sunOnSurface.isEmpty();
+        }
+
         return compiled;
+    }
+
+    private static boolean isTranslucent(RenderPipeline pipeline) {
+        return pipeline.getColorTargetStates().stream().anyMatch(target -> target != null && target.blendFunction().isPresent());
+    }
+
+    /** Whether opaque terrain was drawn with what {@link SurfaceShading} makes of the sun and the sky, so that no pass has to add it. */
+    public static boolean hasSunOnSurfaces() {
+        return hasSunOnSurfaces;
     }
 
     /**
@@ -209,6 +244,18 @@ public final class AmbientTerrain {
             suffix.append("_depth");
         }
 
+        if (!effects.sunOnSurface.isEmpty()) {
+            flags.add(SUN_SURFACE_HOOK);
+            SurfaceShading.configureTerrain(flags, layouts);
+            suffix.append("_sun").append(effects.sunOnSurface);
+        }
+
+        if (effects.tinted) {
+            flags.add(SUN_TINT_HOOK);
+            SunTint.addLayouts(layouts);
+            suffix.append("_tint");
+        }
+
         var shaders = new LinkedHashMap<>(pipeline.getShaders());
 
         if (!effects.hooked) {
@@ -235,7 +282,8 @@ public final class AmbientTerrain {
             AmbientLight.bind(pass);
         }
 
-        SurfaceShading.bindDepth(pass);
+        SurfaceShading.bind(pass);
+        SunTint.bind(pass);
     }
 
     /**

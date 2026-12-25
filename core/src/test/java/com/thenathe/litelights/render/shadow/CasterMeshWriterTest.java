@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.shadow;
 
+import net.minecraft.core.SectionPos;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -79,5 +80,21 @@ class CasterMeshWriterTest {
         writer.vertex(3, 1, 0, 0.25f, 1, 0);
         writer.endQuad();
         assertNotEquals(base, writer.finish(42L).hash(), "the last v");
+    }
+
+    @Test
+    void verticesSayWhereTheirSectionIsAboveTheFlag() {
+        long section = SectionPos.asLong(33, -4, 31);
+        CasterMeshWriter writer = new CasterMeshWriter(new CasterArrayPool());
+        writer.reset(section);
+        for (int corner = 0; corner < 4; corner++) {
+            writer.vertex(corner, 0, 0, 0, 0, CasterMesh.FLAG_ALPHA_TEST);
+        }
+        writer.endQuad();
+        byte[] bytes = writer.finish(section).vertices();
+        int flags = (bytes[6] & 0xFF) | (bytes[7] & 0xFF) << 8;
+        assertEquals(CasterMesh.FLAG_ALPHA_TEST, flags & 1);
+        assertEquals(CasterGroups.placeInTile(section), flags >> 1);
+        assertEquals(1 | 4 << 5 | 31 << 10, flags >> 1);
     }
 }

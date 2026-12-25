@@ -44,9 +44,6 @@ public final class FrameFlags {
     public static final int FEATURE_END_TINT = 1 << 30;         // sky-fog
 
     public static final int LOCK_SHADOWS = 1;
-    public static final int LOCK_CAUSTICS = 2;
-    public static final int LOCK_WATER_SURFACE = 4;
-    public static final int LOCK_GLINT = 8;
     public static final int LOCK_LIGHT_RAYS = 16;
 
     public static final int PASS_NEUTRAL = 0;
@@ -78,5 +75,10 @@ public final class FrameFlags {
     public static final int ASPECT_WEATHER_BITS = FEATURE_STORM_FOG;
 
     private FrameFlags() {
+    }
+
+    /** LiteAddedSun.w: 1, and 1 more if mobs don't get the light and 2 more if glass and water don't. */
+    public static float addedSun(boolean onMobs, boolean onGlass) {
+        return 1.0f + (onMobs ? 0.0f : 1.0f) + (onGlass ? 0.0f : 2.0f);
     }
 }

@@ -30,6 +30,7 @@ public final class CelestialLight {
     private final Vector3f sunColor = new Vector3f(1.0f);
     private final Vector3f ambientColor = new Vector3f(1.0f);
     private boolean moonCastsShadows;
+    private float shadowLightAngle;
     private float lightStrength;
     private float daylight;
     private float nightTone;
@@ -54,9 +55,11 @@ public final class CelestialLight {
         moonCastsShadows = sunElevation < 0.0f && moonElevation > 0.0f;
         if (moonCastsShadows) {
             shadowLightDirection.set(moonDirection);
+            shadowLightAngle = moonAngle;
             lightStrength = moonFade * MOON_SHADOW_STRENGTH * weather;
         } else {
             shadowLightDirection.set(sunDirection);
+            shadowLightAngle = sunAngle;
             lightStrength = sunFade * weather;
         }
 
@@ -80,7 +83,8 @@ public final class CelestialLight {
         return (float) ((fraction * 2.0 + eased) / 3.0 * Math.PI * 2.0);
     }
 
-    static void directionFromAngle(float angle, Vector3f out) {
+    /** Toward the sun or the moon, from the angle the sky renderer has for it. */
+    public static void directionFromAngle(float angle, Vector3f out) {
         out.set((float) -Math.sin(angle), (float) Math.cos(angle), 0.0f);
     }
 
@@ -119,6 +123,11 @@ public final class CelestialLight {
     /** Direction toward the body that casts shadows right now (the sun, or the moon at night). */
     public Vector3f shadowLightDirection() {
         return shadowLightDirection;
+    }
+
+    /** The angle that direction comes from. */
+    public float shadowLightAngle() {
+        return shadowLightAngle;
     }
 
     public boolean moonCastsShadows() {

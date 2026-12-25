@@ -23,6 +23,8 @@ uniform sampler2D Sampler0;
 #ifdef LITE_TERRAIN_LITELIGHTS
 #define LITE_HOST_BLOCK_ATLAS Sampler0
 #include <litelights:hooks.glsl>
+#include <litelights:hooks/turned_shadow.glsl>
+#include <litelights:smooth_gradients.glsl>
 #endif
 
 #if !defined(OIT_ALPHA_ONLY) && !defined(LITELIGHTS_SHADOW_CASTER)
@@ -71,6 +73,9 @@ void main() {
     vec3 normal = lite_face_normal(cameraRelativePosition);
     #ifdef LITE_TERRAIN_SHADOWS
     vec3 shadowPosition = lite_shadow_position(cameraRelativePosition, normal, texCoord0, atlasTexels);
+    #else
+    lite_find_texel(texCoord0 * atlasTexels, dFdx(texCoord0) * atlasTexels, dFdy(texCoord0) * atlasTexels,
+        dFdx(cameraRelativePosition), dFdy(cameraRelativePosition));
     #endif
     #ifdef ALPHA_CUTOUT
     if (color.a < ALPHA_CUTOUT) {
@@ -91,7 +96,8 @@ void main() {
     // With no sky light a shadow takes nothing from the light, and glint, caustics and the sunbeams'
     // landing draw nothing there; only the mirrors of water and ice still read it.
     bool shadowShows = lightCoord.y > 0.0 || lite_water_reads_shadow(texCoord0, surface.material) || lite_feature(LITE_FEATURE_DEBUG_SHADOWS);
-    surface.shadow = lite_world_pass() && shadowShows ? lite_solid_shadow_visibility(shadowPosition, normal, 0.0, surface.facing) : 1.0;
+    float facing = surface.material == LITE_MATERIAL_WATER || lite_reads_shadow_behind(surface) ? 1.0 : surface.facing;
+    surface.shadow = lite_world_pass() && shadowShows ? lite_solid_shadow_visibility(shadowPosition, normal, facing) : 1.0;
     #else
     surface.shadow = 1.0;
     #endif
@@ -103,7 +109,11 @@ void main() {
     vec4 light = lite_sample_lightmap(Sampler2, lightCoord);
     #endif
     lite_given_light = light.rgb;
+    vec3 albedo = color.rgb;
     color *= light;
+    #ifdef LITE_TERRAIN_SHADOWS
+    color.rgb = lite_add_sun_in_first_draw(color.rgb, albedo * lite_sun_tint_share(lite_seen_sun_tint(vec3(1.0))), normal, lightCoord.y, surface.shadow, surface.facing, LITE_SUN_ON_MOBS, 1.0);
+    #endif
     if (lite_world_pass()) {
         lite_water_surface(color, surface);
         #ifdef LITE_TERRAIN_LIGHT
@@ -123,6 +133,7 @@ void main() {
     fragColor = calculateFinalColor(color, surface);
     #ifndef OIT_ACCUMULATE
     lite_hand_alpha(fragColor);
+    fragColor.rgb = lite_smooth_gradient(fragColor.rgb);
     #endif
     #endif
 }

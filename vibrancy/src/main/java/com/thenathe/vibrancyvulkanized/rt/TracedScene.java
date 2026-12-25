@@ -18,7 +18,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 /**
  * The world as rays see it, shared by the shadows of {@link RayQueryProvider} and by global illumination. The structure
  * covers the nearest lights, whether they are on screen or not, so that turning around doesn't change it. With
- * {@link #hasSurfaces} or a ray traced sun it also covers what is around the camera.
+ * {@link #hasSurfaces}, {@link #hasLooks} or a ray traced sun it also covers what is around the camera.
  */
 public final class TracedScene implements AutoCloseable {
     /** How far the camera can get from the origin, in blocks, before everything is placed again. Keeps floats precise. */
@@ -32,6 +32,7 @@ public final class TracedScene implements AutoCloseable {
 
     private final VulkanDevice device;
     private final boolean hasSurfaces;
+    private final boolean hasLooks;
     final DeviceMemory memory;
     final AccelerationStructures structures;
     /** Always there while {@link #surfaces} are. */
@@ -42,9 +43,10 @@ public final class TracedScene implements AutoCloseable {
     private boolean hasOrigin;
     private int generation;
 
-    TracedScene(VulkanDevice device, boolean hasSurfaces) {
+    TracedScene(VulkanDevice device, boolean hasSurfaces, boolean hasLooks) {
         this.device = device;
         this.hasSurfaces = hasSurfaces;
+        this.hasLooks = hasLooks;
         memory = new DeviceMemory(device, "ray tracing");
         structures = new AccelerationStructures(device, memory);
     }
@@ -56,6 +58,11 @@ public final class TracedScene implements AutoCloseable {
 
     boolean hasSurfaces() {
         return hasSurfaces;
+    }
+
+    /** Whether rays can tell what they meet looks like, which reflections need. */
+    boolean hasLooks() {
+        return hasLooks;
     }
 
     @Nullable TracedTerrain terrain() {
@@ -92,7 +99,7 @@ public final class TracedScene implements AutoCloseable {
             surfaces = new TracedSurfaces(memory);
         }
         if (terrain == null) {
-            terrain = new TracedTerrain(client, level, structures, surfaces);
+            terrain = new TracedTerrain(client, level, structures, surfaces, hasLooks ? memory : null);
         }
 
         SectionPos cameraSection = SectionPos.of(BlockPos.containing(frame.camera.x, frame.camera.y, frame.camera.z));
@@ -166,6 +173,9 @@ public final class TracedScene implements AutoCloseable {
     void lightChanged(long section) {
         if (surfaces != null) {
             surfaces.lightChanged(section);
+        }
+        if (terrain != null) {
+            terrain.lightChanged(section);
         }
     }
 

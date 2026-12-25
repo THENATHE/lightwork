@@ -4,11 +4,17 @@
 #include <litelights:frame.glsl>
 #include <litelights:loop_caps.glsl>
 #include <litelights:water/uniforms.glsl>
+#ifdef LITE_REFLECTIONS
+#include <litelights:reflections/world.glsl>
+#endif
 
 // Screen-space reflections against the opaque scene copied just before translucent terrain, and
 // the sky and fog colour for rays that find nothing on screen. Only water and ice call these.
 
 bool lite_scene_copy_valid() {
+#ifdef LITE_REFLECTS_LAST_FRAME
+    return false;
+#endif
     return textureSize(LiteScene, 0).x > 1;
 }
 
@@ -23,10 +29,13 @@ vec3 lite_water_sky_colour(vec3 direction) {
     return mix(LiteWaterHorizonColor.rgb, LiteWaterSkyColor.rgb, smoothstep(0.02, 0.45, up) * LiteWaterSkyColor.a);
 }
 
-// The sun's reflection along a reflected ray.
+// The sun's reflection along a reflected ray: the disc, as large as the one in the sky (LiteUpscale.w), and a wide sheen.
 vec3 lite_water_sun(vec3 direction) {
+#ifdef LITE_REFLECTIONS
+    return lite_reflected_sun(direction);
+#endif
     float toSun = max(dot(direction, LiteSunDirection.xyz), 0.0);
-    float sun = pow(toSun, 1400.0) * 6.0 + pow(toSun, 48.0) * 0.18;
+    float sun = pow(toSun, 1400.0 / (LiteUpscale.w * LiteUpscale.w)) * 6.0 + pow(toSun, 48.0) * 0.18;
     return LiteSunColor.rgb * sun * LiteSunColor.a * LiteWaterSkyColor.a * (1.0 - 0.85 * LiteWeather.x);
 }
 

@@ -2,6 +2,7 @@
 #define LITELIGHTS_WEATHER_PUDDLES_GLSL
 
 #include <litelights:frame.glsl>
+#include <litelights:pixel_lock.glsl>
 #include <litelights:material.glsl>
 #include <litelights:surface.glsl>
 #include <litelights:water/uniforms.glsl>
@@ -13,13 +14,15 @@
 // outlines, grow out from their lowest spots as it rains and dry back into them afterwards. Their
 // look is the ocean swash's thin water (water/waves.glsl, lite_ocean_swash): the ground darkened
 // and seen through a little of the water's own colour under the chosen Water colours, catching
-// the sky, on the 16-per-block texel grid like the rest of the pixel art.
+// the sky, in the texels of the block's own texture (pixel_lock.glsl).
 //
 // Values from com.thenathe.litelights.render.feature.weather.Puddles (the LiteFrame block):
 //   LitePuddles  x how far they have grown (0: none, one uniform test), y rain falling on them,
-//                z the biome's water tint near the camera, packed 0xRRGGBB
+//                z the biome's water tint near the camera, packed 0xRRGGBB, w 1 while the settings screen
+//                previews rain, which falls on any land
 // and from the water stream's column map, the rain tops (RainTopGrid): a face holds a puddle only
-// if it is the top of the highest block rain stops on in its column, so none forms under a roof,
+// if rain, not snow or nothing, is what falls there (asked of the game for every column), and if it
+// is the top of the highest block rain stops on in its column, so none forms under a roof,
 // an overhang or a tree's leaves, and none under water; and only on level ground, drawing back from
 // any of the eight columns around it that is lower (lite_puddle_to_drop).
 
@@ -61,6 +64,12 @@ bool lite_puddle_material(int material) {
 // puddles reach about half a block into the block beside a drop, most only its far rim.
 const float LITE_PUDDLE_DRAIN = 0.6;
 
+// Whether rain is what falls on a column, from its texel's G: not snow, and not a desert's nothing.
+// A rain previewed from the settings screen falls everywhere.
+bool lite_puddle_rains(int texelG) {
+    return texelG >= 128 || LitePuddles.w > 0.5;
+}
+
 // Rain reaches this face: it is the top of the highest block in its column that rain stops on, and
 // at least half a block above that block's floor (slabs, paths, full blocks; not carpets or snow
 // layers). worldY is the face's height in the world.
@@ -69,9 +78,9 @@ bool lite_puddle_open_to_rain(ivec2 column, float worldY) {
         return false;
     }
     ivec4 texel = ivec4(texelFetch(LiteFluidData, (column & 255) + ivec2(0, 256), 0) * 255.0 + 0.5);
-    // The height is 15 bits (RainTopGrid); G's top bit isn't part of it.
+    // The height is 15 bits (RainTopGrid); G's top bit says that rain is what falls there.
     int packed = texel.r + (texel.g & 127) * 256;
-    if (packed == 0) {
+    if (packed == 0 || !lite_puddle_rains(texel.g)) {
         return false;
     }
     // The map holds the height of that block itself (the heightmap's first free height, less one).
@@ -81,14 +90,18 @@ bool lite_puddle_open_to_rain(ivec2 column, float worldY) {
 }
 
 // The height of the highest block rain stops on in a column, or a very high value where the map
-// doesn't say (outside it, or nothing there to stop the rain).
+// doesn't say (outside it, or nothing there to stop the rain). A column it doesn't rain on counts as
+// the lowest, so a puddle ends in its own curved outline at the edge of rainy land too.
 int lite_puddle_rain_top(ivec2 column) {
     if (!lite_fluid_map_contains(column)) {
         return 1000000;
     }
     ivec4 texel = ivec4(texelFetch(LiteFluidData, (column & 255) + ivec2(0, 256), 0) * 255.0 + 0.5);
     int packed = texel.r + (texel.g & 127) * 256;
-    return packed == 0 ? 1000000 : packed - 1 + LiteWaterFlags.w;
+    if (packed == 0) {
+        return 1000000;
+    }
+    return lite_puddle_rains(texel.g) ? packed - 1 + LiteWaterFlags.w : -1000000;
 }
 
 // Water only pools on level ground: a block with lower ground beside it, on any of its eight sides,
@@ -134,11 +147,11 @@ float lite_puddle_dither(ivec2 texel) {
     return (float(BAYER[(texel.x & 3) + (texel.y & 3) * 4]) + 0.5) / 16.0;
 }
 
-// 1 where a 1/16 block texel covers a pixel or more, 0 where three or more texels share one, from
-// the screen derivatives of the face's position: the texel-grid details give way to their average there.
-float lite_puddle_fine(vec3 dpdx, vec3 dpdy) {
+// 1 where a detail of 1/perBlock of a block covers a pixel or more, 0 where three or more share one, from
+// the screen derivatives of the face's position: such details give way to their average there.
+float lite_puddle_fine(vec3 dpdx, vec3 dpdy, float perBlock) {
     float blocksPerPixel = max(length(dpdx), length(dpdy));
-    return 1.0 - smoothstep(0.6, 1.6, blocksPerPixel * 16.0);
+    return 1.0 - smoothstep(0.6, 1.6, blocksPerPixel * perBlock);
 }
 
 // Puddles fade out over the column map's last dozen columns instead of stopping in a straight line.
@@ -149,11 +162,11 @@ float lite_puddle_map_fade(ivec2 column) {
 }
 
 // Rings where raindrops land on the water: each half-block cell has a drop now and then, at a
-// hashed spot and moment near its middle, whose ring spreads three texels, staying inside the cell,
-// and fades. 1 on a ring texel.
-float lite_puddle_ring(ivec2 texel, float rain, float time) {
+// hashed spot and moment near its middle, whose ring spreads three sixteenths of a block, staying inside
+// the cell, and fades. centre is the texel's middle (lite_water_anchored). 1 on a ring texel.
+float lite_puddle_ring(vec2 centre, float rain, float time) {
     const float CYCLE = 0.8;
-    ivec2 cell = texel >> 3;
+    ivec2 cell = ivec2(floor(centre * 2.0));
     float offset = lite_water_hash(cell + ivec2(311, 97)) * CYCLE;
     float cycles = (time + offset) / CYCLE;
     int drop = int(floor(cycles));
@@ -162,9 +175,9 @@ float lite_puddle_ring(ivec2 texel, float rain, float time) {
         return 0.0;
     }
     float age = fract(cycles);
-    vec2 centre = vec2(cell << 3) + 3.5 + lite_water_hash2(dropCell + ivec2(53, 19));
+    vec2 landing = vec2(cell << 3) + 3.5 + lite_water_hash2(dropCell + ivec2(53, 19));
     float radius = 0.4 + age * 2.7;
-    float distance = length(vec2(texel) + 0.5 - centre);
+    float distance = length(centre * 16.0 - landing);
     return step(abs(distance - radius), 0.5) * (1.0 - age);
 }
 
@@ -172,13 +185,14 @@ float lite_puddle_ring(ivec2 texel, float rain, float time) {
 struct LitePuddle {
     float wet;    // how much darker the ground is, 0 where there is no puddle
     float sheet;  // how thick the water stands on it, 0 to 1, in steps
-    float fine;   // lite_puddle_fine
-    ivec2 texel;
+    float rings;  // how much of the drops' rings can be seen from here (lite_puddle_fine)
+    vec2 centre;  // the middle of the texel (lite_water_anchored)
 };
 
-// Finds the puddle a terrain fragment is in, if any. Worked out at the centre of the fragment's texel.
+// Finds the puddle a terrain fragment is in, if any. Worked out at the centre of the fragment's texel,
+// which lite_find_texel has found by now.
 LitePuddle lite_find_puddle(vec3 position, vec3 normal, int material, vec2 lightCoord, vec3 dpdx, vec3 dpdy) {
-    LitePuddle puddle = LitePuddle(0.0, 0.0, 0.0, ivec2(0));
+    LitePuddle puddle = LitePuddle(0.0, 0.0, 0.0, vec2(0.0));
     if (LitePuddles.x <= 0.0 || normal.y < 0.9 || !lite_puddle_material(material) || lightCoord.y < 13.5 * 16.0
         || lite_feature(LITE_FEATURE_CAMERA_UNDERWATER)) {
         return puddle;
@@ -190,9 +204,8 @@ LitePuddle lite_find_puddle(vec3 position, vec3 normal, int material, vec2 light
         return puddle;
     }
 
-    vec2 anchored = lite_water_anchored(position);
-    puddle.texel = ivec2(floor(anchored * 16.0));
-    vec2 centre = (vec2(puddle.texel) + 0.5) / 16.0;
+    vec2 centre = lite_water_anchored(position + lite_toTexelCentre);
+    puddle.centre = centre;
     float depth = lite_puddle_level(LitePuddles.x) - lite_puddle_ground(centre);
     if (depth < -0.03) {
         return puddle;
@@ -201,14 +214,16 @@ LitePuddle lite_find_puddle(vec3 position, vec3 normal, int material, vec2 light
     if (depth < -0.03) {
         return puddle;
     }
-    puddle.fine = lite_puddle_fine(dpdx, dpdy);
-    float dither = mix(0.5, lite_puddle_dither(puddle.texel), puddle.fine);
+    puddle.rings = lite_puddle_fine(dpdx, dpdy, 16.0);
+    float texelsPerBlock = lite_block_grid();
+    float fine = lite_puddle_fine(dpdx, dpdy, texelsPerBlock);
+    float dither = mix(0.5, lite_puddle_dither(ivec2(floor(centre * texelsPerBlock))), fine);
     float fade = lite_puddle_map_fade(column);
 
     // Damp ground around the water's edge, darker under it; the sheet thickens from its edge in.
     puddle.wet = (depth >= 0.0 ? 1.0 : 0.5 * step(dither, 1.0 + depth / 0.03)) * fade;
     float sheet = clamp(depth / 0.05, 0.0, 1.0);
-    puddle.sheet = mix(sheet, floor(sheet * 3.0 + dither) / 3.0, puddle.fine) * step(0.0, depth) * fade;
+    puddle.sheet = mix(sheet, floor(sheet * 3.0 + dither) / 3.0, fine) * step(0.0, depth) * fade;
     return puddle;
 }
 
@@ -239,6 +254,9 @@ float lite_puddle_mirror(vec3 position, float sheet, out vec3 direction) {
     vec3 view = normalize(position - lite_view_origin());
     float fresnel = 0.03 + 0.97 * pow(1.0 - clamp(-view.y, 0.0, 1.0), 5.0);
     direction = normalize(vec3(view.x, max(-view.y, 0.02), view.z));
+#ifdef LITE_REFLECTIONS
+    return fresnel * 0.85 * sheet;
+#endif
     return fresnel * 0.55 * sheet;
 }
 
@@ -259,15 +277,25 @@ void lite_puddle_surface(inout vec4 color, LiteSurface surface, vec3 dpdx, vec3 
 
     // The sky and the sun, shaded where the ground is.
     vec3 direction;
+#ifdef LITE_REFLECTIONS
     float reflectance = lite_puddle_mirror(surface.position, sheet, direction);
+    lite_asked_mirror = LiteMirror(direction, reflectance, vec4(0.0));
+#else
+    float reflectance = lite_puddle_mirror(surface.position + lite_toTexelCentre, sheet, direction);
     vec3 sky = lite_water_shaded_sky(direction, lite_mirror_shade(surface.shadow, surface.facing))
         * lite_water_sky_visibility(surface.lightCoord);
     seen = mix(seen, sky, reflectance);
+#endif
 
-    if (LitePuddles.y > 0.0 && puddle.fine > 0.0) {
-        float ring = lite_puddle_ring(puddle.texel, LitePuddles.y, LiteTime.y) * puddle.fine * step(0.34, sheet);
+    if (LitePuddles.y > 0.0 && puddle.rings > 0.0) {
+        float ring = lite_puddle_ring(puddle.centre, LitePuddles.y, LiteTime.y) * puddle.rings * step(0.34, sheet);
         // A ring catches the sky on its little crest: lighter than the water around it in any light.
-        seen = mix(seen, seen * 1.5 + LiteWaterSkyColor.rgb * light * 0.4 + 0.04 * light, ring * 0.85);
+        vec3 crest = LiteWaterSkyColor.rgb * light * 0.4 + 0.04 * light;
+#ifdef LITE_REFLECTIONS
+        lite_asked_mirror.crest = vec4(crest, ring * 0.85);
+#else
+        seen = mix(seen, seen * 1.5 + crest, ring * 0.85);
+#endif
     }
     color.rgb = seen;
 }

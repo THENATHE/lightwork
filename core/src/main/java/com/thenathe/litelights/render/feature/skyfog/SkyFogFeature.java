@@ -51,6 +51,8 @@ public final class SkyFogFeature {
 
     /** Haze height falloff per block in dimensions with a sky: it halves about every 38 blocks. */
     private static final float HAZE_FALLOFF = 1.0f / 55.0f;
+    /** The share of a low sun's colour that full rain takes out of the haze, on top of what an overcast sky does. */
+    private static final float SUN_LOST_IN_RAIN = 0.85f;
     /** The render-distance fade starts at this share of the render distance. */
     private static final float EDGE_FADE_START = 0.75f;
     /** How fast the air eases toward the land around the camera, per second. */
@@ -88,6 +90,8 @@ public final class SkyFogFeature {
     // This frame's light, worked out first in fill and read by every part after it.
     private boolean skyless;
     private float rain;
+    /** How much of the rain or snow falls on the land around the camera: none of it in a desert. */
+    private float wetAir;
     private float thunder;
     private float sunSine;
     private float day;
@@ -205,7 +209,7 @@ public final class SkyFogFeature {
 
         easeTowardLand(seconds);
         computedSky = settings.sky().palette() == RenderSettings.SkyPalette.COMPUTED;
-        readLight(frame, dimension, skyState);
+        readLight(frame, currentLevel, dimension, skyState);
         tintHaze(settings.fog().biomeHazeTint());
         wetFog = LiteMath.lerp(settings.weather().storms().rainFog(thunder), settings.weather().storms().snowFog(thunder), snowyShareOfWetLand());
 
@@ -244,10 +248,12 @@ public final class SkyFogFeature {
     }
 
     /** Works out this frame's light: the weather, how far into day or night it is, and the moon. */
-    private void readLight(FrameState frame, DimensionType dimension, SkyRenderState skyState) {
+    private void readLight(FrameState frame, ClientLevel currentLevel, DimensionType dimension, SkyRenderState skyState) {
         skyless = !dimension.hasSkyLight();
         rain = frame.weather.x;
         thunder = frame.weather.y;
+        wetAir = DimensionGate.hasWeather(currentLevel) ? rain * WeatherPreview.wetLand(land.wet) : 0.0f;
+        frame.weather.z = wetAir;
         sunSine = frame.sunDirection.w;
         day = skyless ? 1.0f : SkyFogMath.daylight(sunSine);
         twilight = skyless ? 0.0f : SkyFogMath.twilight(sunSine) * LiteMath.smoothstep(-0.25f, -0.05f, sunSine);
@@ -268,7 +274,8 @@ public final class SkyFogFeature {
     /** The haze, ground mist, render-distance fade and sun glow. Returns the ground mist's strength. */
     private float fillHaze(FrameState frame, CameraRenderState camera, ClientLevel currentLevel, RenderSettings.Fog fogSettings,
                            boolean haze, boolean weatherHere, boolean rainMist) {
-        lightHaze(frame, camera, fogSettings.sunGlow());
+        float sunGlow = fogSettings.sunGlow() * sunThroughRain();
+        lightHaze(frame, camera, sunGlow);
         frame.hazeColor.w = haze ? hazeDensity(fogSettings.density(), weatherHere) : 0.0f;
         float mist = haze && fogSettings.mistBanks() && !skyless ? mistBanks(rainMist) : 0.0f;
         float cameraY = (float) camera.pos.y;
@@ -287,14 +294,19 @@ public final class SkyFogFeature {
         frame.fogRange.set(edgeStart, edgeEnd, exposure, 0.02f + 0.05f * day);
 
         // The sun's glow in the haze: wide and warm low in the sky, faint at noon.
-        float glow = skyless ? 0.0f : day * (0.10f + 1.05f * twilight) * (1.0f - 0.85f * rain) * fogSettings.sunGlow();
+        float glow = skyless ? 0.0f : day * (0.10f + 1.05f * twilight) * (1.0f - 0.85f * rain) * sunGlow;
         if (computedSky && !skyless) {
-            sunsetGlow(frame, fogSettings.sunGlow());
+            sunsetGlow(frame, sunGlow);
         } else {
             frame.sunGlow.set(glow, glow * LiteMath.lerp(0.90f, 0.48f, twilight), glow * LiteMath.lerp(0.72f, 0.16f, twilight),
                 LiteMath.lerp(6.0f, 3.0f, twilight));
         }
         return mist;
+    }
+
+    /** How much of a sunrise's or sunset's colour gets through the air where it rains or snows. */
+    private float sunThroughRain() {
+        return 1.0f - SUN_LOST_IN_RAIN * wetAir;
     }
 
     /**

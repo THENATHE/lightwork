@@ -6,8 +6,8 @@ package com.thenathe.litelights.render.feature.weather;
  * dusting under the trees is (include/weather/snow_cover.glsl).
  *
  * <p>The world's weather is one for every biome: while it rains anywhere, it snows in every cold
- * biome. So unlike the puddles, which follow the biome at the camera, this follows the world's rain
- * alone, and the shaders draw it only on columns whose own biome snows.
+ * biome. So like the puddles this follows the world's rain alone, and the shaders draw it only on
+ * columns whose own biome snows.
  *
  * <p>The rules (seconds of game time; nothing changes while the game is paused):
  * <ul>

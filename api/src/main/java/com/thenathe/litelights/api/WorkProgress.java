@@ -22,8 +22,15 @@ import org.jspecify.annotations.Nullable;
  */
 public record WorkProgress(Style style, Position position, Component line, Component title, Component status, double share,
                            boolean done, @Nullable Readout readout, @Nullable Component detail) {
-    public enum Style { BOSS_BAR, VERBOSE, COMPACT }
+    public enum Style {
+        BOSS_BAR, VERBOSE, COMPACT;
 
-    /** Auto is the top centre for the boss bar, where the game's own boss bars are, and the top left for the others. */
+        /** Where Auto puts it: the top centre for the boss bar, where the game's own boss bars are, and the top left for the others. */
+        public Position automaticPosition() {
+            return this == BOSS_BAR ? Position.TOP_CENTRE : Position.TOP_LEFT;
+        }
+    }
+
+    /** Auto is {@link Style#automaticPosition()}. */
     public enum Position { AUTO, TOP_LEFT, TOP_CENTRE, TOP_RIGHT, MIDDLE_LEFT, MIDDLE_RIGHT }
 }

@@ -1,5 +1,7 @@
 // Where rays go that share the size of a light between them.
 const float GOLDEN_ANGLE = 2.39996323;
+// One step around a spiral, for loops that would ask for the sine and cosine of the next angle otherwise.
+const mat2 GOLDEN_TURN = mat2(cos(GOLDEN_ANGLE), sin(GOLDEN_ANGLE), -sin(GOLDEN_ANGLE), cos(GOLDEN_ANGLE));
 
 // The same for all pixels of a texel, and wherever the origin of the structure is, as that moves by whole sections
 float rotationOf(vec3 position) {

@@ -659,7 +659,7 @@ public class RaytracedLight implements AutoCloseable {
         return true;
     }
 
-    public void renderDynamic(RenderPass pass, LightFrame frame, LightShadowProvider shadows, float share, boolean translucent, boolean darkens) {
+    public void renderDynamic(RenderPass pass, LightFrame frame, LightShadowProvider shadows, float share, boolean translucent) {
         if (!isAnyLit(translucent) || !setScissor(pass, frame)) {
             return;
         }
@@ -669,15 +669,13 @@ public class RaytracedLight implements AutoCloseable {
         boolean isUsable = false;
 
         for (EntityBatch batch : EntityGeometry.getBatches()) {
-            if (batch.key.isTranslucent() != translucent || !canDraw(batch) || darkens && !batch.hasLightLevel()) {
+            if (batch.key.isTranslucent() != translucent || !canDraw(batch)) {
                 continue;
             }
 
             if (batch.key.format() != format) {
                 format = batch.key.format();
-                isUsable = EntityGeometry.usePipeline(pass, darkens
-                        ? LightPipelines.blockLightDarkness(shadows, format)
-                        : entityPipeline(shadows, format, translucent));
+                isUsable = EntityGeometry.usePipeline(pass, entityPipeline(shadows, format, translucent));
 
                 if (!isUsable && shadows != BlockLightRenderer.getShadowMaps()) {
                     // frees what the shader reads, so the rest has to come from the shadow map, which is drawn with next

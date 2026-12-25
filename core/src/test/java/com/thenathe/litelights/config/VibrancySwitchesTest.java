@@ -3,6 +3,7 @@ package com.thenathe.litelights.config;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -16,6 +17,7 @@ import com.thenathe.litelights.config.LightOptions.RoundShadows;
 import com.thenathe.litelights.config.LightOptions.Shine;
 import com.thenathe.litelights.config.LightOptions.TracedSun;
 import com.thenathe.litelights.config.LiteLightsOptions.LightingMode;
+import com.thenathe.litelights.config.LiteLightsOptions.RealtimeUpdates;
 import com.thenathe.litelights.config.LiteLightsOptions.MobShadows;
 import com.thenathe.litelights.config.LiteLightsOptions.ShadowDetail;
 import java.nio.file.Path;
@@ -89,10 +91,8 @@ class VibrancySwitchesTest {
         assertEquals(new LightingPlan.Switches(true, false, false, false), drawn());
         LiteLightsOptions.LIGHTING_MODE.set(LightingMode.REALTIME);
         assertEquals(new LightingPlan.Switches(false, true, false, false), drawn());
-        LightOptions.LITE_SHADE.set(true);
-        assertEquals(new LightingPlan.Switches(true, true, false, false), drawn());
         LiteLightsOptions.LIGHTING_MODE.set(LightingMode.RAY_TRACED);
-        assertEquals(new LightingPlan.Switches(true, true, true, true), drawn());
+        assertEquals(new LightingPlan.Switches(false, true, true, true), drawn());
         LightOptions.TRACED_SUN.set(TracedSun.LITE);
         assertEquals(new LightingPlan.Switches(true, false, true, true), drawn());
         LightOptions.TRACED_SUN.set(TracedSun.OFF);
@@ -107,16 +107,10 @@ class VibrancySwitchesTest {
         assertEquals(ShadowMethod.CACHED_MAP, LightingPlan.sunMethod(OptionValues.LIVE));
         LiteLightsOptions.LIGHTING_MODE.set(LightingMode.REALTIME);
         assertEquals(ShadowMethod.REALTIME_MAP, LightingPlan.sunMethod(OptionValues.LIVE));
-        LightOptions.LITE_SHADE.set(true);
-        assertEquals(ShadowMethod.CACHED_MAP, LightingPlan.sunMethod(OptionValues.LIVE), "both suns, each with its own shadows");
-        LightOptions.LITE_SHADE.set(false);
         LiteLightsOptions.LIGHTING_MODE.set(LightingMode.RAY_TRACED);
         assertEquals(ShadowMethod.REALTIME_MAP, LightingPlan.sunMethod(OptionValues.LIVE));
         LightOptions.TRACED_SUN.set(TracedSun.RAY_TRACED);
         assertEquals(ShadowMethod.RAYS, LightingPlan.sunMethod(OptionValues.LIVE));
-        LightOptions.LITE_SHADE.set(true);
-        assertEquals(ShadowMethod.CACHED_MAP, LightingPlan.sunMethod(OptionValues.LIVE), "both suns again");
-        LightOptions.LITE_SHADE.set(false);
         LiteLightsOptions.LIGHTING_MODE.set(LightingMode.REALTIME);
         assertEquals(ShadowMethod.REALTIME_MAP, LightingPlan.sunMethod(OptionValues.LIVE), "there are no rays in this mode");
         LiteLightsOptions.LIGHTING_MODE.set(LightingMode.RAY_TRACED);
@@ -128,13 +122,103 @@ class VibrancySwitchesTest {
     }
 
     @Test
+    void realtimeHasAMapThatNeverRests() {
+        assertFalse(LightingPlan.redrawsEveryFrame(OptionValues.LIVE));
+        assertTrue(LightingPlan.redrawsNowAndThen(OptionValues.LIVE));
+        assertTrue(LiteLightsOptions.SHADOW_REDRAW_ANGLE.active());
+        LiteLightsOptions.LIGHTING_MODE.set(LightingMode.REALTIME);
+        assertEquals(new LightingPlan.Switches(false, true, false, true), drawn());
+        assertFalse(LightingPlan.redrawsNowAndThen(OptionValues.LIVE));
+        assertTrue(LightingPlan.redrawsEveryFrame(OptionValues.LIVE));
+        LiteLightsOptions.SHADOW_REDRAW.set(LiteLightsOptions.ShadowRedraw.TIMED);
+        for (Option<?> row : List.of(LiteLightsOptions.SHADOW_REDRAW, LiteLightsOptions.SHADOW_REDRAW_ANGLE,
+                LiteLightsOptions.SHADOW_REDRAW_SECONDS)) {
+            assertFalse(row.active(), row.id());
+            assertEquals("litelights.tag.redrawn_every_frame", row.lockedTagKey(), row.id());
+        }
+        LiteLightsOptions.LIGHTING_MODE.set(LightingMode.LITE);
+        assertTrue(LiteLightsOptions.SHADOW_REDRAW_SECONDS.active());
+        assertEquals("litelights.tag.sun_movement_only", LiteLightsOptions.SHADOW_REDRAW_ANGLE.lockedTagKey());
+        assertEquals(LiteLightsOptions.ShadowRedraw.TIMED, LiteLightsOptions.SHADOW_REDRAW.get(), "what the player chose is kept");
+    }
+
+    @Test
+    void onlyRealtimeHasTheRowForItsUpdates() {
+        LiteLightsOptions.SHADOW_GLIDE.set(false);
+        LiteLightsOptions.REALTIME_UPDATES.set(RealtimeUpdates.PER_SECOND_20);
+        for (LightingMode mode : LightingMode.values()) {
+            LiteLightsOptions.LIGHTING_MODE.set(mode);
+            assertEquals(mode == LightingMode.REALTIME, LiteLightsOptions.REALTIME_UPDATES.shown(), mode.name());
+            assertEquals(mode != LightingMode.REALTIME, LiteLightsOptions.SHADOW_GLIDE.shown(), mode.name());
+            assertFalse(LightingPlan.shadowsGlide(OptionValues.LIVE), mode.name());
+        }
+        LiteLightsOptions.LIGHTING_MODE.set(LightingMode.REALTIME);
+        assertEquals(20, LightingPlan.sunMapUpdates(OptionValues.LIVE).perSecond());
+        LiteLightsOptions.REALTIME_UPDATES.set(RealtimeUpdates.GLIDING);
+        assertTrue(LightingPlan.shadowsGlide(OptionValues.LIVE), "Gliding shadows has no say in this mode");
+        LiteLightsOptions.LIGHTING_MODE.set(LightingMode.RAY_TRACED);
+        assertEquals(RealtimeUpdates.EVERY_FRAME, LightingPlan.sunMapUpdates(OptionValues.LIVE));
+        RequiredMod.pretend(id -> false);
+        LiteLightsOptions.LIGHTING_MODE.set(LightingMode.REALTIME);
+        assertFalse(LiteLightsOptions.REALTIME_UPDATES.shown(), "it is drawn as Lite without Sodium");
+        assertTrue(LiteLightsOptions.SHADOW_GLIDE.shown());
+    }
+
+    @Test
+    void onlyLitesSunIsRedrawnNowAndThenInRayTraced() {
+        LiteLightsOptions.LIGHTING_MODE.set(LightingMode.RAY_TRACED);
+        LightOptions.TRACED_SUN.set(TracedSun.RAY_TRACED);
+        assertTrue(LightingPlan.redrawsEveryFrame(OptionValues.LIVE));
+        LightOptions.TRACED_SUN.set(TracedSun.LITE);
+        assertFalse(LightingPlan.redrawsEveryFrame(OptionValues.LIVE));
+    }
+
+    @Test
+    void theOldSwitchesFindRealtime() {
+        LiteLightsOptions.LIGHTING_MODE.set(LightingMode.REALTIME);
+        assertTrue(on("skyLights.enabled"));
+        change("rayTracing.enabled", false);
+        assertEquals(LightingMode.REALTIME, LiteLightsOptions.LIGHTING_MODE.get(), "it was off before");
+        change("rayTracing.enabled", true);
+        assertEquals(LightingMode.RAY_TRACED, LiteLightsOptions.LIGHTING_MODE.get());
+        assertEquals(TracedSun.REALTIME, LightOptions.TRACED_SUN.get());
+    }
+
+    @Test
+    void withoutSodiumRealtimeIsLite() {
+        LiteLightsOptions.LIGHTING_MODE.set(LightingMode.REALTIME);
+        RequiredMod.pretend(id -> false);
+        assertEquals(LightingMode.LITE, LightingPlan.mode(OptionValues.LIVE));
+        assertFalse(LightingPlan.redrawsEveryFrame(OptionValues.LIVE));
+        assertTrue(LightingPlan.redrawsNowAndThen(OptionValues.LIVE));
+        assertFalse(LiteLightsOptions.LIGHTING_MODE.choiceState(LightingMode.REALTIME).editable());
+    }
+
+    @Test
+    void mobShadowsReachTheSameInEveryMode() {
+        for (LightingMode mode : List.of(LightingMode.LITE, LightingMode.REALTIME, LightingMode.RAY_TRACED)) {
+            LiteLightsOptions.LIGHTING_MODE.set(mode);
+            for (int distance : new int[] {8, 24, 64}) {
+                LightOptions.MOB_DISTANCE.set(distance);
+                assertEquals(distance, LightingPlan.sunMobDistance(OptionValues.LIVE));
+                assertNull(LightDetails.mobDistance());
+            }
+            LightOptions.MOB_DISTANCE.set(192);
+            assertEquals(64, LightingPlan.sunMobDistance(OptionValues.LIVE));
+            assertEquals(96, LightingPlan.torchMobDistance(OptionValues.LIVE));
+            assertNotNull(LightDetails.mobDistance(), "says that the sun's end earlier");
+        }
+        LiteLightsOptions.MOB_SHADOWS.set(LiteLightsOptions.MobShadows.TORCHES);
+        assertNull(LightDetails.mobDistance());
+    }
+
+    @Test
     void theOldSwitchesFindTheModeThatDrawsTheSame() {
         change("skyLights.enabled", true);
         assertEquals(LightingMode.REALTIME, LiteLightsOptions.LIGHTING_MODE.get());
-        assertTrue(LightOptions.LITE_SHADE.get(), "Lite was on and stays on below it");
         change("rayTracing.enabled", true);
         assertEquals(LightingMode.RAY_TRACED, LiteLightsOptions.LIGHTING_MODE.get());
-        assertEquals(new LightingPlan.Switches(true, true, true, true), drawn());
+        assertEquals(new LightingPlan.Switches(false, true, true, true), drawn());
         change("skyLights.enabled", false);
         assertEquals(TracedSun.LITE, LightOptions.TRACED_SUN.get());
         change("rayTracing.enabled", false);
@@ -211,9 +295,9 @@ class VibrancySwitchesTest {
         LightOptions.TORCH_SHADOWS.set(false);
         assertFalse(LightOptions.DRAW_HELD_LIGHTS.active());
 
-        PartState[] state = {new PartState.RestartNeeded("waiting")};
+        PartState[] state = {new PartState.NotWorking("waiting")};
         switches.report(LightSettings.Part.HELD_LIGHTS, () -> state[0]);
-        assertEquals(new RowState.RestartNeeded("waiting"), LightOptions.DRAW_HELD_LIGHTS.state());
+        assertEquals(new RowState.NotWorking("waiting"), LightOptions.DRAW_HELD_LIGHTS.state());
         assertTrue(LightOptions.DRAW_HELD_LIGHTS.state().editable());
         state[0] = PartState.READY;
         assertEquals(RowState.READY, LightOptions.DRAW_HELD_LIGHTS.state());
@@ -300,9 +384,9 @@ class VibrancySwitchesTest {
 
         LightOptions.MOB_DISTANCE.set(192);
         assertEquals(List.of(192, 96), List.of(number("skyLights.entityShadowDistance"), number("entityShadows.distance")));
-        assertEquals(72, LightingPlan.liteMobDistance(OptionValues.LIVE));
+
         LightOptions.MOB_DISTANCE.set(8);
-        assertEquals(24, LightingPlan.liteMobDistance(OptionValues.LIVE), "never less than Lite always drew");
+
         assertEquals(8, number("entityShadows.distance"));
 
         LightOptions.BOUNCE_STRENGTH.set(1.5F);
@@ -322,6 +406,9 @@ class VibrancySwitchesTest {
         assertEquals(LightOptions.RaysPerShadow.RAYS_4, LightOptions.RAYS.get());
         LightOptions.LIGHT_SIZE.set(0.5F);
         assertEquals(0.5F, factor("shadows.light_size"));
+        assertTrue(switches.value("shadows.smooth_rays").getAsBoolean());
+        change("shadows.smooth_rays", false);
+        assertFalse(LightOptions.SMOOTH_RAYS.get());
 
         LightOptions.SHINE_STRENGTH.set(1.7F);
         assertEquals(List.of(1.7F, 1.7F), List.of(factor("fauxPbr.strength"), factor("specularReflections.strength")));
@@ -476,7 +563,7 @@ class VibrancySwitchesTest {
         change("skyLights.enabled", true);
         assertEquals(TracedSun.RAY_TRACED, LightOptions.TRACED_SUN.get());
         change("skyLights.enabled", false);
-        assertEquals(TracedSun.OFF, LightOptions.TRACED_SUN.get());
+        assertEquals(TracedSun.LITE, LightOptions.TRACED_SUN.get(), "its shadows stay");
         change("skyLights.enabled", true);
         assertEquals(TracedSun.REALTIME, LightOptions.TRACED_SUN.get());
     }

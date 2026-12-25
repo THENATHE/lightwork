@@ -62,6 +62,12 @@ class VibrancyOptionsTest {
         assertEquals(1, option("shadows.rays").getDefault());
     }
 
+    @Test
+    @DisplayName("a single ray is smoothed unless it is switched off")
+    void raysAreSmoothed() {
+        assertEquals(true, option("shadows.smooth_rays").getDefault());
+    }
+
     private static Setting<?> option(String id) {
         var found = VibrancyOptions.ALL.stream().filter(setting -> setting.getId().equals(id)).toList();
         assertEquals(1, found.size(), id);

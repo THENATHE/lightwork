@@ -49,6 +49,44 @@ public final class GroundLeavesGrid {
         tints[index] = 0;
     }
 
+    /** Everything recorded of a column in one number, to compare it with what was recorded before (50 bits). */
+    public long get(int x, int z) {
+        int index = index(x, z);
+        return (long) canopy[index] << 25 | ground[index];
+    }
+
+    /** The ground's tints of a chunk that texels were made with, before its columns are recorded again. */
+    public void copyTints(int chunkX, int chunkZ, int[] out) {
+        for (int z = 0; z < 16; z++) {
+            for (int x = 0; x < 16; x++) {
+                out[x + z * 16] = tints[index(chunkX * 16 + x, chunkZ * 16 + z)];
+            }
+        }
+    }
+
+    /**
+     * Whether the ground still has the tints from {@link #copyTints} where any were used: grass that
+     * turned to dirt leaves everything else about its column as it was.
+     */
+    public boolean hasSameTints(int chunkX, int chunkZ, int[] before, int minY, Tints groundTints) {
+        for (int z = 0; z < 16; z++) {
+            for (int x = 0; x < 16; x++) {
+                int used = before[x + z * 16];
+                int worldX = chunkX * 16 + x;
+                int worldZ = chunkZ * 16 + z;
+                int index = index(worldX, worldZ);
+                if (used == 0 || ground[index] == 0) {
+                    continue;
+                }
+                tints[index] = PRESENT | (groundTints.tint(worldX, minY + (ground[index] & HEIGHT_MASK), worldZ) & 0xFFFFFF);
+                if (tints[index] != used) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     public void clearChunk(int chunkX, int chunkZ) {
         for (int z = 0; z < 16; z++) {
             for (int x = 0; x < 16; x++) {

@@ -4,18 +4,35 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.thenathe.headroom.core.Counter;
 import net.minecraft.client.resources.metadata.animation.FrameSize;
 import net.minecraft.resources.Identifier;
+import org.jspecify.annotations.Nullable;
 
 /** Makes the block and item textures of large resource packs smaller while they are loaded. */
 public final class TextureCap {
+    private static final int NO_LIMIT = 0;
     private static final Counter SHRUNK = Counter.of("client.texture_cap.shrunk");
+
+    /** What the textures in use were loaded with, null before any were. */
+    private static volatile @Nullable Integer loadedLimit;
 
     private TextureCap() {
     }
 
+    private static int limit() {
+        return StartupRows.TEXTURE_CAP.isActive() ? StartupRows.TEXTURE_SIZE.get().pixels() : NO_LIMIT;
+    }
+
+    /** Whether the settings changed since the textures were loaded, so that they have to be loaded again. */
+    public static boolean isOutdated() {
+        Integer loaded = loadedLimit;
+        return loaded != null && loaded != limit();
+    }
+
     /** By how much to divide the width and height of a texture, or 1. An animation's frames all shrink alike. */
     public static int divisor(Identifier name, FrameSize frame) {
-        boolean isCapped = StartupRows.TEXTURE_CAP.isActive() && (name.getPath().startsWith("block/") || name.getPath().startsWith("item/"));
-        return isCapped ? divisor(frame.width(), frame.height(), StartupRows.TEXTURE_SIZE.get().pixels()) : 1;
+        int limit = limit();
+        loadedLimit = limit;
+        boolean isCapped = limit != NO_LIMIT && (name.getPath().startsWith("block/") || name.getPath().startsWith("item/"));
+        return isCapped ? divisor(frame.width(), frame.height(), limit) : 1;
     }
 
     static int divisor(int width, int height, int limit) {

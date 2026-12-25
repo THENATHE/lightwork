@@ -28,7 +28,7 @@ class SettingsMergeTest {
         assertEquals(new JsonObject(), SettingsMerge.merge(null, null, false).options());
     }
 
-    /** All sixteen combinations of the four old switches draw the same as before. */
+    /** All sixteen combinations of the four old switches draw the same as before, but for both suns at once, which is Realtime alone. */
     @Test
     void everyCombinationOfTheOldLightSwitchesIsKept() {
         for (int bits = 0; bits < 16; bits++) {
@@ -42,7 +42,7 @@ class SettingsMergeTest {
             String mode = rays && torches ? "ray_traced" : realtimeSun ? "realtime" : liteSun ? "lite" : "vanilla";
             assertEquals(mode, text(merged.get("lighting.mode")), name);
             assertEquals(rays && torches ? realtimeSun ? "realtime" : liteSun ? "lite" : "off" : "default", text(merged.get("lighting.traced_sun")), name);
-            assertEquals(liteSun && realtimeSun ? "true" : "default", text(merged.get("lighting.lite_shade")), name);
+            assertFalse(merged.has("lighting.lite_shade"), name);
             assertEquals(torches, merged.get("lights.torch_shadows").getAsBoolean(), name);
         }
     }

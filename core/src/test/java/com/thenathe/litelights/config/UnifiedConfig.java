@@ -103,4 +103,18 @@ final class UnifiedConfig {
             throw new UncheckedIOException(e);
         }
     }
+
+    /** The English text of the settings, of every module that has rows in the unit tests. */
+    static JsonObject english() {
+        JsonObject english = new JsonObject();
+        for (String namespace : new String[] {"litelights", "litelights_farterrain", "litelights_unified"}) {
+            try (InputStream stream = UnifiedConfig.class.getResourceAsStream("/assets/" + namespace + "/lang/en_us.json")) {
+                json(new String(stream.readAllBytes(), StandardCharsets.UTF_8)).entrySet()
+                        .forEach(text -> english.add(text.getKey(), text.getValue()));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        return english;
+    }
 }

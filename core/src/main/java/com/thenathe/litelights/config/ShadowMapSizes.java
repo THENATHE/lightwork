@@ -47,9 +47,14 @@ public final class ShadowMapSizes {
         return 2L * size * size * BYTES_PER_TEXEL;
     }
 
-    /** The mob map's size for a sun map of this size: 2048 from 4096 up, 1024 below. */
-    public static int mobMapSize(int sunMapSize) {
-        return sunMapSize >= 4096 ? 2048 : 1024;
+    /**
+     * The mob map's size beside a sun map of this size, for mobs that cast shadows up to {@code reach} blocks away. It is
+     * 2048 from 4096 up, and also from 2048 up where 1024 texels would be spread over more than 64 blocks: they would then
+     * be larger than a texel of a mob's skin, and edges close to the camera would blur.
+     */
+    public static int mobMapSize(int sunMapSize, int reach) {
+        boolean isFine = sunMapSize >= 4096 || sunMapSize >= 2048 && reach > 32;
+        return isFine ? 2048 : 1024;
     }
 
     /** From the renderer once the device exists: the largest depth texture it can make. */

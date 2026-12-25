@@ -72,6 +72,9 @@ abstract class RestingTntMixin extends Entity {
         if (!headroom$rest.isResting()) {
             return original.call(tnt);
         }
+        if (!CheckMode.isOn()) {
+            return false;
+        }
         return CheckMode.compare(WorldRows.RESTING_TNT, "whether resting TNT is in a fluid", false, () -> original.call(tnt));
     }
 

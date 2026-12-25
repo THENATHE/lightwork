@@ -9,9 +9,9 @@ import com.mojang.renderpearl.backend.vulkan.init.VulkanPNextStruct;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import com.thenathe.headroom.mixin.vulkan.FrontendGpuDeviceAccessor;
 import com.thenathe.headroom.vulkan.OptionalFeatures;
-import com.thenathe.vibrancyvulkanized.GlobalIllumination;
-import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.headroom.vulkan.StartGuard;
 import java.util.Set;
+import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK12;
@@ -21,9 +21,11 @@ import org.lwjgl.vulkan.VkPhysicalDeviceRayQueryFeaturesKHR;
 
 /** Whether the running game can trace rays, decided only by what the device offered and the game enabled. */
 public final class RayTracingSupport {
+    /** Every start asks for the features, so that ray tracing can be turned on at any time. */
+    private static final StartGuard GUARD = new StartGuard("ray tracing", FabricLoader.getInstance().getConfigDir().resolve("lightwork-ray-tracing-start.json"));
     /** For tests: {@code vibrancy.rt.disable} and {@code vibrancy.rt.simulateMissing}, see {@link OptionalFeatures}. */
     private static final OptionalFeatures FEATURES = new OptionalFeatures("ray tracing", "vibrancy.rt", RayTracingSupport::createFeatureSet,
-            () -> VibrancySettings.hardwareRayTracing || VibrancySettings.globalIllumination == GlobalIllumination.RAY_TRACED);
+            () -> true, GUARD);
 
     private RayTracingSupport() {
     }
@@ -38,14 +40,18 @@ public final class RayTracingSupport {
                         new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT, "bufferDeviceAddress")));
     }
 
-    /** Before the game makes its graphics device, and after the config file was read. */
+    /** Before the game makes its graphics device. */
     static void register() {
         FEATURES.register();
     }
 
-    /** Whether the device could trace rays, but was made without that because the setting was off. */
-    public static boolean needsRestart() {
-        return FEATURES.needsRestart();
+    /** Whether this start left ray tracing out after one that failed, and what the next one does. Null if the device can't do it. */
+    static StartGuard.@Nullable State startState() {
+        return GUARD.state();
+    }
+
+    static void tryNextStart() {
+        GUARD.tryAgain();
     }
 
     /** The answer for the running game. Needs the graphics device, so call it from the render thread once the game has started. */

@@ -2,8 +2,10 @@ package com.thenathe.litelights.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonObject;
 import com.thenathe.litelights.config.SettingsLayout.Page;
 import com.thenathe.litelights.config.SettingsLayout.Row;
 import com.thenathe.litelights.config.SettingsLayout.Section;
@@ -74,15 +76,49 @@ class SettingsLayoutTest {
     }
 
     @Test
+    void noSettingIsLeftOffThePages() {
+        List<Option<?>> placed = SettingsLayout.PAGES.stream().flatMap(page -> SettingsLayout.placedOn(page.id(), registry).stream()).toList();
+        assertEquals(List.of(), registry.all().stream().filter(option -> !placed.contains(option)).map(Option::id).toList());
+    }
+
+    /** A section that no row was planned for would come after the others, open, and with a caption nobody chose. */
+    @Test
+    void everySectionHasACaptionAndIsWhereItWasPlanned() {
+        JsonObject captions = UnifiedConfig.english();
+        for (Page page : SettingsLayout.PAGES) {
+            for (Section section : SettingsLayout.sections(page.id(), registry)) {
+                String parent = Pages.captionKey(Pages.parentSection(section.id()));
+                assertTrue(captions.has(Pages.captionKey(section.id())) && captions.has(parent), section.id() + " on " + page.id());
+            }
+        }
+        assertEquals(List.of("light_and_shadows", "shadows", "shadows_more", "sunlight", "light", "fine_tuning", "mobs", "mobs_more",
+                "bounced_light", "ray_traced"), sectionIds(Pages.SHADOWS));
+        assertEquals(List.of("bloom", "glow_and_heat", "light_rays", "light_rays_more"), sectionIds(Pages.LIGHTING));
+        assertEquals(List.of("shine", "relief", "glint", "glint_more"), sectionIds(Pages.SURFACES));
+        assertEquals(List.of("everything", "image", "hdr", "world_colours", "compatibility"), sectionIds(Pages.GENERAL));
+        assertEquals(List.of("grading", "grade", "colour_channels"), sectionIds(Pages.COLOUR_GRADING));
+        assertEquals(List.of("sky", "clouds", "cloud_shape"), sectionIds(Pages.SKY));
+        assertEquals(List.of("fog", "mist"), sectionIds(Pages.FOG));
+        assertEquals(List.of("visual_snow", "visual_snow/on_blocks", "visual_snow/sheltered", "visual_snow/plants", "snowy_leaves",
+                "far_snow"), sectionIds(Pages.VISUAL_SNOW));
+        assertEquals(List.of("colour", "reflections", "foam", "ocean_waves", "surface", "splashes", "large_textures"),
+                sectionIds(Pages.WATER));
+        assertEquals(List.of("outlines", "outlines_more"), sectionIds(Pages.OUTLINES));
+    }
+
+    private List<String> sectionIds(String page) {
+        return SettingsLayout.sections(page, registry).stream().map(Section::id).toList();
+    }
+
+    @Test
     void theOptimizationsPageHasEveryRowOfItsList() {
         List<Section> groups = SettingsLayout.sections(Pages.OPTIMIZATIONS, registry);
         assertEquals(List.of("shadows_and_light", "rendering", "terrain_and_chunks", "entities", "small_work", "memory_and_loading",
                 "world_and_server", "network", "measuring"), groups.stream().map(Section::id).toList());
         List<Row> rows = groups.stream().flatMap(group -> group.rows().stream()).toList();
-        assertEquals(119, rows.size());
-        assertEquals(29, rows.stream().filter(Row::mirror).count());
-        assertEquals(List.of("world_and_server", "network", "measuring"),
-                groups.stream().filter(Section::startsFolded).map(Section::id).toList());
+        assertEquals(120, rows.size());
+        assertEquals(30, rows.stream().filter(Row::mirror).count());
+        assertTrue(groups.stream().allMatch(Section::startsFolded), "every group is closed until it is opened or has a changed row");
     }
 
     @Test
@@ -92,6 +128,10 @@ class SettingsLayoutTest {
             String[] cells = line.split("\t");
             assertTrue(seen.add(cells[0] + cells[1]), line);
             Option<?> option = registry.get(cells[2]);
+            if (cells[3].equals("removed")) {
+                assertNull(option, line);
+                continue;
+            }
             assertTrue(option != null, line);
             assertEquals(Arrays.stream(cells[3].split(" \\+ |, ")).map(PAGE_NAMES::get).sorted().toList(),
                     SettingsLayout.pagesOf(option).stream().sorted().toList(), line);

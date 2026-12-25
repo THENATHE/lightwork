@@ -106,7 +106,7 @@ class CasterMeshBuilderTest {
     /** The merged faces as 1.1.9 found them: every cell of every slice, one direction at a time. */
     private static final class CellByCell {
         static CasterMesh build(SectionSnapshot section, CasterMeshWriter writer) {
-            writer.reset();
+            writer.reset(section.sectionKey());
             boolean[] solid = new boolean[4096];
             for (int y = 0; y < 16; y++) {
                 for (int z = 0; z < 16; z++) {

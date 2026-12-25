@@ -21,7 +21,7 @@ public final class ShaderLoopCaps {
 
     public static void register() {
         ReloadDefines.register(INCLUDE, DEFINE, LiteLightsOptions.SHADER_LOOP_CAPS::on);
-        LiteLightsOptions.SHADER_LOOP_CAPS.addListener((was, now) -> ReloadDefines.changed());
+        LiteLightsOptions.SHADER_LOOP_CAPS.addListener((was, now) -> MenuReload.changed());
     }
 
     /** For the start-up log and QA: "on", "off", or null before the include was read. */

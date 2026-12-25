@@ -8,6 +8,7 @@ package com.thenathe.vibrancyvulkanized.surface;
 final class SurfaceTexels {
     /** Stands for no slope, and for the average height. */
     static final int MIDDLE = 128;
+    static final int DEPTH_BYTES = 8;
 
     private static final float SLOPE = 3.0F;
     // of the heights that SurfaceHeights finds
@@ -132,9 +133,18 @@ final class SurfaceTexels {
     }
 
     /** How much higher the texel ahead is than the one behind. */
-    private static float rise(float[] heights, int width, int height, int x, int y, int stepX, int stepY) {
-        return heights[Math.floorMod(y + stepY, height) * width + Math.floorMod(x + stepX, width)]
-                - heights[Math.floorMod(y - stepY, height) * width + Math.floorMod(x - stepX, width)];
+    static float rise(float[] heights, int width, int height, int x, int y, int stepX, int stepY) {
+        return at(heights, width, height, x + stepX, y + stepY) - at(heights, width, height, x - stepX, y - stepY);
+    }
+
+    /** Most blocks continue on the other side. */
+    static float at(float[] values, int width, int height, int x, int y) {
+        return values[Math.floorMod(y, height) * width + Math.floorMod(x, width)];
+    }
+
+    static float smoothstep(float from, float to, float value) {
+        float part = Math.clamp((value - from) / (to - from), 0.0F, 1.0F);
+        return part * part * (3 - 2 * part);
     }
 
     /** Hollows are in the shapes already. What is in them would make their edges twice as steep. */
@@ -167,30 +177,43 @@ final class SurfaceTexels {
     }
 
     /**
-     * What {@code relief.glsl} follows the line of sight through: for each texel its height, its column and row, and the
-     * powers of two that the sprite's width and height are, four bits each. Null if the surface is flat, or of a size that
-     * can't be written like that.
+     * What {@code relief.glsl} follows the line of sight through, {@link #DEPTH_BYTES} for each texel: its height, its column
+     * and row, and the powers of two that the sprite's width and height are, four bits each. Each of the first three is
+     * followed by a part of the {@link SurfaceForm}: its light and its slopes along u and v. Null if there is nothing of either.
+     * Of a surface that has only a form, or is of a size that can't be written like that, the size is 0 and the next byte 1.
      */
-    static byte[] createDepth(int width, int height, float[] heights, SurfaceMaterial material) {
+    static byte[] createDepth(int width, int height, float[] heights, float[] brightness, SurfaceMaterial material) {
         float relief = Math.min(Math.abs(material.relief()), 1.0F);
+        SurfaceForm form = SurfaceForm.of(width, height, heights, brightness, material);
+        var texels = new byte[heights.length * DEPTH_BYTES];
+        boolean isFlat = true;
+        boolean isPlain = true;
 
-        if (width > 256 || height > 256 || Integer.bitCount(width) != 1 || Integer.bitCount(height) != 1) {
+        for (int i = 0; i < heights.length; i++) {
+            int texel = i * DEPTH_BYTES;
+            float level = 1 - relief * (1 - heights[i]);
+            isFlat &= level > 0.99F;
+            texels[texel] = (byte) Math.round(level * 255);
+            texels[texel + 1] = signed(form.light()[i] / SurfaceForm.MOST_LIGHT);
+            texels[texel + 2] = (byte) (i % width);
+            texels[texel + 3] = signed(form.alongU()[i]);
+            texels[texel + 4] = (byte) (i / width);
+            texels[texel + 5] = signed(form.alongV()[i]);
+            texels[texel + 7] = 1;
+            isPlain &= texels[texel + 1] == (byte) MIDDLE && texels[texel + 3] == (byte) MIDDLE && texels[texel + 5] == (byte) MIDDLE;
+        }
+
+        if (isFlat && isPlain) {
             return null;
         }
 
-        var texels = new byte[heights.length * 4];
-        boolean isFlat = true;
-
-        for (int i = 0; i < heights.length; i++) {
-            float level = 1 - relief * (1 - heights[i]);
-            isFlat &= level > 0.99F;
-            texels[i * 4] = (byte) Math.round(level * 255);
-            texels[i * 4 + 1] = (byte) (i % width);
-            texels[i * 4 + 2] = (byte) (i / width);
-            texels[i * 4 + 3] = (byte) (Integer.numberOfTrailingZeros(width) << 4 | Integer.numberOfTrailingZeros(height));
+        if (!isFlat && width <= 256 && height <= 256 && Integer.bitCount(width) == 1 && Integer.bitCount(height) == 1) {
+            for (int i = 0; i < heights.length; i++) {
+                texels[i * DEPTH_BYTES + 6] = (byte) (Integer.numberOfTrailingZeros(width) << 4 | Integer.numberOfTrailingZeros(height));
+            }
         }
 
-        return isFlat ? null : texels;
+        return texels;
     }
 
     private static byte signed(float value) {

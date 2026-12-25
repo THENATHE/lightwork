@@ -16,6 +16,7 @@ import com.thenathe.litelights.render.feature.lightpost.LightPost;
 import com.thenathe.litelights.render.feature.water.WaterRenderer;
 import com.thenathe.litelights.render.feature.weather.SkyEvents;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -64,6 +65,8 @@ public final class EarlyPipelines {
         EarlyPipelines::terrain, LightPost::recipes, SkyEvents::recipes, LayeredClouds::recipes, WaterRenderer::recipes, EarlyPipelines::ofModules);
     /** What was started for the current pipeline cache and not yet taken, by recipe. */
     private static final Map<String, Early> EARLY = new ConcurrentHashMap<>();
+    /** What {@link #isReady} started, by the pipeline as the cache knows it. Render thread only, like all below. */
+    private static final Map<PipelineCache.Key, Early> ASKED_FOR = new HashMap<>();
     private static final AtomicLong WORKED_NANOS = new AtomicLong();
     /** Set on a worker while it compiles something nobody has asked for yet. */
     private static final ThreadLocal<Boolean> AHEAD = ThreadLocal.withInitial(() -> false);
@@ -75,6 +78,7 @@ public final class EarlyPipelines {
     private static @Nullable PipelineCache cache;
     private static int taken;
     private static int waitedFor;
+    private static int leftToTheGame;
 
     static {
         POOL.allowCoreThreadTimeOut(true);
@@ -152,6 +156,7 @@ public final class EarlyPipelines {
         dropUnused();
         cache = current;
         DONE.clear();
+        ASKED_FOR.clear();
         if (Minecraft.getInstance().level != null) {
             start();
         }
@@ -217,6 +222,9 @@ public final class EarlyPipelines {
         DONE.add(line);
         Early early = EARLY.remove(line);
         if (early == null || early.claimed.compareAndSet(false, true)) {
+            if (Minecraft.getInstance().level != null) {
+                leftToTheGame++;
+            }
             return null;
         }
         if (!early.result.isDone()) {
@@ -229,10 +237,47 @@ public final class EarlyPipelines {
         return compiled;
     }
 
+    /**
+     * Whether a pipeline can be drawn with without holding up the frame. If it can't, a worker starts on it and the caller goes
+     * on with what it has drawn with so far. True as well for those that nothing can be done for ahead of their time.
+     */
+    static boolean isReady(RenderPipeline pipeline, RenderPassLayout.Subpass subpass) {
+        PipelineCache current = cache;
+        if (current == null || isCompiled(pipeline, subpass) || !LiteLightsOptions.EARLY_PIPELINES.get()) {
+            return true;
+        }
+        PipelineCache.Key key = new PipelineCache.Key(pipeline, subpass);
+        Early early = ASKED_FOR.get(key);
+        if (early == null) {
+            String line = PipelineRecipe.write(pipeline, subpass);
+            if (line == null) {
+                return true;
+            }
+            start((PipelineCacheAccessor) current, line, new PipelineRecipe(pipeline, subpass));
+            early = EARLY.get(line);
+            if (early == null) {
+                return true;
+            }
+            ASKED_FOR.put(key, early);
+        }
+        return early.result.isDone();
+    }
+
+    static boolean isCompiled(RenderPipeline pipeline, RenderPassLayout.Subpass subpass) {
+        PipelineCache current = cache;
+        return current != null && ((PipelineCacheAccessor) current).litelights$compiled().containsKey(new PipelineCache.Key(pipeline, subpass));
+    }
+
+    /** For QA: whether something is drawn with another pipeline until a worker is done. */
+    public static boolean isWaitedFor() {
+        return ASKED_FOR.values().stream().anyMatch(early -> !early.result.isDone());
+    }
+
     /** A cache is about to let go of its pipelines and the shaders' text. A replaced one has nothing under way any more. */
     public static void closing(PipelineCache closed) {
         if (closed == cache) {
             dropUnused();
+            ASKED_FOR.clear();
             cache = null;
         }
     }
@@ -257,7 +302,8 @@ public final class EarlyPipelines {
     /** For the start-up log and QA. */
     public static String summary() {
         return taken + " pipelines compiled ahead on workers in " + TimeUnit.NANOSECONDS.toMillis(WORKED_NANOS.get()) + " ms were used so far, "
-            + waitedFor + " of them waited for; " + EARLY.size() + " are left";
+            + waitedFor + " of them waited for; " + EARLY.size() + " are left; the game compiled " + leftToTheGame
+            + " itself in the frames of a world that first drew with them";
     }
 
     private static EarlyPipelineList list() {

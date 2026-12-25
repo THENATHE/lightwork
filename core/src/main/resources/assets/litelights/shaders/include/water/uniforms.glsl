@@ -16,7 +16,7 @@ layout(std140) uniform LiteWater {
                                   // z still frame count, w flow frame count
     vec4 LiteLavaFrames;          // the same for lava
     vec4 LiteWaterParams;         // x reflection strength, y reflection steps, z water tile blocks, w lava tile blocks
-    vec4 LiteWaterDepth;          // device depth = x + y / view depth; z, w unused
+    vec4 LiteWaterDepth;          // device depth = x + y / view depth; z texels to a block of the lava; w unused
     ivec4 LiteWaterFlags;         // x LITE_WATER_* bits, y/z column map origin (block x, z), w level min y
     ivec4 LiteWaterTileOrigin;    // camera block modulo the still (xy) and flowing (zw) water tile
     ivec4 LiteLavaTileOrigin;     // the same for lava
@@ -34,8 +34,9 @@ layout(std140) uniform LiteWater {
     vec4 LiteWaveInfo;            // x sea state 0 (calm) to 1 (storm), y the shore waves' phase now (whole waves
                                   // counted up to 1024), z their wave number (radians per block), w Shore
                                   // run-up (1 to 2: how far the swash runs in fair weather; 1 = default)
-    vec4 LiteWaveWind;            // xy the wind's direction; z Wave foam (0.25 to 2: the surf's and the
-                                  // swash's foam lines thinner or thicker; 1 = default); w unused
+    vec4 LiteWaveWind;            // xy how far the wind has carried the gusts, in blocks (0 to 6400); z Wave
+                                  // foam (0.25 to 2: the surf's and the swash's foam lines thinner or
+                                  // thicker; 1 = default); w the biome's water tint, packed 0xRRGGBB
     vec4 LiteGlassSprites[3];          // block atlas rectangles of snow, sand and red sand (weather on
                                        // glass draws in them), or off the atlas while unknown
     ivec4 LiteWakeWindow;         // wakes: xy the field's first cell less the camera block's (4 cells a block);
@@ -45,7 +46,18 @@ layout(std140) uniform LiteWater {
                                   // steps (0 = no fluid; FluidColumnMap.highestSurface); y 1 while a plant stands
                                   // in snow in the snow cover region (anyPlantInSnow); z, w the bits of the 8 x 8
                                   // atlas cells the fluid and ice sprites reach (FluidSpriteCells), low half in z
+    // The Screen-space and Ray Traced reflections (render.feature.reflections.Reflections; include/reflections/).
+    ivec4 LiteReflectionFlags;    // x LITE_REFLECT_* bits, y how many steps a ray over the screen may take, z the
+                                  // width of a tile in pixels (0 = no picture of the scene), w unused
+    vec4 LiteReflectionClouds;    // the Layered clouds in the sky map: x their height over the camera, y their opacity
+                                  // (0 = none); z, w unused
+    vec4 LiteReflectionCloudColour; // rgb their colour for the time of day; w unused
+    uvec4 LiteTracedReflections;  // xy the address of what the rays need (vibrancy:traced_reflections.glsl), 0 = no
+                                  // rays; zw unused
 };
+
+// LiteReflectionFlags.x
+const int LITE_REFLECT_ON_SMOOTH = 1; // puddles, glass and smooth blocks, not only water and ice
 
 // LiteWaterFlags.x
 const int LITE_WATER_REALISTIC = 1;
@@ -75,7 +87,17 @@ const int LITE_WATER_SHORE_FILM_FOAM_BACK = 1048576; // and on its way back too
 // The opaque scene, copied just before translucent terrain is drawn: rgb its colour, a its view
 // depth in blocks (65000 for the sky). While no copy is valid (the solid pass, frames without water)
 // a 1x1 placeholder is bound instead.
+#ifdef LITE_REFLECTS_LAST_FRAME
+// Solid surfaces are drawn before the copy is taken. In reflections (ReflectionVariants) they see the last frame's.
+uniform sampler2D LiteLastScene;
+#define LiteScene LiteLastScene
+#else
 uniform sampler2D LiteScene;
+#endif
+#ifdef LITE_REFLECTIONS
+// The sky and the depth of the screen in tiles, see reflections/layout.glsl.
+uniform sampler2D LiteReflections;
+#endif
 // The column map in the corner (one texel per block column around the camera, see FluidColumnGrid:
 // surface height, shore and leaf data), under it the rain tops (RainTopGrid) with the surface flow in
 // their blue and alpha (FluidFlowGrid), under those the shore field for the ocean waves (ShoreField)

@@ -2,6 +2,7 @@
 #extension GL_ARB_separate_shader_objects : require
 
 #include <litelights:post_common.glsl>
+#include <litelights:smooth_gradients.glsl>
 
 // The one full-resolution tonemap pass: bloom added as light, then the colour grade, then the
 // tone curve (the highlight roll-off, or one of the film curves), back to sRGB with alpha 1 (which
@@ -164,12 +165,6 @@ vec3 toneCurve(vec3 color, int curve) {
     return mix(plain, clamp(curved * Curve.z, 0.0, 1.0), Curve.w);
 }
 
-// Interleaved gradient noise (Jimenez 2014), -0.5 to 0.5: hides banding where a curve stretches tones
-// and where half floats are rounded to the screen's 8 bits.
-float dither(vec2 pixel) {
-    return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) - 0.5;
-}
-
 vec3 grade(vec3 color) {
     color *= MixRed.w;
     color = max(vec3(dot(MixRed.xyz, color), dot(MixGreen.xyz, color), dot(MixBlue.xyz, color)), vec3(0.0));
@@ -231,8 +226,12 @@ void main() {
         color = toneCurve(color / overWhite, curve) * overWhite;
     }
     vec3 encoded = lite_linear_to_srgb(color);
-    if (curve != 0 || softens) {
-        encoded = clamp(encoded + dither(gl_FragCoord.xy) / 255.0, 0.0, hdr ? 64.0 : 1.0);
+    // Film curves and Soft highlights have a grain whatever Smooth gradients says: one stretches tones, the
+    // other has its half floats rounded here. In HDR it is the same in all channels.
+    float grain = curve != 0 || softens ? 1.0 / 255.0 : LiteUpscale.z;
+    encoded += (hdr ? lite_grain(0.0).rrr : lite_grain(0.0)) * grain;
+    if (grain > 0.0) {
+        encoded = clamp(encoded, 0.0, hdr ? 64.0 : 1.0);
     }
     fragColor = vec4(encoded, 1.0);
 }

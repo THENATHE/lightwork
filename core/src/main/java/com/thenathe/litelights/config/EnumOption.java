@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -24,6 +25,7 @@ public final class EnumOption<E extends Enum<E>> extends Option<E> {
     private final Map<E, String> choiceTags;
     private final Map<E, Feature> choiceFeatures;
     private final Map<E, RequiredMod> choiceMods;
+    private final Map<String, E> formerNames;
     private final Set<E> unbuiltChoices = ConcurrentHashMap.newKeySet();
     private volatile @Nullable Function<E, Component> labels;
 
@@ -35,6 +37,7 @@ public final class EnumOption<E extends Enum<E>> extends Option<E> {
         this.choiceTags = Map.copyOf(builder.choiceTags);
         this.choiceFeatures = Map.copyOf(builder.choiceFeatures);
         this.choiceMods = Map.copyOf(builder.choiceMods);
+        this.formerNames = Map.copyOf(builder.formerNames);
         this.unbuiltChoices.addAll(builder.unbuiltChoices);
         checkDefault();
     }
@@ -136,6 +139,10 @@ public final class EnumOption<E extends Enum<E>> extends Option<E> {
                     return choice;
                 }
             }
+            E successor = formerNames.get(name);
+            if (successor != null) {
+                return successor;
+            }
         }
         throw new IllegalArgumentException("not one of " + choices + ": " + element);
     }
@@ -151,6 +158,7 @@ public final class EnumOption<E extends Enum<E>> extends Option<E> {
         private final Map<E, String> choiceTags;
         private final Map<E, Feature> choiceFeatures;
         private final Map<E, RequiredMod> choiceMods;
+        private final Map<String, E> formerNames = new HashMap<>();
         private final Set<E> unbuiltChoices;
 
         private Builder(String id, Class<E> type, E defaultValue) {
@@ -182,6 +190,12 @@ public final class EnumOption<E extends Enum<E>> extends Option<E> {
         /** The choice can't be picked while the mod isn't installed. */
         public Builder<E> choiceNeedsMod(E choice, RequiredMod mod) {
             choiceMods.put(choice, mod);
+            return this;
+        }
+
+        /** A choice there once was, by its stored name: files that have it are read as having this one. */
+        public Builder<E> formerChoice(String storedName, E successor) {
+            formerNames.put(storedName, successor);
             return this;
         }
 

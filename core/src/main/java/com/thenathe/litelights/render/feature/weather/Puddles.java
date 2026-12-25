@@ -6,7 +6,6 @@ import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.api.LiteRenderEvents;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
-import com.thenathe.litelights.render.feature.climate.LocalClimate;
 import com.thenathe.litelights.render.frame.DimensionGate;
 import com.thenathe.litelights.render.frame.FrameClock;
 import com.thenathe.litelights.render.frame.FrameState;
@@ -20,15 +19,17 @@ import net.minecraft.world.level.biome.Biome;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Puddles in the rain (Weather details): keeps {@link PuddleWetness} going from the weather at the
- * camera and hands the terrain shaders how far the puddles have grown, how hard it rains on them
+ * Puddles in the rain (Weather details): keeps {@link PuddleWetness} going from the weather
+ * and hands the terrain shaders how far the puddles have grown, how hard it rains on them
  * and the biome's water tint, in the LiteFrame block's {@code LitePuddles}
  * (include/weather/puddles.glsl). The shaders find out per face whether rain reaches it from the
  * rain tops the water stream keeps under its column map, so this asks the water stream to keep
  * that map while there are puddles or rain to make them.
  *
- * <p>The wetness is the camera's: rain where it rains at the camera (with a seasons mod, as the
- * season has it), nothing where it snows or never rains. It keeps running with the row off, so switching it on shows the right puddles.
+ * <p>The wetness is the weather's, wherever the camera is; which ground the rain falls on is each
+ * column's own, noted with the rain tops from the game's own answer (with a seasons mod, as the
+ * season has it), so snowy and dry land has none beside rainy land that does. It keeps running with
+ * the row off, so switching it on shows the right puddles.
  * While the settings screen previews rain, the puddles show at once as a long rain would leave
  * them; the world's own wetness carries on underneath.
  */
@@ -109,21 +110,19 @@ public final class Puddles {
         }
         cursor.set(frame.cameraBlockX, frame.cameraBlockY, frame.cameraBlockZ);
         Holder<Biome> biome = level.getBiome(cursor);
-        PuddleWetness.Fall fall = switch (LocalClimate.fallAt(level, biome, cursor)) {
-            case RAIN -> PuddleWetness.Fall.RAIN;
-            case SNOW -> PuddleWetness.Fall.SNOW;
-            case NONE -> PuddleWetness.Fall.NONE;
-        };
         // The world's own weather, never the preview's: the preview only changes what is drawn.
         float rain = ShownWeather.rain(level, 1.0f);
         float thunder = ShownWeather.thunder(level, 1.0f);
         float seconds = FrameClock.gameSeconds(Math.min(LONGEST_STEP, FrameClock.frameSeconds()));
-        wetness.update(seconds * timeScaleForQa, fall, rain, thunder);
+        wetness.update(seconds * timeScaleForQa, rain, thunder);
 
         float cover = wetness.cover();
-        float falling = fall == PuddleWetness.Fall.RAIN ? rain : 0.0f;
+        float falling = rain;
+        boolean everywhere = false;
         if (WeatherPreview.active()) {
             boolean previewRain = WeatherPreview.fall() == PreviewWeather.Fall.RAIN;
+            // Previewed rain falls on any land.
+            everywhere = previewRain;
             float previewThunder = WeatherPreview.thunder(thunder);
             cover = LiteMath.lerp(cover, previewRain ? PuddleWetness.fullCover(previewThunder) : 0.0f, WeatherPreview.mix());
             falling = LiteMath.lerp(falling, previewRain ? WeatherPreview.rain(rain) : 0.0f, WeatherPreview.mix());
@@ -136,6 +135,6 @@ public final class Puddles {
             return;
         }
         int tint = biome.value().getWaterColor() & 0xFFFFFF;
-        frame.puddles.set(cover, falling, tint == 0 ? VANILLA_WATER : tint, 0.0f);
+        frame.puddles.set(cover, falling, tint == 0 ? VANILLA_WATER : tint, everywhere ? 1.0f : 0.0f);
     }
 }

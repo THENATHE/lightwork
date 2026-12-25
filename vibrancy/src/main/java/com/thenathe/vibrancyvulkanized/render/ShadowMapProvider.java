@@ -32,7 +32,7 @@ public final class ShadowMapProvider implements LightShadowProvider {
     // 1 is taken by entity shadows
     private static final int FLAG_TRANSLUCENT = 2;
     /** The bits above all flags are a {@link ShadowMapSlots.Slot}. */
-    private static final int PLACE_SHIFT = 6;
+    private static final int PLACE_SHIFT = 7;
     /** How far from the camera, in blocks, animated textures are kept up to date. */
     private static final int ANIMATION_DISTANCE = 32;
     /** Lights beyond those that can be drawn whose maps are kept, so that a small step or turn needs no new ones. */

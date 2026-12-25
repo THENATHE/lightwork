@@ -41,4 +41,32 @@ class RainTopGridTest {
         grid.clearChunk(-1, 0);
         assertEquals(0, grid.get(-1, 0));
     }
+
+    @Test
+    void whetherItRainsOnAColumnIsKeptBesideItsHeight() {
+        RainTopGrid grid = new RainTopGrid();
+        grid.set(3, 5, RainTopGrid.pack(65, -64));
+        assertEquals(0, grid.texel(3, 5) >> 15, "dry until the game has said it rains there");
+        grid.setRains(3, 5, true);
+        assertEquals(1, grid.texel(3, 5) >> 15);
+        assertEquals(65, RainTopGrid.rainTopY(grid.get(3, 5), -64));
+        grid.set(3, 5, RainTopGrid.pack(70, -64));
+        assertEquals(1, grid.texel(3, 5) >> 15, "a block placed there doesn't change the biome");
+        assertEquals(70, RainTopGrid.rainTopY(grid.get(3, 5), -64));
+        grid.setRains(3, 5, false);
+        assertEquals(70, RainTopGrid.rainTopY(grid.texel(3, 5), -64));
+        grid.setRains(3, 5, true);
+        grid.clearChunk(0, 0);
+        assertEquals(0, grid.texel(3, 5));
+    }
+
+    @Test
+    void onlyNewsAboutTheRainCounts() {
+        RainTopGrid grid = new RainTopGrid();
+        grid.set(3, 5, RainTopGrid.pack(65, -64));
+        assertFalse(grid.setRains(3, 5, false));
+        assertTrue(grid.setRains(3, 5, true));
+        assertFalse(grid.setRains(3, 5, true));
+        assertTrue(grid.setRains(3, 5, false));
+    }
 }

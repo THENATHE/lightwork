@@ -262,14 +262,11 @@ final class RailSnow {
      */
     static int layers(SnowState snow, BlockAndLightGetter world, Holder<Biome> biome, BlockPos pos, BlockState state,
                       boolean record) {
-        if (!FakeSnow.baseOpen(snow, world, pos, state)) {
-            return 0;
-        }
         int layers = FakeSnow.meetNeighbours(FakeSnow.layers(snow, world, biome, pos, pos, record), world, pos);
         if (world.getBrightness(LightLayer.SKY, pos) >= FakeSnow.FULL_SKY) {
             layers = Math.max(layers, Math.min(layersBeside(world, pos), SnowLayerRule.MOST_LAYERS));
         }
-        return layers;
+        return layers > 0 && FakeSnow.baseOpen(snow, world, pos, state) ? layers : 0;
     }
 
     /**

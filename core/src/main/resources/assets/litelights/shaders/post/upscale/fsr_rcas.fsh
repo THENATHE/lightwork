@@ -2,6 +2,7 @@
 #extension GL_ARB_separate_shader_objects : require
 
 #include <litelights:upscale/fsr_common.glsl>
+#include <litelights:smooth_gradients.glsl>
 
 // RCAS: robust contrast-adaptive sharpening at the window size (docs/FSR-DESIGN.md). Shared by
 // FSR 1 (after EASU) and FSR 3 (on the accumulated picture, as AMD's FSR 3 does when sharpening is
@@ -67,9 +68,14 @@ void main() {
     vec3 lobes = max(-hitMin, hitMax);
     float lobe = max(-RCAS_LIMIT, min(fsr_max3(lobes.r, lobes.g, lobes.b), 0.0)) * Config.x;
     lobe *= noise;
+    if (LiteUpscale.z > 0.0) {
+        // The grain of Smooth gradients would be sharpened too. What is hardly more than it stays as it is.
+        vec3 contrast = max(ringMax, e) - min(ringMin, e);
+        lobe *= smoothstep(2.0, 5.0, fsr_max3(contrast.r, contrast.g, contrast.b) / LiteUpscale.z);
+    }
 
     // The resolve needs AMD's medium-precision reciprocal to avoid visible tonal shifts.
     float reciprocal = fsr_approximate_reciprocal_medium(4.0 * lobe + 1.0);
     vec3 color = (lobe * b + lobe * d + lobe * h + lobe * f + e) * reciprocal;
-    fragColor = vec4(color, 1.0);
+    fragColor = vec4(lite_smooth_gradient(color), 1.0);
 }

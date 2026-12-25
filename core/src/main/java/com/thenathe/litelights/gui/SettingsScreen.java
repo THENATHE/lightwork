@@ -7,6 +7,7 @@ import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.litelights.config.Cost;
 import com.thenathe.litelights.config.LiteLightsConfig;
 import com.thenathe.litelights.config.Pages;
+import com.thenathe.litelights.config.RowOutcome;
 import com.thenathe.litelights.config.RowState;
 import com.thenathe.litelights.gui.widget.ArmedButton;
 import com.thenathe.litelights.gui.widget.CreditHeart;
@@ -46,6 +47,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.util.FormattedCharSequence;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The LiteLights settings. Docked at the left over the live world by default, so every change
@@ -127,8 +129,9 @@ public final class SettingsScreen extends Screen {
         }
     }
 
-    /** Opens a page at one of its sections, if this screen is the one showing. */
-    public static void showOnOpenScreen(String page, String section) {
+    /** Opens a page at one of its sections, if this screen is the one showing. For a sub-section that is the one it is in. */
+    public static void showOnOpenScreen(String page, String sectionId) {
+        String section = Pages.parentSection(sectionId);
         if (Minecraft.getInstance().gui.screen() instanceof SettingsScreen screen) {
             screen.folded.put(page + "/" + section, false);
             screen.choosePage(page);
@@ -448,6 +451,18 @@ public final class SettingsScreen extends Screen {
         return section.entries().stream().anyMatch(entry -> entry instanceof PageModel.Setting setting && setting.value().changed());
     }
 
+    /** The colour of the mark on a closed section with a row that isn't working, or null without one. */
+    private static @Nullable Integer troubleColour(PageModel.Section section) {
+        Integer colour = null;
+        for (PageModel.Entry entry : section.entries()) {
+            if (entry instanceof PageModel.Setting setting && setting.value().outcome().isTrouble()) {
+                boolean hasFailed = setting.value().outcome() == RowOutcome.FAILED;
+                colour = hasFailed ? Integer.valueOf(Theme.ERROR) : colour == null ? Integer.valueOf(Theme.NOTICE) : colour;
+            }
+        }
+        return colour;
+    }
+
     private int addCaption(String pageId, PageModel.Section section, int y, Component credit) {
         int h = rows.isEmpty() ? FIRST_CAPTION_H : CAPTION_H;
         FoldStrip strip = new FoldStrip(layout.listW(), 12, section.caption(), () -> {
@@ -513,7 +528,15 @@ public final class SettingsScreen extends Screen {
             case RowState.Unavailable unavailable -> lines.add(new Detail(reason(unavailable.reason()), Theme.NOTICE));
             case RowState.HandledBy handled -> lines.add(new Detail(
                     Component.translatable("litelights.state.handled_by", handled.modName()), Theme.NOTICE));
+            case RowState.Partly partly -> lines.add(new Detail(reason(partly.reason()), Theme.NOTICE));
+            case RowState.NotWorking overruled -> lines.add(new Detail(reason(overruled.reason()), Theme.NOTICE));
+            case RowState.LeftOff left -> lines.add(new Detail(reason(left.reason()), Theme.TEXT_DIM));
+            case RowState.RestartNeeded restart when restart.willBeOn() != null -> {
+                // the value says it
+            }
             case RowState.RestartNeeded restart -> lines.add(new Detail(reason(restart.text()), Theme.NOTICE));
+            case RowState.RejoinNeeded rejoin -> lines.add(new Detail(reason(rejoin.text()), Theme.REJOIN));
+            case RowState.ReloadsOnClose reload -> lines.add(new Detail(reason(reload.text()), Theme.TEXT_DIM));
         }
     }
 
@@ -538,11 +561,11 @@ public final class SettingsScreen extends Screen {
 
     /** Whether the row is fine but the choice it is at has failed. The row keeps its control, to pick another. */
     private static boolean choiceFailed(RowValue value) {
-        return value.state() instanceof RowState.Ready && value.choiceState() instanceof RowState.Failed;
+        return value.state() instanceof RowState.Ready && value.choiceState() instanceof RowState.Failed failed && failed.retry() != null;
     }
 
     private static boolean rowFailed(RowValue value) {
-        return value.state() instanceof RowState.Failed && value.explainsState();
+        return value.state() instanceof RowState.Failed failed && failed.retry() != null && value.explainsState();
     }
 
     /** A reason is a translation key or plain text; a key without a translation shows as written. */
@@ -636,11 +659,22 @@ public final class SettingsScreen extends Screen {
             int needed = count * (widestChoice + 6) + (count - 1) * SEGMENT_GAP;
             return Math.max(needed, Math.min(layout.controlW(), layout.controlWFor(nameW, 0)));
         }
-        return layout.controlWFor(nameW, widestChoice + DropdownWidget.CHEVRON_ROOM + 8);
+        int wanted = layout.controlWFor(nameW, widestChoice + DropdownWidget.CHEVRON_ROOM + 8);
+        ShownValue shown = ShownValue.of(value);
+        if (shown.outcome() == RowOutcome.AS_SET) {
+            return wanted;
+        }
+        // the short words are shown whole, even where they take room from the name
+        int briefW = DropdownWidget.widthFor(font, shown.brief(), shown.hasTick());
+        int fullW = DropdownWidget.widthFor(font, shown.full(), shown.hasTick());
+        return Math.max(briefW, Math.max(wanted, layout.controlWFor(nameW, fullW)));
     }
 
     /** Up to three short choices become buttons; anything else a dropdown. */
     private boolean hasSegments(RowValue value) {
+        if (value.outcome() != RowOutcome.AS_SET || value instanceof RowValue.OptionValue option && option.option().hasAutomatic()) {
+            return false; // buttons have no room to say what Automatic comes to
+        }
         List<Component> choices = value.choices();
         int segmentW = (layout.controlW() - SEGMENT_GAP * (choices.size() - 1)) / choices.size();
         boolean fits = choices.size() <= 3 && choices.stream().allMatch(choice -> font.width(choice) + 6 <= segmentW);
@@ -939,6 +973,7 @@ public final class SettingsScreen extends Screen {
                         signature.add(value.kind());
                         signature.add(value.state());
                         signature.add(value.choiceState());
+                        signature.add(value.outcome());
                         signature.add(detailLines(value).size());
                         signature.add(readoutHeight(value));
                         if (value.kind() == RowValue.Kind.CHOICE) {
@@ -1245,6 +1280,9 @@ public final class SettingsScreen extends Screen {
             drawTag(graphics, chip, top + (ROW_H - 11) / 2);
         }
         drawCost(graphics, value, top);
+        if (value.kind() == RowValue.Kind.TOGGLE && !rowFailed(value)) {
+            drawSwitchOutcome(graphics, value, top);
+        }
         if (value.kind() == RowValue.Kind.NOTICE) {
             drawNoticeStatus(graphics, value, top);
         }
@@ -1320,11 +1358,33 @@ public final class SettingsScreen extends Screen {
             return layout.controlDx();
         }
         return switch (value.kind()) {
-            case TOGGLE -> layout.controlEndDx() - ToggleWidget.WIDTH;
+            case TOGGLE -> layout.controlEndDx() - ToggleWidget.WIDTH - switchOutcomeRoom(value);
             case SLIDER, CHOICE, NUMBER, TEXT -> layout.controlEndDx() - controlWidth(value);
             case NOTICE -> noticeStatusLeft(value) - layout.listX();
         };
     }
+
+    /** What a switch comes to, where that isn't what it is set to, in words left of it. */
+    private void drawSwitchOutcome(GuiGraphicsExtractor graphics, RowValue value, int top) {
+        int room = switchOutcomeRoom(value);
+        if (room > 0) {
+            int x = layout.listX() + layout.controlEndDx() - ToggleWidget.WIDTH - room;
+            graphics.text(font, switchOutcome(value), x, top + (ROW_H - 8) / 2, ShownValue.of(value).colour(Theme.TEXT_DIM), false);
+        }
+    }
+
+    private int switchOutcomeRoom(RowValue value) {
+        return value.outcome() == RowOutcome.AS_SET ? 0 : font.width(switchOutcome(value)) + SWITCH_OUTCOME_GAP;
+    }
+
+    /** The switch itself shows On, so "On: not working" is only said in full where the row's name leaves room. */
+    private Component switchOutcome(RowValue value) {
+        int nameW = font.width(value.label()) + tagsWidth(value.tags(), true) + ScreenLayout.CHANGED_ROOM;
+        int room = layout.controlEndDx() - ToggleWidget.WIDTH - SWITCH_OUTCOME_GAP - ScreenLayout.NAME_GAP - nameW;
+        return ShownValue.of(value).thatFits(font, room);
+    }
+
+    private static final int SWITCH_OUTCOME_GAP = 5;
 
     /**
      * A notice's status, right-aligned where a switch would be: green with a tick while what it
@@ -1431,6 +1491,12 @@ public final class SettingsScreen extends Screen {
         }
         if (isFolded && sectionChanged(state.section())) {
             graphics.fill(textEnd + 3, y + 2, textEnd + 6, y + 5, Theme.CHANGED);
+            textEnd += 6;
+        }
+        Integer trouble = isFolded ? troubleColour(state.section()) : null;
+        if (trouble != null) {
+            Glyphs.EXCLAMATION.draw(graphics, textEnd + 4, y + (8 - Glyphs.EXCLAMATION.height()) / 2, trouble);
+            textEnd += 4 + Glyphs.EXCLAMATION.width();
         }
         if (textEnd + 10 < x + layout.listW()) {
             graphics.fill(textEnd + 10, y + 4, x + layout.listW(), y + 5, hot ? Theme.ACCENT_DEEP : Theme.RULE);
@@ -1565,7 +1631,7 @@ public final class SettingsScreen extends Screen {
         MutableComponent heading = label.copy().withStyle(style -> style.withBold(true).withColor(rgb(Theme.TEXT_STRONG)));
         if (described instanceof RowValue value) {
             heading.append(Component.literal("  "))
-                    .append(value.format(value.value()).copy().withStyle(style -> style.withColor(rgb(Theme.ACCENT_HOT))));
+                    .append(ShownValue.of(value).full().copy().withStyle(style -> style.withColor(rgb(Theme.ACCENT_HOT))));
             if (value.tracked()) {
                 heading.append(Component.literal("  "))
                         .append(Component.translatable(value.changed() ? "litelights.description.changed" : "litelights.description.default")
@@ -1978,7 +2044,7 @@ public final class SettingsScreen extends Screen {
         for (ListRow row : rows) {
             if (row.source() instanceof RowValue value && value.label().getString().equals(name)) {
                 List<String> shown = new ArrayList<>();
-                shown.add(value.format(value.value()).getString());
+                shown.add(ShownValue.of(value).full().getString());
                 for (Detail detail : details(value)) {
                     shown.add(detail.text().getString());
                 }

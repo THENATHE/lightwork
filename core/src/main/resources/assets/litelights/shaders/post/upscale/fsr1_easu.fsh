@@ -2,6 +2,7 @@
 #extension GL_ARB_separate_shader_objects : require
 
 #include <litelights:upscale/fsr_common.glsl>
+#include <litelights:smooth_gradients.glsl>
 
 // FSR 1 EASU: edge-adaptive spatial upsampling from the render size to the window size
 // (docs/FSR-DESIGN.md). Each output pixel reads the 12 input texels around it, finds the local
@@ -160,5 +161,5 @@ void main() {
     easu_tap(sum, weightSum, vec2(0.0, 2.0) - fraction, direction, stretch, lobe, clipping, n);
 
     vec3 color = min(nearestMax, max(nearestMin, sum / weightSum));
-    fragColor = vec4(color, 1.0);
+    fragColor = vec4(lite_smooth_gradient(color), 1.0);
 }

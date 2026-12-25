@@ -13,8 +13,11 @@ public final class ShadowRedrawRules {
     /** The sun is redrawn after turning this far (degrees), unless the player sets another angle. */
     public static final double SUN_STEP_DEGREES = 0.5;
 
-    /** {@code TIMER}: the light moved and the timed redraw's interval has passed (Shadow redraw: Timed). */
-    public enum Reason { NONE, FIRST_DRAW, LIGHT_MOVED, TIMER, CAMERA_MOVED, CASTERS_CHANGED }
+    /**
+     * {@code TIMER}: the light moved and the timed redraw's interval has passed (Shadow redraw: Timed).
+     * {@code VIEW_MOVED}: the map only holds what an earlier view could show shadows of (Realtime).
+     */
+    public enum Reason { NONE, FIRST_DRAW, LIGHT_MOVED, TIMER, CAMERA_MOVED, CASTERS_CHANGED, VIEW_MOVED }
 
     /**
      * How the light's movement redraws the map: once it has turned by an angle (by sun movement),
@@ -39,8 +42,7 @@ public final class ShadowRedrawRules {
          */
         public boolean due(Vector3fc drawn, Vector3fc light, long sinceRedrawFinished) {
             if (timed) {
-                boolean moved = drawn.x() != light.x() || drawn.y() != light.y() || drawn.z() != light.z();
-                return moved && sinceRedrawFinished >= intervalNanos;
+                return hasMoved(drawn, light) && sinceRedrawFinished >= intervalNanos;
             }
             return dot(drawn, light) < stepCosine;
         }
@@ -76,6 +78,7 @@ public final class ShadowRedrawRules {
     private static final long NEAR_CHANGE_DELAY_NANOS = 100_000_000L;
     /** Farther changes, mostly chunks streaming in, are gathered into at most one redraw every two seconds. */
     private static final long FAR_CHANGE_DELAY_NANOS = 2_000_000_000L;
+    private static final long GLIDE_FAR_CHANGE_DELAY_NANOS = 250_000_000L;
 
     /**
      * Whether pending caster changes should redraw the map now.
@@ -90,6 +93,18 @@ public final class ShadowRedrawRules {
         }
         long delay = nearestChange <= NEAR_CHANGE_BLOCKS ? NEAR_CHANGE_DELAY_NANOS : FAR_CHANGE_DELAY_NANOS;
         return sinceLastRedraw >= delay;
+    }
+
+    /**
+     * The same for a map that shadows glide with, which is drawn often enough anyway: at once near the camera, and the changes
+     * further away, as chunks stream in, four times a second.
+     */
+    public static boolean casterChangeIsDueForGlide(double nearestChange, long sinceLastRedraw) {
+        return nearestChange <= NEAR_CHANGE_BLOCKS || !Double.isInfinite(nearestChange) && sinceLastRedraw >= GLIDE_FAR_CHANGE_DELAY_NANOS;
+    }
+
+    private static boolean hasMoved(Vector3fc drawn, Vector3fc light) {
+        return drawn.x() != light.x() || drawn.y() != light.y() || drawn.z() != light.z();
     }
 
     private static double dot(Vector3fc a, Vector3fc b) {
@@ -148,5 +163,34 @@ public final class ShadowRedrawRules {
             return Reason.CASTERS_CHANGED;
         }
         return Reason.NONE;
+    }
+
+    /**
+     * The rule of Realtime: the map is drawn again in every frame in which it would come out differently, and rests
+     * in all others.
+     *
+     * @param castersChanged whether any caster in the map has changed since it was drawn
+     * @param lacksCasters whether the map was drawn for another view than this frame's and left out what that one couldn't show
+     */
+    public static Reason decideEveryFrame(
+        @Nullable Vector3fc drawn,
+        Vector3fc light,
+        boolean cameraLeftArea,
+        boolean castersChanged,
+        boolean lacksCasters
+    ) {
+        if (drawn == null) {
+            return Reason.FIRST_DRAW;
+        }
+        if (hasMoved(drawn, light)) {
+            return Reason.LIGHT_MOVED;
+        }
+        if (cameraLeftArea) {
+            return Reason.CAMERA_MOVED;
+        }
+        if (castersChanged) {
+            return Reason.CASTERS_CHANGED;
+        }
+        return lacksCasters ? Reason.VIEW_MOVED : Reason.NONE;
     }
 }

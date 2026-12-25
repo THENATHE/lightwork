@@ -1,12 +1,13 @@
 package com.thenathe.litelights.render.feature.particles;
 
+import java.util.Arrays;
 import java.util.Random;
 
 /**
  * Where the drops or flakes of one group lie on the quad they share, and which sprite each of them
- * shows. Measured in cells: a snowflake's sprite is 8 by 8 cells and a rain drop's 1 by 16, the texels
- * of LiteLights' own sprites, so every member is drawn texel for texel as it would be on a quad of its
- * own. {@link DropGroupSprites} makes the pictures from this and {@link DropGroups} works out from it
+ * shows. Laid out in cells, a snowflake's sprite 8 by 8 of them and a rain drop's 1 by 16, and then
+ * {@linkplain #sized at each size} the members are drawn at, a cell to a pixel, so every member is
+ * drawn pixel for pixel as it would be on a quad of its own. {@link SizedSprites} makes the pictures from this and {@link DropGroups} works out from it
  * where each member is in the world.
  *
  * <p>Each kind of group has {@link #VARIANTS} layouts, made from fixed seeds. The empty part of a
@@ -41,6 +42,18 @@ final class DropGroupLayout {
         this.column = column;
         this.row = row;
         this.frame = frame;
+    }
+
+    /** The same layout with members this many pixels wide and high, each moved to the nearest whole pixel. */
+    DropGroupLayout sized(int width, int height) {
+        int[] left = new int[size()];
+        int[] top = new int[size()];
+        for (int member = 0; member < size(); member++) {
+            left[member] = Math.round(column[member] * width / (float) spriteColumns);
+            top[member] = Math.round(row[member] * height / (float) spriteRows);
+        }
+        return new DropGroupLayout(width, height, Arrays.stream(left).max().orElseThrow() + width, Arrays.stream(top).max().orElseThrow() + height,
+            left, top, frame);
     }
 
     static DropGroupLayout[] flakes(int size, int frames) {

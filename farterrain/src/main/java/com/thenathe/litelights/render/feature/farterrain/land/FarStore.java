@@ -173,6 +173,13 @@ public final class FarStore {
         return data == null ? null : TileCodec.decode(data);
     }
 
+    /** Which of the tile's columns were seen ({@link TileVoxels#known}), without the rest of it, or null if nothing is stored for it. */
+    long[] readKnown(long key) throws IOException {
+        RegionFile region = region(key, false);
+        byte[] data = region == null ? null : region.data(key);
+        return data == null ? null : TileCodec.decodeKnown(data);
+    }
+
     /** A tile compressed and measured, ready to be stored. */
     record Prepared(long key, TileMeta meta, byte[] data) {
     }

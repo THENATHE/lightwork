@@ -20,7 +20,10 @@ import java.util.Arrays;
  *
  * <p><b>Time.</b> Each train's phase is advanced here, in doubles, by a clock that runs faster in
  * rough weather, so a change of speed never makes the pattern jump. The clock wraps at an hour, and
- * every train's frequency is a whole number of cycles an hour, so the wrap is seamless too.
+ * every train's frequency is a whole number of cycles an hour, so the wrap is seamless too. How far
+ * the wind has carried the gusts over the water is added up the same way, step by step: the wind's
+ * heading times the time would swing the whole pattern round by many blocks at every small turn, the
+ * further the longer the game has run.
  *
  * <p>No Minecraft types here, so it is unit-tested.
  */
@@ -35,6 +38,12 @@ public final class OceanSwell {
     private static final double PERIOD = 4.8;
     private static final double ANCHOR_PERIOD = 2048.0;
     private static final double CLOCK_WRAP = 3600.0;
+    /**
+     * The blocks after which the drift starts over: a whole number of repeats of each noise that
+     * include/water/waves.glsl moves with it (64, 32 and 128 cells at 0.1, 0.05 and 0.08 of the
+     * drift, 1024 at 0.8).
+     */
+    static final double DRIFT_WRAP = 6400.0;
     private static final double TAU = Math.PI * 2.0;
     /** The shore phase counts whole waves up to this many, for the shader's per-wave run-up. */
     private static final double SHORE_PHASE_WRAP = TAU * 1024.0;
@@ -67,9 +76,10 @@ public final class OceanSwell {
     private boolean started;
     private double clock;
     private double shorePhase;
+    private double driftX;
+    private double driftZ;
     private float seaState;
-    private float windX = 1.0f;
-    private float windZ;
+    private double heading;
 
     /**
      * Moves the sea on by one frame.
@@ -92,8 +102,9 @@ public final class OceanSwell {
         double advance = step * (0.8 + 0.5 * seaState);
         clock = (clock + advance) % CLOCK_WRAP;
         shorePhase = (shorePhase + advance * SHORE_FREQUENCY) % SHORE_PHASE_WRAP;
-        windX = (float) Math.cos(heading);
-        windZ = (float) Math.sin(heading);
+        this.heading = heading;
+        driftX = wrapDrift(driftX + Math.cos(heading) * step);
+        driftZ = wrapDrift(driftZ + Math.sin(heading) * step);
         fillTrains(heading);
     }
 
@@ -119,17 +130,19 @@ public final class OceanSwell {
         }
         // Weighted so the sea's overall height stays the same however many trains share it.
         double scale = 1.0 / Math.sqrt(sumOfSquares);
-        int train = 0;
-        for (int direction = 0; direction < DIRECTIONS && train < TRAINS; direction++) {
+        for (int direction = 0; direction < DIRECTIONS; direction++) {
             if (weights[direction] <= 0.0) {
                 continue;
             }
+            // Each direction keeps a lane of its own while neighbours join and leave: the shader gives
+            // even and odd lanes different gusts, so a train that changed lanes would jump. The two or
+            // three directions near the wind are neighbours, so no two of them share a lane.
+            int train = direction % TRAINS;
             double phase = (FREQUENCY[direction] * clock + PHASE_OFFSET[direction]) % TAU;
             trains[train * 4] = (float) WAVE_X[direction];
             trains[train * 4 + 1] = (float) WAVE_Z[direction];
             trains[train * 4 + 2] = (float) phase;
             trains[train * 4 + 3] = (float) (weights[direction] * scale);
-            train++;
         }
     }
 
@@ -152,12 +165,18 @@ public final class OceanSwell {
         return (float) (TAU / SHORE_WAVELENGTH);
     }
 
-    public float windX() {
-        return windX;
+    /** How far the wind has carried the gusts, in blocks at one a second, from 0 to {@link #DRIFT_WRAP}. */
+    public float driftX() {
+        return (float) driftX;
     }
 
-    public float windZ() {
-        return windZ;
+    public float driftZ() {
+        return (float) driftZ;
+    }
+
+    /** The wind's heading now, in radians. */
+    public double heading() {
+        return heading;
     }
 
     /** Back to the start, as after leaving a world. */
@@ -165,6 +184,13 @@ public final class OceanSwell {
         started = false;
         clock = 0.0;
         shorePhase = 0.0;
+        driftX = 0.0;
+        driftZ = 0.0;
+    }
+
+    private static double wrapDrift(double blocks) {
+        double wrapped = blocks % DRIFT_WRAP;
+        return wrapped < 0.0 ? wrapped + DRIFT_WRAP : wrapped;
     }
 
     private static double fraction(double value) {

@@ -20,6 +20,8 @@ public final class RedrawTimings {
 
     private static long frames;
     private static long sections;
+    private static long draws;
+    private static long quads;
     private static double cpuMillis;
     private static double gpuMillis;
     private static long gpuSamples;
@@ -37,7 +39,8 @@ public final class RedrawTimings {
         cpuStartNanos = System.nanoTime();
     }
 
-    static void end(int sectionCount) {
+    /** @param drawCount calls to the graphics driver that drew something, each with one section or many */
+    static void end(int sectionCount, int drawCount, long quadCount) {
         if (!enabled || !started) {
             return;
         }
@@ -46,6 +49,8 @@ public final class RedrawTimings {
             cpuMillis += millis;
             frames++;
             sections += sectionCount;
+            draws += drawCount;
+            quads += quadCount;
         }
         TIMER.end(0);
         started = false;
@@ -70,17 +75,21 @@ public final class RedrawTimings {
     public static synchronized void reset() {
         frames = 0;
         sections = 0;
+        draws = 0;
+        quads = 0;
         cpuMillis = 0.0;
         gpuMillis = 0.0;
         gpuSamples = 0;
     }
 
-    /** Totals since the last reset: frames that drew part of a redraw, sections drawn, CPU and GPU time. */
+    /** Totals since the last reset: frames that drew part of a redraw, sections, draw calls and quads drawn, CPU and GPU time. */
     public static synchronized Map<String, Object> summary() {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("enabled", enabled);
         result.put("redrawFrames", frames);
         result.put("sectionsDrawn", sections);
+        result.put("drawCalls", draws);
+        result.put("quadsDrawn", quads);
         result.put("cpuMs", cpuMillis);
         result.put("gpuMs", gpuMillis);
         result.put("gpuFramesRead", gpuSamples);

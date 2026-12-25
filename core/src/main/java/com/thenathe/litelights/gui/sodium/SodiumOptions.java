@@ -11,10 +11,12 @@ import com.thenathe.litelights.config.LiteLightsOptions;
 import com.thenathe.litelights.config.Option;
 import com.thenathe.litelights.config.OptionValues;
 import com.thenathe.litelights.config.Pages;
+import com.thenathe.litelights.config.RowOutcome;
 import com.thenathe.litelights.config.RowState;
 import com.thenathe.litelights.config.SettingsLayout;
 import com.thenathe.litelights.config.TextOption;
 import com.thenathe.litelights.gui.SettingsScreen;
+import com.thenathe.litelights.gui.ShownValue;
 import com.thenathe.litelights.gui.Theme;
 import com.thenathe.litelights.gui.ValueFormats;
 import com.thenathe.litelights.render.api.RenderFeature;
@@ -280,7 +282,7 @@ public final class SodiumOptions implements ConfigEntryPoint {
 
     /** Grade sliders of each time of day get a group of their own, since Sodium can't hide rows. */
     private static String groupKey(PlacedRow row) {
-        if (row.option().id().startsWith("colour_grade.") && row.section().equals("grade")) {
+        if (Set.of("grade", "colour_channels").contains(row.section())) {
             return row.section() + "/" + row.option().id().split("\\.")[1];
         }
         return row.section();
@@ -315,7 +317,7 @@ public final class SodiumOptions implements ConfigEntryPoint {
                 case EnumOption<?> choice -> enumOption(builder, choice);
                 case IntOption whole -> common(builder.createIntegerOption(LiteLightsClient.id(whole.id())), whole)
                         .setRange(whole.min(), whole.max(), whole.step())
-                        .setValueFormatter(value -> whole.isNamed(value) ? Component.translatable(whole.lowestStep().labelKey())
+                        .setValueFormatter(value -> whole.isNamed(value) ? whole.lowestLabel()
                                 : ValueFormats.format(whole.format(), value))
                         .setDefaultValue(whole.defaultValue())
                         .setBinding(whole::set, whole::get)
@@ -349,6 +351,10 @@ public final class SodiumOptions implements ConfigEntryPoint {
 
     private static <E extends Enum<E>> Component choiceName(EnumOption<E> option, E choice) {
         MutableComponent name = option.choiceLabel(choice).copy();
+        if (choice == option.get()) {
+            // only the applied choice has come to anything yet
+            name = ShownValue.of(name, RowOutcome.of(option)).full().copy();
+        }
         if (option.tagKey(choice) != null) {
             name.append(" (").append(Component.translatable(option.tagKey(choice))).append(")");
         }
@@ -452,15 +458,23 @@ public final class SodiumOptions implements ConfigEntryPoint {
         return switch (state) {
             case RowState.HandledBy handled -> Component.translatable("litelights.state.handled_by", handled.modName())
                     .withStyle(ChatFormatting.GOLD);
-            case RowState.Unavailable unavailable -> Component.translatableWithFallback(unavailable.reason(), unavailable.reason())
-                    .withStyle(ChatFormatting.GOLD);
+            case RowState.Unavailable unavailable -> notice(unavailable.reason());
+            case RowState.Failed failed when failed.retry() == null -> Component.translatableWithFallback(failed.reason(), failed.reason())
+                    .withStyle(ChatFormatting.RED);
             case RowState.Failed failed -> Component.translatable("litelights.sodium.failed",
                     Component.translatableWithFallback(failed.reason(), failed.reason())).withStyle(ChatFormatting.RED);
             case RowState.Forced forced -> Component.translatable(forced.tagKey()).withStyle(ChatFormatting.GOLD);
-            case RowState.RestartNeeded restart -> Component.translatableWithFallback(restart.text(), restart.text())
-                    .withStyle(ChatFormatting.GOLD);
+            case RowState.RestartNeeded restart -> notice(restart.text());
+            case RowState.Partly partly -> notice(partly.reason());
+            case RowState.NotWorking overruled -> notice(overruled.reason());
+            case RowState.LeftOff left -> notice(left.reason());
+            case RowState.RejoinNeeded rejoin -> notice(rejoin.text());
+            case RowState.ReloadsOnClose reload -> notice(reload.text());
             case RowState.Ready ignored -> null;
         };
     }
 
+    private static Component notice(String text) {
+        return Component.translatableWithFallback(text, text).withStyle(ChatFormatting.GOLD);
+    }
 }

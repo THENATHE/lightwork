@@ -3,6 +3,8 @@ package com.thenathe.litelights.config;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 import java.util.function.IntUnaryOperator;
+import java.util.function.Supplier;
+import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -16,6 +18,7 @@ public final class IntOption extends Option<Integer> {
     private final int step;
     private final ValueFormat format;
     private final @Nullable NamedStep lowestStep;
+    private final @Nullable Supplier<Component> lowestLabel;
     private final IntUnaryOperator typedRounding;
 
     private IntOption(Builder builder) {
@@ -28,6 +31,7 @@ public final class IntOption extends Option<Integer> {
         this.step = builder.step;
         this.format = builder.format;
         this.lowestStep = builder.lowestStep;
+        this.lowestLabel = builder.lowestLabel;
         this.typedRounding = builder.typedRounding;
         checkDefault();
     }
@@ -67,6 +71,11 @@ public final class IntOption extends Option<Integer> {
     /** The name of the lowest step, or null when it is a number as the others are. */
     public @Nullable NamedStep lowestStep() {
         return lowestStep;
+    }
+
+    /** How the named lowest step reads, with what it comes to right now where that is known. */
+    public Component lowestLabel() {
+        return lowestLabel != null ? lowestLabel.get() : Component.translatable(lowestStep.labelKey());
     }
 
     /** Whether this value is the named lowest step. */
@@ -127,6 +136,7 @@ public final class IntOption extends Option<Integer> {
         private final int max;
         private final int step;
         private NamedStep lowestStep;
+        private Supplier<Component> lowestLabel;
         private ValueFormat format = ValueFormat.PLAIN;
         private IntUnaryOperator typedRounding;
 
@@ -139,6 +149,12 @@ public final class IntOption extends Option<Integer> {
 
         public Builder format(ValueFormat format) {
             this.format = format;
+            return this;
+        }
+
+        /** Has the named lowest step read as this gives it, asked for whenever the row is drawn. */
+        public Builder lowestLabel(Supplier<Component> label) {
+            this.lowestLabel = label;
             return this;
         }
 

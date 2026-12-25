@@ -2,7 +2,7 @@ package com.thenathe.litelights.mixin.particles;
 
 import com.llamalad7.mixinextras.sugar.Local;
 import com.thenathe.litelights.api.VulkanOnly;
-import com.thenathe.litelights.render.feature.particles.DropGroupSprites;
+import com.thenathe.litelights.render.feature.particles.SizedSprites;
 import java.util.List;
 import net.minecraft.client.renderer.texture.atlas.SpriteSource;
 import net.minecraft.client.renderer.texture.atlas.SpriteSourceList;
@@ -15,20 +15,21 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * The particle atlas also gets the sprites of several drops or flakes in one picture. They are made
- * from the single ones, which an atlas file can't ask for without a new entry in the game's registry of
- * sprite sources, and a client-only mod shouldn't add one.
+ * The particle atlas also gets the particles' sprites at the resource packs' pixel size, and several
+ * drops or flakes in one picture. They are made from the sprite files, which an atlas file can't ask
+ * for without a new entry in the game's registry of sprite sources, and a client-only mod shouldn't
+ * add one.
  */
 @Mixin(SpriteSourceList.class)
 abstract class SpriteSourceListMixin {
     @Inject(method = "load", at = @At("RETURN"))
-    private static void litelights$addDropGroups(ResourceManager resources, Identifier atlas, CallbackInfoReturnable<SpriteSourceList> info,
+    private static void litelights$addSizedSprites(ResourceManager resources, Identifier atlas, CallbackInfoReturnable<SpriteSourceList> info,
                                                  @Local List<SpriteSource> sources) {
         if (VulkanOnly.switchedOff()) {
             return;
         }
         if (atlas.equals(AtlasIds.PARTICLES)) {
-            sources.add(new DropGroupSprites());
+            sources.add(new SizedSprites());
         }
     }
 }

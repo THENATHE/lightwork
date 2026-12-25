@@ -46,6 +46,9 @@ abstract class ItemEntityMixin extends Entity {
         if (!headroom$rest.isResting()) {
             return original.call(level, item, box);
         }
+        if (!CheckMode.isOn()) {
+            return true;
+        }
         return CheckMode.compare(ServerRows.RESTING_ITEMS, "whether a resting item is free", true, () -> original.call(level, item, box));
     }
 
@@ -88,6 +91,9 @@ abstract class ItemEntityMixin extends Entity {
     private boolean headroom$lookForFluids(ItemEntity item, Operation<Boolean> original) {
         if (!headroom$rest.isResting()) {
             return original.call(item);
+        }
+        if (!CheckMode.isOn()) {
+            return false;
         }
         return CheckMode.compare(ServerRows.RESTING_ITEMS, "whether a resting item is in a fluid", false, () -> original.call(item));
     }

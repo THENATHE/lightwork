@@ -2,6 +2,7 @@ package com.thenathe.litelights.render.feature.weather;
 
 import com.thenathe.litelights.config.Feature;
 import com.thenathe.litelights.config.PreviewWeather;
+import com.thenathe.litelights.render.PackResolution;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.api.LiteRenderEvents;
 import com.thenathe.litelights.render.api.RenderFeature;
@@ -79,6 +80,7 @@ public final class GlassWeather {
     public void onWorldLeft() {
         surfaces.reset();
         lastLevel = null;
+        placeLevel = null;
         wantsMaps = false;
     }
 
@@ -115,6 +117,8 @@ public final class GlassWeather {
         if (level != lastLevel) {
             surfaces.reset();
             lastLevel = level;
+            // Where there is no weather the climate isn't read, and the level left behind would stay in memory.
+            placeLevel = null;
         }
         if (level == null) {
             seconds = 0.0f;
@@ -152,7 +156,7 @@ public final class GlassWeather {
             return;
         }
         frame.glassCold.set(frost, snow, dust, surfaces.redSand() ? 1.0f : 0.0f);
-        frame.glassInfo.set(glass.detail().texelsPerBlock, 0.0f, 0.0f, 0.0f);
+        frame.glassInfo.set(PackResolution.glass(), 0.0f, 0.0f, 0.0f);
         if (!rowsMarked) {
             rowsMarked = true;
             RenderFeatureStatus.markReady("glass_weather");

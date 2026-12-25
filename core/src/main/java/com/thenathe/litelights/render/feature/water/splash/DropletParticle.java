@@ -1,9 +1,9 @@
 package com.thenathe.litelights.render.feature.water.splash;
 
 import com.thenathe.litelights.render.LiteMath;
+import com.thenathe.litelights.render.feature.particles.ParticleGrid;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.SingleQuadParticle;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.FluidTags;
 
@@ -12,18 +12,23 @@ import net.minecraft.tags.FluidTags;
  * and disappears when it drops back into water or lands.
  */
 final class DropletParticle extends SingleQuadParticle {
-    private final TextureAtlasSprite[] frames;
+    /** The largest half size a splash throws up, for the size of its pixels. */
+    private static final float LARGEST = 0.12f;
+
+    private final int across;
     private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 
     DropletParticle(ClientLevel level, double x, double y, double z, double xd, double yd, double zd, float size, int tint) {
         super(level, x, y, z, WaterParticleSprites.frames(WaterParticleSprites.Set.DROPLET)[0]);
-        this.frames = WaterParticleSprites.frames(WaterParticleSprites.Set.DROPLET);
         this.xd = xd;
         this.yd = yd;
         this.zd = zd;
         this.gravity = 1.0f;
         this.friction = 0.97f;
-        this.quadSize = size;
+        float pixel = ParticleGrid.pixelSize(ParticleGrid.current().packTexels(), LARGEST);
+        this.across = ParticleGrid.across(size, pixel);
+        this.quadSize = across * pixel * 0.5f;
+        setSprite(WaterParticleSprites.at(WaterParticleSprites.Set.DROPLET, 0.0f, across));
         this.lifetime = 20 + random.nextInt(12);
         setSize(0.05f, 0.05f);
         setColor(LiteMath.red(tint), LiteMath.green(tint), LiteMath.blue(tint));
@@ -35,7 +40,7 @@ final class DropletParticle extends SingleQuadParticle {
         if (removed) {
             return;
         }
-        setSprite(WaterParticleSprites.at(frames, age / (float) lifetime));
+        setSprite(WaterParticleSprites.at(WaterParticleSprites.Set.DROPLET, age / (float) lifetime, across));
         if (yd < 0.0 && (onGround || isBackInWater())) {
             remove();
         }

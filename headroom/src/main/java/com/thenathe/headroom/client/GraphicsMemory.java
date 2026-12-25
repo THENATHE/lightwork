@@ -49,11 +49,27 @@ public final class GraphicsMemory {
     }
 
     public static synchronized void note(GpuBuffer buffer, @Nullable String label) {
+        if (forgetsAll()) {
+            return;
+        }
         BUFFERS.put(buffer, label == null ? "" : label);
     }
 
     public static synchronized void note(GpuTexture texture, @Nullable String label) {
+        if (forgetsAll()) {
+            return;
+        }
         TEXTURES.put(texture, label == null ? "" : label);
+    }
+
+    /** What is closed is only let go of when the profiler reads this, so once it has stopped nothing is held on to. */
+    private static boolean forgetsAll() {
+        if (!Profiler.hasStopped()) {
+            return false;
+        }
+        BUFFERS.clear();
+        TEXTURES.clear();
+        return true;
     }
 
     /** After a frame. Hands the profiler new lines about once a second. */

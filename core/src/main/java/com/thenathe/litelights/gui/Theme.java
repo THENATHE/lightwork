@@ -41,6 +41,8 @@ public final class Theme {
     public static final int ERROR = 0xFFEF7B62;
     public static final int ERROR_PLATE = 0xFF7A3226;
     public static final int NOTICE = 0xFFD7B98A;
+    /** What only counts after joining the world again. */
+    public static final int REJOIN = 0xFF8FB8D8;
 
     private Theme() {
     }

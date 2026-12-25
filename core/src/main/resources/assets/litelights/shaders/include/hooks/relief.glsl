@@ -29,8 +29,7 @@ void lite_relief_surface(inout vec4 color, sampler2D atlas, vec2 uv, vec4 tint, 
 void lite_relief_covered(vec3 before, vec3 after) {
 #ifdef LITE_RELIEF
     if (lite_is_covered(before, after)) {
-        lite_relief.strength = 0.0;
-        lite_relief.isSide = false;
+        flatten(lite_relief);
     }
 #endif
 }

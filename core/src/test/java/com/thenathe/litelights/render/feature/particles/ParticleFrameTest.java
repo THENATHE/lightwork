@@ -88,7 +88,7 @@ class ParticleFrameTest {
 
     private static void prepare(ParticleRenderer renderer, ParticleState state, double x, double y, double z, Quaternionf orientation,
                                 float fov) {
-        renderer.prepare(state, x, y, z, orientation, viewProjection(orientation, fov), 0.6f, false, ParticleBudget.unscaled(), 0.0f);
+        renderer.prepare(state, x, y, z, orientation, viewProjection(orientation, fov), 0.6f, ParticleBudget.unscaled(), 0.0f);
     }
 
     /** Every vertex of every layer, slice after slice, as plain numbers. */
@@ -205,7 +205,7 @@ class ParticleFrameTest {
         float[] farther = ParticleBudget.unscaled();
         farther[ParticleCategory.WEATHER.ordinal()] = 1.4f;
         Quaternionf ahead = looking(0.0f, 0.0f);
-        renderer.prepare(state, CAMERA_X, CAMERA_Y, CAMERA_Z, ahead, viewProjection(ahead, 70.0f), 0.6f, false, farther, 0.0f);
+        renderer.prepare(state, CAMERA_X, CAMERA_Y, CAMERA_Z, ahead, viewProjection(ahead, 70.0f), 0.6f, farther, 0.0f);
         assertFalse(renderer.walksList(), "the Weather distance changed");
         state.clear();
         prepare(renderer, state, CAMERA_X, CAMERA_Y, CAMERA_Z, looking(0.0f, 0.0f), 70.0f);
@@ -219,16 +219,16 @@ class ParticleFrameTest {
         Quaternionf ahead = looking(0.0f, 0.0f);
         Matrix4f projection = viewProjection(ahead, 70.0f);
         float fog = 0.08f;
-        renderer.prepare(state, CAMERA_X, CAMERA_Y, CAMERA_Z, ahead, projection, 0.6f, false, ParticleBudget.unscaled(), fog);
+        renderer.prepare(state, CAMERA_X, CAMERA_Y, CAMERA_Z, ahead, projection, 0.6f, ParticleBudget.unscaled(), fog);
         CullList.Basis basis = new CullList.Basis();
         renderer.writeView(basis);
         assertTrue(basis.softLimit < 60.0f, "a thick storm fog hides soft particles within the reach");
         basis.moveMargin = 2.0f;
         basis.known = true;
         state.drawable.pick(state, basis);
-        renderer.prepare(state, CAMERA_X, CAMERA_Y, CAMERA_Z, ahead, projection, 0.6f, false, ParticleBudget.unscaled(), fog);
+        renderer.prepare(state, CAMERA_X, CAMERA_Y, CAMERA_Z, ahead, projection, 0.6f, ParticleBudget.unscaled(), fog);
         assertTrue(renderer.walksList());
-        renderer.prepare(state, CAMERA_X, CAMERA_Y, CAMERA_Z, ahead, projection, 0.6f, false, ParticleBudget.unscaled(), fog * 0.5f);
+        renderer.prepare(state, CAMERA_X, CAMERA_Y, CAMERA_Z, ahead, projection, 0.6f, ParticleBudget.unscaled(), fog * 0.5f);
         assertFalse(renderer.walksList(), "thinner fog shows soft particles the list left out");
     }
 

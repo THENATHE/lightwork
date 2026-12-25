@@ -106,12 +106,14 @@ public final class VibrancySettings {
     public static int rayTracedLightDistance = 48;
     /** Only sends rays where a light's shadow map leaves open whether a point is lit. */
     public static boolean raysOnlyAtShadowEdges = true;
-    /** The same for the sun and moon, whose map is the one of Realtime. */
+    /** The same for the sun and moon, whose map is LiteLights'. */
     public static boolean sunRaysOnlyAtShadowEdges = false;
     /** Only a wish as well. The shadows of mobs, and of everything else that isn't terrain, from block lights. */
     public static EntityShadowMethod entityShadowMethod = EntityShadowMethod.SHADOW_MAPS;
-    /** 1 gives shadows sharp edges, more make them as soft as {@link #shadowLightSize} says. */
+    /** 1 gives shadows sharp edges unless they are {@link #smoothRays smoothed}, more make them as soft as {@link #shadowLightSize} says. */
     public static int raysPerShadow = 1;
+    /** Whether neighbouring pixels share the rays they send to a lamp. */
+    public static boolean smoothRays = true;
     /** Radius of a lamp in blocks. */
     public static float shadowLightSize = 0.15F;
 

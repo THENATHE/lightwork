@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.thenathe.litelights.api.ModuleSettings;
 import com.thenathe.litelights.render.modules.ModuleRows;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -184,11 +185,23 @@ class FarTerrainRowsTest {
     }
 
     @Test
+    void theModulesRowsAreInTheSectionsOfThePlan() {
+        List<SettingsLayout.Section> sections = SettingsLayout.sections(ModuleSettings.FAR_TERRAIN_PAGE, LiteLightsConfig.registry());
+        assertEquals(List.of("far_land", "far_look", "from_shadows", "far_seed_generation", "far_progress", "far_speed"),
+            sections.stream().map(SettingsLayout.Section::id).toList());
+        assertEquals(List.of("far_terrain.enabled", "far_terrain.distance", "far_terrain.detail", "far_terrain.detail_follows_upscaling",
+            "far_terrain.from_saves"), sections.getFirst().rows().stream().map(row -> row.option().id()).toList(), "nothing the plan left out");
+        List<Option<?>> placed = SettingsLayout.placedOn(ModuleSettings.FAR_TERRAIN_PAGE, LiteLightsConfig.registry());
+        assertEquals(List.of(), options().keySet().stream().filter(id -> id.startsWith("far_terrain."))
+            .filter(id -> placed.stream().noneMatch(option -> option.id().equals(id))).toList());
+    }
+
+    @Test
     void progressOnScreenIsOnAsABossBarBesideDoingNow() {
         Map<String, Option<?>> options = options();
         Option<?> progress = options.get("far_terrain.progress");
         assertEquals(true, progress.defaultValue(), "on by default, the owner's choice (1.3.7)");
-        assertEquals("far_seed_generation", progress.section(), "beside Doing now");
+        assertEquals("far_progress", SettingsLayout.sectionOf(progress, LiteLightsConfig.registry()), "in the section after Doing now");
         assertEquals(options.get("far_terrain.enabled"), progress.needs(), "it covers reading and meshing too, so it needs far terrain, not seed generation");
         assertEquals("BOSS_BAR", options.get("far_terrain.progress_style").defaultValue().toString(), "the boss bar by default, the owner's choice");
         assertEquals("AUTO", options.get("far_terrain.progress_position").defaultValue().toString());

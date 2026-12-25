@@ -2,6 +2,7 @@ package com.thenathe.vibrancyvulkanized.render;
 
 import com.thenathe.litelights.api.RealShadows;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.vibrancyvulkanized.rt.RayTracing;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.world.phys.Vec3;
 import net.typho.vibrancy.SkyLight;
@@ -61,8 +62,9 @@ public final class VanillaEntityShadows implements RealShadows {
         return VibrancySettings.enabled && VibrancySettings.entityShadowsEnabled && castsInSkyLight();
     }
 
+    /** Shadows from LiteLights' own map of mobs are none of these, it knows about them itself. */
     private static boolean castsInSkyLight() {
-        return VibrancySettings.entityShadowsInSkyLight && SkyLight.isRendered() && SkyLight.getShadows().hasEntityShadows();
+        return VibrancySettings.entityShadowsInSkyLight && (SkyLight.isRendered() ? SkyLight.getShadows().hasEntityShadows() : RayTracing.hasMobsInSun());
     }
 
     /** Reaches 1 well inside of the light, which keeps the game's shadow from appearing at once on the way out. */

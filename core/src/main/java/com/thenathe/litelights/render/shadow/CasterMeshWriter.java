@@ -24,12 +24,21 @@ final class CasterMeshWriter {
     private int size;
     private int quadCount;
     private long hash = HASH_START;
+    /** What every vertex of the section has above its flags. */
+    private int placeInTile;
 
     CasterMeshWriter(CasterArrayPool arrays) {
         this.arrays = arrays;
     }
 
+    /** Starts the mesh of a section. */
+    void reset(long sectionKey) {
+        reset();
+        placeInTile = CasterGroups.placeInTile(sectionKey) << 1;
+    }
+
     void reset() {
+        placeInTile = 0;
         size = 0;
         quadCount = 0;
         hash = HASH_START;
@@ -38,7 +47,7 @@ final class CasterMeshWriter {
     /** Adds one vertex: section-local position in blocks, atlas texture coordinates, flags. */
     void vertex(float x, float y, float z, float u, float v, int flags) {
         ensureCapacity(CasterMesh.VERTEX_SIZE);
-        long position = encodePosition(x) | (long) encodePosition(y) << 16 | (long) encodePosition(z) << 32 | (long) (flags & 0xFFFF) << 48;
+        long position = encodePosition(x) | (long) encodePosition(y) << 16 | (long) encodePosition(z) << 32 | (long) (flags | placeInTile) << 48;
         int texture = encodeUnit(u) | encodeUnit(v) << 16;
         LONGS.set(data, size, position);
         INTS.set(data, size + 8, texture);

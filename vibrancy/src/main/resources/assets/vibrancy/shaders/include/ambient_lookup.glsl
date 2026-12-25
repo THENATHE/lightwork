@@ -2,6 +2,7 @@
 // hooks/ambient.glsl) share it. They declare v_AmbientPosition, relative to the section, and v_AmbientTile, the first
 // texel of the section's tile and its strength. The normal points at the camera, and view is relative to it.
 #include <vibrancy:ambient_volume.glsl>
+#include <vibrancy:bounce_fill.glsl>
 
 #ifdef SMOOTH_LIGHT
 uniform sampler2D u_AmbientLevels;
@@ -96,8 +97,13 @@ vec2 roundLight(vec2 coord, vec3 normal, vec3 view, out float gain) {
 #endif
 
 #ifdef BOUNCED_LIGHT
-// Fills in what is dark, and leaves what is already bright
-vec3 addBouncedLight(vec3 light, vec3 normal, vec3 view) {
+// The volume averages over whole blocks and follows fewer bounces, so it finds less light indoors than rays do. This brings the
+// two closer together. AmbientLight has the same number.
+const float VOLUME_GAIN = 1.25;
+
+// Facing is how much a surface looks towards the sun or moon. One that does has the same light as what is in the sun next to
+// it, and only its shadow is filled.
+vec3 addBouncedLight(vec3 light, vec3 normal, vec3 view, float facing) {
     float strength = ambientStrength(view, u_AmbientRange.y);
 
 #ifdef TRACED_LIGHT
@@ -107,13 +113,11 @@ vec3 addBouncedLight(vec3 light, vec3 normal, vec3 view) {
 #endif
 
     if (strength > 0.0) {
-        // the same for all channels, or warm light would turn green
-        float darkness = max(1.0 - max(light.r, max(light.g, light.b)), 0.0);
-        vec3 bounced = sampleAmbient(u_AmbientBounce, ambientPosition(normal)).rgb;
+        vec3 bounced = sampleAmbient(u_AmbientBounce, ambientPosition(normal)).rgb * VOLUME_GAIN;
 #ifdef TRACED_LIGHT
         bounced = mix(bounced, traced.rgb, traced.a);
 #endif
-        light += bounced * (strength * u_AmbientOrigin.w * darkness);
+        light += bounceFill(bounced * (strength * u_AmbientOrigin.w), light, mix(faceShade(normal), 1.0, facing));
     }
 
     return light;

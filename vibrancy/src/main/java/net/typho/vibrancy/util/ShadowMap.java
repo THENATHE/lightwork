@@ -75,6 +75,15 @@ public final class ShadowMap implements AutoCloseable {
     }
 
     public void update(Supplier<String> label, Vector4f clearColor, Consumer<RenderPass> draw) {
+        update(label, clearColor, new RenderPass.RenderArea(0, 0, width, height), draw);
+    }
+
+    /** Clears a part of the map and draws into it. The rest stays as it is. */
+    public void update(Supplier<String> label, RenderPass.RenderArea area, Consumer<RenderPass> draw) {
+        update(label, NO_TINT, area, draw);
+    }
+
+    private void update(Supplier<String> label, Vector4f clearColor, RenderPass.RenderArea area, Consumer<RenderPass> draw) {
         var descriptor = RenderPassDescriptor.builder(label, layout());
 
         if (hasColor) {
@@ -82,7 +91,7 @@ public final class ShadowMap implements AutoCloseable {
         }
 
         descriptor.withAttachment(getDepth(), 0f);
-        draw(descriptor, new RenderPass.RenderArea(0, 0, width, height), draw);
+        draw(descriptor, area, draw);
     }
 
     /** Draws on top of what is there. Nothing outside of {@code area} can be reached. */

@@ -98,13 +98,15 @@ public final class HazeField {
     private float offeredTop;
     private float offeredDust;
     private float offeredOnLand;
+    private float offeredWeather;
     private int offeredLight;
 
     // Eased toward the offers once a tick; frames take the value between the last two ticks.
-    // 0 extinction, 1-3 colour, 4-5 the layer's bottom and top over its base, 6 dust share, 7 on the land.
-    private final float[] now = new float[8];
-    private final float[] previous = new float[8];
-    private final float[] target = new float[8];
+    // 0 extinction, 1-3 colour, 4-5 the layer's bottom and top over its base, 6 dust share, 7 on the land,
+    // 8 rain or snow mist share.
+    private final float[] now = new float[9];
+    private final float[] previous = new float[9];
+    private final float[] target = new float[9];
     private final FieldGround ground = new FieldGround();
     private final ByteBuffer push = ByteBuffer.allocateDirect(PUSH_BYTES).order(ByteOrder.nativeOrder());
     private final PostTexture march = new PostTexture("LiteLights mist field", GpuFormat.RGBA16_FLOAT, 2);
@@ -171,6 +173,7 @@ public final class HazeField {
         offeredTop = 0.0f;
         offeredDust = 0.0f;
         offeredOnLand = 0.0f;
+        offeredWeather = 0.0f;
     }
 
     /**
@@ -191,6 +194,9 @@ public final class HazeField {
         offeredTop += extinction * top;
         if (source == Source.SAND) {
             offeredDust += extinction;
+        }
+        if (source == Source.MIST) {
+            offeredWeather += extinction;
         }
         if (source != Source.ASH) {
             offeredOnLand += extinction;
@@ -219,6 +225,7 @@ public final class HazeField {
             target[5] = offeredTop * weight;
             target[6] = offeredDust * weight;
             target[7] = offeredOnLand * weight;
+            target[8] = offeredWeather * weight;
         }
         boolean empty = now[0] < 1.0e-4f;
         for (int i = 0; i < now.length; i++) {
@@ -363,7 +370,7 @@ public final class HazeField {
             // Vanilla's light coordinates: block light and sky light, each 0 to 240.
             push.putFloat(32, previousBlockLight + (blockLight - previousBlockLight) * partialTick)
                 .putFloat(36, previousSkyLight + (skyLight - previousSkyLight) * partialTick).putFloat(40, onLand).putFloat(44, referenceY);
-            push.putFloat(64, layers).putFloat(68, LAYER_STEP).putFloat(72, 0.0f).putFloat(76, 0.0f);
+            push.putFloat(64, layers).putFloat(68, LAYER_STEP).putFloat(72, at(8, partialTick)).putFloat(76, 0.0f);
             push.putFloat(48, (float) (ground.originX() - cameraX)).putFloat(52, (float) (ground.originZ() - cameraZ))
                 .putFloat(56, low).putFloat(60, high);
             GpuTextureView marched = march.ensure(context.width(), context.height());

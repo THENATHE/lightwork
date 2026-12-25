@@ -1,6 +1,6 @@
 # Hardware ray traced shadows: design
 
-Block lights can take their terrain shadows from the graphics card's ray tracing units instead of shadow maps. The setting is off by default, and shadow maps stay as the fallback. It has to be on when the game starts, see [Asking for the features](#asking-for-the-features). Global illumination has a "Ray Traced" choice that uses the same structures, see [Global illumination](#global-illumination). Every change made for this is listed in [changes/hardware-ray-tracing.md](changes/hardware-ray-tracing.md).
+Block lights can take their terrain shadows from the graphics card's ray tracing units instead of shadow maps. The setting is off by default, and shadow maps stay as the fallback. It can be turned on and off while the game runs, see [Asking for the features](#asking-for-the-features). Global illumination has a "Ray Traced" choice that uses the same structures, see [Global illumination](#global-illumination). Every change made for this is listed in [changes/hardware-ray-tracing.md](changes/hardware-ray-tracing.md).
 
 - **It is still not faster than shadow maps**, but on the one card tested most of the extra cost is gone. See [Measured](#measured).
 - **What it gives:** shadow edges at the resolution of the screen, thin geometry such as grass and leaves without the gaps of a 90 degree map, no shadow bias at the foot of walls, and the colours of several panes of glass behind each other.
@@ -12,7 +12,7 @@ An earlier prototype (`rt-spike/`, not part of the mod) showed that this was pos
 
 `rt/RayQueryProvider` implements `render/LightShadowProvider`, next to `ShadowMapProvider`. The two only differ in one GLSL function, `terrainShadow`. Light selection, limits, colour, falloff, specular, flicker, fog, blending and entity shadows are the same code for both.
 
-1. **Opt-in.** If either setting is on when the game starts, the mod adds one entry to `VulkanFeatureSets.optionalFeatureSets()`: the extensions `VK_KHR_acceleration_structure`, `VK_KHR_ray_query` and `VK_KHR_deferred_host_operations`, and the features `accelerationStructure`, `rayQuery` and `bufferDeviceAddress`. The game enables an optional set only where the device has all of it, so other devices start as usual.
+1. **Features.** At every start the mod adds one entry to `VulkanFeatureSets.optionalFeatureSets()`: the extensions `VK_KHR_acceleration_structure`, `VK_KHR_ray_query` and `VK_KHR_deferred_host_operations`, and the features `accelerationStructure`, `rayQuery` and `bufferDeviceAddress`. The game enables an optional set only where the device has all of it, so other devices start as usual.
 2. **Sections.** The nearest lights, on screen or not, decide which 16x16x16 sections are needed (`SectionSelection`). At most 1024 sections are kept.
 3. **Meshing.** `SectionMesher` runs the game's own `SectionCompiler` for them on up to three background threads. The compiler keeps nothing between sections but what it has for each thread, only the buffers it fills are handed out to one at a time.
 4. **Structures.** Each section becomes a bottom-level structure with up to two geometries: opaque quads, and quads that need a texture lookup. It is compacted once its final size is known. One top-level structure places the sections, and is rebuilt only when something in it changes.
@@ -63,11 +63,32 @@ It comes last in the push constants, so the light's own part can grow. Every dev
 
 ### Asking for the features
 
-The Vulkan device is made once, when the game starts, and what it can do is fixed from then on. The features are only asked for if `rayTracing.enabled` is on or `globalIllumination.mode` is `ray_traced` in the config file at that moment, because a driver that has trouble with them would otherwise affect players who never use ray tracing. With both off the device is made exactly as without the mod.
+The Vulkan device is made once, when the game starts, and what it can do is fixed from then on. So every start asks for the features, whether a setting uses them or not, and ray tracing can be turned on and off at any time. Asking costs nothing by itself: there is no `TracedScene`, no memory and no draw of ray tracing until a setting wants rays, and the shaders with rays in them are only compiled then.
 
-- **Order at start:** Fabric runs the mod's entrypoint, which reads the config file, before the game makes the device. `RayTracing.init()` registers the features with Headroom's `OptionalFeatures`, which reads the setting when the game asks for its list of optional features.
-- **Turned on later:** the choice is saved, shadow maps stay, and the switch's tooltip asks for a restart. `RayTracing.needsRestart()` is true. A device that could not do it anyway shows that reason instead.
-- **Turned off:** takes effect at once and frees everything. Turning it on again in the same session needs no restart, as the device still has the features.
+- **Order at start:** Fabric runs the mod's entrypoint before the game makes the device. `RayTracing.init()` registers the features with Headroom's `OptionalFeatures`, which adds them to the game's list of optional features. The game enables an optional set only where the device has every extension and feature in it.
+- **Turned on:** the scene is made in the next frame. It reads chunks from the level when it needs them, so those that were loaded long before are in it. Lights keep their shadow maps until their sections are built.
+- **Turned off:** takes effect in the next frame and frees everything.
+
+Until 2.0.0-alpha.3 the features were only asked for if a setting had been on at the start, because a driver that has trouble with them would otherwise affect players who never use ray tracing. `StartGuard` takes care of that now.
+
+#### When a driver crashes over it
+
+A crash while the device is made, or in the first frames, takes the game with it, and nothing can catch it. `StartGuard` makes sure that it doesn't happen at every start:
+
+| Start | What happens |
+|---|---|
+| Any | Right before the device is made, and only if it has the features, `config/lightwork-ray-tracing-start.json` is written with the graphics card and its driver. The third frame removes it, when the first one is sure to have gone through the graphics card |
+| After one that left the file behind | The features are not asked for. The log says so once, and the rows that need rays say why. Shadow maps are used |
+| The one after that | Asks again |
+| After that one failed as well | They stay out. The rows show Retry, which has the next start ask once more. Another graphics card or driver version does so by itself |
+
+So a driver that always crashes costs two starts, the first and the third. Without the limit it would be every second start for good.
+
+What it can't do:
+
+- Tell what ended the game. A player who closes it in the first moments, or another mod that crashes it there, costs one session without rays.
+- Help against a crash that comes later, such as when the first structure is built or a shader with rays is compiled. That can only happen after a setting was turned on.
+- Protect a game that can't write to its config folder. It asks for the features without a note, and says so in the log.
 
 ### Where the geometry comes from
 
@@ -92,7 +113,7 @@ The Vulkan device is made once, when the game starts, and what it can do is fixe
 | Case | What happens |
 |---|---|
 | Setting off | Shadow maps. Everything of ray tracing is freed |
-| Turned on in a game that was started with it off | Shadow maps until the game is restarted. One log line with the reason |
+| Left out of this start, as an earlier one crashed | Shadow maps until the next start. One log line with the reason, see [above](#when-a-driver-crashes-over-it) |
 | Not supported (missing extension or feature, changed game classes) | Shadow maps. One log line with the reason |
 | Exception while starting or updating | Shadow maps from the same frame on. One log line with the stack trace. Turning the setting off and on tries again |
 | Single light not ready: still building, next to chunks that are not loaded, or beyond 1024 sections | This light uses a shadow map, next to ray traced ones |
@@ -105,16 +126,16 @@ When ray tracing goes away, the shadow maps of all visible lights are drawn in o
 
 | | |
 |---|---|
-| `VibrancySettings.hardwareRayTracing` | Boolean, default false. Read at start for the device, and every frame |
+| `VibrancySettings.hardwareRayTracing` | Boolean, default false. Read every frame |
 | `RayTracing.isAvailable()` | Whether it can be used in this session. Does not change while the game runs |
-| `RayTracing.needsRestart()` | Whether only a restart is missing |
+| `RayTracing.startState()` | Whether this start left it out after one that failed. `tryNextStart()` is for the Retry button |
 | `RayTracing.unavailableReason()` | Text for the player, or null |
 | `maxRayTracedLights`, `rayTracedLightDistance`, `raysOnlyAtShadowEdges` | Read every frame |
 | `RayTracing.getFailure()` | Why it stopped although supported, or null |
 
 Call all of them on the render thread, after the graphics device exists.
 
-System properties for tests: `vibrancy.rt.disable=true` leaves the Vulkan device as the game makes it, even if the setting is on. `vibrancy.rt.simulateMissing=true` asks for an extension that does not exist.
+System properties for tests: `vibrancy.rt.disable=true` leaves the Vulkan device as the game makes it. `vibrancy.rt.simulateMissing=true` asks for an extension that does not exist.
 
 ## Global illumination
 
@@ -131,7 +152,7 @@ What "Ray Traced" does with the light, and what it costs, is in [changes/ambient
 
 Mobs, players, item frames, chests and all else in `EntityGeometry` get their shadows from `EntityShadowMaps` unless **Mob shadows by rays** (`shadows.mobs_traced`, here `rayTracing.entityShadowMethod`) is on. It is off by default, and then none of what follows exists: `RayQueryProvider` makes a `MobScene` when it is turned on and closes it when it is turned off.
 
-**Which lights.** The nearest on screen, up to the limits that entity shadow maps have (`entityShadows.maxLights`, `entityShadows.distance`), and only those that rays are ready for and whose mobs have all been built once. For these `hasEntityShadows` is true. All others keep an entity shadow map, and both together never go beyond the limit. A light that fades from its map to rays is drawn with both.
+**Which lights.** The nearest on screen, up to the limits that entity shadow maps have (`entityShadows.maxLights`, `entityShadows.distance`), and only those that rays are ready for and whose mobs have all been built once. For these `hasEntityShadows` is true. All others keep an entity shadow map, and both together never go beyond the limit. A light that fades from its map to rays is drawn with both. While Darkness is above 0 the ray traced ones keep their map as well, as shadows in the game's own light always come from maps.
 
 **What is in the scene.** `EntityGeometry` shows its models to a `ModelReader` just before they are uploaded. That is the same list that shadow maps are drawn from, so whoever is hidden, left out or too far away is missing here as well, what is only out of sight is there, and armour, held items and poses of other mods need nothing of their own. `MobScene` reads those that the light of a lamp can reach.
 
@@ -168,29 +189,47 @@ With **Sun and moon shadows** (`lighting.traced_sun`) at Ray Traced, rays decide
 
 **The ray** (`traced_sun.glsl`) has the rules of the lamps' rays, with these differences:
 
-- It goes to the side of the box. What lies beyond is looked up on the Realtime map, 4 blocks before the point where the ray leaves, because the map's bias would skip a thin wall right behind it: a point keeps its place on that map all the way to the sun, so the shadow of a mountain is as sharp there as at the surface, and no seam shows.
+- It goes to the side of the box. What lies beyond is looked up on LiteLights' sun map, 4 blocks before the point where the ray leaves, because the map's bias would skip a thin wall right behind it: a point keeps its place on that map all the way to the sun, so the shadow of a mountain is as sharp there as at the surface, and no seam shows.
 - On faces turned away from the sun it starts just below the surface. Leaves and flowers have their back in the same place as their front, and would shade it. A solid block still shades itself.
-- On what sways it starts as far off as the wind moves it, 0.06 blocks for leaves and 0.1 for plants, because the scene holds them still. Without this, the sides of trees were in their own shadow.
+- On what sways it starts from where the surface is without wind (`lite_stillPosition`), because the scene holds plants and leaves still. From where the wind has moved them, the sides of trees and blades of grass were in their own shadow.
 - Light that grazes a wall isn't blocked by it. The sun never leaves the plane of walls that face north and south.
 - The colour of glass is returned beside how much is seen, so shadows are as dark as in the other modes.
+
+**Moving with the sun.** Rays have the direction of the sun in this frame, as they need nothing drawn again for it. That alone isn't smooth while shadows are locked to the pixels of textures: a pixel is lit or it isn't, so whole rows of them went dark at once, about one a second. So each ray stays where it is while the sun moves on by 0.6 degrees and then jumps to the front (`TracedSun.turn` and `phase`). The rays do that at evenly spread times and count for less the closer they are to jumping, not at all when they do, so every pixel fades. With one ray for each shadow this takes a second one, only while the sun moves and shadows are locked to pixels. With more there are as many as before.
 
 **Soft shadows.** With more than one ray for each shadow the sun is a disc, spread over by the same spiral as a lamp's. Its size is fixed (`SunRays.SUN_SIZE`, 0.012 of the distance, two and a half times the real sun): edges are sharp at the foot of a wall and 24 cm wide from ten blocks up. Softness is only for lamps.
 
 **Mobs** are in the scene of [Entities](#entities) when Mob shadows by rays is on. The sun reaches others than lamps do and has a setting of its own, so they carry `MASK_SUN_ENTITIES` for it.
 
-**Every pixel gets its rays,** unless **Sun rays only at shadow edges** (`shadows.sun_rays_at_edges`, off) is on. The terrain's own shader and the sky light on top of it each ask, so a lit pixel sends two rays with one ray for each shadow.
+**Every pixel gets its rays,** unless **Sun rays only at shadow edges** (`shadows.sun_rays_at_edges`, off) is on. The sun's light is added in the terrain's own shader, so a pixel asks once.
 
-With that setting on, `sunFromMap` looks at 16 texels of the Realtime map around the point first, further apart next to the camera, where the map is finer than its own errors, or at 32 places over the sun's disc with soft shadows. If all of them agree the map's answer holds and no ray is sent, and what faces away from the sun gets none either. Only where they don't agree both shaders still send theirs. What it costs is light through holes smaller than the gaps between those places: single bright texels under leaves and beside bushes are missing. In generated land 0.4 to 0.7 % of the pixels are clearly different where there are plants, on open ground next to none, which is why it is off. It also saves less than one would think: 2 to 4 % of the graphics card's time with one ray and 11 to 14 % with sixteen, as rays over open ground were cheap already and those in grass and leaves are the ones that stay. Leaving out the rays for mobs changes nothing.
+With that setting on, `sunFromMap` looks at 16 texels of LiteLights' sun map around the point first, further apart where the map is finer than its own errors, or at 32 places over the sun's disc with soft shadows. If all of them agree the map's answer holds and no ray is sent, and what faces away from the sun gets none either. Only where they don't agree rays are sent. What it costs is light through holes smaller than the gaps between those places: single bright texels under leaves and beside bushes are missing. In generated land 0.4 to 0.7 % of the pixels are clearly different where there are plants, on open ground next to none, which is why it is off. It also saves less than one would think: 2 to 4 % of the graphics card's time with one ray and 11 to 14 % with sixteen, as rays over open ground were cheap already (both measured while a second shader asked again and the map was finer next to the camera) and those in grass and leaves are the ones that stay. Leaving out the rays for mobs changes nothing.
 
-Keeping the first of the two answers for the second shader was looked at and left. The picture's alpha has the marks of what glows, a second attachment would have to be in every pipeline of the terrain, and writing to a storage image from the terrain's shader takes away the early depth test.
+**When it fails**, the sun goes back to the map and all other rays go on. Try Again on the row starts over.
 
-**When it fails**, the sun goes back to the Realtime map and all other rays go on. Try Again on the row starts over.
+## Reflections
+
+With **Reflections** (`water.reflection_kind`) at Ray Traced, water, ice, puddles and smooth blocks send one ray for each pixel. What they do before and after it is in "Reflections" in `docs/ARCHITECTURE.md`; this is the part in here.
+
+**The scene** is the one of the sun: the sections around the camera, 5 to each side and 4 up and down, and the box of those that are complete (`SunCoverage`). `ReflectedScene` writes a `TracedReflections` record for each frame, like `SunRays` does. A ray ends at `water.reflection_reach` or at the side of the box, and what it met in its last 8 blocks fades into what the screen has.
+
+**What a hit looks like.** The quads of opaque blocks are joined over many blocks and carry no texture, so `SectionLooks` keeps a table for each section: for each block which sides it has, and for each side its place in the block atlas, its colour and the light it gives off. The shader finds the block by where the ray ended and the side by a byte that each quad has. Cutouts have texture coordinates of their own already. Only one quad stands for each side of a block, so the overlay on the side of grass is missing.
+
+**Its light.** Lamps and the sky come from the game's light in and around the section, 18 x 18 x 18 bytes, blended between blocks like Smooth Lighting, which also gives the darker corners. The light changes without the blocks doing so, so it is sent on its own, for at most three sections a frame. The sun and its shadow come from LiteLights' kept map, with the same functions as the land's (`lite_world_light`, `lite_add_sun_in_first_draw`): no second ray. Where the camera sees the same place, the colour is taken from the picture instead, which has everything on it.
+
+**One nearest layer** of glass or water is laid over what is behind it.
+
+**What isn't in it:** mobs, chests and other block entities, items and particles are found on the screen only, so those that are off the screen are missing. Neither are reflections in reflections, relief, mist between the mirror and what is in it, or the light that Vibrancy's lamps and bounced light add to places off the screen.
+
+**When it fails** or while the scene is empty, the same frame goes by the screen.
 
 ## Soft shadows
 
-With more than one **ray for each shadow** (`shadows.rays`) a lamp is a disc with the radius `shadows.light_size` instead of a point. `traced_penumbra.glsl` spreads the rays over the disc in a spiral, turned by a number that depends on nothing but the texel in the world, so the picture stands still and doesn't change with the camera. Rays end before the lamp, by its size, so that its own model isn't in their way. One ray is the default and runs the same code as before.
+With more than one **ray for each shadow** (`shadows.rays`) a lamp is a disc with the radius `shadows.light_size` instead of a point. `traced_penumbra.glsl` spreads the rays over the disc in a spiral, turned by a number that depends on nothing but the texel in the world, so the picture stands still and doesn't change with the camera. Rays end before the lamp, by its size, so that its own model isn't in their way. One ray is the default and without smoothing it goes to the middle of the lamp.
 
-Rays Only at Shadow Edges works for soft shadows too, but one look at the map isn't enough: something beside the way to the lamp can cover a part of it. `shadowFromMap` looks up 32 places around that way (64 for sizes above 0.2), close together near the middle and further apart outside, and sends rays unless all of them agree. Something very thin near a large lamp can fall between them.
+**Smooth ray traced edges** (`shadows.smooth_rays`, on) makes one ray do for a soft edge. Every pixel of a 2x2 square sends its rays to other parts of the lamp and takes the average of all four, by the derivatives a fragment shader has of its neighbours (`shared_rays.glsl`). That takes no pass, no texture, no more rays and nothing from the frame before, so nothing can smear. Where a face ends, some of the four lie past it, maybe inside of a wall. Their rays start at the edge of the face instead. Leaving them out drew short dashes along the lines between blocks. With one ray a lamp has a radius of 0.07 blocks, about a torch's flame, and an edge has four steps. The four places on the lamp are the same for every pixel and evenly spread both ways. Turned at random for each texel, as they are with more rays, they left specks along the edge.
+
+Rays Only at Shadow Edges works for soft shadows too, but one look at the map isn't enough: something beside the way to the lamp can cover a part of it. `shadowFromMap` looks up 32 places around that way (64 for sizes above 0.2, 16 for one ray that is smoothed), close together near the middle and further apart outside, and sends rays unless all of them agree. Something very thin near a large lamp can fall between them.
 
 ## Game internals used
 
@@ -396,11 +435,11 @@ Only the first row has been tested. The rest is an expectation and needs real ma
 | macOS (MoltenVK) | Plan on no ray queries, so shadow maps |
 | OpenGL, any system | The whole mod is off, see [changes/vulkan-only.md](changes/vulkan-only.md) |
 
-A driver that crashes or hangs cannot be caught. If the game no longer starts, set `lighting.mode` to `"realtime"` in `config/lightwork.json`, or start with `-Dvibrancy.rt.disable=true`.
+A driver that crashes or hangs cannot be caught. If it does so as the game starts, the next start [leaves ray tracing out](#when-a-driver-crashes-over-it). If it does so once rays are used, set `lighting.mode` to `"realtime"` in `config/lightwork.json`, or start with `-Dvibrancy.rt.disable=true`.
 
 ## Repeating the runs
 
-Build with `./gradlew build clientqaJar`, then run `qa/run_client.py <label> <scenario>`. Results go to `qa/runs/<label>/`, which Git ignores. Add `--setting rayTracing.enabled=true`, or the device is made without ray queries. Only `rt-restart` goes without.
+Build with `./gradlew build clientqaJar`, then run `qa/run_client.py <label> <scenario>`. Results go to `qa/runs/<label>/`, which Git ignores. Add `--setting rayTracing.enabled=true` to have it on from the start. Only `rt-live` goes without.
 
 | Scenario | Purpose |
 |---|---|
@@ -409,7 +448,8 @@ Build with `./gradlew build clientqaJar`, then run `qa/run_client.py <label> <sc
 | `rt-bench` | Frame times. Add `--size 1920x1080 --distance 8 --max-fps 260`. `--prop rounds=N` sets the rounds, `--prop budget=NAME` picks one set of limits |
 | `rt-budget` | The limits for ray traced lights, and changing from one side to the other |
 | `rt-plants` | Grass and flowers |
-| `rt-restart` | Turning it on in a game that was started with it off |
+| `rt-live` | Lamps, the sun, mobs, sunbeams and bounced light, each turned on and off twice in a game that was started without any of them, with what is on the graphics card and how much is drawn after each. Add `--headroom 'profiler.enabled="on"' --jvm-prop litelights.debug.shaderSeconds=10`. It leaves `states/STATE/lightwork.json`; a run with that as `--config-file` and `--prop started=STATE` takes the picture to compare with |
+| `rt-left-out` | A start after one that crashed. Add a `lightwork-ray-tracing-start.json` that says so as `--config-file`, and `--prop givenUp=true` after two |
 | `ambient-traced` | Global illumination with rays: pictures, stability, changes, failure. Add `--setting globalIllumination.mode='"ray_traced"'`. Without it, it checks the fallback |
 | `ambient-traced-bench`, `ambient-traced-terrain` | What that costs, in built scenes and in generated land |
 | `ambient-settle`, `ambient-settle-terrain` | How many frames it takes until traced light is finished, from nothing and after a change. Fails above a limit |

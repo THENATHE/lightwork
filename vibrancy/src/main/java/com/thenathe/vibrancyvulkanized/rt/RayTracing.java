@@ -1,6 +1,7 @@
 package com.thenathe.vibrancyvulkanized.rt;
 
 import com.mojang.logging.LogUtils;
+import com.thenathe.headroom.vulkan.StartGuard;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.vibrancyvulkanized.EntityShadowMethod;
 import com.thenathe.vibrancyvulkanized.GlobalIllumination;
@@ -19,7 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 /**
- * The switch for ray traced shadows and ray traced global illumination, which share a {@link TracedScene}. All of it has to
+ * The switch for ray traced shadows, global illumination and reflections, which share a {@link TracedScene}. All of it has to
  * be called on the render thread. While they are turned off, not possible on this device or failed, {@link #provider} and
  * {@link #getIlluminationScene} give null, and shadow maps and the light volume do the work.
  */
@@ -28,12 +29,15 @@ public final class RayTracing {
 
     private static @Nullable TracedScene scene;
     private static @Nullable RayQueryProvider active;
+    private static @Nullable ReflectedScene reflected;
     private static @Nullable String failure;
     private static @Nullable String mobFailure;
     private static @Nullable String sunFailure;
     private static boolean hasReportedUnavailable;
     private static boolean wantedShadows;
     private static boolean wantedIllumination;
+    private static boolean wantedReflections;
+    private static boolean wantsReflections;
 
     private RayTracing() {
     }
@@ -41,7 +45,8 @@ public final class RayTracing {
     /**
      * Why ray tracing was given up although the device supports it, or null. Turning
      * {@link VibrancySettings#hardwareRayTracing} or ray traced {@link VibrancySettings#globalIllumination} off and on again
-     * gives it another try.
+     * gives it another try, and so does {@link #retry}. Choosing another kind of reflections and Ray Traced again only does
+     * where reflections are all that sends rays: beside the other two they don't ask for any while this is set.
      */
     public static @Nullable String getFailure() {
         return failure;
@@ -66,6 +71,7 @@ public final class RayTracing {
         sunFailure = null;
         wantedShadows = false;
         wantedIllumination = false;
+        wantedReflections = false;
     }
 
     /** Whether it can be used until the game is closed, no matter if it is turned on. */
@@ -78,9 +84,14 @@ public final class RayTracing {
         return RayTracingSupport.unavailableReason();
     }
 
-    /** Whether the device can do it, but only after a restart because the game was started with it turned off. */
-    public static boolean needsRestart() {
-        return RayTracingSupport.needsRestart();
+    /** Whether this start left it out because an earlier one failed with it, see {@link StartGuard}. Null if the device can't do it. */
+    public static StartGuard.@Nullable State startState() {
+        return RayTracingSupport.startState();
+    }
+
+    /** Has the next start of the game try it, whatever happened in earlier ones. */
+    public static void tryNextStart() {
+        RayTracingSupport.tryNextStart();
     }
 
     /** Whether lights get their shadows from rays. */
@@ -107,6 +118,33 @@ public final class RayTracing {
     /** Where that is once the frame is prepared, or 0 while there is nothing to send rays through. */
     public static long sunAddress() {
         return active == null ? 0L : active.sun().filledAddress();
+    }
+
+    /** Whether the last frame had the sun's or moon's shadows of mobs from rays, or is to have them as soon as there are mobs. */
+    public static boolean hasMobsInSun() {
+        return sunAddress() != 0L && wantsMobs();
+    }
+
+    /**
+     * Has reflections ray traced in the frame that comes next. Returns the address of what shaders need for that, see
+     * {@code traced_reflections.glsl}, or 0 while there is no scene for it.
+     */
+    public static long placeReflections(float reach) {
+        wantsReflections = true;
+        if (reflected == null) {
+            return 0L;
+        }
+        try {
+            return reflected.place(reach);
+        } catch (Throwable problem) {
+            fail(problem);
+            return 0L;
+        }
+    }
+
+    /** Reflections go without rays from the next frame on. */
+    public static void stopReflections() {
+        wantsReflections = false;
     }
 
     /** Has the light shafts find the lamps in the frame that comes next. */
@@ -178,15 +216,16 @@ public final class RayTracing {
     public static @Nullable LightShadowProvider provider(ShadowMapProvider maps) {
         boolean wantsShadows = VibrancySettings.hardwareRayTracing;
         boolean wantsIllumination = VibrancySettings.globalIllumination == GlobalIllumination.RAY_TRACED && !AmbientTerrain.isUnavailable();
-        if (wantsShadows && !wantedShadows || wantsIllumination && !wantedIllumination) {
+        if (wantsShadows && !wantedShadows || wantsIllumination && !wantedIllumination || wantsReflections && !wantedReflections) {
             failure = null;
             sunFailure = null;
             hasReportedUnavailable = false;
         }
         wantedShadows = wantsShadows;
         wantedIllumination = wantsIllumination;
+        wantedReflections = wantsReflections;
 
-        if (!wantsShadows && !wantsIllumination) {
+        if (!wantsShadows && !wantsIllumination && !wantsReflections) {
             failure = null;
             close();
         } else if (failure == null) {
@@ -196,7 +235,7 @@ public final class RayTracing {
     }
 
     private static void start(ShadowMapProvider maps, boolean wantsShadows, boolean wantsIllumination) {
-        boolean hasScene = scene != null && scene.hasSurfaces() == wantsIllumination;
+        boolean hasScene = scene != null && scene.hasSurfaces() == wantsIllumination && scene.hasLooks() == wantsReflections;
         if (hasScene && isActive() == wantsShadows) {
             return;
         }
@@ -213,7 +252,8 @@ public final class RayTracing {
         try {
             if (!hasScene) {
                 close();
-                scene = new TracedScene(RayTracingSupport.device(), wantsIllumination);
+                scene = new TracedScene(RayTracingSupport.device(), wantsIllumination, wantsReflections);
+                reflected = wantsReflections ? new ReflectedScene(scene) : null;
                 LOGGER.info("(Vibrancy) Ray tracing on {}", RayTracingSupport.describeDevice());
             }
             if (active != null) {
@@ -233,6 +273,9 @@ public final class RayTracing {
         if (wantedIllumination) {
             fallbacks.add("global illumination without it");
         }
+        if (wantedReflections) {
+            fallbacks.add("reflections of what is on the screen");
+        }
         return String.join(" and ", fallbacks);
     }
 
@@ -246,6 +289,9 @@ public final class RayTracing {
                 active.update(lights, visible, frame);
             } else if (scene != null) {
                 scene.update(List.of(), false, frame);
+            }
+            if (reflected != null) {
+                reflected.update(frame);
             }
         } catch (Throwable problem) {
             fail(problem);
@@ -283,14 +329,20 @@ public final class RayTracing {
 
     /** Numbers for the debug screen and for tests. */
     public static String describe() {
-        return scene == null ? "off" : scene.describe() + (active == null ? "" : active.describeMobs() + active.sun().describe());
+        return scene == null ? "off" : scene.describe() + (active == null ? "" : active.describeMobs() + active.sun().describe())
+                + (reflected == null ? "" : reflected.describe());
     }
 
     public static void close() {
         RayQueryProvider provider = active;
+        ReflectedScene oldReflected = reflected;
         TracedScene oldScene = scene;
         active = null;
+        reflected = null;
         scene = null;
+        if (oldReflected != null) {
+            oldReflected.close();
+        }
         if (provider != null) {
             provider.close();
         }

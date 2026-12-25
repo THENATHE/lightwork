@@ -1,5 +1,8 @@
 {
     "litelights.section.far_land": "Far terrain",
+    "litelights.section.far_look": "Look",
+    "litelights.section.far_progress": "Progress on screen",
+    "litelights.section.far_speed": "Speed and memory",
     "litelights.option.far_terrain.enabled": "Far terrain",
     "litelights.option.far_terrain.enabled.description": "Draws land you have visited far past the render distance, made from the chunks this game has already received. Nothing is generated and nothing is asked of the server. Kept per world in single player (inside the save) and per server in multiplayer, so it is there again next time.",
     "litelights.option.far_terrain.distance": "Distance",
@@ -20,6 +23,8 @@
     "litelights.option.far_terrain.video_memory": "Video memory",
     "litelights.option.far_terrain.video_memory.description": "The most video memory far terrain's shapes may take. Auto follows Distance, Detail and Keep refining: 256 MB at 4 km, 512 MB at 8 km, and up to 1 GB for finer detail. When the land would take more than this, it is drawn coarser a little nearer.",
     "litelights.option.far_terrain.video_memory.auto": "Auto",
+    "litelights.option.far_terrain.video_memory.auto_is": "%s MB",
+    "litelights.option.far_terrain.auto_is": "Auto: %s",
     "litelights.option.far_terrain.video_memory.mb_256": "256 MB",
     "litelights.option.far_terrain.video_memory.mb_512": "512 MB",
     "litelights.option.far_terrain.video_memory.gb_1": "1 GB",

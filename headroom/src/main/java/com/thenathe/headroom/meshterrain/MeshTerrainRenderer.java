@@ -161,6 +161,7 @@ final class MeshTerrainRenderer {
         }
         EXTMeshShader.vkCmdDrawMeshTasksEXT(commands, list.count(), 1, 1);
         DRAWS.add();
+        RecentPasses.OF_THE_GAME.drew();
         GROUPS.add(list.count());
     }
 

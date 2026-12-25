@@ -178,7 +178,8 @@ public final class FarLand implements FarTerrainState {
             @Override
             public boolean wantsSceneCopy() {
                 // The Plain look needs no copy; where near water takes one anyway, its hand-over uses it.
-                return land.settings.waterLook.get() == FarLandSettings.WaterLook.FULL;
+                // Lights and beacon beams read none.
+                return land.settings.waterLook.get() == FarLandSettings.WaterLook.FULL && land.drawsWater();
             }
 
             @Override
@@ -430,6 +431,11 @@ public final class FarLand implements FarTerrainState {
     public boolean wantsPassOverScene() {
         FarLandSession open = session;
         return drawn && open != null && open.drawsOverScene();
+    }
+
+    private boolean drawsWater() {
+        FarLandSession open = session;
+        return drawn && open != null && open.drawsWater();
     }
 
     /** Draws the far water over the copied scene, then the lights and beacon beams, just before translucent terrain. */

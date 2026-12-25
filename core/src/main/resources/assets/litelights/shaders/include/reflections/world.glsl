@@ -1,0 +1,78 @@
+#ifndef LITELIGHTS_REFLECTIONS_WORLD_GLSL
+#define LITELIGHTS_REFLECTIONS_WORLD_GLSL
+
+// What a mirror shows with the kinds of reflections other than Current (docs/ARCHITECTURE.md, "Reflections").
+// Only in the pipelines ReflectionVariants makes, which define LITE_REFLECTIONS.
+
+#include <litelights:reflections/screen_trace.glsl>
+#include <litelights:reflections/sky.glsl>
+#ifdef LITE_REFLECTIONS_TRACED
+#include <litelights:lighting.glsl>
+#include <vibrancy:traced_reflections.glsl>
+#endif
+
+const float LITE_FARTHEST_REFLECTION = 2048.0;
+
+// What ice and puddles want to have mirrored in them. They only say so, and lite_mirrors (hooks/mirrors.glsl) does it for them and
+// everything else that is smooth: looking for a reflection is a lot of code, and the driver compiles all of it again for each
+// place it is called from.
+struct LiteMirror {
+    vec3 direction;
+    float reflectance;
+    vec4 crest; // of a ring where a drop fell into a puddle: rgb what it adds, a how much of it there is
+};
+LiteMirror lite_asked_mirror = LiteMirror(vec3(0.0, 1.0, 0.0), 0.0, vec4(0.0));
+
+// How much of a mirror's light comes back from the surface instead of going in, by how flat the view meets it.
+float lite_fresnel(float facing, float straightOn) {
+    return straightOn + (1.0 - straightOn) * pow(1.0 - clamp(facing, 0.0, 1.0), 5.0);
+}
+
+// The world in a mirror at a camera-relative position. skyShade is what lite_mirror_shade says of the sky (rgb)
+// and the sun (a), skyVisibility how open the surface is to the sky, traced how much of what is found to show.
+vec3 lite_reflected_world(vec3 position, vec3 normal, vec3 direction, vec4 skyShade, float skyVisibility, float traced, int steps) {
+    // Off the surface, or it would find itself.
+    vec3 origin = position + normal * (0.01 + 0.001 * length(position));
+    vec4 found = vec4(0.0);
+    vec4 onScreen = vec4(0.0);
+    vec4 behind = vec4(0.0);
+    float farthest = LITE_FARTHEST_REFLECTION;
+    float known = 0.0;
+#ifdef LITE_REFLECTIONS_TRACED
+    if (traced > 0.0 && hasReflectionRays()) {
+        behind = reflectionFromRay(origin, direction, known);
+        if (behind.a > 0.0) {
+            // Where the camera sees the same place, it is taken from there, with all the light on it.
+            vec4 seen = lite_scene_at(origin + direction * known);
+            behind.rgb = mix(behind.rgb, seen.rgb, seen.a);
+        }
+        if (behind.a >= 1.0) {
+            farthest = max(known - 0.1, 0.0);
+        }
+        behind.a *= traced;
+    }
+    found = behind;
+#endif
+    if (traced > 0.0 && lite_can_mirror_screen()) {
+        vec4 seen = lite_screen_trace(origin, direction, farthest, known, steps);
+        seen.a *= traced;
+        float share = seen.a + behind.a * (1.0 - seen.a);
+        found = vec4((seen.rgb * seen.a + behind.rgb * behind.a * (1.0 - seen.a)) / max(share, 1.0e-4), share);
+        if (found.a < 1.0 && skyVisibility > 0.0) {
+            onScreen = lite_screen_sky(direction);
+        }
+    }
+    if (found.a >= 1.0) {
+        return found.rgb;
+    }
+    vec3 sky = lite_reflected_sky(position, direction) * skyShade.rgb + lite_reflected_sun(direction) * skyShade.a;
+    // The sun is in the picture of the sky already, so shade on the surface can only dim the whole of it.
+    sky = mix(sky, onScreen.rgb * skyShade.rgb, onScreen.a);
+    return mix(sky * skyVisibility, found.rgb, found.a);
+}
+
+int lite_mirror_steps() {
+    return LiteReflectionFlags.y;
+}
+
+#endif

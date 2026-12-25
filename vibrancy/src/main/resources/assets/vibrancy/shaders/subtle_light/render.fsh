@@ -6,6 +6,7 @@
 #include <vibrancy:light_fog.glsl>
 #include <vibrancy:water_mask.glsl>
 #include <vibrancy:covered_sprite.glsl>
+#include <litelights:smooth_gradients.glsl>
 #ifdef SURFACE_DEPTH
 #include <vibrancy:relief.glsl>
 #endif
@@ -24,6 +25,7 @@ layout(location = 4) in float v_Fade;
 layout(location = 5) in float v_Flicker;
 layout(location = 6) in vec2 v_LightCoord; // of blocks and of the sky, 16 a level
 layout(location = 7) flat in vec2 v_Tile;
+layout(location = 10) in vec3 v_StillPosition;
 
 uniform sampler2D u_BlockTex;
 uniform sampler2D u_LightTex;
@@ -57,26 +59,31 @@ void main() {
     // derivatives are undefined after a discard
     vec2 texCoordDx = dFdx(v_TexCoord);
     vec2 texCoordDy = dFdy(v_TexCoord);
-    vec3 positionDx = dFdx(v_ViewPosition);
-    vec3 positionDy = dFdy(v_ViewPosition);
-    vec4 color = texture(u_BlockTex, v_TexCoord) * v_Color;
+    // of where it is without wind, which everything on the surface goes by
+    vec3 positionDx = dFdx(v_StillPosition);
+    vec3 positionDy = dFdy(v_StillPosition);
+    vec3 viewPositionDx = dFdx(v_ViewPosition);
+    vec3 viewPositionDy = dFdy(v_ViewPosition);
+    vec4 faceColor = lite_ease_corner_shade(v_Color);
+    vec4 color = texture(u_BlockTex, v_TexCoord) * faceColor;
     bool isHidden = isCovered(u_BlockTex, v_TexCoord, texCoordDx, texCoordDy);
-    vec3 normal = faceNormal(positionDx, positionDy, v_ViewPosition);
+    vec3 normal = stillNormal(positionDx, positionDy, viewPositionDx, viewPositionDy, v_ViewPosition);
 
 #ifdef SURFACE_DEPTH
-    Relief depth = findRelief(v_TexCoord, texCoordDx, texCoordDy, v_ViewPosition, positionDx, positionDy, normal);
-    showRelief(color, depth, u_BlockTex, v_TexCoord, texCoordDx, texCoordDy, v_Color, normal);
+    Relief depth = findRelief(v_TexCoord, texCoordDx, texCoordDy, v_StillPosition, positionDx, positionDy, normal);
+    showRelief(color, depth, u_BlockTex, v_TexCoord, texCoordDx, texCoordDy, faceColor, normal);
 #endif
 
     if (isHidden || isInWaterMask()) {
         discard;
     }
 
-    coverTerrain(color, v_Color, v_ViewPosition, positionDx, positionDy, normal, v_TexCoord, texCoordDx, texCoordDy, v_LightCoord);
+    coverTerrain(color, faceColor, v_StillPosition, positionDx, positionDy, normal, v_TexCoord, texCoordDx, texCoordDy, v_LightCoord);
 
     // Half a block in front of the surface, which is where its light comes from. Any closer and faces of solid blocks would
     // be lit from inside of them, also when the light is on the other side.
     vec4 light = sampleLight(v_Position + normal * 0.5);
     light.rgb *= BRIGHTNESS * u_Origin.w * (1.0 + light.a * v_Flicker);
-    fragColor = vec4(color.rgb * light.rgb * color.a * lightFogFade(v_ViewPosition) * v_Fade, 0.0);
+    vec3 added = color.rgb * light.rgb * color.a * lightFogFade(v_ViewPosition) * v_Fade;
+    fragColor = vec4(lite_smooth_gradient(added, 0.25), 0.0);
 }

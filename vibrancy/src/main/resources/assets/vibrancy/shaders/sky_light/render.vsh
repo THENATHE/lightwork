@@ -2,6 +2,7 @@
 #extension GL_ARB_separate_shader_objects : require
 
 #include <sodium:globals.glsl>
+#include <litelights:frame.glsl>
 #include <litelights:sun_fisheye.glsl>
 #include <vibrancy:sky_light.glsl>
 
@@ -13,6 +14,7 @@ layout(location = 4) out float v_SkyLevel;
 layout(location = 5) out float v_Fade;
 #ifdef TERRAIN
 layout(location = 6) out vec2 v_LightCoord;
+layout(location = 10) out vec3 v_StillPosition; // where it is without wind, relative to the camera
 #endif
 
 #ifdef LAYERS
@@ -22,6 +24,7 @@ layout(location = 8) flat out int v_Vertex; // for entity_layers.glsl
 #ifdef TERRAIN
 #include <vibrancy:terrain_position.glsl>
 #include <vibrancy:section_fade.glsl>
+#include <litelights:corner_shade_vertex.glsl>
 #else
 layout(location = 0) in vec3 Position;
 layout(location = 1) in vec2 UV0;
@@ -41,8 +44,11 @@ void main() {
     vec3 blockPosition = _vert_position + (u_Origin.xyz + sectionOffset());
     vec3 position = terrainPosition(u_Origin.xyz);
 
+    v_StillPosition = blockPosition - u_CameraOffset;
+
     v_TexCoord = (_vert_tex_diffuse_coord_bias * u_TexCoordShrink) + _vert_tex_diffuse_coord;
     v_Color = _vert_color;
+    lite_pass_corner_shade(_vert_color, gl_VertexIndex);
     v_LightCoord = _vert_tex_light_coord * 256.0 - 8.0;
     v_SkyLevel = clamp(v_LightCoord.y / 240.0, 0.0, 1.0);
     v_Fade = sectionFade(u_LightDir.w, u_LightColor.w);

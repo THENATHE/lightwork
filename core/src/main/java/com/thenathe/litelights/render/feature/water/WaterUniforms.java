@@ -4,6 +4,7 @@ import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.buffers.Std140SizeCalculator;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.thenathe.litelights.render.feature.reflections.ReflectionUniforms;
 import java.nio.ByteBuffer;
 import org.joml.Vector4f;
 import org.joml.Vector4i;
@@ -29,6 +30,7 @@ final class WaterUniforms implements AutoCloseable {
         .putVec4().putVec4().putVec4()
         .putIVec4().putVec4()
         .putIVec4()
+        .putIVec4().putVec4().putVec4().putIVec4()
         .get();
 
     final Vector4f skyColor = new Vector4f();
@@ -56,7 +58,7 @@ final class WaterUniforms implements AutoCloseable {
     /** Ocean waves: the swell's trains, the sea state and shore waves, the wind (see OceanSwell). */
     final Vector4f[] waveTrains = {new Vector4f(), new Vector4f(), new Vector4f(), new Vector4f()};
     final Vector4f waveInfo = new Vector4f();
-    final Vector4f waveWind = new Vector4f(1, 0, 0, 0);
+    final Vector4f waveWind = new Vector4f();
     /** Snow, sand and red sand in the block atlas, for weather on glass; off the atlas (2) while unknown. */
     final Vector4f[] glassSprites = {new Vector4f(2, 2, 2, 2), new Vector4f(2, 2, 2, 2), new Vector4f(2, 2, 2, 2)};
     /** Wakes: xy the window's first cell less the camera block's (four cells a block), zw unused. */
@@ -69,6 +71,8 @@ final class WaterUniforms implements AutoCloseable {
      * cells the fluid and ice sprites reach ({@link FluidSpriteCells}).
      */
     final Vector4i fluidExtent = new Vector4i();
+    /** The kinds of reflections other than Current (render.feature.reflections.Reflections fills it in). */
+    final ReflectionUniforms reflections = new ReflectionUniforms();
 
     private final GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "LiteLights water", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, SIZE);
 
@@ -115,6 +119,7 @@ final class WaterUniforms implements AutoCloseable {
             }
             builder.putIVec4(wakeWindow).putVec4(wakeParams);
             builder.putIVec4(fluidExtent);
+            reflections.write(builder);
             ByteBuffer data = builder.get();
             RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(), data);
         }

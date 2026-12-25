@@ -105,4 +105,19 @@ class ShadowRedrawRulesTest {
         assertEquals(Math.cos(Math.toRadians(0.5)), ShadowRedrawRules.LightRule.DEFAULT.stepCosine(), 1e-12);
         assertFalse(ShadowRedrawRules.LightRule.DEFAULT.timed());
     }
+
+    @Test
+    void everyFrameMeansEveryFrameTheSunHasMovedAtAll() {
+        assertEquals(ShadowRedrawRules.Reason.FIRST_DRAW, ShadowRedrawRules.decideEveryFrame(null, UP, false, false, false));
+        assertEquals(ShadowRedrawRules.Reason.LIGHT_MOVED, ShadowRedrawRules.decideEveryFrame(UP, tilted(0.001), false, false, false));
+        assertEquals(ShadowRedrawRules.Reason.LIGHT_MOVED, ShadowRedrawRules.decideEveryFrame(UP, tilted(0.001), true, true, true));
+    }
+
+    @Test
+    void aSunThatStandsStillLetsTheMapRest() {
+        assertEquals(ShadowRedrawRules.Reason.NONE, ShadowRedrawRules.decideEveryFrame(UP, UP, false, false, false));
+        assertEquals(ShadowRedrawRules.Reason.CAMERA_MOVED, ShadowRedrawRules.decideEveryFrame(UP, UP, true, false, false));
+        assertEquals(ShadowRedrawRules.Reason.CASTERS_CHANGED, ShadowRedrawRules.decideEveryFrame(UP, UP, false, true, false));
+        assertEquals(ShadowRedrawRules.Reason.VIEW_MOVED, ShadowRedrawRules.decideEveryFrame(UP, UP, false, false, true));
+    }
 }

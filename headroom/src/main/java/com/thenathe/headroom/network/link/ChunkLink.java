@@ -46,8 +46,8 @@ public final class ChunkLink {
     private static final Counter GAME_BYTES = Counter.of("network.chunk_link.game_bytes_compressed");
     private static final Counter OUR_BYTES = Counter.of("network.chunk_link.our_bytes_compressed");
 
-    /** Only used on the server's thread. Null for a player whose game has lost a piece. */
-    private static final Map<ServerGamePacketListenerImpl, @Nullable PieceWriter> WRITERS = new WeakHashMap<>();
+    /** Only used on the server's thread. */
+    private static final Map<ServerGamePacketListenerImpl, SentPieces> SENT_PIECES = new WeakHashMap<>();
     /** By the listener, which is a new one for every server the game joins, as it is there. */
     private static final Map<PacketListener, PieceReader> READERS = new WeakHashMap<>();
 
@@ -63,8 +63,11 @@ public final class ChunkLink {
     }
 
     public static boolean readsPieces(ServerGamePacketListenerImpl listener) {
-        return NetworkRows.CHUNK_CACHE.isActive() && ServerPlayNetworking.canSend(listener, ChunkPayload.IN_PIECES)
-                && !(WRITERS.containsKey(listener) && WRITERS.get(listener) == null);
+        if (!NetworkRows.CHUNK_CACHE.isActive() || !ServerPlayNetworking.canSend(listener, ChunkPayload.IN_PIECES)) {
+            return false;
+        }
+        SentPieces sent = SENT_PIECES.get(listener);
+        return sent == null || !sent.isLost();
     }
 
     public static boolean readsWhole(ServerGamePacketListenerImpl listener) {
@@ -72,11 +75,11 @@ public final class ChunkLink {
     }
 
     public static Packet<?> inPieces(ServerGamePacketListenerImpl listener, ClientboundLevelChunkWithLightPacket packet) {
-        PieceWriter writer = WRITERS.computeIfAbsent(listener, player -> new PieceWriter(PieceMemory.BYTES));
         List<byte[]> pieces = split(packet, listener.player.registryAccess(), NetworkRows.CHUNK_CACHE);
         if (pieces == null || pieces.stream().mapToInt(piece -> piece.length + 5).sum() > ChunkPayload.MOST_BYTES) {
             return packet;
         }
+        PieceWriter writer = SENT_PIECES.computeIfAbsent(listener, player -> new SentPieces()).next();
         return packed(ChunkPayload.IN_PIECES, packet, listener.player.registryAccess(), output -> writer.write(pieces, output));
     }
 
@@ -195,8 +198,15 @@ public final class ChunkLink {
     }
 
     private static void sendAgain(ServerPlayer player, MissingPiecePayload missing) {
-        LOGGER.warn("{} lacks a piece of chunk {}, {}, so its chunks are sent as always from now on", player.getPlainTextName(), missing.x(), missing.z());
-        WRITERS.put(player.connection, null);
+        // Any game can send this, so what no chunk of ours can have led to is passed over without a word.
+        SentPieces sent = SENT_PIECES.get(player.connection);
+        boolean isFirst = sent != null && !sent.isLost();
+        if (sent == null || !sent.lose()) {
+            return;
+        }
+        if (isFirst) {
+            LOGGER.warn("{} lacks a piece of chunk {}, {}, so its chunks are sent as always from now on", player.getPlainTextName(), missing.x(), missing.z());
+        }
         LevelChunk chunk = player.level().getChunkSource().chunkMap.getChunkToSend(ChunkPos.pack(missing.x(), missing.z()));
         if (chunk != null && player.getChunkTrackingView().contains(missing.x(), missing.z())) {
             player.connection.chunkSender.markChunkPendingToSend(chunk);

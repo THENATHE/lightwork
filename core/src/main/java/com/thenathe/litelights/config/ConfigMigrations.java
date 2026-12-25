@@ -18,9 +18,11 @@ import java.util.function.Consumer;
  * Schema 8 is the first of lightwork.json, with Vibrancy's settings in the same list: the sun's shadows
  * are part of Lighting and shadows and creature shadows part of Mob shadows ({@link SettingsMerge}).
  * Schema 9 has a slider for the relief's side light and one for its depth, which had one together.
+ * Schema 10 has a row for how often Realtime draws its shadow map, where Gliding shadows had a say.
+ * Schema 11 has no switch over the pixel lock of shadows and sunbeams, the only two left to choose.
  */
 public record ConfigMigrations(int currentSchema, List<Step> steps) {
-    public static final int CURRENT_SCHEMA = 9;
+    public static final int CURRENT_SCHEMA = 11;
     /** The last schema of litelights.json, which {@link OldSettings} still reads. */
     static final int LAST_LITELIGHTS_SCHEMA = 7;
     /** Glint softness's default before 0.9.7: a file holding it was never changed there. */
@@ -42,7 +44,9 @@ public record ConfigMigrations(int currentSchema, List<Step> steps) {
                         ConfigMigrations::mistRows),
                 new Step(LAST_LITELIGHTS_SCHEMA, "light: shadows on/off and Creature shadows become part of the choices shared with Vibrancy",
                         SettingsMerge::foldLiteLights),
-                new Step(8, "relief: Relief strength becomes Side light intensity and Depth intensity", ConfigMigrations::reliefIntensities)));
+                new Step(8, "relief: Relief strength becomes Side light intensity and Depth intensity", ConfigMigrations::reliefIntensities),
+                new Step(9, "shadows: Gliding shadows switched off becomes Every frame in Realtime", ConfigMigrations::realtimeUpdates),
+                new Step(10, "pixel lock: a master switch that was off turns off the shadows' and the sunbeams' own", ConfigMigrations::pixelLockSwitches)));
     }
 
     /**
@@ -209,6 +213,41 @@ public record ConfigMigrations(int currentSchema, List<Step> steps) {
         JsonElement strength = values.get("surfaces.relief_strength");
         if (strength != null && strength.isJsonPrimitive() && strength.getAsJsonPrimitive().isNumber() && !values.has("surfaces.depth_strength")) {
             values.add("surfaces.depth_strength", strength);
+        }
+    }
+
+    /**
+     * With Gliding shadows off Realtime drew its map in every frame, which is a choice of its own row now. Gliding shadows
+     * keeps its value, for the other modes.
+     */
+    static void realtimeUpdates(JsonObject root) {
+        JsonElement options = root.get("options");
+        if (options == null || !options.isJsonObject()) {
+            return;
+        }
+        JsonObject values = options.getAsJsonObject();
+        JsonElement glide = values.get("shadows.glide");
+        if (glide != null && glide.isJsonPrimitive() && glide.getAsJsonPrimitive().isBoolean() && !glide.getAsBoolean()
+                && !values.has("shadows.realtime_updates")) {
+            values.addProperty("shadows.realtime_updates", "every_frame");
+        }
+    }
+
+    /**
+     * Pixel lock had a switch over all of its rows. With that off, shadows and sunbeams were smooth
+     * whatever their own rows said, so both are now off; on, the rows already say what the player saw.
+     * The switch and the rows of the effects that are always locked stay in the file, unread.
+     */
+    static void pixelLockSwitches(JsonObject root) {
+        JsonElement options = root.get("options");
+        if (options == null || !options.isJsonObject()) {
+            return;
+        }
+        JsonObject values = options.getAsJsonObject();
+        JsonElement master = values.get("general.pixel_lock");
+        if (master != null && master.isJsonPrimitive() && master.getAsJsonPrimitive().isBoolean() && !master.getAsBoolean()) {
+            values.addProperty("general.pixel_lock.shadows", false);
+            values.addProperty("general.pixel_lock.sunbeams", false);
         }
     }
 

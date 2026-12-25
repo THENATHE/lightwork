@@ -107,11 +107,6 @@ float applyRelief(Surface surface, vec3 normal, vec3 toLight, inout float diffus
 }
 
 #ifdef SURFACE_DEPTH
-void flatten(inout Relief depth) {
-    depth.strength = 0.0;
-    depth.isSide = false;
-}
-
 // The same where there is depth. Joints have their own sides and shadows, so raking light only shades the tops there.
 float applyRelief(Surface surface, Relief depth, vec3 normal, vec3 toLight, inout float diffuse) {
     float relief = 0.0;

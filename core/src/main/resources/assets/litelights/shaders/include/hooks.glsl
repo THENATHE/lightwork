@@ -19,12 +19,15 @@
 //             lite_water_oit_alpha            (water: in the Improved Transparency alpha-only stages
 //                                             instead, the alpha the colour stage gives water)
 //             lite_puddles                    (rain099: puddles in the rain, terrain only)
+//             lite_mirrors                    (reflections other than Current, only in their own pipelines: ice, metal,
+//                                             polished stone, stained glass and puddles, terrain only)
 //             lite_light_surface              (light-post: enhanced light, glint)
 //             lite_fog                        (sky-fog: replaces vanilla's fog when it returns true)
 #include <litelights:surface.glsl>
 #include <litelights:hooks/vegetation.glsl>
 #include <litelights:hooks/water.glsl>
 #include <litelights:hooks/puddles.glsl>
+#include <litelights:hooks/mirrors.glsl>
 #include <litelights:hooks/snow.glsl>
 #include <litelights:hooks/glass.glsl>
 #include <litelights:hooks/light_post.glsl>

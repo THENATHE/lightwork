@@ -96,6 +96,13 @@ public final class MaterialClassifier {
         return MaterialIds.DEFAULT;
     }
 
+    /** Blocks whose texture shows cut and polished stone, by sprite path. */
+    static boolean isPolished(String path) {
+        String name = path.substring(path.lastIndexOf('/') + 1);
+        return name.startsWith("polished_") || name.startsWith("smooth_stone") || name.startsWith("quartz_") || name.startsWith("chiseled_quartz")
+            || name.equals("obsidian") || name.endsWith("glazed_terracotta");
+    }
+
     static boolean isMetal(String name) {
         return name.startsWith("iron_block") || name.startsWith("gold_block") || name.startsWith("netherite_block")
             || name.contains("copper") && !name.contains("ore")

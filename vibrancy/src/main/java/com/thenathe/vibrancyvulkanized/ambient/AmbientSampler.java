@@ -2,6 +2,9 @@ package com.thenathe.vibrancyvulkanized.ambient;
 
 /** Reads results the way {@code ambient_light.glsl} does. Coordinates are relative to the section. */
 final class AmbientSampler {
+    /** Same as in bounce_fill.glsl. */
+    static final float MOST_FILLED = 0.75F;
+
     private AmbientSampler() {
     }
 
@@ -64,9 +67,11 @@ final class AmbientSampler {
         return toLevel(brightness * (0.6F + 1.6F * level * level * level));
     }
 
-    /** The light level that is brighter by {@code brightness} in the game's lightmap. Levels go from 0 to 1. */
-    static float addBrightness(float level, float brightness) {
-        return toLevel(toBrightness(level) + brightness);
+    /** The light level with bounced light on top, which fills in what is dark like in bounce_fill.glsl. Levels go from 0 to 1. */
+    static float addBounce(float level, float bounced) {
+        float brightness = toBrightness(level);
+        float filled = MOST_FILLED * (1 - (float) Math.exp(-bounced / MOST_FILLED));
+        return toLevel(brightness + filled * (1 - brightness));
     }
 
     /** The game's curve from light levels to brightness. */

@@ -2,6 +2,10 @@ package com.thenathe.litelights.render.feature.weather;
 
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.config.LiteLightsOptions;
+import com.thenathe.litelights.render.feature.particles.ParticleGrid;
+import com.thenathe.litelights.render.feature.particles.ParticleSystem;
+import com.thenathe.litelights.render.feature.particles.SizedSprites;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.SingleQuadParticle;
@@ -28,11 +32,30 @@ public final class SoftRainSplash extends WaterDropParticle {
     static final float VANILLA_PLUS_ALPHA = 0.8f;
     static final float ENHANCED_ALPHA = 0.55f;
 
-    private SoftRainSplash(ClientLevel level, double x, double y, double z, TextureAtlasSprite sprite, float[] colour, float alpha) {
-        super(level, x, y, z, sprite);
+    /** The largest half size vanilla's splash bits have, a fifth smaller here. */
+    private static final float LARGEST = 0.16f;
+    private static final List<String> SPRITES = List.of("rain_splash_soft_0", "rain_splash_soft_1", "rain_splash_soft_2", "rain_splash_soft_3");
+
+    private SoftRainSplash(ClientLevel level, double x, double y, double z, TextureAtlas atlas, String name, float[] colour, float alpha) {
+        super(level, x, y, z, atlas.getSprite(LiteLightsClient.id(name)));
         setColor(colour[0], colour[1], colour[2]);
         setAlpha(alpha);
-        quadSize *= 0.8f;
+        float pixel = ParticleGrid.pixelSize(ParticleGrid.current().packTexels(), LARGEST);
+        int across = ParticleGrid.across(quadSize * 0.8f, pixel);
+        quadSize = across * pixel * 0.5f;
+        TextureAtlasSprite sized = atlas.getSprite(SizedSprites.id(name, across));
+        if (sized != atlas.missingSprite()) {
+            setSprite(sized);
+        }
+    }
+
+    /** The sprites that need a picture of each size, and how many pixels across the largest is. */
+    public static List<String> spriteNames() {
+        return SPRITES;
+    }
+
+    public static int mostAcross(int packTexels) {
+        return ParticleGrid.across(LARGEST, ParticleGrid.pixelSize(packTexels, LARGEST));
     }
 
     /** The soft splash to draw in place of vanilla's, or null to leave vanilla's as it is. */
@@ -42,17 +65,17 @@ public final class SoftRainSplash extends WaterDropParticle {
             return null;
         }
         TextureAtlas atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.PARTICLES);
-        TextureAtlasSprite sprite = atlas.getSprite(LiteLightsClient.id("rain_splash_soft_" + random.nextInt(4)));
-        if (sprite == atlas.missingSprite()) {
+        String name = SPRITES.get(random.nextInt(SPRITES.size()));
+        if (atlas.getSprite(LiteLightsClient.id(name)) == atlas.missingSprite()) {
             return null;
         }
         boolean vanillaPlus = look == LiteLightsOptions.PrecipitationLook.VANILLA_PLUS;
-        return new SoftRainSplash(level, x, y, z, sprite, vanillaPlus ? VANILLA_PLUS_COLOUR : ENHANCED_COLOUR,
+        return new SoftRainSplash(level, x, y, z, atlas, name, vanillaPlus ? VANILLA_PLUS_COLOUR : ENHANCED_COLOUR,
             vanillaPlus ? VANILLA_PLUS_ALPHA : ENHANCED_ALPHA);
     }
 
     @Override
     public SingleQuadParticle.Layer getLayer() {
-        return com.thenathe.litelights.render.feature.particles.ParticleSystem.blendedLayer();
+        return ParticleSystem.blendedLayer();
     }
 }

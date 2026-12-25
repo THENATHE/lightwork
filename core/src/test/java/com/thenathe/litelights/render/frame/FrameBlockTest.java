@@ -33,7 +33,7 @@ class FrameBlockTest {
         }
         assertEquals(block.lines().filter(line -> line.matches("    \\w.*;.*")).count(), names.size(), "a member of a type this test doesn't know");
         assertTrue(names.size() > 40, names::toString);
-        assertEquals(List.of("LiteRealtimeSun", "LiteTracedSun", "LiteShine", "LiteRayLanding"), names.subList(names.size() - 4, names.size()));
+        assertEquals(List.of("LiteAddedSun", "LiteTracedSun", "LiteShine", "LiteRayLanding"), names.subList(names.size() - 4, names.size()));
         assertEquals(FrameUniforms.SIZE, size);
     }
 }

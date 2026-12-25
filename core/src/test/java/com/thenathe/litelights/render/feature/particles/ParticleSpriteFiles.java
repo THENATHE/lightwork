@@ -14,12 +14,12 @@ final class ParticleSpriteFiles {
     private ParticleSpriteFiles() {
     }
 
-    static Optional<DropGroupSprites.Picture> read(String name) {
+    static Optional<SizedSprites.Picture> read(String name) {
         try {
             BufferedImage image = ImageIO.read(FOLDER.resolve(name + ".png").toFile());
             int width = image.getWidth();
             int height = image.getHeight();
-            return Optional.of(new DropGroupSprites.Picture(image.getRGB(0, 0, width, height, null, 0, width), width, height));
+            return Optional.of(new SizedSprites.Picture(image.getRGB(0, 0, width, height, null, 0, width), width, height));
         } catch (IOException unreadable) {
             throw new UncheckedIOException(unreadable);
         }

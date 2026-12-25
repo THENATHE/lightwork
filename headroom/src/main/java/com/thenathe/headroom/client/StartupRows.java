@@ -12,8 +12,6 @@ import java.lang.management.ManagementFactory;
 public final class StartupRows {
     /** Computers with less than this start with savings of memory that cost a little time. */
     private static final long LITTLE_MEMORY = 9L << 30;
-    /** How many servers of the list are asked at a time. The game asks 5. */
-    public static final int SERVERS_AT_ONCE = 24;
 
     public static final Optimization LAZY_SHADERS = Optimization.automatic("client.lazy_shaders")
             .in(OptimizationGroup.WORLD_AND_MEMORY)
@@ -44,6 +42,7 @@ public final class StartupRows {
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.UnihexFontMixin", "client.UnihexGlyphMixin")
+            .readyWhileOff()
             .build();
     public static final Optimization GPU_IDLE_MEMORY = Optimization.onOff("client.gpu_idle_memory", true)
             .in(OptimizationGroup.WORLD_AND_MEMORY)
@@ -61,6 +60,7 @@ public final class StartupRows {
             .givesWay(ClientRows.AFTERBURNER)
             .with(TEXTURE_SIZE)
             .mixins("client.SpriteSizeMixin")
+            .readyWhileOff()
             .build();
     public static final Optimization MEMORY_TRIM = Optimization.automatic("client.memory_trim")
             .in(OptimizationGroup.WORLD_AND_MEMORY)
@@ -71,18 +71,18 @@ public final class StartupRows {
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.LoadingLimitMixin")
             .build();
-    /** Threads get their priority as they are made, and a higher one while resources are loaded. */
+    /** Threads get a higher priority while resources are loaded. */
     public static final Optimization WORKER_PRIORITY = Optimization.automatic("client.worker_priority")
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.WorkerThreadsMixin", "client.WorkerThreadsLoadingMixin")
-            .needsRestart()
+            .readyWhileOff()
             .build();
     public static final Optimization SERVER_LIST = Optimization.automatic("client.server_list")
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.ServerPingerMixin")
-            .needsRestart()
+            .readyWhileOff()
             .build();
     public static final Optimization GPU_HINT = Optimization.automatic("client.gpu_hint")
             .in(OptimizationGroup.RENDERING)

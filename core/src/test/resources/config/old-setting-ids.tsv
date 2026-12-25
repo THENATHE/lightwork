@@ -1,4 +1,4 @@
-litelights	general.pixel_lock	general.pixel_lock	General
+litelights	general.pixel_lock	general.pixel_lock	removed
 litelights	general.anti_aliasing	general.anti_aliasing	General
 litelights	general.upscaling	general.upscaling	General + Opt.
 litelights	general.render_scale	general.render_scale	General + Opt.
@@ -52,7 +52,7 @@ litelights	lighting.glint_sand_stone	lighting.glint_sand_stone	Surfaces
 litelights	lighting.glint_ores	lighting.glint_ores	Surfaces
 litelights	lighting.ore_sparkle	lighting.ore_sparkle	Surfaces
 litelights	lighting.submerged_glint	lighting.submerged_glint	Surfaces
-litelights	general.pixel_lock.glint	general.pixel_lock.glint	Surfaces
+litelights	general.pixel_lock.glint	general.pixel_lock.glint	removed
 litelights	general.pixel_lock.sunbeams	general.pixel_lock.sunbeams	Glow and Sunbeams
 litelights	lighting.glint_water_softness	lighting.glint_water_softness	Surfaces
 litelights	lighting.glint_water_intensity	lighting.glint_water_intensity	Surfaces
@@ -102,15 +102,15 @@ litelights	water.jump_splash	water.jump_splash	Water
 litelights	water.wakes	water.wakes	Water
 litelights	water.wake_strength	water.wake_strength	Water
 litelights	water.wake_foam	water.wake_foam	Water
-litelights	general.pixel_lock.caustics	general.pixel_lock.caustics	Water
-litelights	general.pixel_lock.water_surface	general.pixel_lock.water_surface	Water
+litelights	general.pixel_lock.caustics	general.pixel_lock.caustics	removed
+litelights	general.pixel_lock.water_surface	general.pixel_lock.water_surface	removed
 litelights	vegetation.sway_grass	vegetation.sway_grass	Vegetation
 litelights	vegetation.sway_plants	vegetation.sway_plants	Vegetation
 litelights	vegetation.sway_leaves	vegetation.sway_leaves	Vegetation
 litelights	vegetation.sway_lanterns	vegetation.sway_lanterns	Vegetation
 litelights	vegetation.ground_leaves	vegetation.ground_leaves	Vegetation
 litelights	particles.density	particles.density	Particles
-litelights	particles.snow_sand_sprites	particles.snow_sand_sprites	Particles
+litelights	particles.snow_sand_sprites	particles.snow_sand_sprites	removed
 litelights	particles.falling_leaves	particles.falling_leaves	Particles
 litelights	particles.enhanced_fire	particles.enhanced_fire	Particles
 litelights	particles.ember_veins	particles.ember_veins	Particles
@@ -135,9 +135,9 @@ litelights	weather.puddles	weather.puddles	Weather
 litelights	weather.drifting_sand	weather.drifting_sand	Weather
 litelights	weather.sand_drifts	weather.sand_drifts	Weather
 litelights	weather.sandstorms	weather.sandstorms	Weather
-litelights	weather.visual_snow.more_flakes	weather.visual_snow.more_flakes	Weather
+litelights	weather.visual_snow.more_flakes	weather.visual_snow.more_flakes	Visual Snow
 litelights	weather.glass	weather.glass	Weather
-litelights	weather.glass_detail	weather.glass_detail	Weather
+litelights	weather.glass_detail	weather.glass_detail	removed
 litelights	weather.glass_frost	weather.glass_frost	Weather
 litelights	weather.glass_dust	weather.glass_dust	Weather
 litelights	weather.polar_lights	weather.polar_lights	Weather

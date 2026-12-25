@@ -104,7 +104,7 @@ vec3 lite_ray_landing(LiteSurface surface, float strength) {
         return vec3(0.0);
     }
     vec3 axis = lite_lp_axis_normal(surface.normal);
-    vec3 position = lite_locked(LITE_LOCK_LIGHT_RAYS) ? lite_pixel_lock_face(surface.position, axis) : surface.position;
+    vec3 position = lite_locked(LITE_LOCK_LIGHT_RAYS) ? surface.position + lite_toTexelCentre : surface.position;
 
     if (lite_feature(LITE_FEATURE_CAMERA_UNDERWATER)) {
         float shafts = lite_lp_ray_pattern(position, true);

@@ -4,7 +4,7 @@
 
 Lightwork is a Fabric mod for Minecraft 26.4 that adds shadows, coloured light, better water, sky, weather and far terrain while keeping the look of vanilla, together with a large set of optimizations. Every effect has its own setting, so you can use all of it or only the parts you like. It replaces two older mods, LiteLights and Vibrancy: Vulkanized, and includes a third, Headroom, that was never released on its own.
 
-**This is a test build:** the third alpha, `2.0.0-alpha.3+26.4`. It works, but some parts are new, some are marked Experimental, and it has only been tried on one graphics card so far. Back up worlds you care about, and see [Known faults and limits](#known-faults-and-limits) before you install it.
+**This is a test build:** the fourth alpha, `2.0.0-alpha.4+26.4`. It works, but some parts are new, some are marked Experimental, and it has only been tried on one graphics card so far. Back up worlds you care about, and see [Known faults and limits](#known-faults-and-limits) before you install it.
 
 ## Contents
 
@@ -46,7 +46,7 @@ On OpenGL Lightwork switches itself off for that session and tells you so once. 
    - Old jars of LiteLights, Vibrancy: Vulkanized and Vibrancy.
 5. Start the game and set Graphics API to Prefer Vulkan.
 
-On the first start Lightwork asks how powerful your computer is and how edges should be smoothed, and sets itself up to suit. You can ask it to do that again later from the General page.
+On the first start Lightwork asks how powerful your computer is and how edges should be smoothed, and sets itself up to suit. You can ask it to do that again later from the General page. **Set up shadows**, on the same page, asks which kind of shadows you want and how good, strong and far they should be, shows what it would change, and sets shadows, lamps, bounced light, sunbeams and reflections when you press Apply.
 
 The settings open from [Mod Menu](https://modrinth.com/mod/modmenu), from Sodium's Video Settings, or with F7, which goes straight to Lighting and Shadows. There is also a key for the whole settings screen; it isn't bound until you choose one in Controls.
 
@@ -57,7 +57,7 @@ Lightwork takes the place of both, and nothing you had is lost.
 - **Settings** are read from `litelights.json` and `vibrancy_vulkanized.json` on the first start and carried over into `config/lightwork.json`. The old files are only read, never changed or deleted.
 - **Far terrain** you had stored, key bindings and resource packs made for either mod carry on working.
 - **Old jars** of either mod have to come out of the `mods` folder. If you forget, Fabric Loader leaves them out by itself, and Lightwork names them once in the chat and in the log.
-- If you used both mods' suns at once, the setting "Lite's shade underneath" keeps that look.
+- If you used both mods' suns at once: Realtime and Ray Traced now have Lite's colours by themselves, so the setting "Lite's shade underneath" is gone. Shade is a little brighter than it was with it.
 - If you only had Vibrancy, the first start offers "Vibrancy only": your lights, shadows and surfaces as you had them, with everything else switched off.
 - If you used Sodium Leaf Culling or Sodium Density Culling, Lightwork has the features of both and takes over their settings once. Remove those two jars, or the game won't start.
 
@@ -66,10 +66,12 @@ Lightwork takes the place of both, and nothing you had is lost.
 These are grouped the way the settings screen groups them. Unless it says otherwise a feature is on by default, though the first-time setup may choose differently for your computer. **Experimental** means that it is new or has known rough edges.
 
 <details>
-<summary><b>General</b>: anti-aliasing, upscaling, pixel lock, colours</summary>
+<summary><b>General</b>: shadows setup, anti-aliasing, upscaling, colours</summary>
 
 - **Added lights and surfaces:** one switch for torch shadows, sunlight with shadows, bounced light, shiny surfaces and relief.
-- **Pixel lock:** snaps shadows, caustics, sunbeams, glint and the water surface to the 16 pixels of a block's texture. Each has a switch of its own as well.
+- **Set up shadows:** see [Install](#install).
+- **Your resource pack's pixels:** glints, foam, waves, caustics, puddles, frost, rain on glass and weather particles are always drawn in the pixels of the textures they lie on, at 16, 32, 64 or whatever your pack has. **Pixel-locked shadows** and **Pixel-locked sunbeams** let you choose between that and smooth edges for shadows (of the sun, lamps and mobs) and for sunbeams.
+- **Smooth gradients:** takes the bands out of slow fades, such as a wall lit by a far lamp or the evening sky. It costs next to nothing. HDR and Soft highlights don't need it.
 - **Anti-aliasing:** Off, FXAA or TAA. *Off by default.*
 - **Upscaling:** draws the world smaller and brings it up to the size of your window, with the HUD, menus and your hand at full size. The choices are Bilinear, AMD FSR 1 and AMD FSR 3, with a render scale and a sharpness setting. On integrated graphics or an older computer, the first-time setup recommends FSR 1 with FXAA. *Off by default. Experimental.*
 - **HDR:** on a screen that is in HDR, the sun, lava, fire, lamps and lightning can be brighter than white, while menus and the HUD stay as they are. Settings for white brightness, peak brightness and how bright light sources get. On Linux it needs a Wayland desktop with HDR on; where there is no HDR the picture stays as it is and the row says why. *Off by default. Experimental.*
@@ -89,8 +91,10 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 |---|---|
 | Vanilla | The game's own light, without shadows |
 | Lite (default) | Sun and moon shadows from a map that is kept and redrawn as the sun moves on. The lightest way to have them |
-| Realtime | Sunlight and moonlight with shadows that follow the sky all the time, coloured by stained glass. Needs Sodium |
+| Realtime | Sunlight and moonlight with shadows that follow the sky all the time and glide from frame to frame, coloured by stained glass. One large shadow map does near and far. Needs Sodium |
 | Ray Traced | Torch shadows are traced with the graphics card's ray tracing. The sun and moon have a choice of their own: Realtime, Lite, Off or Ray Traced. Needs Sodium and a card with ray tracing |
+
+The three modes with shadows have the same colours. On the test computer a frame in Realtime took 5 to 13 % longer than in Lite at 1080p; in the third alpha it was 16 to 25 %. All modes, ray tracing included, change while you play, without a restart.
 
 **Light**
 
@@ -107,23 +111,28 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 - **Shadow darkness** for every kind of light, and **Extra darkness** for the sun and moon beyond that.
 - **Shadow detail** in five steps from 1024 to 8192 pixels, and **Custom** for a size you type in. *Custom is Experimental.*
 - **Shadow distance**, **shadows in water**, and **far shadows** on the land beyond the shadow distance.
-- **Mob shadows** from the sun and moon, from torches, or both, and shadows of chests, signs and banners. The game's round shadow goes away where there is a real one. In Lite, a mob just outside the picture still casts its shadow into it.
+- **Mob shadows** from the sun and moon, from torches, or both, and shadows of chests, signs and banners. The game's round shadow goes away where there is a real one. A mob just outside the picture still casts its shadow into it.
+- **Mob shadow distance:** how far away mobs cast shadows, the same in every mode. The sun and moon use it up to 64 blocks, lamps use half of it.
+- **Shadows of torches are as dark as the sun's.** Placed torches, lanterns and held lights all keep the same share of light in their shadows, and follow the same darkness settings. Their edges are a little soft and move steadily.
 - **Sunlight on mobs**, and **even shading on mobs**. *Even shading is off by default.*
-- **Gliding shadows**, redraw by the sun's movement or by time, and limits for how many lamps are drawn and redrawn.
+- **Gliding shadows** in Lite, redraw by the sun's movement or by time, and limits for how many lamps are drawn and redrawn.
+- **Shadow updates** in Realtime: Gliding (default), or drawn anew 20, 40, 60, 80 or 100 times a second or in every frame.
 - **Skip hidden light:** lamps in caves and rooms that are sealed off from where you are aren't drawn and need no shadow maps, and with Realtime the sun is left out where the sky can't reach. A lamp around a corner or behind glass still counts. Break the wall and the lamps are lit in the same frame.
 - **Light everything in one go:** the ground, mobs, armour stands and chests are lit by all lamps at once instead of one lamp after the other. Some colours come out a tiny step (1 of 255) lighter or darker, too little to see. Turning it off brings the old way back.
 - **Shadow offset**, to trade tiny shadows at the ground against speckles on slopes. *Experimental.*
 
 **Ray tracing.** *Off until you choose Ray Traced.*
 
-- **Ray traced sun and moon**, with exact edges up close.
+- **Ray traced sun and moon**, with exact edges up close. They follow the sky in every frame.
 - **Soft shadows:** more rays for each shadow, from 1 to 16, and how large a flame counts as.
 - **Ray traced mobs**, for mob shadows by rays instead of shadow maps. *Shadow maps by default.*
 - **Rays only at shadow edges**, which looks nearly the same for much less work, and limits for how many torches are ray traced and how far away.
+- **Smooth ray traced edges:** softens the ray traced shadows of torches without sending more rays.
+- If the game doesn't reach its first picture with the graphics card prepared for ray tracing, the next start leaves ray tracing out and says so on the Lighting and shadows row. After two such starts it stays off until you press Retry or update the driver. A crash of another mod while loading counts as such a start too.
 
 **Bounced light** (global illumination). *Off by default.*
 
-- Light bounces off blocks, takes on their colour and reaches around corners. The choices are On and Ray Traced, with settings for its strength, the number of rays and the number of bounces.
+- Light bounces off blocks, takes on their colour and reaches around corners, also onto walls and ceilings that look away from the sun. It fills shade in up to a point and never past the light beside it. The choices are On and Ray Traced, with settings for its strength, the number of rays and the number of bounces.
 
 </details>
 
@@ -149,6 +158,7 @@ These are grouped the way the settings screen groups them. Unless it says otherw
   - Bumps, which does so more strongly;
   - Deep, which gives them real depth you can look into, with shadows of their own;
   - Deep and side light, for both.
+- With Deep, joints and hollows show from every side: a little from straight ahead and more the further you look from the side.
 - Relief has **two intensity settings**, one for side light and one for depth, and settings for softness, distance and shadows inside the relief.
 - **LabPBR maps** in resource packs are read, and packs can describe their blocks in `rtx/surface` files. See [For resource pack makers](#for-resource-pack-makers).
 - **Glint** where the sun hits water, ice, snow, metal, glass, ores and crystals, and under water. Motion, softness and intensity can be set. *Glint on sand and stone is off by default.*
@@ -168,6 +178,7 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 <summary><b>Sky and clouds</b></summary>
 
 - **Sky colours** worked out from the height of the sun with a light tint for each biome, or vanilla's. Lightwork's own sun, moon and stars.
+- **Sun and moon size:** Vanilla, which counts as 5x, or 4x down to 1x for a smaller sun and moon. Light and shadows stay as they are.
 - **Falling stars** at night.
 - **Clouds:** Off, Flat, Fancy or Layered. *Layered is the default and is Experimental.* Layered clouds fill up to four levels of sky with clumps and tall, billowing clouds, close in under dark storm clouds when it rains, cast shadows on the land and reach up to 8 km or more. Moonlight on them follows the moon's phase.
 - Settings for the clouds' height, reach, levels, detail, density, largest size, variation, tall clouds and clear patches.
@@ -187,7 +198,10 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 <summary><b>Water and lava</b></summary>
 
 - **Water colours:** Vanilla, Enhanced or Natural, with the colour of the biome and darker water with depth.
-- **Reflections** on water and ice in three levels of detail.
+- **Reflections** in three kinds and three levels of detail. They change while you play.
+  - Current (default): water and the tops of ice mirror what is on the screen in coarse steps, with a plain sky behind.
+  - Screen-space: follows what is on the screen exactly, with the real sky, clouds, stars and moon behind it. Ice on all sides, puddles, metal, gems, polished stone and stained glass reflect too; "Reflections on smooth blocks" turns those off.
+  - Ray Traced: also shows what is behind you, above the picture or hidden, with one ray for each pixel up to 80 blocks. Needs Sodium and a graphics card with ray tracing. *Experimental.*
 - **Ocean waves** that turn toward the shore, break into foam and run up the beach.
 - **Edge foam** where water meets blocks, and foam that drifts with the current.
 - **Caustics** under water, **leaves that float** near trees, and a **lava crust** that cracks and glows.
@@ -227,7 +241,7 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 - **Dust** in sunbeams and by lamps, with one amount above ground and one below.
 - **Enhanced fire** with lit smoke and embers, **ember veins** in wood near a fire, and **burn marks** that fade.
 - **Enhanced water:** foam and mist where water falls.
-- Settings for how many particles there are, how far they reach, and vanilla or detailed snow and sand.
+- Settings for how many particles there are and how far they reach.
 
 </details>
 
@@ -267,7 +281,7 @@ These are grouped the way the settings screen groups them. Unless it says otherw
 
 This is the Headroom part of the mod. Each optimization has its own switch, and most look and play exactly as before. Ones that change how the game looks, sounds or plays say so in the settings and start off, apart from Leaf culling and "Skip tiny armour and held items".
 
-Many of these rows are set to Automatic. That means on, unless another mod you have already does the same thing or your computer wouldn't gain from it. **What was measured.** Everything was timed on one computer (Ryzen 7 5800X3D, Radeon RX 9070 XT, 1080p, render distance 12), so take the numbers as a guide. In open land a frame takes 0.27 ms with Sodium alone and about 1.3 ms with Lightwork as it installs; with every effect switched off Lightwork adds 0.09 ms. The optimizations that paid most: lighting everything in one go together with leaving out hidden lamps (since the second alpha a frame is 50 to 63 % shorter in a cave full of lamps, 29 to 41 % among 81 torches and 16 to 32 % in a crowd by lamplight), dropped items at rest (6.9 instead of 10.2 ms a tick with 3,000 full stacks), and upscaling. Lit TNT at rest took 1.0 instead of 6.4 ms a tick with 1,500 of them, but that was timed with explosions switched off, so it covers the waiting only. The third alpha's changes were tested for working and mostly not timed yet; where a number is given below, it was measured. Most of the small rows made no difference that could be measured on this computer, and do no harm either.
+Many of these rows are set to Automatic. That means on, unless another mod you have already does the same thing or your computer wouldn't gain from it. **What was measured.** Everything was timed on one computer (Ryzen 7 5800X3D, Radeon RX 9070 XT, 1080p, render distance 12), so take the numbers as a guide. In open land a frame takes 0.27 ms with Sodium alone and about 1.3 ms with Lightwork as it installs; with every effect switched off Lightwork adds 0.09 ms. The optimizations that paid most: lighting everything in one go together with leaving out hidden lamps (since the second alpha a frame is 50 to 63 % shorter in a cave full of lamps, 29 to 41 % among 81 torches and 16 to 32 % in a crowd by lamplight), dropped items at rest (6.9 instead of 10.2 ms a tick with 3,000 full stacks, measured before a repair in the fourth alpha that should make it better, and not timed again), and upscaling. Lit TNT at rest took 1.0 instead of 6.4 ms a tick with 1,500 of them, but that was timed with explosions switched off, so it covers the waiting only. The third and fourth alphas' changes were tested for working and mostly not timed yet; where a number is given, it was measured. Of the fourth alpha only Realtime against Lite was timed: the new reflections, the lamp shadows and the savings named in the changelog were not. Most of the small rows made no difference that could be measured on this computer, and do no harm either.
 
 "No gain measured" in the tables means that it is built and works, but made no measurable difference on that computer, so it stays off.
 
@@ -288,7 +302,7 @@ Many of these rows are set to Automatic. That means on, unless another mod you h
 | Far terrain keeps to a share of the frame | Spreads far terrain's work over more frames while land fills in | On |
 | Faster block entity lookup | Remembers how chests, signs and banners are drawn | Automatic |
 | Skip empty sign lines | Doesn't prepare the empty lines of signs | Automatic |
-| Mesh shader terrain | Another way to draw terrain with Sodium's data, for cards with mesh shaders | Automatic leaves terrain to Sodium. On the AMD card both are equally fast since the third alpha; switching no longer rebuilds the world |
+| Mesh shader terrain | Another way to draw terrain with Sodium's data, for cards with mesh shaders. The debug screen (F3) says whether it is drawing, below Sodium's own line | Automatic leaves terrain to Sodium. On the AMD card both are equally fast since the third alpha; switching no longer rebuilds the world |
 | Draw mobs of a kind together | Works out the corners of mobs on the graphics card | Off, gain too small to tell |
 | Draw moving chests together | The same for chests, bells and the like | Off, gain too small to tell |
 | One texture for mobs | With "Draw mobs of a kind together": copies mob textures onto one sheet, so different kinds are drawn in one go as well | Off |
@@ -489,10 +503,15 @@ Lithium, ScalableLux and C2ME also take over a few rows. Weather Glass is looked
 - With Entity Culling installed, it saves less near lamps, because Lightwork still needs the mobs whose shadows show.
 - With the terrain shader of another mod, smooth torch light and bounced light switch off. The log and the settings say so.
 - Shiny surfaces don't show on far land. Far water and ice do reflect.
-- "Lite's shade underneath" gives the sun two shadows. It exists for players who had both older mods on.
 - At low shadow detail with a high sun, shadows of grass and ferns are mostly lost.
 - Ultra shadow detail takes about 530 MB of video memory.
 - Ray traced shadows see blocks as flat, also with Deep relief.
+- Gliding shadows in Realtime move without jumps but not at a perfectly even speed: over two degrees of the sun's way an edge strays about 3 pixels.
+- A light held in the hand still wavers slightly at its shadows' edges. With LambDynamicLights drawing held lights itself, their shadows still move in steps in Realtime.
+- The shadow that a swaying plant casts on the ground stands still.
+- With Ray Traced lamps, shadow maps for lamps and mobs are kept as well while shadow darkness is above 0, so "Ray traced mobs" no longer saves video memory.
+- **Ray traced reflections:** mobs, chests, items and particles are only in them while they are on the screen. Clear glass doesn't reflect. Only Sodium's nearby terrain is traced; far water mirrors the screen. Places off the screen are lit more simply, without lamp shadows, bounced light, relief or fog, and there are no reflections inside reflections.
+- Screen-space and Ray Traced reflections with "Reflections on smooth blocks" on take a copy of the picture in every frame, also when nothing in view reflects. They were not tried with HDR, with each upscaler, or in the Nether and End.
 - With "Most torch lights" near its top of 1000, some lamps can be without a shadow map for a frame and stay dark until they get one. The default of 400 is far from that.
 - With HDR on and FXAA off, sunbeams slightly darken pixels that are brighter than white.
 
@@ -513,7 +532,7 @@ Lithium, ScalableLux and C2ME also take over a few rows. Weather Glass is looked
 - Any wooden block at the water's level stays dry of shore foam, also planks laid on sand.
 - "Slower animation far away" is off and needs a longer trial. If you turn it on, a far mob may stand wrongly for a moment.
 - FSR 3 can leave a faint trail behind moving creatures.
-- Glint keeps to 16 pixels a block, also with finer resource packs.
+- Packs finer than 256 pixels a block, and packs by other authors, have not been tried with the effects that follow the pack's pixels. Hand-drawn 16-pixel art in them gets more pixels, not more detail.
 
 ## For servers
 

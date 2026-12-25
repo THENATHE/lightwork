@@ -56,7 +56,7 @@ final class SurfaceHeights {
     /** Whether what is bright is deep. */
     private final boolean isInverted;
 
-    private SurfaceHeights(int width, int height, boolean isInverted) {
+    SurfaceHeights(int width, int height, boolean isInverted) {
         this.width = width;
         this.height = height;
         step = Math.max(width / 16, 1);
@@ -143,7 +143,7 @@ final class SurfaceHeights {
             }
         }
 
-        return SHALLOW + (1.0F - SHALLOW) * smoothstep(JOINT, DEEP_JOINT, sum / count);
+        return SHALLOW + (1.0F - SHALLOW) * SurfaceTexels.smoothstep(JOINT, DEEP_JOINT, sum / count);
     }
 
     private float[] joints(boolean[] joint, float depth) {
@@ -428,7 +428,7 @@ final class SurfaceHeights {
 
         float across = likeness(brightness, step, 0);
         float down = likeness(brightness, 0, step);
-        float weight = SHAPE_DEPTH * smoothstep(GRAIN, DRAWN, Math.max((across + down) / 2, Math.max(across, down) - 0.25F));
+        float weight = SHAPE_DEPTH * SurfaceTexels.smoothstep(GRAIN, DRAWN, Math.max((across + down) / 2, Math.max(across, down) - 0.25F));
 
         if (weight <= 0.0F) {
             return flat();
@@ -450,7 +450,7 @@ final class SurfaceHeights {
         float low = sorted[sorted.length / 10];
         float high = sorted[sorted.length * 6 / 10];
         // what hardly changes is painted, not shaped
-        weight *= smoothstep(0.04F, 0.16F, (high - low) / Math.max(high, 0.08F));
+        weight *= SurfaceTexels.smoothstep(0.04F, 0.16F, (high - low) / Math.max(high, 0.08F));
         var heights = new float[smooth.length];
 
         for (int i = 0; i < heights.length; i++) {
@@ -463,7 +463,7 @@ final class SurfaceHeights {
     }
 
     /** How alike neighbours are, from about 0 where every texel is on its own to 1. */
-    private float likeness(float[] values, int stepX, int stepY) {
+    float likeness(float[] values, int stepX, int stepY) {
         double sum = 0.0;
 
         for (float value : values) {
@@ -552,7 +552,7 @@ final class SurfaceHeights {
         return averages;
     }
 
-    private float[] blur(float[] values, int stepX, int stepY) {
+    float[] blur(float[] values, int stepX, int stepY) {
         var result = new float[values.length];
 
         for (int i = 0; i < values.length; i++) {
@@ -566,11 +566,6 @@ final class SurfaceHeights {
 
     /** Most blocks continue on the other side. */
     private float at(float[] values, int x, int y) {
-        return values[Math.floorMod(y, height) * width + Math.floorMod(x, width)];
-    }
-
-    private static float smoothstep(float from, float to, float value) {
-        float part = Math.clamp((value - from) / (to - from), 0.0F, 1.0F);
-        return part * part * (3 - 2 * part);
+        return SurfaceTexels.at(values, width, height, x, y);
     }
 }

@@ -100,7 +100,7 @@ public final class VibrancyOptions {
 
             new BooleanSetting("skyLights.enabled", SKY_LIGHTS,
                     () -> VibrancySettings.skyLightEnabled, value -> VibrancySettings.skyLightEnabled = value),
-            new FactorSetting("skyLights.brightness", SKY_LIGHTS, 0.1f, 2f,
+            new FactorSetting("skyLights.brightness", SKY_LIGHTS, 0f, 2f,
                     () -> VibrancySettings.skyLightBrightness, value -> VibrancySettings.skyLightBrightness = value),
             new IntSetting("skyLights.resolution", SKY_LIGHTS, 512, 16384, 512,
                     () -> VibrancySettings.skyLightResolution, value -> VibrancySettings.skyLightResolution = value)
@@ -144,6 +144,8 @@ public final class VibrancyOptions {
             new ChoiceSetting<>("shadows.rays", RAY_TRACING, List.of(1, 2, 4, 8, 16),
                     JsonPrimitive::new,
                     () -> VibrancySettings.raysPerShadow, value -> VibrancySettings.raysPerShadow = value),
+            new BooleanSetting("shadows.smooth_rays", RAY_TRACING,
+                    () -> VibrancySettings.smoothRays, value -> VibrancySettings.smoothRays = value),
             new FactorSetting("shadows.light_size", RAY_TRACING, 0.05f, 0.5f, 0.05f,
                     () -> VibrancySettings.shadowLightSize, value -> VibrancySettings.shadowLightSize = value)
     );

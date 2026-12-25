@@ -13,11 +13,14 @@ import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.feature.water.WaterRenderer;
+import com.thenathe.litelights.render.hdr.HdrOutput;
 import com.thenathe.litelights.render.pipeline.EarlyPipelines;
 import com.thenathe.litelights.render.pipeline.GuardedRenderPass;
+import com.thenathe.litelights.render.pipeline.ReflectionVariants;
 import com.thenathe.litelights.render.pipeline.TracedSunVariants;
 import com.thenathe.litelights.render.shadow.ShadowCasterPass;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -57,6 +60,7 @@ abstract class RenderSystemMixin {
     private static void litelights$followPipelineCache(PipelineCache pipelineCache, CallbackInfoReturnable<PipelineCache> callback) {
         if (!VulkanOnly.switchedOff()) {
             EarlyPipelines.cacheReplaced(pipelineCache);
+            HdrOutput.shadersLoaded();
         }
     }
 
@@ -74,12 +78,34 @@ abstract class RenderSystemMixin {
         WaterRenderer.get().bind(bindings);
     }
 
-    /** With a ray traced sun, whatever shades the world is drawn with a pipeline that can send rays. */
+    /**
+     * With a ray traced sun, whatever shades the world is drawn with a pipeline that can send rays, and with reflections
+     * other than Current, what mirrors with one that has them.
+     */
     @WrapMethod(method = "getCompiledPipelineNullable")
-    private static CompiledRenderPipeline litelights$sendRaysToTheSun(RenderPipeline pipeline, RenderPassLayout.Subpass subpass,
+    private static CompiledRenderPipeline litelights$drawWithVariants(RenderPipeline pipeline, RenderPassLayout.Subpass subpass,
         Operation<CompiledRenderPipeline> original) {
-        CompiledRenderPipeline traced = VulkanOnly.switchedOff() ? null
-            : TracedSunVariants.compiledFor(pipeline, variant -> original.call(variant, subpass));
-        return traced != null ? traced : original.call(pipeline, subpass);
+        if (VulkanOnly.switchedOff()) {
+            return original.call(pipeline, subpass);
+        }
+        RenderPipeline mirroring = ReflectionVariants.inPlaceOf(pipeline, subpass);
+        if (mirroring != pipeline && !litelights$compiles(mirroring, subpass, original)) {
+            ReflectionVariants.failed(mirroring);
+            mirroring = pipeline;
+        }
+        CompiledRenderPipeline traced = TracedSunVariants.compiledFor(mirroring, variant -> original.call(variant, subpass));
+        return traced != null ? traced : original.call(mirroring, subpass);
+    }
+
+    /**
+     * Whether the driver takes the shader of a mirroring pipeline. With a ray traced sun it is the sun's variant of it that
+     * is drawn, so that is the one asked for: asking for the mirroring one itself has the game compile it in this frame, to
+     * draw nothing with. Only if the sun's variant fails is it compiled after all, to tell whose shader was rejected.
+     */
+    @Unique
+    private static boolean litelights$compiles(RenderPipeline mirroring, RenderPassLayout.Subpass subpass,
+        Operation<CompiledRenderPipeline> original) {
+        RenderPipeline drawn = TracedSunVariants.inPlaceOf(mirroring);
+        return drawn != mirroring && original.call(drawn, subpass) != null || original.call(mirroring, subpass) != null;
     }
 }

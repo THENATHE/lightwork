@@ -61,7 +61,12 @@ public final class TileVoxels {
 
     public boolean known(int x, int z) {
         int column = column(x, z);
-        return (known[column >> 6] & 1L << (column & 63)) != 0;
+        return known(known, column);
+    }
+
+    /** The same for the columns alone, as {@link TileCodec#decodeKnown} reads them. */
+    static boolean known(long[] columns, int column) {
+        return (columns[column >> 6] & 1L << (column & 63)) != 0;
     }
 
     public void setKnown(int x, int z) {

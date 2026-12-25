@@ -23,6 +23,11 @@ bool lite_water_reads_shadow(vec2 uv, int material) {
     return material == LITE_MATERIAL_ICE
         || (lite_maybe_fluid_sprite(uv) && (lite_is_water_sprite(uv) || lite_is_ice_sprite(uv)));
 }
+
+// Whether the light under water may ripple on the surface, going by its height alone as lite_apply_caustics does first.
+bool lite_may_have_caustics(LiteSurface surface) {
+    return LiteWaterFlags.x != 0 && lite_water(LITE_WATER_CAUSTICS) && surface.position.y <= lite_fluid_highest_surface() + 0.5;
+}
 #else
 bool lite_water_reads_shadow(vec2 uv, int material) {
     return true;

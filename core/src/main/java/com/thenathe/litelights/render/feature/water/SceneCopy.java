@@ -42,11 +42,14 @@ final class SceneCopy implements AutoCloseable {
     private @Nullable GpuTextureView view;
     private @Nullable GpuTexture opaqueAlphaTexture;
     private @Nullable GpuTextureView opaqueAlphaView;
+    /** The copy of the frame before, only with {@code keepsLast}. */
+    private @Nullable GpuTexture lastTexture;
+    private @Nullable GpuTextureView lastView;
     private boolean valid;
     private boolean takenThisFrame;
 
-    /** Copies the main target. Call with no render pass open. */
-    void take(RenderTarget mainTarget) {
+    /** Copies the main target. Call with no render pass open. {@code keepsLast}: the copy before this one stays for {@link #last}. */
+    void take(RenderTarget mainTarget, boolean keepsLast) {
         GpuTextureView colorView = mainTarget.getColorTextureView();
         GpuTextureView depthView = mainTarget.getDepthTextureView();
         if (colorView == null || depthView == null) {
@@ -55,9 +58,20 @@ final class SceneCopy implements AutoCloseable {
         int width = colorView.getWidth(0);
         int height = colorView.getHeight(0);
         var device = RenderSystem.getDevice();
+        if (keepsLast) {
+            GpuTexture older = lastTexture;
+            GpuTextureView olderView = lastView;
+            lastTexture = texture;
+            lastView = view;
+            texture = older;
+            view = olderView;
+        } else {
+            closeLast();
+        }
         // The alpha copy is checked too: if making it failed last time, the colour copy exists alone.
         if (texture == null || opaqueAlphaView == null || texture.getWidth(0) != width || texture.getHeight(0) != height) {
-            closeTexture();
+            closeCopy();
+            closeOpaqueAlpha();
             texture = device.createTexture("LiteLights scene copy", GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
                 GpuFormat.RGBA16_FLOAT, width, height, 1, 1);
             view = device.createTextureView(texture);
@@ -106,7 +120,23 @@ final class SceneCopy implements AutoCloseable {
         return takenThisFrame ? opaqueAlphaView : null;
     }
 
-    private void closeTexture() {
+    /** The last copy taken, for what is drawn before this frame's. Null unless it was taken to be kept, and at another size. */
+    @Nullable GpuTextureView last(int width, int height) {
+        return view != null && view.getWidth(0) == width && view.getHeight(0) == height ? view : null;
+    }
+
+    private void closeLast() {
+        if (lastView != null) {
+            lastView.close();
+            lastView = null;
+        }
+        if (lastTexture != null) {
+            lastTexture.close();
+            lastTexture = null;
+        }
+    }
+
+    private void closeCopy() {
         if (view != null) {
             view.close();
             view = null;
@@ -115,6 +145,9 @@ final class SceneCopy implements AutoCloseable {
             texture.close();
             texture = null;
         }
+    }
+
+    private void closeOpaqueAlpha() {
         if (opaqueAlphaView != null) {
             opaqueAlphaView.close();
             opaqueAlphaView = null;
@@ -123,12 +156,14 @@ final class SceneCopy implements AutoCloseable {
             opaqueAlphaTexture.close();
             opaqueAlphaTexture = null;
         }
-        valid = false;
-        takenThisFrame = false;
     }
 
     @Override
     public void close() {
-        closeTexture();
+        closeCopy();
+        closeLast();
+        closeOpaqueAlpha();
+        valid = false;
+        takenThisFrame = false;
     }
 }

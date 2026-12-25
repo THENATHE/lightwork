@@ -36,7 +36,7 @@ import com.thenathe.litelights.render.modules.ModuleHost;
 import com.thenathe.litelights.render.post.LitePostChain;
 import com.thenathe.litelights.render.post.PostTexture;
 import com.thenathe.litelights.render.pipeline.EarlyPipelines;
-import com.thenathe.litelights.render.pipeline.ReloadDefines;
+import com.thenathe.litelights.render.pipeline.MenuReload;
 import com.thenathe.litelights.render.pipeline.ShaderLoopCaps;
 import com.thenathe.litelights.render.pipeline.TerrainParts;
 import com.thenathe.litelights.render.startup.StartupTrace;
@@ -78,7 +78,7 @@ public final class LiteLightsClient implements ClientModInitializer {
         HeadroomSettings.connect();
         ShaderLoopCaps.register();
         TerrainParts.register();
-        ReloadDefines.registerEvents();
+        MenuReload.registerEvents();
         EarlyPipelines.register();
         LitePostChain.install();
         LightPost.get().register();

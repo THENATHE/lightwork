@@ -2,6 +2,7 @@
 #extension GL_ARB_separate_shader_objects : require
 
 #include <litelights:upscale/fsr3.glsl>
+#include <litelights:smooth_gradients.glsl>
 
 // FSR 3, at the window size: the upscale itself (docs/FSR-DESIGN.md). Each window pixel reprojects
 // last frame's upscaled picture, upsamples this frame's jittered render pixels round it with a
@@ -107,6 +108,13 @@ vec4 history_sample(vec2 uv, ivec2 size) {
 float new_lock(ivec2 windowPixel) {
     ivec2 renderPixel = fsr_render_pixel_landing_in(windowPixel);
     return renderPixel.x < 0 ? 0.0 : texelFetch(LockStrengthSampler, renderPixel, 0).r;
+}
+
+// Some graphics cards round down when they write half floats. The history is written again in every frame, and
+// wherever it isn't one flat colour that made it darker by a quarter of a step of the picture.
+vec3 nearest_half(vec3 color) {
+    vec3 unit = exp2(floor(log2(max(color, vec3(1.0 / 16384.0)))) - 10.0);
+    return floor(color / unit + 0.5) * unit;
 }
 
 void main() {
@@ -227,8 +235,8 @@ void main() {
     historyColor = fsr_ycocg_to_rgb(mix(historyColor, upsampledColor, alpha));
     historyColor = max(historyColor, vec3(0.0));
 
-    historyOut = vec4(historyColor, lock);
+    historyOut = vec4(nearest_half(historyColor), lock);
 #ifndef FSR3_SHARPEN
-    fragColor = vec4(historyColor, 1.0);
+    fragColor = vec4(lite_smooth_gradient(historyColor), 1.0);
 #endif
 }

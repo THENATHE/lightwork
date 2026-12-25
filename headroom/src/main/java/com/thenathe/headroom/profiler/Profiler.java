@@ -28,6 +28,8 @@ public final class Profiler {
     private static final long INTERVAL_NANOS = 1_000_000_000L;
 
     private static boolean isAwake;
+    /** After it couldn't write its file. Read by whoever notes things for it, on any thread. */
+    private static volatile boolean hasStopped;
     private static @Nullable Path file;
     private static long startNanos;
     private static long lastWriteNanos;
@@ -41,6 +43,11 @@ public final class Profiler {
 
     public static boolean isAwake() {
         return isAwake;
+    }
+
+    /** Whether it gave up for the rest of this game, so that nothing is worth noting for it any more. */
+    public static boolean hasStopped() {
+        return hasStopped;
     }
 
     /** From an entrypoint, and only if the profiler was on when the game started. */
@@ -77,6 +84,7 @@ public final class Profiler {
         } catch (IOException problem) {
             LOGGER.error("Couldn't write {}, profiling stops", file, problem);
             isAwake = false;
+            hasStopped = true;
         }
     }
 

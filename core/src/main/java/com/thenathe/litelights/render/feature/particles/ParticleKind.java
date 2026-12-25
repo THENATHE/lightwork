@@ -53,85 +53,87 @@ public final class ParticleKind {
     // Rain, wall streaks and drips fade out right at the eye as snow does (weather-lines-123): a streak
     // passing a few centimetres from it, which climbing or dropping through falling rain brings about,
     // drew as a hair-thin line across the whole screen.
-    public static final ParticleKind RAIN = builder("rain", ParticleCategory.WEATHER).sprites("rain_drop")
+    public static final ParticleKind RAIN = builder("rain", ParticleCategory.WEATHER).sprites("rain_drop").largest(0.026f)
         .shape(Shape.STREAK).nearFade(1.0f).gravity(0.06f).drag(0.98f).wind(0.18f).ground(Ground.SPLASH).range(40).build();
     public static final ParticleKind RAIN_SPLASH = builder("rain_splash", ParticleCategory.WEATHER)
-        .sprites("rain_splash_0", "rain_splash_1", "rain_splash_2", "rain_splash_3").frames(Frames.BY_AGE).range(28).fixedRange().build();
+        .sprites("rain_splash_0", "rain_splash_1", "rain_splash_2", "rain_splash_3").largest(0.12f).frames(Frames.BY_AGE).range(28).fixedRange().build();
     public static final ParticleKind RAIN_RIPPLE = builder("rain_ripple", ParticleCategory.WEATHER)
-        .sprites("ripple_0", "ripple_1", "ripple_2", "ripple_3").frames(Frames.BY_AGE).shape(Shape.FLAT).range(28).fixedRange().build();
+        .sprites("ripple_0", "ripple_1", "ripple_2", "ripple_3").largest(0.32f).frames(Frames.BY_AGE).shape(Shape.FLAT).onWater().range(28).fixedRange().build();
     // Snow is soft so the air between covers distant flakes as it covers the land: in a blizzard's
     // bright fog, flakes under vanilla's particle shader stood out as dark violet dots. A flake
     // drifting past within a block or so of the eye would fill part of the view as a big pale square,
     // so it fades out from two blocks to one (snowmore).
     public static final ParticleKind SNOW = builder("snow", ParticleCategory.WEATHER)
-        .sprites("snow_v_0", "snow_v_1", "snow_v_2", "snow_v_3").hdSprites("snow_hd_0", "snow_hd_1", "snow_hd_2", "snow_hd_3")
+        .sprites("snow_v_0", "snow_v_1", "snow_v_2", "snow_v_3").largest(0.18f).fineSprites("snow_hd_0", "snow_hd_1", "snow_hd_2", "snow_hd_3")
         .layer(Layer.SOFT).nearFade(2.0f).gravity(0.004f).drag(0.95f).wind(0.08f).wander(0.012f, 0.13f).ground(Ground.SETTLE).fade(6, 0.15f).range(36).build();
     public static final ParticleKind SAND = builder("sand", ParticleCategory.WEATHER)
-        .sprites("sand_v_0", "sand_v_1", "sand_v_2").hdSprites("sand_hd_0", "sand_hd_1", "sand_hd_2")
+        .sprites("sand_v_0", "sand_v_1", "sand_v_2").largest(0.11f).fineSprites("sand_hd_0", "sand_hd_1", "sand_hd_2")
         .gravity(0.003f).drag(0.96f).wind(0.2f).wander(0.02f, 0.4f).ground(Ground.SKIM).fade(4, 0.2f).range(32).build();
     // Sandstorm grains race along at well over the wind's speed, drawn as thin streaks along their
     // motion. They are soft particles so the storm's own sandy air covers them as it covers the
     // dust; under vanilla's particle shader they stood out as grey dashes against the haze.
-    public static final ParticleKind SANDSTORM_GRAIN = builder("sandstorm_grain", ParticleCategory.WEATHER).sprites("rain_drop")
+    public static final ParticleKind SANDSTORM_GRAIN = builder("sandstorm_grain", ParticleCategory.WEATHER).sprites("rain_drop").largest(0.035f)
         .shape(Shape.STREAK).layer(Layer.SOFT).nearFade(2.5f).gravity(0.002f).drag(0.97f).wind(0.2f).windBoost(2.4f).wander(0.02f, 0.4f)
         .ground(Ground.SKIM).fade(3, 0.2f).range(32).build();
-    public static final ParticleKind WIND_GRIT = builder("wind_grit", ParticleCategory.WEATHER).sprites("speck", "sand_v_1")
+    public static final ParticleKind WIND_GRIT = builder("wind_grit", ParticleCategory.WEATHER).sprites("speck", "sand_v_1").largest(0.07f)
         .gravity(0.002f).drag(0.97f).wind(0.25f).wander(0.03f, 0.5f).ground(Ground.SKIM).fade(5, 0.3f).range(28).build();
     // Rain details (drip and streak ideas by pigcart, Particle Rain; concepts only). A drip swells
     // under a wet eave, ledge or leaf for a moment, then falls and always splashes where it lands. The
     // grid only knows the top of what it hangs under, so it brings its landing along (DripFall).
-    public static final ParticleKind RAIN_DRIP = builder("rain_drip", ParticleCategory.WEATHER).sprites("drip").nearFade(1.0f)
+    public static final ParticleKind RAIN_DRIP = builder("rain_drip", ParticleCategory.WEATHER).sprites("drip").largest(0.075f).nearFade(1.0f)
         .hang(16).gravity(0.045f).drag(0.98f).ground(Ground.SPLASH_AT_END).splash(16, 0.7f).fade(4, 0.05f).range(24).build();
     // Water running down a wall in the rain: a short streak drawn like a rain drop, sliding down the face.
     // Its lifetime ends it at the ground in front of the face (RainDetails), not a ground check: a
     // pane's face lies inside the pane's own column, whose top is the pane.
-    public static final ParticleKind WALL_STREAK = builder("wall_streak", ParticleCategory.WEATHER).sprites("rain_drop")
-        .shape(Shape.STREAK).streakLength(0.15f).nearFade(1.0f).fade(4, 0.4f).range(24).build();
+    public static final ParticleKind WALL_STREAK = builder("wall_streak", ParticleCategory.WEATHER).sprites("rain_drop").largest(0.028f)
+        .shape(Shape.STREAK).streakLength(0.15f).onFace().nearFade(1.0f).fade(4, 0.4f).range(24).build();
 
     // --- Ambient ---
-    public static final ParticleKind FIREFLY = builder("firefly", ParticleCategory.AMBIENT).sprites("firefly_0", "firefly_1").nearFade(2.5f)
+    public static final ParticleKind FIREFLY = builder("firefly", ParticleCategory.AMBIENT).sprites("firefly_0", "firefly_1").largest(0.12f).nearFade(2.5f)
         .frames(Frames.BLINK).layer(Layer.GLOW).emissive().drag(0.9f).wander(0.012f, 0.07f).twinkle().fade(20, 0.2f).range(40).build();
     // Small sprites fade out close to the camera: a speck drifting up to the lens would otherwise
     // fill the view as a big square or plus.
-    public static final ParticleKind DUST_SPECK = builder("dust_speck", ParticleCategory.AMBIENT).sprites("speck", "mote")
+    public static final ParticleKind DUST_SPECK = builder("dust_speck", ParticleCategory.AMBIENT).sprites("speck", "mote").largest(0.06f)
         .nearFade(2.5f).drag(0.9f).wander(0.0015f, 0.05f).fade(30, 0.3f).range(18).build();
-    public static final ParticleKind POLLEN = builder("pollen", ParticleCategory.AMBIENT).sprites("pollen_0", "pollen_1").nearFade(2.5f)
+    public static final ParticleKind POLLEN = builder("pollen", ParticleCategory.AMBIENT).sprites("pollen_0", "pollen_1").largest(0.04f).nearFade(2.5f)
         .gravity(-0.0006f).drag(0.92f).wind(0.04f).wander(0.003f, 0.09f).fade(20, 0.3f).range(28).build();
-    public static final ParticleKind SPORE = builder("spore", ParticleCategory.AMBIENT).sprites("spore_0", "spore_1", "spore_2").nearFade(2.5f)
+    public static final ParticleKind SPORE = builder("spore", ParticleCategory.AMBIENT).sprites("spore_0", "spore_1", "spore_2").largest(0.045f).nearFade(2.5f)
         .gravity(0.0008f).drag(0.92f).wind(0.02f).wander(0.0025f, 0.06f).fade(24, 0.3f).range(28).build();
-    public static final ParticleKind GLOW_SPORE = builder("glow_spore", ParticleCategory.AMBIENT).sprites("spore_0", "spore_2").nearFade(2.5f)
+    public static final ParticleKind GLOW_SPORE = builder("glow_spore", ParticleCategory.AMBIENT).sprites("spore_0", "spore_2").largest(0.045f).nearFade(2.5f)
         .layer(Layer.GLOW).emissive().gravity(-0.0004f).drag(0.92f).wander(0.0025f, 0.06f).twinkle().fade(24, 0.3f).range(28).build();
 
     // --- Fire ---
-    public static final ParticleKind EMBER = builder("ember", ParticleCategory.FIRE).sprites("ember_0", "ember_1", "ember_2")
+    public static final ParticleKind EMBER = builder("ember", ParticleCategory.FIRE).sprites("ember_0", "ember_1", "ember_2").largest(0.10f)
         .layer(Layer.GLOW).emissive().gravity(-0.004f).drag(0.94f).wind(0.03f).wander(0.012f, 0.35f).twinkle().fade(2, 0.35f).range(40).build();
     // Smoke lives about six seconds: it slows as it rises, leans with the wind and spreads wide, so
     // the long life thins into the air instead of stacking into a solid column.
-    public static final ParticleKind SMOKE = builder("smoke", ParticleCategory.FIRE).sprites("smoke_0", "smoke_1", "smoke_2", "smoke_3")
+    public static final ParticleKind SMOKE = builder("smoke", ParticleCategory.FIRE).sprites("smoke_0", "smoke_1", "smoke_2", "smoke_3").largest(1.16f)
         .gravity(-0.0026f).drag(0.93f).wind(0.05f).wander(0.0045f, 0.05f).fade(8, 0.6f).growth(3.4f).fadeTo(0x6E6A66).range(48).build();
 
     // --- Nether ---
-    public static final ParticleKind ASH = builder("ash", ParticleCategory.NETHER).sprites("ash_0", "ash_1")
+    public static final ParticleKind ASH = builder("ash", ParticleCategory.NETHER).sprites("ash_0", "ash_1").largest(0.07f)
         .gravity(0.0015f).drag(0.94f).wind(0.04f).wander(0.006f, 0.15f).fade(10, 0.3f).range(28).build();
-    public static final ParticleKind NETHER_EMBER = builder("nether_ember", ParticleCategory.NETHER).sprites("ember_1", "ember_2")
+    public static final ParticleKind NETHER_EMBER = builder("nether_ember", ParticleCategory.NETHER).sprites("ember_1", "ember_2").largest(0.055f)
         .layer(Layer.GLOW).emissive().gravity(-0.0015f).drag(0.94f).wind(0.04f).wander(0.008f, 0.2f).twinkle().fade(6, 0.4f).range(36).build();
-    public static final ParticleKind CRIMSON_DRIP = builder("crimson_drip", ParticleCategory.NETHER).sprites("drip")
+    public static final ParticleKind CRIMSON_DRIP = builder("crimson_drip", ParticleCategory.NETHER).sprites("drip").largest(0.06f)
         .layer(Layer.GLOW).emissive().gravity(0.006f).drag(0.96f).fade(4, 0.15f).range(32).build();
-    public static final ParticleKind CRIMSON_MOTE = builder("crimson_mote", ParticleCategory.NETHER).sprites("mote", "spore_2").nearFade(2.5f)
+    public static final ParticleKind CRIMSON_MOTE = builder("crimson_mote", ParticleCategory.NETHER).sprites("mote", "spore_2").largest(0.06f).nearFade(2.5f)
         .layer(Layer.GLOW).emissive().gravity(-0.0005f).drag(0.92f).wander(0.003f, 0.07f).twinkle().fade(20, 0.3f).range(32).build();
-    public static final ParticleKind SOUL_WISP = builder("soul_wisp", ParticleCategory.NETHER).sprites("wisp_0", "wisp_1", "wisp_2", "wisp_3")
+    public static final ParticleKind SOUL_WISP = builder("soul_wisp", ParticleCategory.NETHER).sprites("wisp_0", "wisp_1", "wisp_2", "wisp_3").largest(0.22f)
         .frames(Frames.BY_AGE).layer(Layer.GLOW).emissive().gravity(-0.003f).drag(0.93f).wander(0.006f, 0.1f).fade(12, 0.4f).range(40).build();
-    public static final ParticleKind WARPED_SPORE = builder("warped_spore", ParticleCategory.NETHER).sprites("spore_0", "spore_1", "spore_2").nearFade(2.5f)
+    public static final ParticleKind WARPED_SPORE = builder("warped_spore", ParticleCategory.NETHER).sprites("spore_0", "spore_1", "spore_2").largest(0.065f).nearFade(2.5f)
         .layer(Layer.GLOW).emissive().gravity(0.0006f).drag(0.92f).wander(0.003f, 0.06f).twinkle().fade(20, 0.3f).range(32).build();
 
     // --- The End ---
-    public static final ParticleKind END_MOTE = builder("end_mote", ParticleCategory.END).sprites("mote", "spore_2").nearFade(2.5f)
+    public static final ParticleKind END_MOTE = builder("end_mote", ParticleCategory.END).sprites("mote", "spore_2").largest(0.07f).nearFade(2.5f)
         .layer(Layer.GLOW).emissive().gravity(-0.0012f).drag(0.93f).wander(0.003f, 0.05f).twinkle().fade(30, 0.35f).range(40).build();
-    public static final ParticleKind END_SPECK = builder("end_speck", ParticleCategory.END).sprites("speck").nearFade(2.5f)
+    public static final ParticleKind END_SPECK = builder("end_speck", ParticleCategory.END).sprites("speck").largest(0.04f).nearFade(2.5f)
         .layer(Layer.GLOW).emissive().drag(0.9f).wander(0.002f, 0.08f).twinkle().fade(20, 0.3f).range(24).build();
 
     // --- Several drops or flakes on one quad (DropGroups) ---
     public static final int LARGEST_GROUP = 4;
+    /** The most pixels across that a kind's plain sprites are used for, where it has finer ones. */
+    static final int PLAIN_SPRITE_PIXELS = 8;
     public static final ParticleKind RAIN_PAIR = group("rain_pair", RAIN, 2);
     public static final ParticleKind RAIN_GROUP = group("rain_group", RAIN, LARGEST_GROUP);
     public static final ParticleKind SNOW_PAIR = group("snow_pair", SNOW, 2);
@@ -141,8 +143,14 @@ public final class ParticleKind {
     public final String name;
     public final ParticleCategory category;
     public final List<String> sprites;
-    /** Sprites for the HD snow and sand style; the same as {@link #sprites} for other kinds. */
-    public final List<String> hdSprites;
+    /** Sprites with more pixels, for packs fine enough to show them (SizedSprites); the same as {@link #sprites} for most kinds. */
+    public final List<String> fineSprites;
+    /** The largest half size a particle of this kind reaches, growth included, in blocks: ParticleGrid makes pictures up to it. */
+    public final float largest;
+    /** Lies on the water, on the water's texels. */
+    public final boolean onWater;
+    /** Slides along a block's face, from texel to texel. */
+    public final boolean onFace;
     public final Shape shape;
     public final Frames frames;
     public final Layer layer;
@@ -193,7 +201,10 @@ public final class ParticleKind {
         this.name = builder.name;
         this.category = builder.category;
         this.sprites = List.copyOf(builder.sprites);
-        this.hdSprites = builder.hdSprites == null ? this.sprites : List.copyOf(builder.hdSprites);
+        this.fineSprites = builder.fineSprites == null ? this.sprites : List.copyOf(builder.fineSprites);
+        this.largest = builder.largest;
+        this.onWater = builder.onWater;
+        this.onFace = builder.onFace;
         this.shape = builder.shape;
         this.frames = builder.frames;
         this.layer = builder.layer;
@@ -229,7 +240,10 @@ public final class ParticleKind {
         this.name = name;
         this.category = member.category;
         this.sprites = variants(name);
-        this.hdSprites = member.hdSprites.equals(member.sprites) ? sprites : variants(name + "_hd");
+        this.fineSprites = sprites;
+        this.largest = member.largest;
+        this.onWater = member.onWater;
+        this.onFace = member.onFace;
         this.shape = member.shape;
         this.frames = Frames.BY_SEED;
         this.layer = member.layer;
@@ -298,7 +312,10 @@ public final class ParticleKind {
         private final String name;
         private final ParticleCategory category;
         private List<String> sprites = List.of();
-        private List<String> hdSprites;
+        private List<String> fineSprites;
+        private float largest;
+        private boolean onWater;
+        private boolean onFace;
         private Shape shape = Shape.BILLBOARD;
         private Frames frames = Frames.BY_SEED;
         private Layer layer = Layer.TRANSLUCENT;
@@ -333,8 +350,23 @@ public final class ParticleKind {
             return this;
         }
 
-        Builder hdSprites(String... names) {
-            this.hdSprites = List.of(names);
+        Builder fineSprites(String... names) {
+            this.fineSprites = List.of(names);
+            return this;
+        }
+
+        Builder largest(float halfSize) {
+            this.largest = halfSize;
+            return this;
+        }
+
+        Builder onWater() {
+            this.onWater = true;
+            return this;
+        }
+
+        Builder onFace() {
+            this.onFace = true;
             return this;
         }
 

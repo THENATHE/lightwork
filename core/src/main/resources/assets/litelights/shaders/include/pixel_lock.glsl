@@ -3,74 +3,100 @@
 
 #include <litelights:frame.glsl>
 
-// Pixel lock: snap a surface position to the centre of the texture texel it lies in, so an effect
-// looked up at the snapped position is constant across that texel and reads as part of the pixel
-// art. Every surface effect (shadows, caustics, the water surface, glint, light rays) snaps through
-// these functions before its lookup.
+// Pixel lock: an effect on a surface is looked up at the centre of the texture texel it lies in, so
+// it is constant across that texel and reads as part of the pixel art. On a block the texels are the
+// ones of the texture drawn there, whatever their size: an ore at 32 beside a stone at 16 is locked
+// to 32. Water has one grid for everything on it (lite_water_grid). Only shadows and the sunbeams'
+// landing can be switched to smooth (LITE_LOCK_*).
 //
-// All positions are camera-relative. Call these from uniform control flow: the texel variant
-// takes screen-space derivatives.
+// All positions are camera-relative.
 
-const float LITE_TEXELS_PER_BLOCK = 16.0;
+// The texel under this fragment, set by lite_find_texel (every
+// host that locks to it asks through lite_shadow_position): its place in the bound texture, the
+// fragment's own place there in texels, the way from the fragment to the texel's centre, the world distance one texel covers along u and along v, and how
+// many texels a screen pixel spans in the direction it spans fewest.
+ivec2 lite_texel = ivec2(0);
+vec2 lite_texelPlace = vec2(0.0);
+vec3 lite_toTexelCentre = vec3(0.0);
+vec3 lite_texelU = vec3(0.0);
+vec3 lite_texelV = vec3(0.0);
+float lite_texelsPerPixel = 0.0;
 
-bool lite_is_axis_aligned(vec3 normal) {
-    vec3 a = abs(normal);
-    return max(a.x, max(a.y, a.z)) > 0.999;
-}
-
-// Full blocks and other block faces on the 1/16 grid. The two in-plane axes snap to texel centres;
-// the axis along the normal keeps the face plane. The tiny step against the normal makes points on
-// a texel boundary pick the texel of the face they belong to.
-vec3 lite_pixel_lock_face(vec3 cameraRelative, vec3 faceNormal) {
-    vec3 local = lite_block_local(cameraRelative);
-    vec3 inside = local - faceNormal * (1.0 / 256.0);
-    vec3 snapped = (floor(inside * LITE_TEXELS_PER_BLOCK) + 0.5) / LITE_TEXELS_PER_BLOCK;
-    vec3 normalAxis = step(vec3(0.5), abs(faceNormal));
-    return lite_camera_relative(mix(snapped, local, normalAxis));
-}
-
-// Entities and any surface that is not axis-aligned. Finds the centre of the current texel in
-// texture space, then moves the position by the matching screen offset, using the screen-space
-// derivatives of the texture coordinate and of the position. textureTexels is the size of the
-// bound texture in texels.
-vec3 lite_pixel_lock_texel(vec3 cameraRelative, vec2 uv, vec2 textureTexels, vec2 uvDx, vec2 uvDy, vec3 posDx, vec3 posDy) {
-    uvDx *= textureTexels;
-    uvDy *= textureTexels;
-
-    vec2 texel = uv * textureTexels;
-    vec2 toCentre = (floor(texel) + 0.5) - texel;
-
-    // Solve [uvDx uvDy] * screenOffset = toCentre for the screen offset.
+// Texture coordinate and position both run evenly over a flat face, so their screen derivatives say
+// exactly how one moves with the other. uvDx and uvDy are in texels. The lamps' passes have the same
+// in alignPixel (vibrancy:pixel_alignment.glsl), without the limit on the move and for one position at
+// a time.
+void lite_find_texel(vec2 texel, vec2 uvDx, vec2 uvDy, vec3 posDx, vec3 posDy) {
+    lite_texel = ivec2(floor(texel));
+    lite_texelPlace = texel;
+    lite_texelsPerPixel = min(length(uvDx), length(uvDy));
     float determinant = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
-    if (abs(determinant) < 1e-8) {
-        return cameraRelative;
+    if (abs(determinant) < 1.0e-10) {
+        // One texel all over, or a face seen exactly edge on.
+        lite_texelU = vec3(0.0);
+        lite_texelV = vec3(0.0);
+        lite_toTexelCentre = vec3(0.0);
+        return;
     }
-    vec2 screenOffset = vec2(
-        uvDy.y * toCentre.x - uvDy.x * toCentre.y,
-        -uvDx.y * toCentre.x + uvDx.x * toCentre.y
-    ) / determinant;
-    // At grazing angles one texel can span a huge screen distance; cap the move so a degenerate
-    // derivative never throws the lookup far away from the surface.
-    screenOffset = clamp(screenOffset, vec2(-64.0), vec2(64.0));
-    return cameraRelative + posDx * screenOffset.x + posDy * screenOffset.y;
+    lite_texelU = (posDx * uvDy.y - posDy * uvDx.y) / determinant;
+    lite_texelV = (posDy * uvDx.x - posDx * uvDy.x) / determinant;
+    vec2 toCentre = vec2(lite_texel) + 0.5 - texel;
+    vec3 move = lite_texelU * toCentre.x + lite_texelV * toCentre.y;
+    // Derivatives lose their meaning on faces seen almost edge on; no texel's centre is a block away.
+    lite_toTexelCentre = move / max(1.0, length(move));
 }
 
-vec3 lite_pixel_lock_texel(vec3 cameraRelative, vec2 uv, vec2 textureTexels) {
-    return lite_pixel_lock_texel(cameraRelative, uv, textureTexels, dFdx(uv), dFdy(uv), dFdx(cameraRelative), dFdy(cameraRelative));
+// Texels to a block of the texture under this fragment, for patterns that count texels across blocks.
+// Derivatives are too rough to count a fine texture's texels exactly, so it is the nearest of the sizes
+// packs come in: 16, 24, 32, 48, 64 and so on.
+float lite_block_grid() {
+    float texelLength = length(lite_texelU);
+    if (texelLength < 1.0e-6) {
+        return 16.0;
+    }
+    float texels = clamp(1.0 / texelLength, 1.0, 4096.0);
+    float powerOfTwo = exp2(floor(log2(texels)));
+    float ratio = texels / powerOfTwo;
+    return powerOfTwo * (ratio < 1.25 ? 1.0 : ratio < 1.75 ? 1.5 : 2.0);
 }
 
-// Picks the face snap for axis-aligned surfaces and the texel snap for the rest. The texel snap's
-// derivatives are taken first, while every invocation runs the same code; only the surfaces that
-// aren't axis-aligned (most terrain is) go on to the rest of it.
-vec3 lite_pixel_lock_surface(vec3 cameraRelative, vec3 normal, vec2 uv, vec2 textureTexels) {
-    vec2 uvDx = dFdx(uv);
-    vec2 uvDy = dFdy(uv);
-    vec3 posDx = dFdx(cameraRelative);
-    vec3 posDy = dFdy(cameraRelative);
-    if (lite_is_axis_aligned(normal)) {
-        return lite_pixel_lock_face(cameraRelative, normal);
+// Three random numbers, 0 to 1, for a whole-number place in the world: the same on every pixel of
+// it, whatever is in place says about its neighbours. More numbers for the same place come with
+// another salt.
+vec3 lite_place_random(ivec3 place, ivec3 part, int salt) {
+    uvec3 v = uvec3(place) * 1664525u + uvec3(part) * 1013904223u + uint(salt) * 2654435769u;
+    // PCG3D (Jarzynski and Olano, "Hash Functions for GPU Rendering", JCGT 2020).
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    return vec3(v >> 8u) / 16777216.0;
+}
+
+// --- Water's grid -------------------------------------------------------------------------------
+
+// Texels to a block of everything on top of water: the still water texture's in the packs in use,
+// and on falling water's faces the flowing texture's (LiteFeatureValuesD.x, PackResolution). Everything
+// on the water shares it, and so does what the water leaves on the beach beside it, so foam keeps
+// its pixels where it crosses from one to the other.
+float lite_water_grid() {
+    return float(int(LiteFeatureValuesD.x + 0.5) & 4095);
+}
+
+// On a face of water: as above, unless the texture is laid several blocks wide or squeezed
+// (Big Water's), which shows as twice as many or half as many texels as there should be, or more.
+float lite_water_grid(vec3 axisNormal) {
+    float grid = abs(axisNormal.y) > 0.5 ? lite_water_grid() : float(int(LiteFeatureValuesD.x + 0.5) >> 12);
+    float texelLength = length(lite_texelU);
+    if (texelLength < 1.0e-6) {
+        return grid;
     }
-    return lite_pixel_lock_texel(cameraRelative, uv, textureTexels, uvDx, uvDy, posDx, posDy);
+    float factor = log2(1.0 / (texelLength * grid));
+    return abs(factor) < 0.75 ? grid : max(1.0, round(grid * exp2(round(factor))));
 }
 
 #endif

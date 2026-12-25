@@ -16,9 +16,9 @@ import org.joml.Matrix4f;
 
 /**
  * Draws vanilla's lightning bolt as a branching strike (storm099): the {@link BoltShape} grown from
- * the bolt's seed, as camera-facing ribbons through vanilla's own lightning render type, so it
- * blends, sorts and fades in the fog exactly as vanilla's bolt does and works with Improved
- * Transparency. The bolt stands where vanilla's stands and lives as long; only the drawing changes.
+ * the bolt's seed, as camera-facing ribbons through vanilla's own lightning render type and the same
+ * without its depth ({@link BoltLayers}), so it blends and fades in the fog exactly as vanilla's bolt
+ * does and works with Improved Transparency. The bolt stands where vanilla's stands and lives as long; only the drawing changes.
  *
  * <p>The main channel is a bright core with a soft glow on either side; the forks are a soft core
  * that thins and fades toward its tip. About 80 quads for a bolt. A bolt flares while vanilla
@@ -39,6 +39,8 @@ public final class BranchingBolts {
     private static final float GLOW_PER_BLOCK = 0.007f;
     /** A dark bolt keeps this much light, between its strikes and after the last. */
     private static final float DARK_GLOW = 0.12f;
+    /** Brighter than this, a bolt's core hides what is behind it. */
+    private static final float SOLID_LIGHT = 0.5f;
 
     private static final int CACHED_SHAPES = 4;
     private static final long[] cachedSeed = new long[CACHED_SHAPES];
@@ -67,8 +69,11 @@ public final class BranchingBolts {
             float middleY = eyeY - height * 0.5f;
             float distance = (float) Math.sqrt(eyeX * eyeX + middleY * middleY + eyeZ * eyeZ);
             float light = light(state);
-            collector.submitCustomGeometry(poseStack, RenderTypes.lightning(),
-                (pose, consumer) -> new Ribbons(pose.pose(), consumer, eyeX, eyeY, eyeZ).bolt(shape, light, distance));
+            collector.submitCustomGeometry(poseStack, BoltLayers.glow(),
+                (pose, consumer) -> new Ribbons(pose.pose(), consumer, eyeX, eyeY, eyeZ).glow(shape, light, distance));
+            // A lit bolt's core is as good as solid. Its depth keeps the mist behind it from dimming it.
+            collector.submitCustomGeometry(poseStack, light > SOLID_LIGHT ? RenderTypes.lightning() : BoltLayers.glow(),
+                (pose, consumer) -> new Ribbons(pose.pose(), consumer, eyeX, eyeY, eyeZ).core(shape, light, distance));
             if (!readyMarked) {
                 readyMarked = true;
                 RenderFeatureStatus.markReady("lightning");
@@ -150,18 +155,29 @@ public final class BranchingBolts {
             this.eyeZ = eyeZ;
         }
 
-        void bolt(BoltShape shape, float light, float distance) {
-            float core = Math.max(CORE_HALF_WIDTH, distance * CORE_PER_BLOCK);
+        /** The main channel's soft glow, and the forks. */
+        void glow(BoltShape shape, float light, float distance) {
             float glow = Math.max(GLOW_HALF_WIDTH, distance * GLOW_PER_BLOCK);
             for (BoltShape.Channel channel : shape.channels()) {
                 if (channel.main()) {
-                    // The glow first, so the core lands on top of it in the sort.
                     ribbon(channel, glow, 0.50f, 0.56f, 0.90f, 0.32f * light, true);
-                    ribbon(channel, core, 0.92f, 0.94f, 1.00f, light, false);
                 } else {
-                    ribbon(channel, core * 2.2f, 0.80f, 0.84f, 1.00f, 0.95f * light, true);
+                    ribbon(channel, coreWidth(distance) * 2.2f, 0.80f, 0.84f, 1.00f, 0.95f * light, true);
                 }
             }
+        }
+
+        /** The main channel's bright core. */
+        void core(BoltShape shape, float light, float distance) {
+            for (BoltShape.Channel channel : shape.channels()) {
+                if (channel.main()) {
+                    ribbon(channel, coreWidth(distance), 0.92f, 0.94f, 1.00f, light, false);
+                }
+            }
+        }
+
+        private static float coreWidth(float distance) {
+            return Math.max(CORE_HALF_WIDTH, distance * CORE_PER_BLOCK);
         }
 
         /**

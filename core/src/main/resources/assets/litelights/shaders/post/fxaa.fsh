@@ -3,6 +3,7 @@
 
 #include <litelights:post_common.glsl>
 #include <litelights:light_post/rays_composite.glsl>
+#include <litelights:smooth_gradients.glsl>
 
 // FXAA for the world only (it runs before the hand and the HUD), gated by depth so it only
 // touches geometry edges. Edges inside a texture (the pixel art of blocks and items) have no depth
@@ -150,5 +151,5 @@ void main() {
         color += added * max(1.0 - color, vec3(0.0));
     }
     // Alpha is passed on: it still carries bloom's emissive mask until the tonemap.
-    fragColor = vec4(color, scene.a);
+    fragColor = vec4(lite_smooth_gradient(color), scene.a);
 }

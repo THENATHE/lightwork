@@ -185,7 +185,7 @@ final class SavedLand implements AutoCloseable {
         double z = cameraZ;
         held.sort(Comparator.comparingDouble(chunk -> distance(x, z, chunk.getMinBlockX(), chunk.getMinBlockZ(), 16.0)));
         int currentVersion = SharedConstants.getCurrentVersion().dataVersion().version();
-        Map<Long, TileVoxels> tiles = new LinkedHashMap<>();
+        Map<Long, long[]> tiles = new LinkedHashMap<>();
         for (ChunkPos chunk : held) {
             workPause.await();
             if (!canRead()) {
@@ -212,31 +212,31 @@ final class SavedLand implements AutoCloseable {
     }
 
     /** Whether far terrain's store has every column of the chunk already. */
-    private boolean seenAlready(ChunkPos chunk, Map<Long, TileVoxels> tiles) {
+    private boolean seenAlready(ChunkPos chunk, Map<Long, long[]> tiles) {
         long key = TileKey.ofChunk(chunk.x(), chunk.z());
         if (visited.meta(key) == null) {
             return false;
         }
-        TileVoxels tile = tiles.get(key);
-        if (tile == null) {
+        long[] known = tiles.get(key);
+        if (known == null) {
             try {
-                tile = visited.read(key);
+                known = visited.readKnown(key);
             } catch (IOException unreadable) {
                 return false;
             }
-            if (tile == null) {
+            if (known == null) {
                 return false;
             }
             if (tiles.size() > 64) {
                 tiles.clear();
             }
-            tiles.put(key, tile);
+            tiles.put(key, known);
         }
         int offsetX = (chunk.x() & 1) * 16;
         int offsetZ = (chunk.z() & 1) * 16;
         for (int dz = 0; dz < 16; dz++) {
             for (int dx = 0; dx < 16; dx++) {
-                if (!tile.known(offsetX + dx, offsetZ + dz)) {
+                if (!TileVoxels.known(known, TileVoxels.column(offsetX + dx, offsetZ + dz))) {
                     return false;
                 }
             }

@@ -27,6 +27,9 @@ public final class MaterialIds {
     public static final int ORE_DEEPSLATE = 18;
     public static final int ORE_NETHERRACK = 19;
     public static final int CRYSTAL = 20;
+    // Smooth stone and the like. Only in the material texture and only for reflections: everything else is
+    // told that these are the default (lite_material in material.glsl).
+    public static final int POLISHED = 21;
 
     private MaterialIds() {
     }

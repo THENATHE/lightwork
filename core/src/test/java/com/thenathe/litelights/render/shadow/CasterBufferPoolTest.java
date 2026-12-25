@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CasterBufferPoolTest {
     /** A GPU buffer kept in memory, so tests can read back what the pool wrote. */
-    private static final class FakeBuffer implements GpuBuffer {
+    static final class FakeBuffer implements GpuBuffer {
         final byte[] bytes;
         boolean closed;
 

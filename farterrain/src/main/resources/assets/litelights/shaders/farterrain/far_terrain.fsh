@@ -7,6 +7,7 @@
 // main target's alpha (the emissive mask) is written back as it was.
 
 #include <litelights:farterrain/far_light.glsl>
+#include <litelights:smooth_gradients.glsl>
 
 uniform sampler2D SceneColor;
 uniform sampler2D SceneDepth;
@@ -64,5 +65,5 @@ void main() {
     if (occlusionWeight > 0.0) {
         color = lite_far_occlusion_own(color, position, mix(1.0, far.y, occlusionWeight));
     }
-    fragColor = vec4(color, scene.a);
+    fragColor = vec4(lite_smooth_gradient(color), scene.a);
 }

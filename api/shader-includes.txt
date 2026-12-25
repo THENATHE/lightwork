@@ -10,6 +10,8 @@
 frame.glsl
 post_common.glsl
 emissive.glsl
+# The grain for a colour that is rounded to the picture's 8 bits
+smooth_gradients.glsl
 # The light model and shadows
 lighting.glsl
 shadow.glsl
@@ -21,6 +23,9 @@ light_post/reflections.glsl
 # Materials, and what lies on a block
 material.glsl
 surface_colour.glsl
+# The shade of Smooth Lighting, for everything that multiplies by the colour of terrain's vertices
+corner_shade.glsl
+corner_shade_vertex.glsl
 # Which parts the terrain shader was built with
 terrain_parts.glsl
 # The surface hooks near terrain calls, for far terrain's forward shading (light post, the air)

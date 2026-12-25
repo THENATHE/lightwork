@@ -4,7 +4,7 @@ package com.thenathe.litelights.api;
 public enum ShadowMethod {
     /** A depth map drawn ahead and kept until the light or the blocks have changed enough, such as LiteLights' sun map. */
     CACHED_MAP,
-    /** A depth map that follows its light and everything that moves, such as Vibrancy's. */
+    /** A depth map that never falls behind its light, such as LiteLights' sun map in Realtime. */
     REALTIME_MAP,
     /** Rays through the hardware ray tracing scene. */
     RAYS

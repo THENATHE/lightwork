@@ -1,18 +1,15 @@
 package com.thenathe.litelights.render.feature.particles;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import com.thenathe.litelights.LiteLightsClient;
-import java.io.IOException;
-import java.io.InputStream;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.IntStream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.data.AtlasIds;
-import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Texture coordinates of every kind's sprites in the particle atlas. The atlas picks up everything
@@ -22,7 +19,7 @@ import net.minecraft.server.packs.resources.ResourceManager;
  * <p>Soft billboards (snow) are trimmed to their sprite's content: their sprites are soft round
  * flakes in the middle of a mostly clear square, and a large flake near the camera drew every
  * clear texel too. The trimmed quad covers the same texels, so it looks the same
- * and asks the GPU for about half the pixels. The trim is read from the image itself, so a
+ * and asks the GPU for about half the pixels. The trim is read from the picture itself, so a
  * resource pack's own sprites are trimmed to theirs.
  */
 final class ParticleSprites {
@@ -45,12 +42,11 @@ final class ParticleSprites {
     }
 
     /**
-     * Per kind id, per frame: u0, u1, v0, v1, then the trimmed quad's half width and half height
+     * Per kind id, per picture (ParticleGrid), per frame: u0, u1, v0, v1, then the trimmed quad's half width and half height
      * as shares of the full square's (1 for kinds that aren't trimmed, whose UVs are the sprite's), and
      * how far right of and above the square's middle its own lies, in the same shares.
      */
-    private final float[][][] normal = new float[ParticleKind.all().size()][][];
-    private final float[][][] hd = new float[ParticleKind.all().size()][][];
+    private final float[][][][] kinds = new float[ParticleKind.all().size()][][][];
     private final float[][][] decals = new float[Decal.values().length][][];
     private boolean ready;
     /** QA only: draw every sprite whole, to time what the trim saves. */
@@ -72,33 +68,39 @@ final class ParticleSprites {
         } catch (RuntimeException notYet) {
             return false;
         }
+        ResourceManager resources = Minecraft.getInstance().getResourceManager();
+        ParticleGrid grid = ParticleGrid.current();
+        SizedSprites.Pictures files = new SizedSprites.Pictures(resources);
         int missing = 0;
         boolean groups = true;
-        ResourceManager resources = Minecraft.getInstance().getResourceManager();
-        DropGroupSprites.Pictures singles = new DropGroupSprites.Pictures(resources);
         for (ParticleKind kind : ParticleKind.all()) {
-            if (kind.groupSize > 1) {
-                normal[kind.id] = resolveGroup(atlas, kind, kind.sprites, kind.member.sprites, singles);
-                hd[kind.id] = resolveGroup(atlas, kind, kind.hdSprites, kind.member.hdSprites, singles);
-                groups &= normal[kind.id] != null && hd[kind.id] != null;
-                continue;
+            if (kind.groupSize == 1) {
+                for (String name : kind.sprites) {
+                    if (atlas.getSprite(LiteLightsClient.id(name)) == atlas.missingSprite()) {
+                        missing++;
+                    }
+                }
             }
-            ResourceManager trimFrom = trimmed(kind) && !trimOff ? resources : null;
-            normal[kind.id] = resolve(atlas, kind.sprites, trimFrom);
-            hd[kind.id] = resolve(atlas, kind.hdSprites, trimFrom);
-            for (String name : kind.sprites) {
-                if (atlas.getSprite(LiteLightsClient.id(name)) == atlas.missingSprite()) {
-                    missing++;
+            kinds[kind.id] = new float[grid.pictures(kind)][kind.sprites.size()][];
+            for (int size = 0; size < kinds[kind.id].length; size++) {
+                for (int frame = 0; frame < kind.sprites.size(); frame++) {
+                    float[] place = resolve(atlas, grid, kind, size, frame, files);
+                    groups &= place != null;
+                    kinds[kind.id][size][frame] = place;
                 }
             }
         }
+        int decalAcross = SizedSprites.decalAcross(grid);
         for (Decal decal : Decal.values()) {
-            decals[decal.ordinal()] = resolve(atlas, decal.spriteNames(), null);
-            for (String name : decal.spriteNames()) {
-                if (atlas.getSprite(LiteLightsClient.id(name)) == atlas.missingSprite()) {
-                    missing++;
-                }
+            List<String> names = decal.spriteNames();
+            float[][] frames = new float[names.size()][];
+            for (int frame = 0; frame < frames.length; frame++) {
+                TextureAtlasSprite whole = atlas.getSprite(LiteLightsClient.id(names.get(frame)));
+                missing += whole == atlas.missingSprite() ? 1 : 0;
+                TextureAtlasSprite sized = atlas.getSprite(SizedSprites.id(names.get(frame), decalAcross));
+                frames[frame] = frame(sized == atlas.missingSprite() ? whole : sized, NO_TRIM);
             }
+            decals[decal.ordinal()] = frames;
         }
         if (missing > 0) {
             LiteLightsClient.LOG.warn("{} particle sprites are missing from the particle atlas", missing);
@@ -108,20 +110,17 @@ final class ParticleSprites {
         return true;
     }
 
-    /** The sprites of a group's layouts, or null where the atlas has none (DropGroupSprites left them out). */
-    private float[][] resolveGroup(TextureAtlas atlas, ParticleKind kind, List<String> names, List<String> members,
-                                   DropGroupSprites.Pictures singles) {
-        float[][] frames = new float[names.size()][];
-        for (int variant = 0; variant < frames.length; variant++) {
-            TextureAtlasSprite sprite = atlas.getSprite(LiteLightsClient.id(names.get(variant)));
-            DropGroupSprites.Picture picture = DropGroupSprites.compose(kind.layout(variant), members, singles);
-            if (sprite == atlas.missingSprite() || picture == null) {
-                return null;
-            }
-            float[] trim = trimmed(kind) && !trimOff ? trimToContent(picture.argb(), picture.width(), picture.height()) : NO_TRIM;
-            frames[variant] = frame(sprite, trim);
+    /**
+     * Where the atlas has one of a kind's pictures. A single particle whose sprite none was made of (an
+     * animated one) shows the sprite itself; a group without its picture has none, which is null.
+     */
+    private float @Nullable [] resolve(TextureAtlas atlas, ParticleGrid grid, ParticleKind kind, int size, int frame, SizedSprites.Pictures files) {
+        TextureAtlasSprite sprite = atlas.getSprite(SizedSprites.id(kind, size, frame));
+        if (sprite == atlas.missingSprite()) {
+            return kind.groupSize > 1 ? null : frame(atlas.getSprite(LiteLightsClient.id(kind.sprites.get(frame))), NO_TRIM);
         }
-        return frames;
+        SizedSprites.Picture picture = trimmed(kind) && !trimOff ? SizedSprites.picture(grid, kind, size, frame, files) : null;
+        return frame(sprite, picture == null ? NO_TRIM : trimToContent(picture.argb(), picture.width(), picture.height()));
     }
 
     /**
@@ -130,8 +129,8 @@ final class ParticleSprites {
      */
     void useStandInsForTests() {
         for (ParticleKind kind : ParticleKind.all()) {
-            normal[kind.id] = standIns(kind.sprites.size(), trimmed(kind));
-            hd[kind.id] = standIns(Math.max(1, kind.hdSprites.size()), trimmed(kind));
+            kinds[kind.id] = new float[ParticleGrid.current().pictures(kind)][][];
+            Arrays.fill(kinds[kind.id], standIns(kind.sprites.size(), trimmed(kind)));
         }
         for (Decal decal : Decal.values()) {
             decals[decal.ordinal()] = standIns(decal.frames, false);
@@ -141,13 +140,19 @@ final class ParticleSprites {
     }
 
     /** As above, with the trimmed kinds trimmed to these pictures. */
-    void useStandInsForTests(DropGroupSprites.Pictures singles) {
+    void useStandInsForTests(SizedSprites.Pictures files) {
         useStandInsForTests();
+        ParticleGrid grid = ParticleGrid.current();
         for (ParticleKind kind : ParticleKind.all()) {
-            for (int i = 0; trimmed(kind) && i < kind.sprites.size(); i++) {
-                DropGroupSprites.Picture picture = kind.groupSize > 1 ? DropGroupSprites.compose(kind.layout(i), kind.member.sprites, singles)
-                    : singles.get(kind.sprites.get(i));
-                System.arraycopy(trimToContent(picture.argb(), picture.width(), picture.height()), 0, normal[kind.id][i], 4, 4);
+            if (!trimmed(kind)) {
+                continue;
+            }
+            for (int size = 0; size < kinds[kind.id].length; size++) {
+                kinds[kind.id][size] = standIns(kind.sprites.size(), true);
+                for (int frame = 0; frame < kind.sprites.size(); frame++) {
+                    SizedSprites.Picture picture = SizedSprites.picture(grid, kind, size, frame, files);
+                    System.arraycopy(trimToContent(picture.argb(), picture.width(), picture.height()), 0, kinds[kind.id][size][frame], 4, 4);
+                }
             }
         }
     }
@@ -166,17 +171,6 @@ final class ParticleSprites {
         return kind.layer == ParticleKind.Layer.SOFT && kind.shape == ParticleKind.Shape.BILLBOARD;
     }
 
-    /** Each sprite's coordinates; trimmed to its content when {@code trimFrom} is given. */
-    private static float[][] resolve(TextureAtlas atlas, List<String> names, ResourceManager trimFrom) {
-        float[][] frames = new float[names.size()][];
-        for (int i = 0; i < names.size(); i++) {
-            TextureAtlasSprite sprite = atlas.getSprite(LiteLightsClient.id(names.get(i)));
-            float[] trim = trimFrom == null || sprite == atlas.missingSprite() ? NO_TRIM : readTrim(trimFrom, names.get(i));
-            frames[i] = frame(sprite, trim);
-        }
-        return frames;
-    }
-
     private static float[] frame(TextureAtlasSprite sprite, float[] trim) {
         float u0 = sprite.getU0();
         float u1 = sprite.getU1();
@@ -191,28 +185,6 @@ final class ParticleSprites {
     }
 
     private static final float[] NO_TRIM = {1.0f, 1.0f, 0.0f, 0.0f};
-
-    /** The trim of one sprite's image, or none if it can't be read. */
-    private static float[] readTrim(ResourceManager resources, String name) {
-        Optional<Resource> resource = resources.getResource(LiteLightsClient.id("textures/particle/" + name + ".png"));
-        if (resource.isEmpty()) {
-            return NO_TRIM;
-        }
-        try (InputStream stream = resource.get().open(); NativeImage image = NativeImage.read(stream)) {
-            int width = image.getWidth();
-            int height = image.getHeight();
-            int[] argb = new int[width * height];
-            for (int y = 0; y < height; y++) {
-                for (int x = 0; x < width; x++) {
-                    argb[y * width + x] = image.getPixel(x, y);
-                }
-            }
-            return trimToContent(argb, width, height);
-        } catch (IOException | RuntimeException unreadable) {
-            LiteLightsClient.LOG.warn("Couldn't read particle sprite {} to trim it; drawing it whole", name, unreadable);
-            return NO_TRIM;
-        }
-    }
 
     /**
      * The smallest quad that still holds every texel that isn't fully clear, in whole texels so the
@@ -241,8 +213,9 @@ final class ParticleSprites {
             (minX + maxX + 1 - width) / (float) width, (height - minY - maxY - 1) / (float) height};
     }
 
-    float[][] frames(ParticleKind kind, boolean hdStyle) {
-        return hdStyle ? hd[kind.id] : normal[kind.id];
+    /** A kind's frames at one of the sizes the ParticleGrid has pictures for. */
+    float[][] frames(ParticleKind kind, int picture) {
+        return kinds[kind.id][picture];
     }
 
     float[][] frames(Decal decal) {

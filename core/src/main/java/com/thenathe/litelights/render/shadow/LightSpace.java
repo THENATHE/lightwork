@@ -4,6 +4,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An orthographic view from the light, centred on an anchor point in the world. Matrices map
@@ -12,7 +13,8 @@ import org.joml.Vector3f;
  *
  * <p>The anchor is snapped to the map's texel grid in light space, so two maps drawn with the same
  * light direction and resolution put their texels in the same places: moving the map with the
- * camera never makes shadow edges crawl.
+ * camera never makes shadow edges crawl. The grid starts at the world's origin, unless the map has
+ * {@link SteadyTexels} of its own.
  */
 public final class LightSpace {
     private static final Vector3dc WORLD_Z = new Vector3d(0, 0, 1);
@@ -36,6 +38,12 @@ public final class LightSpace {
      * @param zeroToOneDepth whether the device's clip space depth runs 0..1 (Vulkan) or -1..1
      */
     public void set(Vector3f light, Vector3d center, double radius, int mapSize, float depthRadius, boolean zeroToOneDepth) {
+        set(light, center, radius, mapSize, depthRadius, zeroToOneDepth, null);
+    }
+
+    /** {@code texels} is where the texels lie, for a light that is never drawn with twice, or null for the world's grid. */
+    void set(Vector3f light, Vector3d center, double radius, int mapSize, float depthRadius, boolean zeroToOneDepth,
+             @Nullable SteadyTexels texels) {
         lightDirection.set(light);
         Vector3d lightDouble = scratchLight.set(light.x, light.y, light.z).normalize();
         // The sun moves in the X-Y plane, so world +Z is never parallel to the light; it is a stable
@@ -45,13 +53,17 @@ public final class LightSpace {
         right.cross(lightDouble, up).normalize();
 
         double texel = radius * 2.0 / mapSize;
-        double alongRight = center.dot(right);
-        double alongUp = center.dot(up);
-        double snappedRight = Math.floor(alongRight / texel) * texel;
-        double snappedUp = Math.floor(alongUp / texel) * texel;
-        anchor.set(center)
-            .fma(snappedRight - alongRight, right)
-            .fma(snappedUp - alongUp, up);
+        if (texels != null) {
+            texels.snap(anchor.set(center), right, up, texel);
+        } else {
+            double alongRight = center.dot(right);
+            double alongUp = center.dot(up);
+            double snappedRight = Math.floor(alongRight / texel) * texel;
+            double snappedUp = Math.floor(alongUp / texel) * texel;
+            anchor.set(center)
+                .fma(snappedRight - alongRight, right)
+                .fma(snappedUp - alongUp, up);
+        }
 
         Matrix4f view = scratchView.setLookAt(
             light.x, light.y, light.z,

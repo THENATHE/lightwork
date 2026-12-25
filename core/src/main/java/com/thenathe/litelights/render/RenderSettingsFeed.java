@@ -41,13 +41,7 @@ public final class RenderSettingsFeed {
                 RenderSettings.Upscaling.valueOf(LiteLightsOptions.UPSCALING.get().name()),
                 LiteLightsOptions.RENDER_SCALE.value(),
                 LiteLightsOptions.UPSCALE_SHARPNESS.value()),
-            new RenderSettings.PixelLock(
-                LiteLightsOptions.PIXEL_LOCK.on(),
-                LiteLightsOptions.PIXEL_LOCK_SHADOWS.on(),
-                LiteLightsOptions.PIXEL_LOCK_CAUSTICS.on(),
-                LiteLightsOptions.PIXEL_LOCK_WATER_SURFACE.on(),
-                LiteLightsOptions.PIXEL_LOCK_GLINT.on(),
-                LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.on()),
+            new RenderSettings.PixelLock(LiteLightsOptions.PIXEL_LOCK_SHADOWS.on(), LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.on()),
             new RenderSettings.Sky(
                 RenderSettings.SkyPalette.valueOf(LiteLightsOptions.SKY_PALETTE.get().name()),
                 LiteLightsOptions.FALLING_STARS.on(),
@@ -106,19 +100,24 @@ public final class RenderSettingsFeed {
                 LiteLightsOptions.SHADOW_REACH.value(),
                 RenderSettings.ShadowDetail.valueOf(LiteLightsOptions.SHADOW_DETAIL.get().name()),
                 LightingPlan.mobsInSun(OptionValues.LIVE),
-                LiteLightsOptions.SHADOW_GLIDE.on(),
+                LightingPlan.sunMobDistance(OptionValues.LIVE),
+                LightingPlan.shadowsGlide(OptionValues.LIVE),
                 LiteLightsOptions.SHADOWS_IN_WATER.on(),
                 RenderSettings.FarShadows.valueOf(LiteLightsOptions.FAR_SHADOWS.get().name()),
                 RenderSettings.ShadowOffset.valueOf(LiteLightsOptions.SHADOW_OFFSET.get().name()),
                 LiteLightsOptions.SHADOW_CUSTOM_SIZE.value(),
-                RenderSettings.ShadowRedraw.valueOf(LiteLightsOptions.SHADOW_REDRAW.get().name()),
+                shadowRedraw(),
                 LiteLightsOptions.SHADOW_REDRAW_ANGLE.value(),
                 LiteLightsOptions.SHADOW_REDRAW_SECONDS.value(),
+                LightingPlan.sunMapUpdates(OptionValues.LIVE).perSecond(),
                 LightingPlan.sunMethod(OptionValues.LIVE)),
             new RenderSettings.Water(
                 RenderSettings.WaterPalette.valueOf(LiteLightsOptions.WATER_PALETTE.get().name()),
+                RenderSettings.ReflectionKind.valueOf(LiteLightsOptions.REFLECTION_KIND.get().name()),
                 LiteLightsOptions.WATER_MIRRORS.on(),
                 LiteLightsOptions.ICE_MIRRORS.on(),
+                LiteLightsOptions.SMOOTH_MIRRORS.on(),
+                LiteLightsOptions.REFLECTION_REACH.value(),
                 RenderSettings.MirrorDetail.valueOf(LiteLightsOptions.MIRROR_DETAIL.get().name()),
                 LiteLightsOptions.MIRROR_STRENGTH.value(),
                 LiteLightsOptions.BIOME_DEPTH_COLOUR.on(),
@@ -149,7 +148,6 @@ public final class RenderSettingsFeed {
                 LiteLightsOptions.GROUND_LEAVES.on()),
             new RenderSettings.Particles(
                 RenderSettings.ParticleDensity.valueOf(LiteLightsOptions.PARTICLE_DENSITY.get().name()),
-                RenderSettings.SnowSandSprites.valueOf(LiteLightsOptions.SNOW_SAND_SPRITES.get().name()),
                 LiteLightsOptions.FIREFLY_SWARMS.on(),
                 RenderSettings.DustAmount.valueOf(LiteLightsOptions.DUST_ABOVE_GROUND.get().name()),
                 RenderSettings.DustAmount.valueOf(LiteLightsOptions.DUST_BELOW_GROUND.get().name()),
@@ -179,7 +177,6 @@ public final class RenderSettingsFeed {
                 LiteLightsOptions.WALL_STREAKS.on(),
                 new RenderSettings.Glass(
                     LiteLightsOptions.GLASS_WEATHER.on(),
-                    RenderSettings.GlassDetail.valueOf(LiteLightsOptions.GLASS_DETAIL.get().name()),
                     LiteLightsOptions.GLASS_FROST.on(),
                     LiteLightsOptions.GLASS_DUST.on()),
                 new RenderSettings.Storms(
@@ -229,6 +226,11 @@ public final class RenderSettingsFeed {
         LiteLightsOptions.StormRows rows = LiteLightsOptions.storm(type);
         return new RenderSettings.Storm(RenderSettings.StormFog.valueOf(rows.fog().get().name()),
             rows.clouds().get() == LiteLightsOptions.StormClouds.FOLLOW_DENSITY);
+    }
+
+    private static RenderSettings.ShadowRedraw shadowRedraw() {
+        return LightingPlan.redrawsEveryFrame(OptionValues.LIVE) ? RenderSettings.ShadowRedraw.EVERY_FRAME
+            : RenderSettings.ShadowRedraw.valueOf(LiteLightsOptions.SHADOW_REDRAW.get().name());
     }
 
     private static RenderSettings.GradeSchedule gradeSchedule() {

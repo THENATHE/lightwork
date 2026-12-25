@@ -7,8 +7,11 @@ import com.thenathe.headroom.client.IdleCompilers;
 import com.thenathe.headroom.client.IdleTextures;
 import com.thenathe.headroom.client.LateModels;
 import com.thenathe.headroom.client.MemoryTrim;
+import com.thenathe.headroom.client.ServerPings;
 import com.thenathe.headroom.client.SpritePixels;
+import com.thenathe.headroom.client.StartupRows;
 import com.thenathe.headroom.client.UsedShaders;
+import com.thenathe.headroom.client.WorkerThreads;
 import com.thenathe.headroom.core.HeadroomCore;
 import com.thenathe.headroom.culling.CullingClient;
 import com.thenathe.headroom.entity.EntityRows;
@@ -34,6 +37,10 @@ public final class HeadroomClient implements ClientModInitializer {
         ChunkLinkClient.register();
         FramePacing.setOn(TerrainRows.FAR_PACING.isActive());
         TerrainRows.FAR_PACING.onActiveChange(() -> FramePacing.setOn(TerrainRows.FAR_PACING.isActive()));
+        WorkerThreads.setOn(StartupRows.WORKER_PRIORITY.isActive());
+        StartupRows.WORKER_PRIORITY.onActiveChange(() -> WorkerThreads.setOn(StartupRows.WORKER_PRIORITY.isActive()));
+        ServerPings.setOn(StartupRows.SERVER_LIST.isActive());
+        StartupRows.SERVER_LIST.onActiveChange(() -> ServerPings.setOn(StartupRows.SERVER_LIST.isActive()));
         MemoryTrim memoryTrim = new MemoryTrim();
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
             ClientRows.useBackend(!VulkanOnly.switchedOff());

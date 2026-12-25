@@ -4,7 +4,8 @@ package com.thenathe.litelights.render.shadow;
  * One section's shadow caster geometry, as built on a worker thread: quads of 4 vertices, each
  * {@link #VERTEX_SIZE} bytes. Positions are section-local in 1/{@link #POSITION_SCALE} block units,
  * offset by {@link #POSITION_OFFSET} blocks so model parts that stick out of their block stay
- * positive. The fourth position component holds {@link #FLAG_ALPHA_TEST}.
+ * positive. The fourth position component holds {@link #FLAG_ALPHA_TEST} in its lowest bit and, above it,
+ * where the section is within its tile ({@link CasterGroups#placeInTile}).
  *
  * <p>The hash covers every byte of the geometry. Two builds of a section with the same hash cast the
  * same shadow, which is how light-only rebuilds are told apart from real changes.

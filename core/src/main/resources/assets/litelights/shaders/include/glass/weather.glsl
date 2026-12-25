@@ -8,8 +8,8 @@
 
 // Weather on glass (idea by duffopuffo, Weather Glass; concepts only): frost, snow and sand that
 // gather along the edges of each window, in bands that are wider on larger windows and fuller in the
-// corners, with snow deepest along the bottom. Everything is drawn as pixels on a grid of 16 or 32 to
-// a block, fixed to the world; there is no refraction or blur. Rain on glass is the wall streaks'
+// corners, with snow deepest along the bottom. Everything is drawn as pixels of the glass texture's own
+// size, fixed to the world; there is no refraction or blur. Rain on glass is the wall streaks'
 // particles (RainDetails), not drawn here.
 //
 // Values from com.thenathe.litelights.render.feature.weather.GlassWeather (the LiteFrame block):
@@ -69,7 +69,7 @@ int lite_glass_rain_top(ivec2 column) {
         return LITE_GLASS_NO_TOP;
     }
     ivec4 texel = ivec4(texelFetch(LiteFluidData, (column & 255) + ivec2(0, 256), 0) * 255.0 + 0.5);
-    // The height is 15 bits (RainTopGrid); G's top bit isn't part of it.
+    // The height is 15 bits (RainTopGrid); G's top bit is the puddles'.
     int packed = texel.r + (texel.g & 127) * 256;
     return packed == 0 ? LITE_GLASS_NO_TOP : packed - 1 + LiteWaterFlags.w;
 }
@@ -271,6 +271,12 @@ float lite_glass_edge_depth(LiteGlassFace face, LiteGlassWindow window, float ba
     return min(acrossU, acrossV) - blend * blend * rounding * 0.25;
 }
 
+// Where a texel lies in the noise that makes edges ragged, "steps" of it to a texel. Up to 32 texels to
+// a block a finer grid gives a finer edge; beyond that it would be too fine to see.
+vec2 lite_glass_noise_place(LiteGlassFace face, float steps) {
+    return vec2(face.texel) * steps * min(1.0, 32.0 / face.texels);
+}
+
 // How far inside a band of `band` blocks along the window's edges the texel lies, in texels, with a
 // ragged inner edge (noise fixed per texel, about a third either way): above 0 inside the band,
 // 0 or below past its inner edge (-1 a texel beyond it), and -1000 where there is no band.
@@ -279,7 +285,7 @@ float lite_glass_band_texels(LiteGlassFace face, LiteGlassWindow window, float b
         return -1000.0;
     }
     float depth = lite_glass_edge_depth(face, window, band, bottom);
-    float ragged = 0.65 + 0.7 * lite_water_value_noise(vec2(face.texel) * 0.27 + float(face.plane ^ salt) * 0.071);
+    float ragged = 0.65 + 0.7 * lite_water_value_noise(lite_glass_noise_place(face, 0.27) + float(face.plane ^ salt) * 0.071);
     return (band * ragged - depth) * face.texels;
 }
 
@@ -329,7 +335,7 @@ vec4 lite_glass_frost(LiteGlassFace face, LiteGlassWindow window, float exposure
     if (reached == 0) {
         // Feathers only once the band is a few texels wide, longer along some stretches of the edge.
         float featherReach = min(2.5, band * face.texels * 0.35)
-            * lite_water_value_noise(vec2(face.texel) * 0.19 + float(face.plane) * 0.053);
+            * lite_water_value_noise(lite_glass_noise_place(face, 0.19) + float(face.plane) * 0.053);
         if (-inside >= featherReach || !lite_glass_frost_lattice(face)) {
             return vec4(0.0);
         }
@@ -476,17 +482,32 @@ vec4 lite_glass_outside(LiteGlassFace face, LiteGlassWindow window, float exposu
     return lite_glass_over(landed, lite_glass_frost(face, window, exposure));
 }
 
+const int LITE_GLASS_MOST_HALVINGS = 8;
+
+// Texels to a block of what is drawn on the glass: the glass texture's own, or half as many and so on
+// far off, where they are smaller than a screen pixel and would only shimmer.
+float lite_glass_grid() {
+    int texels = int(LiteGlassInfo.x);
+    float perPixel = lite_texelsPerPixel;
+    for (int halving = 0; halving < LITE_GLASS_MOST_HALVINGS; halving++) {
+        if (perPixel <= 1.0 || texels <= 8 || (texels & 1) != 0) {
+            break;
+        }
+        texels >>= 1;
+        perPixel *= 0.5;
+    }
+    return float(texels);
+}
+
 // The weather on this glass fragment: rgb and how much it covers. normal faces the camera; texelId
 // names the fragment's texel of the grid, for anything that needs a fixed value per texel.
 vec4 lite_glass_weather_layers(vec3 position, vec3 normal, vec2 lightCoord, out ivec3 texelId) {
-    float texels = LiteGlassInfo.x;
+    float texels = lite_glass_grid();
     ivec3 outward = lite_glass_axis(normal);
     vec3 blockLocal = lite_block_local(position);
     LiteGlassFace near = lite_glass_face(blockLocal, outward, texels);
     texelId = ivec3(near.texel, near.plane ^ 0x0d2b);
-    // Pixels of the grid smaller than a screen pixel would only shimmer: fade out with distance.
-    float fadeStart = texels > 16.0 ? 28.0 : 40.0;
-    float fade = 1.0 - smoothstep(fadeStart, fadeStart * 1.8, length(position));
+    float fade = 1.0 - smoothstep(40.0, 72.0, length(position));
     if (fade <= 0.0) {
         return vec4(0.0);
     }

@@ -5,7 +5,6 @@ import com.thenathe.litelights.config.LiteLightsOptions.AntiAliasing;
 import com.thenathe.litelights.config.LiteLightsOptions.Clouds;
 import com.thenathe.litelights.config.LiteLightsOptions.DistanceFill;
 import com.thenathe.litelights.config.LiteLightsOptions.FarShadows;
-import com.thenathe.litelights.config.LiteLightsOptions.GlassDetail;
 import com.thenathe.litelights.config.LiteLightsOptions.JumpSplash;
 import com.thenathe.litelights.config.LiteLightsOptions.LightModel;
 import com.thenathe.litelights.config.LiteLightsOptions.LightingMode;
@@ -13,7 +12,6 @@ import com.thenathe.litelights.config.LiteLightsOptions.MirrorDetail;
 import com.thenathe.litelights.config.LiteLightsOptions.ParticleDensity;
 import com.thenathe.litelights.config.LiteLightsOptions.PrecipitationLook;
 import com.thenathe.litelights.config.LiteLightsOptions.ShadowDetail;
-import com.thenathe.litelights.config.LiteLightsOptions.SnowSandSprites;
 import com.thenathe.litelights.config.LiteLightsOptions.SpawnDistance;
 import com.thenathe.litelights.config.LiteLightsOptions.SunbeamQuality;
 import com.thenathe.litelights.config.LiteLightsOptions.Upscaling;
@@ -110,12 +108,10 @@ public final class FirstSetup {
         preset(LiteLightsOptions.PARTICLE_DENSITY,          ParticleDensity.SPARSE,     ParticleDensity.SPARSE,     ParticleDensity.FULL,       ParticleDensity.FULL),
         preset(LiteLightsOptions.PARTICLE_DISTANCE,         SpawnDistance.NEAR,         SpawnDistance.NEAR,         SpawnDistance.MEDIUM,       SpawnDistance.VERY_FAR),
         preset(LiteLightsOptions.PARTICLE_DISTANCE_FILL,    DistanceFill.SPREAD,        DistanceFill.SPREAD,        DistanceFill.SPREAD,        DistanceFill.FILL),
-        preset(LiteLightsOptions.SNOW_SAND_SPRITES,         SnowSandSprites.VANILLA,    SnowSandSprites.VANILLA,    SnowSandSprites.VANILLA,    SnowSandSprites.DETAILED),
         preset(LiteLightsOptions.PRECIPITATION,             PrecipitationLook.VANILLA_PLUS, PrecipitationLook.LITELIGHTS, PrecipitationLook.LITELIGHTS, PrecipitationLook.LITELIGHTS),
         preset(LiteLightsOptions.WEATHER_DENSITY,           WeatherDensity.LIGHT,       WeatherDensity.LIGHT,       WeatherDensity.MEDIUM,      WeatherDensity.DENSE),
         preset(LiteLightsOptions.WEATHER_DISTANCE,          SpawnDistance.NEAR,         SpawnDistance.NEAR,         SpawnDistance.MEDIUM,       SpawnDistance.VERY_FAR),
-        preset(LiteLightsOptions.WEATHER_DISTANCE_FILL,     DistanceFill.SPREAD,        DistanceFill.SPREAD,        DistanceFill.SPREAD,        DistanceFill.FILL),
-        preset(LiteLightsOptions.GLASS_DETAIL,              GlassDetail.TEXELS_16,      GlassDetail.TEXELS_16,      GlassDetail.TEXELS_16,      GlassDetail.TEXELS_32)
+        preset(LiteLightsOptions.WEATHER_DISTANCE_FILL,     DistanceFill.SPREAD,        DistanceFill.SPREAD,        DistanceFill.SPREAD,        DistanceFill.FILL)
     );
 
     /**

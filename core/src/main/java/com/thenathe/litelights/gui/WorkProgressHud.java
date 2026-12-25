@@ -130,12 +130,8 @@ public final class WorkProgressHud implements HudElement {
         }
     }
 
-    /** Auto: the top centre for the boss bar, where the game's own are, and the top left for the others. */
     private static WorkProgress.Position place(WorkProgress progress) {
-        if (progress.position() != WorkProgress.Position.AUTO) {
-            return progress.position();
-        }
-        return progress.style() == WorkProgress.Style.BOSS_BAR ? WorkProgress.Position.TOP_CENTRE : WorkProgress.Position.TOP_LEFT;
+        return progress.position() == WorkProgress.Position.AUTO ? progress.style().automaticPosition() : progress.position();
     }
 
     /** The top centre: the boss bar in the next boss bar's place, a panel just under the last real boss bar. */

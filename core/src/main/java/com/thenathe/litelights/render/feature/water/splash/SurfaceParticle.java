@@ -2,26 +2,30 @@ package com.thenathe.litelights.render.feature.water.splash;
 
 import com.thenathe.litelights.api.MovingLights;
 import com.thenathe.litelights.render.LiteMath;
+import com.thenathe.litelights.render.feature.particles.ParticleGrid;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.SingleQuadParticle;
 import net.minecraft.client.renderer.state.level.QuadParticleRenderState;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 
 /**
  * A quad lying flat on the water: a splash's foam ring, its ripples, and foam drifting away from
  * where a waterfall lands. It grows from {@code startSize} to {@code endSize} (easing out) and
  * fades as it goes; a delay keeps it hidden for its first ticks, so ripples follow one another.
+ * Every pixel of it covers whole texels of the water it lies on, while it grows and drifts too.
  */
 final class SurfaceParticle extends SingleQuadParticle {
     /** The box's height: it lies flat on the water. */
     private static final float BOX_HEIGHT = 0.1f;
 
-    private final TextureAtlasSprite[] frames;
+    private final WaterParticleSprites.Set set;
+    private final int texels;
+    private final float pixel;
     private final float startSize;
     private final float endSize;
     private final int delay;
@@ -33,7 +37,9 @@ final class SurfaceParticle extends SingleQuadParticle {
     SurfaceParticle(ClientLevel level, double x, double y, double z, WaterParticleSprites.Set set, float startSize, float endSize,
                     int lifetime, int delay, float startAlpha, int tint) {
         super(level, x, y, z, WaterParticleSprites.frames(set)[0]);
-        this.frames = WaterParticleSprites.frames(set);
+        this.set = set;
+        this.texels = ParticleGrid.current().waterTexels();
+        this.pixel = ParticleGrid.pixelSize(texels, Math.max(startSize, endSize));
         this.startSize = startSize;
         this.endSize = endSize;
         this.delay = delay;
@@ -45,11 +51,11 @@ final class SurfaceParticle extends SingleQuadParticle {
         this.xd = 0.0;
         this.yd = 0.0;
         this.zd = 0.0;
-        this.roll = random.nextFloat() * Mth.TWO_PI;
+        this.roll = random.nextInt(4) * Mth.HALF_PI;
         this.oRoll = roll;
-        // The box holds the quad at its largest, turned by any roll, so culling by box (Particle
-        // Core's Bounding Box mode) keeps a wide ring whose middle is just off screen.
-        setSize(2.0f * Math.max(startSize, endSize) * Mth.SQRT_OF_TWO, BOX_HEIGHT);
+        // The box holds the quad at its largest and moved to the nearest pixel, so culling by box
+        // (Particle Core's Bounding Box mode) keeps a wide ring whose middle is just off screen.
+        setSize(2.0f * (Math.max(startSize, endSize) + pixel), BOX_HEIGHT);
         setColor(LiteMath.red(tint), LiteMath.green(tint), LiteMath.blue(tint));
         setAlpha(0.0f);
     }
@@ -71,15 +77,17 @@ final class SurfaceParticle extends SingleQuadParticle {
         if (removed) {
             return;
         }
-        float progress = progress(0.0f);
-        setSprite(WaterParticleSprites.at(frames, progress));
-        setAlpha(age < delay ? 0.0f : startAlpha * (float) Math.pow(1.0 - progress, 1.5));
+        setAlpha(age < delay ? 0.0f : startAlpha * (float) Math.pow(1.0 - progress(0.0f), 1.5));
     }
 
     @Override
     public float getQuadSize(float partialTick) {
+        return pixelsAcross(partialTick) * pixel * 0.5f;
+    }
+
+    private int pixelsAcross(float partialTick) {
         float eased = 1.0f - (1.0f - progress(partialTick)) * (1.0f - progress(partialTick));
-        return Mth.lerp(eased, startSize, endSize);
+        return ParticleGrid.across(Mth.lerp(eased, startSize, endSize), pixel);
     }
 
     @Override
@@ -89,7 +97,12 @@ final class SurfaceParticle extends SingleQuadParticle {
         }
         // Lying on the water: the quad's face turned to point straight up, then spun by its roll.
         flat.rotationX(-Mth.HALF_PI).rotateZ(roll);
-        extractRotatedQuad(state, camera, flat, partialTick);
+        setSprite(WaterParticleSprites.at(set, progress(partialTick), pixelsAcross(partialTick)));
+        float half = getQuadSize(partialTick);
+        Vec3 eye = camera.position();
+        extractRotatedQuad(state, flat, (float) (ParticleGrid.onTexels(Mth.lerp(partialTick, xo, x), half, texels) - eye.x),
+            (float) (Mth.lerp(partialTick, yo, y) - eye.y),
+            (float) (ParticleGrid.onTexels(Mth.lerp(partialTick, zo, z), half, texels) - eye.z), partialTick);
     }
 
     /**

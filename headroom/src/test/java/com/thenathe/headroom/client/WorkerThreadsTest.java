@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 class WorkerThreadsTest {
     @Test
     void workersOnlyStepBackWhenNothingIsLoading() {
+        WorkerThreads.setOn(true);
         Thread early = new Thread(() -> { });
         WorkerThreads.add(early);
         assertEquals(Thread.NORM_PRIORITY, early.getPriority(), "the game is starting");
@@ -28,6 +29,14 @@ class WorkerThreadsTest {
         assertEquals(Thread.NORM_PRIORITY, late.getPriority(), "the second is still loading");
         second.complete(null);
         assertEquals(Thread.NORM_PRIORITY - 2, early.getPriority());
+        assertEquals(Thread.NORM_PRIORITY - 2, late.getPriority());
+
+        WorkerThreads.setOn(false);
+        assertEquals(Thread.NORM_PRIORITY, early.getPriority(), "turned off while the game runs");
+        WorkerThreads.loading(CompletableFuture.completedFuture(null));
+        assertEquals(Thread.NORM_PRIORITY, late.getPriority());
+        WorkerThreads.setOn(true);
+        assertEquals(Thread.NORM_PRIORITY - 2, early.getPriority(), "turned on again");
         assertEquals(Thread.NORM_PRIORITY - 2, late.getPriority());
     }
 }

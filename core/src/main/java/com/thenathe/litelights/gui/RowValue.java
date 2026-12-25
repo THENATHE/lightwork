@@ -10,6 +10,7 @@ import com.thenathe.litelights.config.IntOption;
 import com.thenathe.litelights.config.Option;
 import com.thenathe.litelights.config.Pages;
 import com.thenathe.litelights.config.RowNote;
+import com.thenathe.litelights.config.RowOutcome;
 import com.thenathe.litelights.config.RowState;
 import com.thenathe.litelights.config.SettingsLayout;
 import com.thenathe.litelights.config.TextOption;
@@ -155,6 +156,11 @@ public interface RowValue {
     /** The state of the choice that is picked, where it can be another than the row's. */
     default RowState choiceState() {
         return RowState.READY;
+    }
+
+    /** What the row's value comes to right now, where that is known. */
+    default RowOutcome outcome() {
+        return RowOutcome.AS_SET;
     }
 
     /**
@@ -367,7 +373,7 @@ public interface RowValue {
             return switch (option) {
                 case BoolOption ignored -> Component.translatable(value != 0 ? "options.on" : "options.off");
                 case EnumOption<?> ignored -> choices().get(Math.clamp(value, 0, max()));
-                case IntOption whole when whole.isNamed(value) -> Component.translatable(whole.lowestStep().labelKey());
+                case IntOption whole when whole.isNamed(value) -> whole.lowestLabel();
                 case IntOption whole -> ValueFormats.format(whole.format(),
                         whole.valueCount() <= 3 ? whole.min() + value * whole.step() : value);
                 case FloatOption decimal when value == 0 && decimal.lowestStep() != null ->
@@ -472,6 +478,11 @@ public interface RowValue {
         @Override
         public boolean editable() {
             return option.editable();
+        }
+
+        @Override
+        public RowOutcome outcome() {
+            return RowOutcome.of(option);
         }
 
         @Override

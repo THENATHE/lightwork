@@ -36,8 +36,10 @@ const int LITE_MATERIAL_ORE_STONE = 17;
 const int LITE_MATERIAL_ORE_DEEPSLATE = 18;
 const int LITE_MATERIAL_ORE_NETHERRACK = 19;
 const int LITE_MATERIAL_CRYSTAL = 20;
+// Smooth stone and the like. lite_material calls it LITE_MATERIAL_DEFAULT, only what mirrors asks for it.
+const int LITE_MATERIAL_POLISHED = 21;
 
-int lite_material(vec2 atlasUv) {
+int lite_stored_material(vec2 atlasUv) {
     if (!lite_feature(LITE_FEATURE_MATERIALS)) {
         return LITE_MATERIAL_DEFAULT;
     }
@@ -46,18 +48,14 @@ int lite_material(vec2 atlasUv) {
     return int(texelFetch(LiteMaterials, cell, 0).r * 255.0 + 0.5);
 }
 
+int lite_material(vec2 atlasUv) {
+    int material = lite_stored_material(atlasUv);
+    return material == LITE_MATERIAL_POLISHED ? LITE_MATERIAL_DEFAULT : material;
+}
+
 bool lite_material_is_foliage(int material) {
     return material == LITE_MATERIAL_LEAVES || material == LITE_MATERIAL_PLANT
         || (material >= LITE_MATERIAL_GRASS && material <= LITE_MATERIAL_PLANT_STILL);
-}
-
-// How far the wind can move a surface of this material from where its model is, in blocks, as
-// hooks/vegetation.glsl does it. Rays meet the unmoved models.
-float lite_material_sway(int material) {
-    if (LiteFeatureValuesD.z == 0.0 || !lite_material_is_foliage(material) || material == LITE_MATERIAL_PLANT_STILL) {
-        return 0.0;
-    }
-    return material == LITE_MATERIAL_LEAVES ? 0.06 : 0.1;
 }
 
 bool lite_material_is_ore(int material) {

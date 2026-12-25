@@ -37,20 +37,20 @@ float lite_mirrored_share(LiteSurface surface) {
     return max(mirrors ? clamp(LiteWaterParams.x, 0.0, 1.0) : 0.0, lite_puddled);
 }
 
-// The sun as the mirrors show it. texelsPerBlock is the water texture's.
-vec3 lite_mirrored_sun(LiteSurface surface, float texelsPerBlock) {
+// The sun as the mirrors show it.
+vec3 lite_mirrored_sun(LiteSurface surface) {
     vec3 direction;
     float reflectance;
     float clouds = 1.0;
     if (lite_mirrors_as_water(surface)) {
-        vec3 position = lite_water_surface_position(surface.position, lite_water_axis_normal(surface.normal, 0.3), texelsPerBlock);
+        vec3 position = lite_water_lock(surface.position, lite_water_axis_normal(surface.normal, 0.3));
         bool realistic = lite_water(LITE_WATER_REALISTIC) || lite_water(LITE_WATER_ENHANCED);
         reflectance = lite_water_mirror(position, realistic, LiteTime.y, vec2(0.0), direction);
         clouds = lite_cloud_shade(surface.position).y;
     } else if (lite_mirrors_as_ice(surface)) {
-        reflectance = lite_ice_mirror(surface.position, surface.normal, direction);
+        reflectance = lite_ice_mirror(surface.position + lite_toTexelCentre, surface.normal, direction);
     } else if (lite_puddled > 0.0) {
-        reflectance = lite_puddle_mirror(surface.position, lite_puddled, direction);
+        reflectance = lite_puddle_mirror(surface.position + lite_toTexelCentre, lite_puddled, direction);
     } else {
         return vec3(0.0);
     }
@@ -59,8 +59,8 @@ vec3 lite_mirrored_sun(LiteSurface surface, float texelsPerBlock) {
 }
 
 // All of the sun that is on a surface already, seen through its alpha.
-vec3 lite_shown_sun(LiteSurface surface, float texelsPerBlock, float alpha) {
-    vec3 shown = lite_mirrored_sun(surface, texelsPerBlock);
+vec3 lite_shown_sun(LiteSurface surface, float alpha) {
+    vec3 shown = lite_mirrored_sun(surface);
     vec3 glint = vec3(0.0);
 #ifdef LITE_TERRAIN_LIGHT
     if (!lite_material_is_emissive(surface.material)) {
@@ -75,23 +75,14 @@ vec3 lite_shown_sun(LiteSurface surface, float texelsPerBlock, float alpha) {
     return shown + glint * alpha;
 }
 
-// The texels a block of water has, from the surface's screen derivatives.
-float lite_mirror_grid(LiteSurface surface, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy) {
-    bool large = lite_water(LITE_WATER_LARGE_WATER) && (!lite_water(LITE_WATER_ENHANCED) || lite_water(LITE_WATER_VANILLA_SPRITES));
-    if (large && lite_in_sprite(surface.uv, LiteWaterStillSprite)) {
-        return LiteFluidStripLayout.x * float(textureSize(LiteFluidData, 0).x) / LiteWaterParams.z;
-    }
-    return lite_water_texels_per_block(duvdx, duvdy, dpdx, dpdy, surface.textureTexels);
-}
-
 // What is left to add of a reflection of the light in the direction of toLight. The moon has no glint
 // and isn't in the mirrors, so all of its is.
-vec3 lite_unshown(vec3 highlight, vec3 toLight, LiteSurface surface, float texelsPerBlock, float alpha) {
+vec3 lite_unshown(vec3 highlight, vec3 toLight, LiteSurface surface, float alpha) {
     // Less than half a step of the screen's colours isn't worth finding out about.
     if (max(highlight.r, max(highlight.g, highlight.b)) < 0.002 || dot(toLight, LiteSunDirection.xyz) < 0.9) {
         return highlight;
     }
-    return max(highlight - lite_shown_sun(surface, texelsPerBlock, alpha), vec3(0.0));
+    return max(highlight - lite_shown_sun(surface, alpha), vec3(0.0));
 }
 
 #endif

@@ -106,7 +106,7 @@ final class ParticleRenderer {
     private float cameraUpY;
     private float cameraUpZ;
     private float partialTick;
-    private boolean hdStyle;
+    private ParticleGrid grid;
     private float[] rangeScales;
     private float fogHiddenSquared;
 
@@ -182,7 +182,7 @@ final class ParticleRenderer {
      * built. Positions handed to the batches are camera-relative, as vanilla's particle quads are.
      */
     void prepare(ParticleState frameState, double frameCameraX, double frameCameraY, double frameCameraZ, Quaternionf cameraRotation,
-                 Matrix4f viewProjection, float framePartialTick, boolean frameHdStyle, float[] frameRangeScales, float stormFogDensity) {
+                 Matrix4f viewProjection, float framePartialTick, float[] frameRangeScales, float stormFogDensity) {
         for (ParticleBatch slice : slices) {
             slice.clear();
         }
@@ -204,7 +204,7 @@ final class ParticleRenderer {
         cameraUpY = 1.0f - 2.0f * (rotationX * rotationX + rotationZ * rotationZ);
         cameraUpZ = 2.0f * (rotationY * rotationZ + rotationW * rotationX);
         partialTick = framePartialTick;
-        hdStyle = frameHdStyle;
+        grid = ParticleGrid.current();
         rangeScales = frameRangeScales;
         // Past this distance the storm fog hides soft particles completely (no fog: never).
         fogHidden = stormFogDensity > 0.0f && !fogCullOff ? SkyFogMath.stormDistanceBeyond(HIDDEN_BY_FOG_DEPTH, stormFogDensity) : Float.POSITIVE_INFINITY;
@@ -367,16 +367,43 @@ final class ParticleRenderer {
             // A drip swells as it forms.
             size *= 0.55f + 0.45f * lifeTicks / kind.hangTicks;
         }
-        DropGroupLayout group = kind.groupSize > 1 ? kind.layout(state.seed[i]) : null;
-        if (group != null && !DropGroups.ready()) {
+        boolean grouped = kind.groupSize > 1;
+        if (grouped && !DropGroups.ready()) {
             return NOT_DRAWN;
         }
+        float axisX = 0.0f;
+        float axisY = 0.0f;
+        float axisZ = 0.0f;
+        // Whole pixels of the pack's size across, and for a streak along: the picture made for that many.
+        int picture;
+        if (kind.shape == ParticleKind.Shape.STREAK) {
+            float speed = (float) Math.sqrt(state.velocityX[i] * state.velocityX[i] + state.velocityY[i] * state.velocityY[i]
+                + state.velocityZ[i] * state.velocityZ[i]);
+            picture = grid.picture(kind, kind.streakLength > 0.0f ? kind.streakLength : speed * STREAK_LENGTH);
+            // "Up" points back along the motion, so the sprite's bright head leads the drop.
+            float stretch = speed > 1.0e-5f ? -grid.halfHeight(kind, picture) / speed : 0.0f;
+            axisX = state.velocityX[i] * stretch;
+            axisY = state.velocityY[i] * stretch;
+            axisZ = state.velocityZ[i] * stretch;
+        } else {
+            picture = grid.picture(kind, size);
+        }
+        size = grid.halfWidth(kind, picture);
+        DropGroupLayout group = grouped ? grid.layout(kind, state.seed[i], picture) : null;
         float reach = kind.shape == ParticleKind.Shape.STREAK ? size + 1.0f : size * 1.5f;
         if (group != null) {
-            float length = kind.shape == ParticleKind.Shape.STREAK
-                ? (Math.abs(state.velocityX[i]) + Math.abs(state.velocityY[i]) + Math.abs(state.velocityZ[i])) * STREAK_LENGTH
-                : size * 1.3f;
+            float length = kind.shape == ParticleKind.Shape.STREAK ? grid.halfHeight(kind, picture) : size * 1.3f;
             reach = size * group.halfWidth() + length * group.halfHeight();
+        }
+        if (kind.shape == ParticleKind.Shape.FLAT) {
+            int texels = grid.texels(kind);
+            x = (float) (ParticleGrid.onTexels(x + cameraX, size, texels) - cameraX);
+            z = (float) (ParticleGrid.onTexels(z + cameraZ, size, texels) - cameraZ);
+        } else if (kind.onFace) {
+            int texels = grid.texels(kind);
+            x = (float) (ParticleGrid.onTexels(x + cameraX, size, texels) - cameraX);
+            y = (float) (ParticleGrid.onTexels(y + cameraY, Math.abs(axisY), texels) - cameraY);
+            z = (float) (ParticleGrid.onTexels(z + cameraZ, size, texels) - cameraZ);
         }
         if (!inView(x, y, z, reach)) {
             return NOT_DRAWN;
@@ -390,26 +417,11 @@ final class ParticleRenderer {
         if (remaining < kind.fadeOutShare) {
             alpha *= remaining / kind.fadeOutShare;
         }
-        float axisX = 0.0f;
-        float axisY = 0.0f;
-        float axisZ = 0.0f;
-        if (kind.shape == ParticleKind.Shape.STREAK) {
-            // "Up" points back along the motion, so the sprite's bright head leads the drop.
-            float stretch = STREAK_LENGTH;
-            if (kind.streakLength > 0.0f) {
-                float speed = (float) Math.sqrt(state.velocityX[i] * state.velocityX[i] + state.velocityY[i] * state.velocityY[i]
-                    + state.velocityZ[i] * state.velocityZ[i]);
-                stretch = speed > 1.0e-5f ? kind.streakLength / speed : 0.0f;
-            }
-            axisX = -state.velocityX[i] * stretch;
-            axisY = -state.velocityY[i] * stretch;
-            axisZ = -state.velocityZ[i] * stretch;
-            if (group != null) {
-                size *= group.halfWidth();
-                axisX *= group.halfHeight();
-                axisY *= group.halfHeight();
-                axisZ *= group.halfHeight();
-            }
+        if (kind.shape == ParticleKind.Shape.STREAK && group != null) {
+            size *= group.halfWidth();
+            axisX *= group.halfHeight();
+            axisY *= group.halfHeight();
+            axisZ *= group.halfHeight();
         }
         if (kind.nearFade > 0.0f) {
             // Sprites close to the camera fill the view as flat squares, and a streak passing by the eye
@@ -434,7 +446,7 @@ final class ParticleRenderer {
             return NOT_DRAWN;
         }
 
-        float[][] frames = sprites.frames(kind, hdStyle);
+        float[][] frames = sprites.frames(kind, picture);
         float[] frame = switch (kind.frames) {
             case BY_SEED -> frames[Math.floorMod(state.seed[i], frames.length)];
             case BY_AGE -> frames[Math.min(frames.length - 1, (int) (lifeShare * frames.length))];

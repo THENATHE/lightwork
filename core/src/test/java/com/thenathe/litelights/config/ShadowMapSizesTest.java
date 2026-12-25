@@ -67,10 +67,13 @@ class ShadowMapSizesTest {
     }
 
     @Test
-    void mobMapIs2048From4096Up() {
-        assertEquals(1024, ShadowMapSizes.mobMapSize(3584));
-        assertEquals(2048, ShadowMapSizes.mobMapSize(4096));
-        assertEquals(2048, ShadowMapSizes.mobMapSize(12288));
+    void mobMapGrowsWithTheSunMapAndWithItsReach() {
+        assertEquals(1024, ShadowMapSizes.mobMapSize(3584, 32));
+        assertEquals(2048, ShadowMapSizes.mobMapSize(4096, 8));
+        assertEquals(2048, ShadowMapSizes.mobMapSize(12288, 64));
+        assertEquals(2048, ShadowMapSizes.mobMapSize(3072, 64));
+        assertEquals(2048, ShadowMapSizes.mobMapSize(2048, 40));
+        assertEquals(1024, ShadowMapSizes.mobMapSize(1024, 64), "never larger than the sun's");
     }
 
     @Test

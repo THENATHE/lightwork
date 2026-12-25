@@ -1,15 +1,19 @@
 package com.thenathe.litelights.mixin.skyfog;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.render.feature.lightning.BoltLayers;
 import com.thenathe.litelights.render.feature.lightning.BoltLife;
 import com.thenathe.litelights.render.feature.lightning.BranchingBolts;
 import com.thenathe.litelights.render.feature.lightning.CloudLightning;
+import com.thenathe.litelights.render.feature.particles.HazeField;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.LightningBoltRenderer;
 import net.minecraft.client.renderer.entity.state.LightningBoltRenderState;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LightningBolt;
@@ -64,5 +68,12 @@ abstract class LightningBoltRendererMixin extends EntityRenderer {
         if (BranchingBolts.submit(state, poseStack, collector, camera)) {
             info.cancel();
         }
+    }
+
+    /** Vanilla's own bolt is all glow, whose depth would cut its outline out of the Mist field. */
+    @ModifyExpressionValue(method = "submit(Lnet/minecraft/client/renderer/entity/state/LightningBoltRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/rendertype/RenderTypes;lightning()Lnet/minecraft/client/renderer/rendertype/RenderType;"))
+    private RenderType litelights$leaveMistWhole(RenderType original) {
+        return !VulkanOnly.switchedOff() && HazeField.get().extinctionNow() > 0.0f ? BoltLayers.glow() : original;
     }
 }

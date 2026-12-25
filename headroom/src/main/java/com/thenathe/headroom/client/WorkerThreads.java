@@ -15,8 +15,15 @@ public final class WorkerThreads {
     /** The first is the start of the game, which is over once the first loading screen's resources are there. */
     private static int loads = 1;
     private static boolean hasStarted;
+    private static boolean isOn;
 
     private WorkerThreads() {
+    }
+
+    /** Counts for the threads there are as well. */
+    public static synchronized void setOn(boolean on) {
+        isOn = on;
+        setPriorities();
     }
 
     public static synchronized void add(Thread worker) {
@@ -44,6 +51,6 @@ public final class WorkerThreads {
     }
 
     private static int priority() {
-        return loads > 0 ? Thread.NORM_PRIORITY : BEHIND_THE_FRAME;
+        return !isOn || loads > 0 ? Thread.NORM_PRIORITY : BEHIND_THE_FRAME;
     }
 }

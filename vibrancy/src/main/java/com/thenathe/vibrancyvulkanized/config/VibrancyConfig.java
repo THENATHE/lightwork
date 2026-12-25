@@ -68,7 +68,7 @@ public final class VibrancyConfig {
     }
 
     private static PartState heldLightsState() {
-        return DynamicLights.isHeldBack() ? new PartState.RestartNeeded("litelights.held_lights.waiting") : PartState.READY;
+        return DynamicLights.isHeldBack() ? new PartState.NotWorking("litelights.held_lights.waiting") : PartState.READY;
     }
 
     private static PartState terrainShaderState() {

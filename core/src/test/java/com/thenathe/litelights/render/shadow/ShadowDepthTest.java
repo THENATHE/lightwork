@@ -3,6 +3,7 @@ package com.thenathe.litelights.render.shadow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.thenathe.litelights.api.ShadowDepth;
 import org.junit.jupiter.api.Test;
 
 class ShadowDepthTest {

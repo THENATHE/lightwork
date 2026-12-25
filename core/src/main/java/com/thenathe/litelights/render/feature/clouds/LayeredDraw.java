@@ -412,6 +412,10 @@ final class LayeredDraw implements AutoCloseable {
         return shownShadow;
     }
 
+    @Nullable GpuTextureView shadowView() {
+        return shadowView;
+    }
+
     private void drawShadows(RenderTarget mainTarget, ShadowPlace place) {
         GpuTextureView depthView = mainTarget.getDepthTextureView();
         GpuTextureView colourView = mainTarget.getColorTextureView();

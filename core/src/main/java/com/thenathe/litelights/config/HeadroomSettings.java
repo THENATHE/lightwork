@@ -8,6 +8,7 @@ import com.thenathe.headroom.core.RowStatus;
 import com.thenathe.headroom.core.Setting;
 import com.thenathe.headroom.core.SettingsStore;
 import com.thenathe.headroom.core.Switch;
+import com.thenathe.headroom.world.WorldRows;
 import com.thenathe.litelights.config.LiteLightsOptions.Automatic;
 import java.util.Collection;
 import java.util.List;
@@ -41,7 +42,11 @@ public final class HeadroomSettings implements OutsideSettings {
         addMissingRows(headroom.rows(), headroom.store().all(), LiteLightsConfig.registry());
         LiteLightsConfig.registry().connect(new HeadroomSettings(headroom.store(), id -> {
             var row = headroom.row(id);
-            return row == null ? null : row.status();
+            if (row != null) {
+                return row.status();
+            }
+            // a detail, but one with an Automatic of its own
+            return id.equals(WorldRows.FAST_REGIONS.id()) && !WorldRows.packsRegionsFast() ? new RowStatus.Off() : null;
         }));
     }
 
@@ -209,14 +214,19 @@ public final class HeadroomSettings implements OutsideSettings {
 
     @Override
     public RowState state(String id) {
+        String chosen = value(id).getAsString();
+        boolean isOff = chosen.equals("off") || chosen.equals("false") || chosen.equals("none");
         return switch (statuses.apply(headroomId(id))) {
             case RowStatus.HandledBy other -> new RowState.HandledBy(other.modName());
             case RowStatus.WaitingForRestart waiting ->
-                    new RowState.RestartNeeded(waiting.willBeOn() ? "headroom.status.on_after_restart" : "headroom.status.off_after_restart");
-            case RowStatus.Partly partly -> new RowState.RestartNeeded(partly.reason());
+                    new RowState.RestartNeeded(waiting.willBeOn() ? "headroom.status.on_after_restart" : "headroom.status.off_after_restart",
+                            waiting.willBeOn());
+            case RowStatus.Partly partly -> new RowState.Partly(partly.reason());
+            case RowStatus.AwaitingNumber ignored when !isOff -> new RowState.LeftOff("headroom.status.no_gain_yet");
+            case RowStatus.Off ignored when !isOff -> new RowState.LeftOff("headroom.status.not_needed");
             case RowStatus.Unavailable unavailable -> new RowState.Unavailable(unavailable.reason());
             // nothing to retry, as it stays off until the next start
-            case RowStatus.Failed failed -> new RowState.Unavailable(failed.reason());
+            case RowStatus.Failed failed when !isOff -> new RowState.Failed(failed.reason(), null);
             case null, default -> RowState.READY;
         };
     }

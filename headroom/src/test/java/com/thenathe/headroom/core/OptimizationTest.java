@@ -156,6 +156,27 @@ class OptimizationTest {
     }
 
     @Test
+    @DisplayName("a row that is ready while off can be turned on in play, but patches nothing beside a mod it gives way to")
+    void readyRowsNeedNoRestart() {
+        Optimization off = start(Optimization.automaticButOff("off").mixins("client.Some").readyWhileOff());
+        assertTrue(off.needsPatches());
+        off.patched();
+        off.checkPatches();
+        assertStatus(false, new RowStatus.Off(), off);
+        pick(off, Switch.ON);
+        assertStatus(true, new RowStatus.On(), off);
+        pick(off, Switch.OFF);
+        assertStatus(false, new RowStatus.Off(), off);
+
+        mods.with("afterburner", 1);
+        Optimization yielding = start(Optimization.automatic("yielding").mixins("client.Other").readyWhileOff()
+                .givesWay(StandDown.to("afterburner", "Afterburner")));
+        assertFalse(yielding.needsPatches());
+        pick(yielding, Switch.ON);
+        assertStatus(false, new RowStatus.WaitingForRestart(true), yielding);
+    }
+
+    @Test
     @DisplayName("a row whose patches never came says so")
     void noticesMissingPatches() {
         Optimization row = start(Optimization.onOff("row", true).mixins("client.Some"));
@@ -217,6 +238,10 @@ class OptimizationTest {
         Optimization three = Optimization.onOff("network.three", true).build();
         new HeadroomCore(mods, true, Set.of("client.one", "network.*")).register(one, two, three);
         assertFalse(one.isActive() || two.isActive() || three.isActive());
+        assertEquals("unavailable, turned off with headroom.off", one.status().describe());
+        one.setUnavailable("no mesh shaders");
+        one.setUnavailable(null);
+        assertFalse(one.isActive());
         assertEquals("unavailable, turned off with headroom.off", one.status().describe());
     }
 

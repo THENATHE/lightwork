@@ -169,9 +169,11 @@ float lite_water_coverage(float alpha, vec4 scene, vec3 position, bool realistic
 }
 
 // How strongly a top face mirrors, and which way what it mirrors is. swellSlope tilts the surface by
-// the ocean waves' swell (zero without them).
+// the ocean waves' swell (zero without them). The ripples are always on the water's grid, also where
+// what is mirrored isn't.
 float lite_water_mirror(vec3 surfacePosition, bool realistic, float time, vec2 swellSlope, out vec3 direction) {
-    vec3 waveNormal = lite_water_wave_normal(lite_water_anchored(surfacePosition), time, length(surfacePosition));
+    vec3 ripplePosition = lite_water_lock(surfacePosition, vec3(0.0, 1.0, 0.0));
+    vec3 waveNormal = lite_water_wave_normal(lite_water_anchored(ripplePosition), time, length(ripplePosition));
     if (swellSlope != vec2(0.0)) {
         waveNormal = normalize(waveNormal + vec3(-swellSlope.x, 0.0, -swellSlope.y));
     }
@@ -180,6 +182,10 @@ float lite_water_mirror(vec3 surfacePosition, bool realistic, float time, vec2 s
     direction.y = max(direction.y, 0.02);
     direction = normalize(direction);
     float facing = clamp(dot(-view, waveNormal), 0.0, 1.0);
+#ifdef LITE_REFLECTIONS
+    // As much as real water, and with Vanilla colours three quarters of it, which keeps some of their blue.
+    return clamp(lite_fresnel(facing, 0.02) * LiteWaterParams.x, 0.0, 1.0) * (realistic ? 1.0 : 0.75);
+#endif
     float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
     // Reflections add to the water's colour rather than replace it: with Vanilla colours they
     // stay a light touch at grazing angles, Realistic lets them reach further.
@@ -193,6 +199,9 @@ float lite_ice_mirror(vec3 position, vec3 normal, out vec3 direction) {
     float facing = clamp(dot(-view, normal), 0.0, 1.0);
     float fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
     direction = reflect(view, normal);
+#ifdef LITE_REFLECTIONS
+    return clamp(fresnel * LiteWaterParams.x, 0.0, 1.0);
+#endif
     direction.y = max(direction.y, 0.02);
     direction = normalize(direction);
     return clamp(fresnel * LiteWaterParams.x * 0.8, 0.0, 1.0);
@@ -202,6 +211,17 @@ float lite_ice_mirror(vec3 position, vec3 normal, out vec3 direction) {
 vec3 lite_water_reflect(vec3 seen, vec3 surfacePosition, vec2 lightCoord, vec4 shade, vec3 hue, bool realistic, float time, vec2 swellSlope) {
     vec3 direction;
     float reflectance = lite_water_mirror(surfacePosition, realistic, time, swellSlope, direction);
+#if defined(LITE_REFLECTIONS) && !defined(LITE_REFLECTS_LAST_FRAME)
+    int mirrorSteps = lite_mirror_steps();
+    // Looking down into the water the reflection is too faint to see.
+    float traced = smoothstep(0.02, 0.035, reflectance);
+    #ifdef LITE_WATER_TRACE_CAP
+    mirrorSteps = min(mirrorSteps, LITE_WATER_TRACE_CAP(surfacePosition) * 4);
+    traced *= LITE_WATER_TRACE_FADE(surfacePosition);
+    #endif
+    vec3 reflection = lite_reflected_world(surfacePosition, vec3(0.0, 1.0, 0.0), direction, shade,
+        lite_water_sky_visibility(lightCoord), traced, mirrorSteps);
+#else
     vec3 reflection = lite_water_shaded_sky(direction, shade) * lite_water_sky_visibility(lightCoord);
     // Looking down into the water the reflection is too faint to see: don't trace it.
     if (lite_scene_copy_valid() && reflectance > 0.03) {
@@ -221,6 +241,7 @@ vec3 lite_water_reflect(vec3 seen, vec3 surfacePosition, vec2 lightCoord, vec4 s
         #endif
         reflection = mix(reflection, hit.rgb, hit.a);
     }
+#endif
     if (!realistic) {
         // Seen through vanilla's tinted water, reflections keep some of the water's own colour.
         reflection *= mix(vec3(1.0), hue / max(max(hue.r, hue.g), max(hue.b, 0.05)), 0.35);
@@ -238,9 +259,9 @@ const float LITE_WAKE_TILT = 0.6;
 // texels, where the field has some, broken into lace by a fixed noise so it frays as it thins, with
 // the same faint grain as the waves' and edge foam (waves097). Mirrored in WakeLook (tests), less the
 // grain.
-vec3 lite_wake_colour(vec3 seen, LiteWake wake, vec3 light, vec3 surfacePosition, float texelsPerBlock) {
+vec3 lite_wake_colour(vec3 seen, LiteWake wake, vec3 light, vec3 surfacePosition) {
     vec2 anchored = lite_water_anchored(surfacePosition);
-    float dither = lite_wave_dither(ivec2(floor(anchored * texelsPerBlock)));
+    float dither = lite_wave_dither(lite_water_texel(anchored));
     float lit = clamp(0.5 + wake.height * 2.0 - dot(wake.slope, LiteShadowLightDirection.xz) * 0.9, 0.0, 1.0);
     float bands = floor(lit * 4.0 + dither) / 4.0;
     seen *= 1.0 + (bands - 0.5) * 0.5 * wake.reach;
@@ -326,9 +347,8 @@ vec3 lite_water_drifting_foam(vec3 seen, LiteFluidColumn column, vec3 surfacePos
 }
 
 // Shore foam, the foam where falling water lands, and floating leaves, on the top of the water.
-// position is the surface's own position, surfacePosition the pixel-locked one. Stationary foam is
-// drawn here as it always was; Drifting hands the two foams to lite_water_drifting_foam.
-vec3 lite_water_surface_details(vec3 seen, LiteFluidColumn column, vec3 position, vec3 surfacePosition, vec3 light, float time) {
+// surfacePosition is the pixel-locked position. Stationary foam is drawn here as it always was; Drifting hands the two foams to lite_water_drifting_foam.
+vec3 lite_water_surface_details(vec3 seen, LiteFluidColumn column, vec3 surfacePosition, vec3 light, float time) {
     vec2 anchored = lite_water_anchored(surfacePosition);
     if (lite_water(LITE_WATER_DRIFTING_FOAM)) {
         seen = lite_water_drifting_foam(seen, column, surfacePosition, anchored, light, time);
@@ -357,7 +377,7 @@ vec3 lite_water_surface_details(vec3 seen, LiteFluidColumn column, vec3 position
     }
     if (lite_water(LITE_WATER_FLOATING_LEAVES) && column.leaves > 0.0) {
         vec3 leafColour;
-        float leaf = lite_water_leaf(lite_water_anchored(position), column.leaves, time, leafColour);
+        float leaf = lite_water_leaf(anchored, column.leaves, time, leafColour);
         seen = mix(seen, leafColour * light, leaf * column.inMap);
     }
     return seen;
@@ -385,12 +405,11 @@ bool lite_water_composites(LiteSurface surface) {
     return surface.normal.y > 0.3 && !lite_feature(LITE_FEATURE_CAMERA_UNDERWATER) && lite_scene_copy_valid();
 }
 
-// The texel the water shows, its texture's average colour and how many texels a block has. texel is
+// The texel the water shows and its texture's average colour. texel is
 // that of the block atlas, which one of the bundled large textures can stand in for.
-void lite_water_texture(inout vec3 texel, out vec3 mean, out float texelsPerBlock, vec3 position, vec3 normal, vec2 uv,
+void lite_water_texture(inout vec3 texel, out vec3 mean, vec3 position, vec3 normal, vec2 uv,
                         bool enhanced, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy) {
     mean = lite_water_sprite_mean(uv);
-    texelsPerBlock = lite_water_texels_per_block(duvdx, duvdy, dpdx, dpdy, vec2(textureSize(LiteWaterAtlas, 0)));
     // The bundled large textures stand in for vanilla's water only: with Enhanced, a resource
     // pack's or another mod's water keeps its own pixels.
     if (lite_water(LITE_WATER_LARGE_WATER) && (!enhanced || lite_water(LITE_WATER_VANILLA_SPRITES))) {
@@ -398,16 +417,24 @@ void lite_water_texture(inout vec3 texel, out vec3 mean, out float texelsPerBloc
         if (lite_large_fluid(position, normal, uv, false, dpdx, dpdy, duvdx, duvdy, large)) {
             texel = large.rgb;
             mean = lite_in_sprite(uv, LiteWaterStillSprite) ? LiteWaterSpriteMeans[5].rgb : LiteWaterSpriteMeans[6].rgb;
-            // Its frames hold as many texels per block as the strip's still frame over its tile.
-            texelsPerBlock = LiteFluidStripLayout.x * float(textureSize(LiteFluidData, 0).x) / LiteWaterParams.z;
         }
     }
 }
 
-// The position waves, the reflection ripple and the foam edge are looked up at: on the grid of the
-// texture's own texels, unless the water's surface isn't pixel-locked.
-vec3 lite_water_surface_position(vec3 position, vec3 axisNormal, float texelsPerBlock) {
-    return lite_locked(LITE_LOCK_WATER_SURFACE) ? lite_water_lock(position, axisNormal, texelsPerBlock) : position;
+// The fluid's texel as the host drew it. A plain read blends neighbouring texels up close, where the
+// host keeps them apart (sampleNearest of vanilla's texture_sampling.glsl), and the foam and waves lit
+// by what is left of the colour without the texel would be uneven inside each pixel. From four screen
+// pixels a texel down it goes over to the plain read, which far water relies on for its fine grain.
+vec4 lite_fluid_texel(vec2 uv, vec2 duvdx, vec2 duvdy) {
+    float plain = smoothstep(0.25, 0.5, lite_texelsPerPixel);
+    if (plain < 1.0 && lite_texelPlace.x > 0.0 && lite_texelPlace.y > 0.0) {
+        vec2 texelSize = uv / lite_texelPlace;
+        vec2 across = max(sqrt(duvdx * duvdx + duvdy * duvdy) / texelSize, vec2(1.0e-6));
+        vec2 between = round(lite_texelPlace);
+        vec2 place = between - 0.5 + clamp((lite_texelPlace - between) / across + 0.5, 0.0, 1.0);
+        uv = mix(place * texelSize, uv, plain);
+    }
+    return textureGrad(LiteWaterAtlas, uv, duvdx, duvdy);
 }
 
 void lite_shade_water(inout vec4 color, LiteSurface surface, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy) {
@@ -421,7 +448,7 @@ void lite_shade_water(inout vec4 color, LiteSurface surface, vec3 dpdx, vec3 dpd
     // Split the shaded colour back into texture and tint-times-light, so the texture can be swapped
     // and the tint reused. The atlas holds the sprite as drawn: its current animation frame, turned
     // with the flow, whichever pack or mod it comes from.
-    vec4 atlasTexel = textureGrad(LiteWaterAtlas, surface.uv, duvdx, duvdy);
+    vec4 atlasTexel = lite_fluid_texel(surface.uv, duvdx, duvdy);
     vec3 tintLight = color.rgb / max(atlasTexel.rgb, vec3(0.04));
     vec3 light = vec3(lite_water_light_level(tintLight));
     // The clouds' shade: their shadows on the land are laid before water is drawn, so the water's
@@ -430,11 +457,11 @@ void lite_shade_water(inout vec4 color, LiteSurface surface, vec3 dpdx, vec3 dpd
     light *= cloudShade.x;
     vec3 texel = atlasTexel.rgb;
     vec3 mean;
-    float texelsPerBlock;
-    lite_water_texture(texel, mean, texelsPerBlock, surface.position, surface.normal, surface.uv, enhanced, dpdx, dpdy, duvdx, duvdy);
+    lite_water_texture(texel, mean, surface.position, surface.normal, surface.uv, enhanced, dpdx, dpdy, duvdx, duvdy);
 
     vec3 axisNormal = lite_water_axis_normal(surface.normal, 0.3);
-    vec3 surfacePosition = lite_water_surface_position(surface.position, axisNormal, texelsPerBlock);
+    // Where waves, the reflection's ripple, foam and wakes are looked up.
+    vec3 surfacePosition = lite_water_lock(surface.position, axisNormal);
 
     vec3 hue;
     vec3 body = lite_water_body(texel, mean, tintLight, light, realistic, enhanced, hue);
@@ -477,14 +504,20 @@ void lite_shade_water(inout vec4 color, LiteSurface surface, vec3 dpdx, vec3 dpd
         vec4 shade = lite_mirror_shade(surface.shadow, surface.facing);
         shade.a *= cloudShade.y;
         vec2 tilt = swell.slope + wake.slope * (LITE_WAKE_TILT * wake.reach);
-        seen = lite_water_reflect(seen, surfacePosition, surface.lightCoord, shade, hue, realistic, time, tilt);
+#ifdef LITE_REFLECTIONS
+        // The world isn't made of the water's pixels, so its reflection isn't either.
+        vec3 mirrorPosition = surface.position;
+#else
+        vec3 mirrorPosition = surfacePosition;
+#endif
+        seen = lite_water_reflect(seen, mirrorPosition, surface.lightCoord, shade, hue, realistic, time, tilt);
     }
     if (wake.reach > 0.0) {
-        seen = lite_wake_colour(seen, wake, light, surfacePosition, texelsPerBlock);
+        seen = lite_wake_colour(seen, wake, light, surfacePosition);
     }
 
     if (topFace && atSurface) {
-        seen = lite_water_surface_details(seen, column, surface.position, surfacePosition, light, time);
+        seen = lite_water_surface_details(seen, column, surfacePosition, light, time);
     }
     // After the foam, so a passing crest's light lies over it (waves097).
     if (swell.sea > 0.0) {
@@ -506,6 +539,17 @@ void lite_shade_water(inout vec4 color, LiteSurface surface, vec3 dpdx, vec3 dpd
     }
 }
 
+// Lava has a grid of its own: the still lava texture's.
+float lite_lava_grid() {
+    return max(LiteWaterDepth.z, 1.0);
+}
+
+vec3 lite_lava_lock(vec3 cameraRelative) {
+    vec3 local = lite_block_local(cameraRelative);
+    local.xz = (floor(local.xz * lite_lava_grid()) + 0.5) / lite_lava_grid();
+    return lite_camera_relative(local);
+}
+
 void lite_shade_lava(inout vec4 color, LiteSurface surface, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy) {
     float time = LiteTime.y;
     bool topFace = surface.normal.y > 0.3;
@@ -513,13 +557,13 @@ void lite_shade_lava(inout vec4 color, LiteSurface surface, vec3 dpdx, vec3 dpdy
     if (lite_water(LITE_WATER_LARGE_LAVA)) {
         vec4 large;
         if (lite_large_fluid(surface.position, surface.normal, surface.uv, true, dpdx, dpdy, duvdx, duvdy, large)) {
-            vec4 atlasTexel = textureGrad(LiteWaterAtlas, surface.uv, duvdx, duvdy);
+            vec4 atlasTexel = lite_fluid_texel(surface.uv, duvdx, duvdy);
             lava = large.rgb * color.rgb / max(atlasTexel.rgb, vec3(0.04));
         }
     }
 
     if (topFace && lite_water(LITE_WATER_LAVA_CRUST)) {
-        vec3 position = lite_locked(LITE_LOCK_WATER_SURFACE) ? lite_water_lock_horizontal(surface.position) : surface.position;
+        vec3 position = lite_lava_lock(surface.position);
         LiteFluidColumn column = lite_fluid_column(lite_water_world_column(position));
         if (column.present && column.lava && abs(column.surfaceY - surface.position.y) < 0.3) {
             vec2 anchored = lite_water_anchored(position);
@@ -532,7 +576,7 @@ void lite_shade_lava(inout vec4 color, LiteSurface surface, vec3 dpdx, vec3 dpdy
             if (crust > 0.0) {
                 float cracks = lite_water_cell_edges(anchored * 2.5, time * 0.05);
                 float crack = 1.0 - smoothstep(0.04, 0.09, cracks);
-                vec3 rock = vec3(0.16, 0.11, 0.08) * (0.8 + 0.4 * lite_water_hash(ivec2(floor(anchored * 16.0))));
+                vec3 rock = vec3(0.16, 0.11, 0.08) * (0.8 + 0.4 * lite_water_hash(ivec2(floor(anchored * lite_lava_grid()))));
                 // The crust still glows a little where it is thin, near its edge.
                 vec3 thinGlow = lava * 0.35 * (1.0 - smoothstep(0.0, 0.5, crust));
                 vec3 crustColour = mix(rock + thinGlow, lava * 1.15, crack);
@@ -545,15 +589,21 @@ void lite_shade_lava(inout vec4 color, LiteSurface surface, vec3 dpdx, vec3 dpdy
 
 void lite_shade_ice(inout vec4 color, LiteSurface surface) {
     vec3 direction;
+#ifdef LITE_REFLECTIONS
     float reflectance = lite_ice_mirror(surface.position, surface.normal, direction);
+    lite_asked_mirror = LiteMirror(direction, reflectance, vec4(0.0));
+    return;
+#else
+    vec3 position = surface.position + lite_toTexelCentre;
+    float reflectance = lite_ice_mirror(position, surface.normal, direction);
     vec4 shade = lite_mirror_shade(surface.shadow, surface.facing);
     vec3 reflection = lite_water_shaded_sky(direction, shade) * lite_water_sky_visibility(surface.lightCoord);
     if (surface.normal.y > 0.5 && lite_scene_copy_valid() && !lite_feature(LITE_FEATURE_CAMERA_UNDERWATER)) {
-        float jitter = lite_water_hash(ivec2(gl_FragCoord.xy));
-        vec4 hit = lite_water_trace(surface.position, direction, jitter, max(8, lite_loop_count(LiteWaterParams.y, LITE_WATER_TRACE_MAX_STEPS) / 2), 2);
+        vec4 hit = lite_water_trace(position, direction, 0.5, max(8, lite_loop_count(LiteWaterParams.y, LITE_WATER_TRACE_MAX_STEPS) / 2), 2);
         reflection = mix(reflection, hit.rgb, hit.a);
     }
     color.rgb = mix(color.rgb, reflection, reflectance);
+#endif
 }
 
 // Rippling light on blocks under water: two drifting layers of cell edges, offset toward the
@@ -563,12 +613,12 @@ void lite_apply_caustics(inout vec4 color, LiteSurface surface) {
         return;
     }
     // Above every fluid surface in the map nothing is under water. Pixel lock moves the point by
-    // less than a sixteenth of a block, well inside the half block allowed here.
+    // less than a texel, well inside the half block allowed here unless a texture has only a texel or two.
     if (surface.position.y > lite_fluid_highest_surface() + 0.5) {
         return;
     }
     vec3 axisNormal = lite_water_axis_normal(surface.normal, 0.5);
-    vec3 position = lite_locked(LITE_LOCK_CAUSTICS) ? lite_pixel_lock_face(surface.position, axisNormal) : surface.position;
+    vec3 position = surface.position + lite_toTexelCentre;
     LiteFluidColumn column = lite_fluid_column(lite_water_world_column(position + axisNormal * 0.02));
     if (!column.present || column.lava) {
         return;

@@ -41,6 +41,43 @@ class TileCodecTest {
     }
 
     @Test
+    void seenColumnsAloneAreTheWholeTilesOwn() throws IOException {
+        Random random = new Random(11);
+        TileVoxels tile = TestLooks.flatLand(384, 70);
+        java.util.Arrays.fill(tile.known, 0L);
+        for (int i = 0; i < 300; i++) {
+            tile.setKnown(random.nextInt(32), random.nextInt(32));
+        }
+        byte[] data = TileCodec.encode(tile);
+        assertArrayEquals(tile.known, TileCodec.decodeKnown(data));
+        assertArrayEquals(TileCodec.decode(data).known, TileCodec.decodeKnown(data));
+        data[0] = (byte) TileCodec.VERSION_WITHOUT_INSETS;
+        assertArrayEquals(tile.known, TileCodec.decodeKnown(data));
+    }
+
+    /** A damaged tile must not count as seen, or its land would never be read from the world's save again. */
+    @Test
+    void seenColumnsOfDamagedDataAreRefusedAsTheTileIs() {
+        TileVoxels tile = TestLooks.flatLand(384, 70);
+        Random random = new Random(12);
+        for (int i = 0; i < 4000; i++) {
+            tile.states[random.nextInt(tile.states.length)] = random.nextInt(90);
+        }
+        byte[] data = TileCodec.encode(tile);
+        for (int at : new int[] {data.length / 2, data.length - 20, data.length - 1}) {
+            byte[] damaged = data.clone();
+            damaged[at] ^= 0x55;
+            assertThrows(IOException.class, () -> TileCodec.decode(damaged), "at " + at);
+            assertThrows(IOException.class, () -> TileCodec.decodeKnown(damaged), "at " + at);
+        }
+        byte[] cut = java.util.Arrays.copyOf(data, data.length - 9);
+        assertThrows(IOException.class, () -> TileCodec.decodeKnown(cut));
+        byte[] newer = data.clone();
+        newer[0] = 9;
+        assertThrows(IOException.class, () -> TileCodec.decodeKnown(newer));
+    }
+
+    @Test
     void unseenTileIsSmall() {
         byte[] data = TileCodec.encode(new TileVoxels(0, -64, 384));
         assertTrue(data.length < 400, "an empty tile took " + data.length + " bytes");

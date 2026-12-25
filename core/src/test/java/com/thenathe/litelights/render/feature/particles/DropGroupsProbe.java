@@ -87,7 +87,7 @@ class DropGroupsProbe {
             d.distanceFill(), d.rainDrips(), d.wallStreaks(), d.glass(), d.storms(), d.puddles(), d.rainbows(), d.snowyLeaves(),
             d.visualSnow(), grouped);
         ParticleSprites sprites = new ParticleSprites();
-        sprites.useStandInsForTests(new DropGroupSprites.Pictures(ParticleSpriteFiles::read));
+        sprites.useStandInsForTests(new SizedSprites.Pictures(ParticleSpriteFiles::read));
         ParticleRenderer renderer = new ParticleRenderer(sprites);
         Surroundings s = new Surroundings();
         RenderSettings all = RenderSettings.DEFAULTS;
@@ -160,7 +160,7 @@ class DropGroupsProbe {
         Quaternionf ahead = new Quaternionf().rotationYXZ((float) Math.PI, 0.0f, 0.0f);
         Matrix4f viewProjection = new Matrix4f().perspective((float) Math.toRadians(70.0f), 16.0f / 9.0f, 0.05f, 1024.0f)
             .mul(new Matrix4f().rotation(new Quaternionf(ahead).conjugate()));
-        renderer.prepare(state, s.cameraX, s.cameraY, s.cameraZ, ahead, viewProjection, 0.5f, false, ParticleBudget.unscaled(), 0.0f);
+        renderer.prepare(state, s.cameraX, s.cameraY, s.cameraZ, ahead, viewProjection, 0.5f, ParticleBudget.unscaled(), 0.0f);
         ParticleBatch batch = new ParticleBatch();
         int[] drawn = new int[state.count];
         int count = renderer.walkEveryParticle(batch, drawn);

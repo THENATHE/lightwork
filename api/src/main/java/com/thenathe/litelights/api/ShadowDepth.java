@@ -1,4 +1,4 @@
-package com.thenathe.litelights.render.shadow;
+package com.thenathe.litelights.api;
 
 /**
  * How much of the sky's light a full shadow takes away, from the extra darkness slider (stored as
@@ -7,12 +7,13 @@ package com.thenathe.litelights.render.shadow;
  * <p>At 0 a full shadow keeps 54 % of the sky light, the look since final-fixes. At 1 it keeps 4 %,
  * so a shadow in full sun is nearly black. In between the light kept falls geometrically, which the
  * eye reads as an even darkening along the slider; it is smooth and only ever goes down. Block light
- * (torches, lava, held lights) is never part of the sky's share, so it keeps its strength.
+ * (torches, lava, held lights) is never part of the sky's share, so it keeps its strength there. The
+ * shadows of lamps take the same share of it.
  */
 public final class ShadowDepth {
     /** Share of the sky light a full shadow keeps at 0 % and at 100 %. */
-    static final float KEPT_AT_NONE = 0.54f;
-    static final float KEPT_AT_FULL = 0.04f;
+    public static final float KEPT_AT_NONE = 0.54f;
+    public static final float KEPT_AT_FULL = 0.04f;
 
     private ShadowDepth() {
     }

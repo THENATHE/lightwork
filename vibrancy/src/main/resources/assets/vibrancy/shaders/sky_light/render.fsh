@@ -16,14 +16,12 @@
 #include <vibrancy:surface_shading.glsl>
 #include <vibrancy:covered_sprite.glsl>
 #include <litelights:lighting.glsl>
+#include <litelights:smooth_gradients.glsl>
 #ifdef LAYERS
 #include <vibrancy:entity_layers.glsl>
 #endif
 #ifdef SHEEN_ONLY
 // no sun of its own, so what it reflects of the sun goes by the shadows that LiteLights has
-#define SHARED_SUN
-#endif
-#ifdef SHARED_SUN
 #include <litelights:shadow.glsl>
 #include <litelights:material.glsl>
 #endif
@@ -36,6 +34,9 @@ layout(location = 4) in float v_SkyLevel;
 layout(location = 5) in float v_Fade;
 #ifdef TERRAIN
 layout(location = 6) in vec2 v_LightCoord; // of blocks and of the sky, 16 a level
+layout(location = 10) in vec3 v_StillPosition;
+#else
+#define v_StillPosition v_ViewPosition
 #endif
 
 uniform sampler2D u_BlockTex;
@@ -56,11 +57,18 @@ layout(location = 0) out vec4 fragColor;
 void main() {
     vec2 texCoordDx = dFdx(v_TexCoord);
     vec2 texCoordDy = dFdy(v_TexCoord);
-    vec3 positionDx = dFdx(v_ViewPosition);
-    vec3 positionDy = dFdy(v_ViewPosition);
-    vec3 shadowDx = dFdx(v_ShadowPosition);
-    vec3 shadowDy = dFdy(v_ShadowPosition);
-    vec3 normal = faceNormal(positionDx, positionDy, v_ViewPosition);
+    // of where it is without wind, which everything on the surface goes by
+    vec3 positionDx = dFdx(v_StillPosition);
+    vec3 positionDy = dFdy(v_StillPosition);
+    vec3 viewPositionDx = dFdx(v_ViewPosition);
+    vec3 viewPositionDy = dFdy(v_ViewPosition);
+#ifndef SHEEN_ONLY
+    vec2 blockTexSize = vec2(textureSize(u_BlockTex, 0));
+    vec3 shadowPosition = lite_locked(LITE_LOCK_SHADOWS)
+            ? alignPixel(blockTexSize, v_TexCoord, v_ShadowPosition, texCoordDx, texCoordDy, dFdx(v_ShadowPosition), dFdy(v_ShadowPosition))
+            : v_ShadowPosition;
+#endif
+    vec3 normal = stillNormal(positionDx, positionDy, viewPositionDx, viewPositionDy, v_ViewPosition);
 #ifdef SHEEN_ONLY
     float diffuse = 0.0;
 #else
@@ -68,12 +76,12 @@ void main() {
 #endif
 
     float visibility = lightFogFade(v_ViewPosition) * v_Fade;
-#ifdef SHARED_SUN
-    vec3 lockedPosition = lite_shadow_position(v_ViewPosition, normal, v_TexCoord, vec2(textureSize(u_BlockTex, 0)));
+#ifdef SHEEN_ONLY
+    vec3 lockedPosition = lite_shadow_position(v_StillPosition, normal, v_TexCoord, vec2(textureSize(u_BlockTex, 0)));
 #endif
 
 #ifdef SURFACE_DEPTH
-    Relief depth = findRelief(v_TexCoord, texCoordDx, texCoordDy, v_ViewPosition, positionDx, positionDy, normal);
+    Relief depth = findRelief(v_TexCoord, texCoordDx, texCoordDy, v_StillPosition, positionDx, positionDy, normal);
     vec2 texCoord = depth.texCoord;
 #else
 #define texCoord v_TexCoord
@@ -112,45 +120,39 @@ void main() {
     }
 #endif
 
-    vec4 color = textureGrad(u_BlockTex, texCoord, texCoordDx, texCoordDy) * v_Color;
 #ifdef TERRAIN
-    bool isBuried = coverTerrain(color, v_Color, v_ViewPosition, positionDx, positionDy, normal, v_TexCoord, texCoordDx, texCoordDy, v_LightCoord);
+    vec4 faceColor = lite_ease_corner_shade(v_Color);
+#else
+    vec4 faceColor = v_Color;
+#endif
+    vec4 color = textureGrad(u_BlockTex, texCoord, texCoordDx, texCoordDy) * faceColor;
+#ifdef TERRAIN
+    bool isBuried = coverTerrain(color, faceColor, v_StillPosition, positionDx, positionDy, normal, v_TexCoord, texCoordDx, texCoordDy, v_LightCoord);
 #endif
 #ifdef LAYERS
     color = withLayersBelow(color, u_LightDir.w);
 #endif
+#ifdef SURFACE_DEPTH
+#ifdef TERRAIN
+    if (isBuried) {
+        flatten(depth);
+    }
+#endif
+    // as the terrain's own shader has it, whose colour this light is added to
+    color.rgb *= reliefForm(depth, RELIEF_SKY);
+#endif
 
-#ifdef SHARED_SUN
 #ifdef SHEEN_ONLY
     vec3 shadow = vec3(0.0); // looked up where there is a highlight
 #else
-#ifdef TRANSLUCENT
-    float facing = 1.0;
-#else
-    float facing = lite_light_facing(normal);
-#endif
-#ifdef TERRAIN
-    float sway = lite_material_sway(lite_material(v_TexCoord));
-#else
-    float sway = 0.0;
-#endif
-    float seen = lite_solid_shadow_visibility(lockedPosition, normal, sway, facing);
-    vec3 tint = skyLightTint(lite_sun_fisheye((LiteSunShadowMatrixPrev * vec4(lockedPosition, 1.0)).xyz) * 0.5 + 0.5, int(u_Origin.w));
-#ifdef LITE_TRACED_SUN
-    tint = mix(tint, lite_tracedSunTint, lite_tracedSunShare);
-#endif
-    vec3 shadow = seen * tint;
-#endif
-#else
-    vec3 alignedPosition = alignPixel(vec2(textureSize(u_BlockTex, 0)), v_TexCoord, v_ShadowPosition, texCoordDx, texCoordDy, shadowDx, shadowDy);
-    vec3 shadow = skyLightShadow(alignedPosition, int(u_Origin.w));
+    vec3 shadow = skyLightShadow(shadowPosition, int(u_Origin.w));
 #endif
 
 #ifdef FAUX_PBR
-    vec3 toCamera = -normalize(v_ViewPosition);
+    vec3 toCamera = -normalize(v_StillPosition);
     float opacity = min(textureGrad(u_BlockTex, v_TexCoord, texCoordDx, texCoordDy).a * v_Color.a * 2.0, 1.0);
     Surface shiny = coverSurface(surface, isBuried);
-    LiteSurface shown = LiteSurface(v_ViewPosition, normal, v_TexCoord, vec2(textureSize(u_BlockTex, 0)), v_LightCoord, lite_material(v_TexCoord),
+    LiteSurface shown = LiteSurface(v_StillPosition, normal, v_TexCoord, vec2(textureSize(u_BlockTex, 0)), v_LightCoord, lite_material(v_TexCoord),
             max(shadow.r, max(shadow.g, shadow.b)), lite_light_facing(normal), LITE_SURFACE_TERRAIN);
 
     // under a roof only a part of the sky can be seen
@@ -168,7 +170,7 @@ void main() {
 #ifdef TRANSLUCENT
         reflected *= lite_cloud_shade(v_ViewPosition).y;
 #endif
-        shine += lite_unshown(reflected * shadow, u_LightDir.xyz, shown, lite_mirror_grid(shown, positionDx, positionDy, texCoordDx, texCoordDy), color.a);
+        shine += lite_unshown(reflected * shadow, u_LightDir.xyz, shown, color.a);
     }
 
     fragColor.rgb = shine * visibility;
@@ -182,9 +184,6 @@ void main() {
 #ifdef RELIEF
 #ifdef TERRAIN
     if (isBuried) {
-#ifdef SURFACE_DEPTH
-        flatten(depth);
-#endif
         flatten(surface);
     }
 #endif
@@ -199,16 +198,13 @@ void main() {
 
     float darkness = LiteShadowParams.x;
     vec3 light = color.rgb * diffuse * v_SkyLevel * u_LightColor.rgb;
-#ifdef SHARED_SUN
-#ifdef SURFACE_DEPTH
-    seen *= reliefShadow(depth, normal, u_LightDir.xyz);
-#endif
-    // the terrain below has the same shadow, so this goes by what it would look like without
-    vec3 unshaded = color.rgb * v_SkyLevel * LiteSunColor.a;
-    light = lite_realtime_sunlight(light, unshaded, (1.0 - seen) * smoothstep(-0.05, 0.3, diffuse)) * mix(vec3(1.0), tint, darkness);
-#else
+    // what the terrain below would look like without its shadow
+    vec3 unshaded = color.rgb * lite_sunlit_tint() * (v_SkyLevel * LiteSunColor.a);
+    // an End flash keeps its own colour
+    if (lite_feature(LITE_FEATURE_SHADOWS) && !lite_feature(LITE_FEATURE_SKYLESS)) {
+        light = lite_realtime_sunlight(light, color.rgb, unshaded, 0.0);
+    }
     light *= mix(vec3(1.0), shadow, darkness);
-#endif
 
 #ifdef TRANSLUCENT
     // the clouds' shadows are laid on the land before anything translucent is drawn
@@ -220,4 +216,5 @@ void main() {
     fragColor.rgb += shine * visibility;
 #endif
 #endif
+    fragColor.rgb = lite_smooth_gradient(fragColor.rgb, 0.75);
 }

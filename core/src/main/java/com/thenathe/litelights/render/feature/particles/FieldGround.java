@@ -17,7 +17,7 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * The land under the Mist field (fog098): a small height map around the camera, so the mist's layer
  * lies on the land at every step of its trace instead of on one flat sheet at the camera's own
- * ground. 64 x 64 cells of 4 x 4 blocks (256 blocks across), each the mean of four of its columns'
+ * ground. 128 x 128 cells of 4 x 4 blocks (512 blocks across), each the mean of four of its columns'
  * ground (leaves left out, so mist lies on a forest's floor; water's surface counts as ground).
  *
  * <p>Each texel (RGBA16F) carries the cell's ground above {@link #referenceY()}, how far it lies

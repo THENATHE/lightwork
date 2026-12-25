@@ -8,10 +8,16 @@
 #include <minecraft:fog.glsl>
 #include <litelights:frame.glsl>
 #include <litelights:post_common.glsl>
+#include <litelights:smooth_gradients.glsl>
 #include <litelights:skyfog/atmosphere.glsl>
 #include <litelights:skyfog/celestial.glsl>
+#ifdef LITE_SKY_MAP
+#include <litelights:reflections/sky_map_pass.glsl>
+#endif
 
+#ifndef LITE_SKY_MAP
 layout(location = 0) in vec2 clipPosition;
+#endif
 
 layout(location = 0) out vec4 fragColor;
 
@@ -43,7 +49,11 @@ float lite_horizon_band(vec3 direction) {
 
 void main() {
     // The same line of sight the level is drawn with, view bobbing and nausea included.
+    #ifdef LITE_SKY_MAP
+    vec3 direction = lite_sky_map_direction(gl_FragCoord.xy);
+    #else
     vec3 direction = lite_view_direction(clipPosition * 0.5 + 0.5);
+    #endif
     vec4 sky = vec4(0.0);
     bool liteFog = lite_feature(LITE_FEATURE_LITE_FOG);
     bool end = LiteCameraBlock.w == LITE_DIMENSION_END;
@@ -125,5 +135,9 @@ void main() {
         // through.
         sky *= 1.0 - lite_sky_occluded(direction);
     }
-    fragColor = sky;
+    #ifdef LITE_SKY_MAP
+    fragColor = lite_finish_sky_map(sky, direction);
+    #else
+    fragColor = vec4(lite_smooth_gradient(sky.rgb), sky.a);
+    #endif
 }

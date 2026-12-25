@@ -88,6 +88,10 @@
             "environment": "client"
         },
         {
+            "config": "headroom-debugscreen.mixins.json",
+            "environment": "client"
+        },
+        {
             "config": "vibrancy.mixins.json",
             "environment": "client"
         },

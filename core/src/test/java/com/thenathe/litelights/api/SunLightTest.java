@@ -26,7 +26,7 @@ class SunLightTest {
         }
 
         @Override
-        public @Nullable Placed place(Placement placement) {
+        public @Nullable AddedLight addedLight(Placement placement) {
             return null;
         }
 

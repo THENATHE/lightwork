@@ -28,7 +28,11 @@ public interface LightSettings {
         record Unavailable(String reason) implements PartState {
         }
 
-        /** It is on, but only works after something the player has to do, such as starting the game again. */
+        /** It is on, but does nothing until the player changes something else, which the reason names. */
+        record NotWorking(String reason) implements PartState {
+        }
+
+        /** It is on, but only works once the game has been started again. */
         record RestartNeeded(String text) implements PartState {
         }
 

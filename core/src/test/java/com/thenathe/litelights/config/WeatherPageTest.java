@@ -42,31 +42,28 @@ class WeatherPageTest {
 
     @Test
     void theSectionsComeInTheApprovedOrder() {
-        Map<String, List<String>> sections = new LinkedHashMap<>();
-        for (Option<?> option : LiteLightsConfig.registry().onPage(Pages.WEATHER)) {
-            sections.computeIfAbsent(Pages.parentSection(option.section()), key -> new ArrayList<>()).add(option.id());
-        }
-        assertEquals(List.of("rain_snow", "storms", "details", "glass", "events"), List.copyOf(sections.keySet()));
+        Map<String, List<String>> sections = rowsBySection(Pages.WEATHER, true);
+        assertEquals(List.of("rain_snow", "storms", "storm_fog", "details", "glass", "events"), List.copyOf(sections.keySet()));
+        assertEquals(List.of("storm_fog"), SettingsLayout.sections(Pages.WEATHER, LiteLightsConfig.registry()).stream()
+            .filter(SettingsLayout.Section::startsFolded).map(section -> Pages.parentSection(section.id())).distinct().toList());
         // Mist distance and Mist layers went to the Fog page's Mist section in 1.3.7 (see below).
         assertEquals(List.of("weather.precipitation", "weather.density", "weather.grouped_drops", "weather.distance",
             "weather.distance_fill", "weather.rain_mist"),
             sections.get("rain_snow"));
-        List<String> storms = new ArrayList<>(List.of("weather.storm_atmosphere", "weather.cloud_lightning", "weather.branching_lightning"));
+        assertEquals(List.of("weather.storm_atmosphere", "weather.cloud_lightning", "weather.branching_lightning", "weather.sandstorms"),
+            sections.get("storms"));
+        List<String> storms = new ArrayList<>();
         for (String type : new String[] {"rain", "thunderstorm", "snow", "blizzard", "sandstorm", "haboob"}) {
             storms.add("weather.storms." + type + ".fog");
             storms.add("weather.storms." + type + ".clouds");
         }
-        assertEquals(storms, sections.get("storms"));
-        // More snow in snowstorms is falling snow: it stayed on the Weather page when Visual snow got its own (far-snow-115).
+        assertEquals(storms, sections.get("storm_fog"));
         // Snowy leaves and ground became the Visual Snow page's Snowy leaves choice in visual-snow-120.
         assertEquals(List.of("weather.rain_drips", "weather.wall_streaks", "weather.puddles", "weather.drifting_sand",
-            "weather.sand_drifts", "weather.sandstorms", "weather.visual_snow.more_flakes"),
+            "weather.sand_drifts"),
             sections.get("details"));
-        Map<String, List<String>> visualSnow = new LinkedHashMap<>();
-        for (Option<?> option : LiteLightsConfig.registry().onPage(Pages.VISUAL_SNOW)) {
-            visualSnow.computeIfAbsent(option.section(), key -> new ArrayList<>()).add(option.id());
-        }
-        assertEquals(Map.of("visual_snow", List.of("weather.visual_snow"),
+        Map<String, List<String>> visualSnow = rowsBySection(Pages.VISUAL_SNOW, false);
+        assertEquals(Map.of("visual_snow", List.of("weather.visual_snow", "weather.visual_snow.more_flakes"),
             "visual_snow/on_blocks", List.of("weather.visual_snow.blocks", "weather.visual_snow.drips"),
             "visual_snow/sheltered", List.of("weather.visual_snow.under_trees", "weather.visual_snow.under_overhangs"),
             "visual_snow/plants", List.of("weather.visual_snow.grass"),
@@ -79,19 +76,28 @@ class WeatherPageTest {
         assertEquals(List.of("weather.polar_lights", "weather.meteor_nights", "weather.rainbows", "weather.far_fireworks"), sections.get("events"));
     }
 
+    /** The ids of the page's own rows, those of sub-sections either under their section or by themselves. */
+    private static Map<String, List<String>> rowsBySection(String page, boolean subsectionsTogether) {
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (SettingsLayout.Section section : SettingsLayout.sections(page, LiteLightsConfig.registry())) {
+            for (SettingsLayout.Row row : section.rows()) {
+                if (!row.mirror()) {
+                    rows.computeIfAbsent(subsectionsTogether ? Pages.parentSection(section.id()) : section.id(), key -> new ArrayList<>())
+                        .add(row.option().id());
+                }
+            }
+        }
+        return rows;
+    }
+
     /**
      * Mist distance and Mist layers serve every rolling mist, so since 1.3.7 they follow the Mist
      * banks on the Fog page, under their old saved names.
      */
     @Test
     void theMistFieldsRowsSitWithTheMistBanks() {
-        List<String> mist = new ArrayList<>();
-        for (Option<?> option : LiteLightsConfig.registry().onPage(Pages.FOG)) {
-            if (option.section().equals("mist")) {
-                mist.add(option.id());
-            }
-        }
-        assertEquals(List.of("fog.mist_banks", "fog.mist_wisps", "weather.mist_distance", "weather.mist_layers"), mist);
+        List<String> mist = rowsBySection(Pages.FOG, false).get("mist");
+        assertEquals(List.of("fog.mist_banks", "weather.mist_distance", "weather.mist_layers", "fog.mist_wisps"), mist);
     }
 
     @Test
@@ -99,8 +105,8 @@ class WeatherPageTest {
         for (StormType type : StormType.values()) {
             LiteLightsOptions.StormRows rows = LiteLightsOptions.storm(type);
             String name = EnumOption.storedName(type);
-            assertEquals("storms/" + name, rows.fog().section());
-            assertEquals("storms/" + name, rows.clouds().section());
+            assertEquals("storm_fog/" + name, rows.fog().section());
+            assertEquals("storm_fog/" + name, rows.clouds().section());
             assertEquals(stormFogDefault(type), rows.fog().defaultValue());
             assertEquals(StormClouds.FOLLOW_DENSITY, rows.clouds().defaultValue());
             assertEquals(List.of(StormFog.LIGHT, StormFog.NORMAL, StormFog.DENSE, StormFog.VERY_DENSE), rows.fog().choices());
@@ -143,9 +149,9 @@ class WeatherPageTest {
         assertEquals("Aurora borealis", english.get("litelights.preview.event.aurora").getAsString());
         assertEquals(PreviewWeather.Weather.THUNDER_SANDSTORM, PreviewWeather.Weather.valueOf("THUNDER_SANDSTORM"));
         assertEquals("Haboob", english.get("litelights.preview.weather.thunder_sandstorm").getAsString());
-        assertEquals("Haboob", english.get("litelights.section.storms.haboob").getAsString());
+        assertEquals("Haboob", english.get("litelights.section.storm_fog.haboob").getAsString());
         String aside = "Arizona's word for a towering dust storm.";
-        assertEquals(aside, english.get("litelights.section.storms.haboob.tooltip").getAsString());
+        assertEquals(aside, english.get("litelights.section.storm_fog.haboob.tooltip").getAsString());
         assertEquals(aside, english.get("litelights.preview.weather.thunder_sandstorm.tooltip").getAsString());
         for (Map.Entry<String, com.google.gson.JsonElement> entry : english.entrySet()) {
             String text = entry.getValue().getAsString();

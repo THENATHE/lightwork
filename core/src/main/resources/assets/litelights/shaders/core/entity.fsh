@@ -17,6 +17,7 @@
 #include <litelights:shadow.glsl>
 #include <litelights:lighting.glsl>
 #include <litelights:hooks.glsl>
+#include <litelights:smooth_gradients.glsl>
 
 uniform sampler2D Sampler0;
 
@@ -76,7 +77,9 @@ vec4 calculateFinalColor(vec4 color, LiteSurface surface) {
     #endif
 
     #ifndef EMISSIVE
+    vec3 albedo = color.rgb;
     color *= lite_world_light(Sampler2, lightCoord, surface.shadow, surface.facing);
+    color.rgb = lite_add_sun_in_first_draw(color.rgb, albedo * lite_sun_tint_share(lite_seen_sun_tint(vec3(1.0))), surface.normal, lightCoord.y, surface.shadow, surface.facing, LITE_SUN_ON_MOBS, 1.0);
     #endif
 
     if (lite_world_pass()) {
@@ -150,7 +153,7 @@ void main() {
     surface.material = 0;
     surface.kind = LITE_SURFACE_ENTITY;
     surface.facing = lite_light_facing(normal);
-    surface.shadow = lite_world_pass() ? lite_solid_shadow_visibility(shadowPosition, normal, 0.0, surface.facing) : 1.0;
+    surface.shadow = lite_world_pass() ? lite_solid_shadow_visibility(shadowPosition, normal, surface.facing) : 1.0;
 
     #ifdef OIT_ALPHA_ONLY
     executeAlphaOnlyPhase(gl_FragCoord.z, color.a);
@@ -158,6 +161,7 @@ void main() {
     fragColor = calculateFinalColor(color, surface);
     #ifndef OIT_ACCUMULATE
     lite_hand_alpha(fragColor);
+    fragColor.rgb = lite_smooth_gradient(fragColor.rgb);
     #endif
     #endif
 }

@@ -65,15 +65,18 @@ public final class Optimization {
     private final List<String> clientMixins;
     private final boolean isAwaitingNumber;
     private final boolean isFixedAtStart;
+    private final boolean isReadyWhileOff;
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
     private List<String> mixins = List.of();
     private List<StandDown> applying = List.of();
     private boolean isRegistered;
     private boolean startedOn;
+    private boolean needsPatches;
     private boolean isPatched;
     private @Nullable String failure;
     private @Nullable String missing;
+    private boolean isOffByCommand;
     private @Nullable String unavailableReason;
     private @Nullable String limitation;
     private volatile RowStatus status = new RowStatus.Off();
@@ -95,6 +98,7 @@ public final class Optimization {
         this.clientMixins = List.copyOf(builder.clientMixins);
         this.isAwaitingNumber = builder.isAwaitingNumber;
         this.isFixedAtStart = builder.isFixedAtStart;
+        this.isReadyWhileOff = builder.isReadyWhileOff;
     }
 
     /** A row with On and Off, for what no mod of the usual set overlaps. */
@@ -132,10 +136,10 @@ public final class Optimization {
         applying = standDowns.stream().filter(rule -> rule.applies(mods)).toList();
         missing = requirement != null && !requirement.isMet(mods)
                 ? "needs " + requirement.modName() + " " + requirement.lowestVersion() + " or newer" : null;
-        if (isOffByCommand) {
-            unavailableReason = "turned off with " + HeadroomCore.OFF_PROPERTY;
-        }
-        startedOn = workOut() instanceof RowStatus.On;
+        this.isOffByCommand = isOffByCommand;
+        RowStatus atStart = workOut();
+        startedOn = atStart instanceof RowStatus.On;
+        needsPatches = startedOn || isReadyWhileOff && atStart instanceof RowStatus.Off;
         isRegistered = true;
         refresh();
         setting.onChange(this::refresh);
@@ -148,6 +152,9 @@ public final class Optimization {
         }
         if (missing != null) {
             return new RowStatus.Unavailable(missing);
+        }
+        if (isOffByCommand) {
+            return new RowStatus.Unavailable("turned off with " + HeadroomCore.OFF_PROPERTY);
         }
         if (unavailableReason != null) {
             return new RowStatus.Unavailable(unavailableReason);
@@ -170,8 +177,8 @@ public final class Optimization {
             wasActive = isActive;
             RowStatus wanted = workOut();
             boolean isWanted = wanted instanceof RowStatus.On;
-            boolean canChange = !isFixedAtStart && (startedOn || mixins.isEmpty());
-            if (failure != null || missing != null || unavailableReason != null) {
+            boolean canChange = !isFixedAtStart && (needsPatches || mixins.isEmpty());
+            if (failure != null || missing != null || isOffByCommand || unavailableReason != null) {
                 isActive = false;
                 status = wanted;
             } else if (canChange || isWanted == startedOn) {
@@ -278,8 +285,9 @@ public final class Optimization {
         refresh();
     }
 
-    synchronized boolean startedOn() {
-        return startedOn;
+    /** Whether its mixins belong into this start of the game. */
+    synchronized boolean needsPatches() {
+        return needsPatches;
     }
 
     synchronized void patched() {
@@ -290,7 +298,7 @@ public final class Optimization {
     void checkPatches() {
         boolean isMissing;
         synchronized (this) {
-            isMissing = isRegistered && startedOn && !mixins.isEmpty() && !isPatched && failure == null;
+            isMissing = isRegistered && needsPatches && !mixins.isEmpty() && !isPatched && failure == null;
         }
         if (isMissing) {
             fail("its patches were not loaded");
@@ -313,6 +321,7 @@ public final class Optimization {
         private final List<String> clientMixins = new ArrayList<>();
         private boolean isAwaitingNumber;
         private boolean isFixedAtStart;
+        private boolean isReadyWhileOff;
 
         @SuppressWarnings("unchecked")
         private Builder(Setting<?> setting, Function<?, Switch> wish, boolean hasAutomatic) {
@@ -362,7 +371,7 @@ public final class Optimization {
 
         /**
          * The mixins it needs, as class names below {@code com.thenathe.headroom.mixin}. They are applied only if the row is
-         * on when the game starts, all of them or none, so they have to be in one mixin config with
+         * on when the game starts, or {@link #readyWhileOff}, all of them or none, so they have to be in one mixin config with
          * {@link RowMixinPlugin} as its plugin.
          */
         public Builder mixins(String... names) {
@@ -382,6 +391,15 @@ public final class Optimization {
          */
         public Builder awaitingNumber() {
             isAwaitingNumber = true;
+            return this;
+        }
+
+        /**
+         * Applies its mixins although the player has it off, so that it can be turned on without a restart. They have to
+         * leave everything as the game does it until then. A row that gives way to another mod still patches nothing.
+         */
+        public Builder readyWhileOff() {
+            isReadyWhileOff = true;
             return this;
         }
 

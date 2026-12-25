@@ -31,7 +31,7 @@ class ShadowDepthRangeTest {
         Vector3f sun = sunAt(dayTime);
         Vector3d camera = new Vector3d(-2400.5, cameraY, 1800.5);
         LightSpace space = new LightSpace();
-        space.set(sun, camera, MobShadowMap.RADIUS, 1024, MobShadowMap.DEPTH_RADIUS, true);
+        space.set(sun, camera, 24.0, 1024, MobShadowMap.DEPTH_RADIUS, true);
         double along = (cameraY - GROUND_Y) / sun.y;
         Vector4f relative = new Vector4f((float) (-sun.x * along), (float) (-sun.y * along), (float) (-sun.z * along), 1.0f);
         return space.cameraRelative(camera.x, camera.y, camera.z, new Matrix4f()).transform(relative);

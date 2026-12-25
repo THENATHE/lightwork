@@ -21,9 +21,11 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.ToDoubleFunction;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
+import net.minecraft.client.Minecraft;
 import net.typho.vibrancy.storage.RaytracedLight;
 import net.typho.vibrancy.util.ShadowMap;
 import org.joml.Vector3f;
@@ -36,7 +38,11 @@ import org.lwjgl.system.MemoryUtil;
  * comes once, however many lamps there are.
  *
  * <p>The picture is the same as with one lamp after the other. What needs them in an order or on their own is still drawn
- * that way: lights that move, Extra darkness, the relief of textures and what is ray traced of a lamp.
+ * that way: lights that move, the relief of textures and what is ray traced of a lamp.
+ *
+ * <p>It is also where the shadows of lamps take their part of the game's own light ({@code lamp_shade.glsl}). How much that is
+ * depends on all lamps at a place, so it can't be done for one after the other. It costs nothing extra where the lamps are
+ * drawn together. Otherwise it is a pass of its own before any lamp, always with shadow maps, as rays would have to be sent twice.
  */
 final class LampsTogether {
     /** With fewer lamps than this, drawing them by themselves is no more work. */
@@ -62,8 +68,16 @@ final class LampsTogether {
     /** The sections they reach, a bit for each. */
     private final Map<RenderRegion, int[]> litSections = new IdentityHashMap<>();
     private boolean isActive;
+
+    /** Those whose shadows are in the game's light as well, which are all that have a map. */
+    private final List<RaytracedLight> shading = new ArrayList<>();
+    private boolean isShading;
+    /** Whether one draw does both on terrain. */
+    private boolean isShadeWithLight;
+
     /** The driver doesn't take the shaders. */
     private static boolean isBroken;
+    private static boolean isShadeBroken;
 
     private @Nullable GpuBuffer lamps;
     private @Nullable GpuBuffer cells;
@@ -99,30 +113,52 @@ final class LampsTogether {
      */
     void prepare(List<RaytracedLight> visible, ToDoubleFunction<RaytracedLight> share, LightFrame frame) {
         drawn.clear();
+        shading.clear();
         litSections.clear();
         isActive = false;
+        isShading = false;
+        isShadeWithLight = false;
+        boolean canDraw = VibrancySettings.lampsTogether && !isBroken
+                && isWithinLimits(LightPipelines.lampsTogether(null, false, false, false))
+                && isWithinLimits(LightPipelines.lampsTogether(null, true, false, false));
+        boolean canShade = wantsShade() && !isShadeBroken && isWithinLimits(LightPipelines.lampShade(null));
 
-        if (!VibrancySettings.lampsTogether || isBroken) {
+        if (!canDraw && !canShade) {
             return;
         }
 
-        if (!isWithinLimits(LightPipelines.lampsTogether(null, false, false)) || !isWithinLimits(LightPipelines.lampsTogether(null, true, false))) {
-            return;
-        }
+        boolean isAnyTraced = false;
 
         for (RaytracedLight light : visible) {
-            if (!(light instanceof DynamicLight) && share.applyAsDouble(light) > 0.0) {
+            if (light instanceof DynamicLight || !shadowMaps.isReady(light)) {
+                continue;
+            }
+
+            double ofMap = share.applyAsDouble(light);
+            shading.add(light);
+            isAnyTraced |= ofMap < 1.0;
+
+            if (ofMap > 0.0) {
                 drawn.add(light);
             }
         }
 
-        if (drawn.size() < FEWEST || !updateGrid()) {
+        boolean canDrawBoth = canDraw && canShade && !isAnyTraced && !SurfaceShading.hasRelief(false);
+
+        if (shading.isEmpty() || !canShade && drawn.size() < FEWEST || !updateGrid()) {
             return;
         }
 
         writeLamps(share, frame);
-        drawn.forEach(this::addLitSections);
-        isActive = true;
+        shading.forEach(this::addLitSections);
+        isActive = canDraw && (canDrawBoth || drawn.size() >= FEWEST);
+        isShading = canShade;
+        isShadeWithLight = canDrawBoth;
+    }
+
+    /** Whether shadows of lamps are drawn in the game's own light. Every lamp needs a shadow map then, ray traced or not. */
+    static boolean wantsShade() {
+        return VibrancySettings.shadowDarkness > 0.0F;
     }
 
     /**
@@ -178,8 +214,8 @@ final class LampsTogether {
         ByteBuffer data = staging(size);
         MemoryUtil.memSet(data, 0);
 
-        for (RaytracedLight light : drawn) {
-            Vector3f color = light.color(frame, (float) share.applyAsDouble(light));
+        for (RaytracedLight light : shading) {
+            Vector3f color = light.color(frame, 1.0F);
             EntityShadowMaps.Row entityShadows = light.getEntityShadows();
             int flags = shadowMaps.flagsOf(light) | (entityShadows == null ? 0 : entityShadows.flags());
 
@@ -188,6 +224,7 @@ final class LampsTogether {
             data.putFloat(light.info.radius());
             data.putFloat(color.x).putFloat(color.y).putFloat(color.z).putInt(flags);
             data.putInt(light.shadowPlaces());
+            data.putFloat(light.state.getLightEmission()).putFloat(light.getLimitFade()).putFloat((float) share.applyAsDouble(light));
         }
 
         lamps = write(lamps, "Lamps", data.rewind());
@@ -252,10 +289,23 @@ final class LampsTogether {
             return false;
         }
 
-        RenderPipeline pipeline = LightPipelines.lampsTogether(null, translucent, isEightBits(pass));
-
-        if (!LightPipelines.use(pass, pipeline)) {
+        if (!drawTerrain(pass, frame, translucent, LightPipelines.lampsTogether(null, translucent, isEightBits(pass), isShadeWithLight && !translucent))) {
             isBroken = true;
+            return false;
+        }
+
+        return true;
+    }
+
+    /** Takes from the game's light on terrain what the shadows of lamps do, before any light, unless {@link #renderTerrain} will. */
+    void shadeTerrain(RenderPass pass, LightFrame frame) {
+        if (isShading && !isShadeWithLight && !drawTerrain(pass, frame, false, LightPipelines.lampShade(null))) {
+            isShadeBroken = true;
+        }
+    }
+
+    private boolean drawTerrain(RenderPass pass, LightFrame frame, boolean translucent, RenderPipeline pipeline) {
+        if (!LightPipelines.use(pass, pipeline)) {
             return false;
         }
 
@@ -286,12 +336,28 @@ final class LampsTogether {
             return false;
         }
 
-        boolean[] isLit = findLitEntries(translucent);
         boolean isEightBits = isEightBits(pass);
+        Drawn result = drawEntities(pass, frame, drawn, translucent, false, format -> LightPipelines.lampsTogether(format, translucent, isEightBits, false));
+        isBroken |= result != Drawn.ALL;
+        return result != Drawn.NONE;
+    }
+
+    /** The same as {@link #shadeTerrain} for entities, where nothing else does it. */
+    void shadeEntities(RenderPass pass, LightFrame frame) {
+        if (isShading) {
+            isShadeBroken |= drawEntities(pass, frame, shading, false, true, LightPipelines::lampShade) != Drawn.ALL;
+        }
+    }
+
+    private enum Drawn { ALL, SOME, NONE }
+
+    private Drawn drawEntities(RenderPass pass, LightFrame frame, List<RaytracedLight> lights, boolean translucent, boolean onlyWithLightLevel,
+                               Function<VertexFormat, RenderPipeline> pipelines) {
+        boolean[] isLit = findLitEntries(lights, translucent);
         VertexFormat format = null;
 
         for (EntityBatch batch : EntityGeometry.getBatches()) {
-            if (batch.key.isTranslucent() != translucent) {
+            if (batch.key.isTranslucent() != translucent || onlyWithLightLevel && !batch.hasLightLevel()) {
                 continue;
             }
 
@@ -309,13 +375,12 @@ final class LampsTogether {
                 boolean isFirst = format == null;
                 format = batch.key.format();
 
-                RenderPipeline pipeline = LightPipelines.lampsTogether(format, translucent, isEightBits);
+                RenderPipeline pipeline = pipelines.apply(format);
 
                 // one shader for all formats, so either none of them works or all do
                 if (!isWithinLimits(pipeline) || !EntityGeometry.usePipeline(pass, pipeline)) {
                     QuadDraws.clear();
-                    isBroken = true;
-                    return !isFirst;
+                    return isFirst ? Drawn.NONE : Drawn.SOME;
                 }
 
                 if (isFirst) {
@@ -335,16 +400,16 @@ final class LampsTogether {
             QuadDraws.draw(pass);
         }
 
-        return true;
+        return Drawn.ALL;
     }
 
-    private boolean[] findLitEntries(boolean translucent) {
+    private boolean[] findLitEntries(List<RaytracedLight> lights, boolean translucent) {
         List<EntityGeometry.Entry> entries = EntityGeometry.getEntries();
         boolean[] isLit = new boolean[entries.size()];
 
         for (EntityGeometry.Entry entry : entries) {
             if (entry.isVisible && entry.hasDraws(translucent)) {
-                for (RaytracedLight light : drawn) {
+                for (RaytracedLight light : lights) {
                     if (entry.isReachedBy(light)) {
                         isLit[entry.index] = true;
                         break;
@@ -369,6 +434,7 @@ final class LampsTogether {
         pass.setUniform("u_Lamps", lamps);
         pass.setUniform("u_LampCells", cells);
         pass.setUniform("u_LampLists", lists);
+        pass.setUniform("u_LightTex", Minecraft.getInstance().gameRenderer.lightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
 
         for (int page = 0; page < ShadowMapSlots.PAGES; page++) {
             ShadowMap tint = shadowMaps.getTranslucentPages().pageOrEmpty(page);
@@ -386,15 +452,18 @@ final class LampsTogether {
     /** Resource packs can replace the shaders, so what was rejected before may work now. */
     static void retry() {
         isBroken = false;
+        isShadeBroken = false;
     }
 
     /** Until the next {@link #prepare}. */
     void stop() {
         drawn.clear();
+        shading.clear();
         litSections.clear();
         numbers.clear();
         gridVersion = -1;
         isActive = false;
+        isShading = false;
     }
 
     void close() {

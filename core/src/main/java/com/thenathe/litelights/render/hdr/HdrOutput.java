@@ -32,6 +32,9 @@ import org.lwjgl.vulkan.VkSwapchainCreateInfoKHR;
  * <p>Soft highlights draws the picture in half floats without HDR: the tonemap pass then brings what is
  * brighter than white under it, and the window gets an ordinary picture. {@link #halfFloats} covers both.
  *
+ * <p>Neither starts before the first resource load is done ({@link EncoderCheck}): the loading screen is the game's own,
+ * in its own format and swapchain, whatever the settings say.
+ *
  * <p>With both settings off, or HDR on a screen without it, the swapchain and every texture are the
  * game's own and nothing here draws. The render thread only.
  */
@@ -44,6 +47,8 @@ public final class HdrOutput {
     /** The surface's HDR10 format, or {@code VK_FORMAT_UNDEFINED}. */
     private static int surfaceFormat = VK10.VK_FORMAT_UNDEFINED;
     private static boolean refused;
+    private static final EncoderCheck ENCODER = new EncoderCheck();
+    private static boolean saidItWaits;
     private static boolean active;
     /** Soft highlights, as it was when the frame began: the picture's format can't change in the middle of one. */
     private static boolean softHighlights;
@@ -112,6 +117,10 @@ public final class HdrOutput {
     public static boolean request(VkSwapchainCreateInfoKHR swapchainInfo) {
         lookAtScreen();
         if (!shouldBeActive()) {
+            if (isPossible() && !ENCODER.hasShaders() && !saidItWaits) {
+                saidItWaits = true;
+                LiteLightsClient.LOG.info("HDR comes on once the game has loaded");
+            }
             return false;
         }
         swapchainInfo.imageFormat(surfaceFormat).imageColorSpace(EXTSwapchainColorspace.VK_COLOR_SPACE_HDR10_ST2084_EXT);
@@ -139,6 +148,22 @@ public final class HdrOutput {
     }
 
     /**
+     * A resource reload has put new shaders in place, and no frame is being drawn. HDR's own may work now, or no longer,
+     * and the swapchain has to follow before the next frame.
+     */
+    public static void shadersLoaded() {
+        ENCODER.shadersLoaded();
+        if (shouldBeActive() != active) {
+            Minecraft.getInstance().invalidateSurfaceConfiguration();
+        }
+    }
+
+    /** The signal couldn't be made for the frame that is on its way out: the next one goes without HDR. */
+    static void encoderFailed() {
+        ENCODER.failed();
+    }
+
+    /**
      * First thing in every frame, with the swapchain already made for it: gives the picture the
      * format the swapchain needs, and asks for another swapchain when the setting or the screen changed.
      */
@@ -158,7 +183,7 @@ public final class HdrOutput {
                 describePicture();
             }
         }
-        softHighlights = LiteLightsOptions.SOFT_HIGHLIGHTS.on() && !VulkanOnly.switchedOff();
+        softHighlights = LiteLightsOptions.SOFT_HIGHLIGHTS.on() && !VulkanOnly.switchedOff() && ENCODER.hasShaders();
         RenderTarget picture = gameRenderer.mainRenderTarget();
         if (picture.getColorTexture() != null && picture.getColorTexture().getFormat() != pictureFormat()) {
             ((RenderTargetAccessor) picture).litelights$setColorFormat(pictureFormat());
@@ -176,6 +201,11 @@ public final class HdrOutput {
     }
 
     private static boolean shouldBeActive() {
+        return isPossible() && ENCODER.works(HdrPicture::encoderCompiles);
+    }
+
+    /** Whether HDR is wanted and the window and the screen can. */
+    private static boolean isPossible() {
         return wanted() && !refused && surfaceFormat != VK10.VK_FORMAT_UNDEFINED && display.hdr();
     }
 
@@ -234,6 +264,9 @@ public final class HdrOutput {
         }
         if (refused) {
             return Component.translatable("litelights.hdr.refused");
+        }
+        if (ENCODER.isBroken()) {
+            return Component.translatable("litelights.hdr.broken_shader");
         }
         return Component.translatable(surfaceFormat == VK10.VK_FORMAT_UNDEFINED ? "litelights.hdr.no_format" : "litelights.hdr.screen_off");
     }

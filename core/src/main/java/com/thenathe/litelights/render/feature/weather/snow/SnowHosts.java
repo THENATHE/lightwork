@@ -89,7 +89,9 @@ public final class SnowHosts {
 
     /** {@link #of}, worked out once per block state until the models load again. */
     public static Host cached(BlockState state) {
-        return CACHE.computeIfAbsent(state, SnowHosts::of);
+        // A plain read first: computeIfAbsent can take a lock even for a state it has, and every mesh thread asks here.
+        Host known = CACHE.get(state);
+        return known != null ? known : CACHE.computeIfAbsent(state, SnowHosts::of);
     }
 
     /** The models are loading again (a resource reload): shapes are read afresh. */

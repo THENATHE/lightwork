@@ -42,6 +42,11 @@ final class SectionMesh {
     @Nullable SectionSurfaces surfaces;
     /** Quads that bounced light goes past, null if they are with the others. */
     @Nullable SectionMesh plants;
+    /** What the blocks look like and which way each quad faces, for reflections. Null if nobody asked for them. */
+    @Nullable SectionLooks looks;
+    byte @Nullable [] sides;
+    /** The light around the blocks, along with {@link #looks}. */
+    byte @Nullable [] light;
     private long positions;
     private long shading;
 
@@ -82,13 +87,18 @@ final class SectionMesh {
 
     /**
      * {@code blocks} and the section's {@code origin} are where the quads were made from. Adds what it finds to {@code surfaces},
-     * and then has {@link #plants} apart, as rays across a meadow would meet dozens of them.
+     * and then has {@link #plants} apart, as rays across a meadow would meet dozens of them. Adds to {@code looks} as well, which
+     * the mesh keeps.
      */
     static SectionMesh decode(Map<ChunkSectionLayer, MeshData> layers, BlockGetter blocks, BlockPos origin,
-            @Nullable SurfaceReader surfaces) {
+            @Nullable SurfaceReader surfaces, @Nullable SectionLooks looks) {
         OpaqueQuads opaque = new OpaqueQuads();
         read(layers.get(ChunkSectionLayer.SOLID), ChunkSectionLayer.SOLID, blocks, origin, surfaces, (quad, corners, uvs, tint) -> opaque.add(corners));
         List<float[]> joined = opaque.join();
+        if (looks != null) {
+            read(layers.get(ChunkSectionLayer.SOLID), ChunkSectionLayer.SOLID, blocks, origin, looks::add, (quad, corners, uvs, tint) -> {
+            });
+        }
 
         MeshData cutoutData = layers.get(ChunkSectionLayer.CUTOUT);
         int cutout = quadCount(cutoutData);
@@ -99,6 +109,10 @@ final class SectionMesh {
             cutout -= plants.cardinality();
         }
         SectionMesh mesh = new SectionMesh(joined.size(), cutout + translucent);
+        if (looks != null) {
+            mesh.looks = looks;
+            mesh.sides = new byte[mesh.quads()];
+        }
         if (!plants.isEmpty()) {
             mesh.plants = new SectionMesh(0, plants.cardinality());
         }
@@ -198,6 +212,9 @@ final class SectionMesh {
     }
 
     void writePosition(int quad, float[] corners) {
+        if (sides != null) {
+            sides[quad] = (byte) SectionLooks.directionOf(corners);
+        }
         long position = positions + (long) quad * POSITION_BYTES_PER_QUAD;
         for (int corner = 0; corner < 4; corner++) {
             for (int axis = 0; axis < 3; axis++) {

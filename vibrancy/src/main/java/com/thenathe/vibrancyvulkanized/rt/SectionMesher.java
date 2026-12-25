@@ -46,14 +46,16 @@ final class SectionMesher {
     private final ArrayDeque<Result> finished = new ArrayDeque<>();
     private final SectionCompiler compiler;
     private final @Nullable SurfaceCollector surfaceCollector;
+    private final boolean collectsLooks;
     /** Those that no thread is using, which is also their lock. */
     private final ArrayDeque<SectionBufferBuilderPack> idleBuffers = new ArrayDeque<>();
     private final LongAdder nanoseconds = new LongAdder();
     private final AtomicInteger meshed = new AtomicInteger();
     private volatile boolean closed;
 
-    /** {@code collectsSurfaces} is for global illumination, shadows don't need them. */
-    SectionMesher(Minecraft client, boolean collectsSurfaces) {
+    /** {@code collectsSurfaces} is for global illumination and {@code collectsLooks} for reflections, shadows need neither. */
+    SectionMesher(Minecraft client, boolean collectsSurfaces, boolean collectsLooks) {
+        this.collectsLooks = collectsLooks;
         this.surfaceCollector = collectsSurfaces ? new SurfaceCollector() : null;
         // No smooth lighting: it is the slowest part of meshing and only changes vertex colours.
         compiler = new SectionCompiler(false, client.options.cutoutLeaves().get(), client.getModelManager().getBlockStateModelSet(),
@@ -85,12 +87,15 @@ final class SectionMesher {
         try {
             results = compiler.compile(SectionPos.of(section), region, VertexSorting.DISTANCE_TO_ORIGIN, buffers);
             BlockPos origin = SectionPos.of(section).origin();
-            if (surfaceCollector == null) {
-                return SectionMesh.decode(results.renderedLayers, region, origin, null);
+            SectionSurfaces.Builder surfaces = surfaceCollector == null ? null : new SectionSurfaces.Builder();
+            SectionMesh mesh = SectionMesh.decode(results.renderedLayers, region, origin,
+                    surfaces == null ? null : surfaceCollector.into(surfaces), collectsLooks ? new SectionLooks() : null);
+            if (surfaces != null) {
+                mesh.surfaces = surfaceCollector.complete(region, origin, surfaces);
             }
-            SectionSurfaces.Builder surfaces = new SectionSurfaces.Builder();
-            SectionMesh mesh = SectionMesh.decode(results.renderedLayers, region, origin, surfaceCollector.into(surfaces));
-            mesh.surfaces = surfaceCollector.complete(region, origin, surfaces);
+            if (collectsLooks) {
+                mesh.light = SectionLooks.readLight(region, origin);
+            }
             return mesh;
         } catch (Throwable problem) {
             // errors as well, the terrain would wait forever for a section without a result

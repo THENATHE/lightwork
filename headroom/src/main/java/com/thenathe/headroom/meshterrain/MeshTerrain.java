@@ -65,6 +65,7 @@ public final class MeshTerrain {
             boolean isDrawn = renderer().draw(pass, terrainPass, sections, groups, ((CountedBatch) batch).headroom$version(), camera);
             if (!isDrawn) {
                 LEFT_TO_SODIUM.add();
+                RecentPasses.OF_THE_GAME.left();
             }
             return isDrawn;
         } catch (GpuDeviceLossException loss) {
@@ -81,6 +82,9 @@ public final class MeshTerrain {
     public static void finish() {
         if (renderer != null) {
             renderer.finish();
+        }
+        if (ROW.isActive()) {
+            RecentPasses.OF_THE_GAME.finish(System.nanoTime());
         }
     }
 

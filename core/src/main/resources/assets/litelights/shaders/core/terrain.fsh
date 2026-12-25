@@ -15,6 +15,7 @@
 #include <litelights:material.glsl>
 #include <litelights:shadow.glsl>
 #include <litelights:lighting.glsl>
+#include <litelights:corner_shade.glsl>
 #endif
 // The water hook reads the block atlas through this shader's own sampler rather than binding the
 // atlas a second time.
@@ -48,6 +49,8 @@ vec3 lite_background_color(ivec2 pixel) {
 #ifdef LITE_TERRAIN_LITELIGHTS
 #define LITE_HOST_BLOCK_ATLAS Sampler0
 #include <litelights:hooks.glsl>
+#include <litelights:hooks/turned_shadow.glsl>
+#include <litelights:smooth_gradients.glsl>
 #endif
 
 #ifndef OIT_ALPHA_ONLY
@@ -67,6 +70,11 @@ layout(location = 5) in vec3 cameraRelativePosition;
 layout(location = 6) in vec2 lightCoord;
 #ifdef LITE_TERRAIN_FOG
 layout(location = 7) in float mistWisps;
+#endif
+#ifdef LITE_TERRAIN_SWAY
+layout(location = 8) in vec3 stillPosition;
+#else
+#define stillPosition cameraRelativePosition
 #endif
 
 #ifndef OIT_ALPHA_ONLY
@@ -205,15 +213,19 @@ vec4 lite_sample_rgss(sampler2D source, vec2 uv, vec2 pixelSize) {
 }
 
 void main() {
+    vec4 faceColor = lite_ease_corner_shade(vertexColor);
     vec2 atlasTexels = vec2(TextureSize);
-    vec4 color = (UseRgss == 1 ? lite_sample_rgss(Sampler0, texCoord0, 1.0f / TextureSize) : lite_sample_nearest(Sampler0, texCoord0, 1.0f / TextureSize)) * vertexColor;
-    vec3 normal = lite_face_normal(cameraRelativePosition);
+    vec4 color = (UseRgss == 1 ? lite_sample_rgss(Sampler0, texCoord0, 1.0f / TextureSize) : lite_sample_nearest(Sampler0, texCoord0, 1.0f / TextureSize)) * faceColor;
+    vec3 normal = lite_still_normal(stillPosition, cameraRelativePosition);
     #ifdef LITE_TERRAIN_SHADOWS
-    vec3 shadowPosition = lite_shadow_position(cameraRelativePosition, normal, texCoord0, atlasTexels);
+    vec3 shadowPosition = lite_shadow_position(stillPosition, normal, texCoord0, atlasTexels);
+    #else
+    lite_find_texel(texCoord0 * atlasTexels, dFdx(texCoord0) * atlasTexels, dFdy(texCoord0) * atlasTexels,
+        dFdx(stillPosition), dFdy(stillPosition));
     #endif
     int material = lite_material(texCoord0);
     #ifdef LITE_TERRAIN_GLASS
-    lite_glass_surface(color, cameraRelativePosition, normal, texCoord0, lightCoord, material);
+    lite_glass_surface(color, stillPosition, normal, texCoord0, lightCoord, material);
     #endif
 
     #ifdef ALPHA_CUTOUT
@@ -224,13 +236,13 @@ void main() {
     lite_check_water_mask();
     #if defined(LITE_TERRAIN_CAUSTICS) && !defined(OIT_ALPHA_ONLY)
     vec3 uncovered = color.rgb;
-    lite_ground_leaves(color, vertexColor, cameraRelativePosition, normal, lightCoord);
-    lite_snow_cover(color, vertexColor, cameraRelativePosition, normal, lightCoord, material);
+    lite_ground_leaves(color, faceColor, stillPosition, normal, lightCoord);
+    lite_snow_cover(color, faceColor, stillPosition, normal, lightCoord, material);
     lite_covered = lite_is_covered(uncovered, color.rgb) ? 1.0 : 0.0;
     #endif
 
     LiteSurface surface;
-    surface.position = cameraRelativePosition;
+    surface.position = stillPosition;
     surface.normal = normal;
     surface.uv = texCoord0;
     surface.textureTexels = atlasTexels;
@@ -242,7 +254,10 @@ void main() {
     // With no sky light a shadow takes nothing from the light, and glint, caustics and the sunbeams'
     // landing draw nothing there; only the mirrors of water and ice still read it.
     bool shadowShows = lightCoord.y > 0.0 || lite_water_reads_shadow(texCoord0, material) || lite_feature(LITE_FEATURE_DEBUG_SHADOWS);
-    surface.shadow = lite_world_pass() && shadowShows ? lite_shadow_visibility(shadowPosition, normal) : 1.0;
+    // The sun glints on water that is seen from below as well.
+    bool isLitFromBehind = material == LITE_MATERIAL_WATER || lite_reads_shadow_behind(surface);
+    float facing = isLitFromBehind ? 1.0 : surface.facing;
+    surface.shadow = lite_world_pass() && shadowShows ? lite_solid_shadow_visibility(shadowPosition, normal, facing) : 1.0;
     #else
     surface.shadow = 1.0;
     #endif
@@ -254,11 +269,17 @@ void main() {
     vec4 light = lite_sample_lightmap(Sampler2, lightCoord);
     #endif
     lite_given_light = light.rgb;
+    #ifdef LITE_REFLECTIONS
+    vec3 albedo = color.rgb;
+    #endif
     color *= light;
     if (lite_world_pass()) {
         lite_water_surface(color, surface);
         #ifdef LITE_TERRAIN_CAUSTICS
         lite_puddles(color, surface);
+        #endif
+        #ifdef LITE_REFLECTIONS
+        lite_mirrors(color, surface, albedo);
         #endif
         #ifdef LITE_TERRAIN_LIGHT
         lite_light_surface(color, surface);
@@ -277,6 +298,7 @@ void main() {
     fragColor = calculateFinalColor(color, surface, chunkVisibility);
     #ifndef OIT_ACCUMULATE
     lite_hand_alpha(fragColor);
+    fragColor.rgb = lite_smooth_gradient(fragColor.rgb);
     #endif
     #endif
 }

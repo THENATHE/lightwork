@@ -9,7 +9,7 @@ import net.typho.vibrancy.SkyLight;
 import net.typho.vibrancy.Vibrancy;
 import org.jspecify.annotations.Nullable;
 
-/** Shadows of the sun and moon from rays. The maps of {@link WorldSunShadows} are there as well, for what the rays don't reach. */
+/** The same light as {@link WorldSunShadows}, with rays that find out where it gets. */
 public final class TracedSunShadows implements SunShadows {
     @Override
     public ShadowMethod method() {
@@ -26,13 +26,14 @@ public final class TracedSunShadows implements SunShadows {
     }
 
     @Override
-    public @Nullable Placed place(Placement placement) {
-        Placed maps = SkyLight.placeForWorld(placement);
-        long record = maps == null ? 0L : RayTracing.placeSun();
+    public @Nullable AddedLight addedLight(Placement placement) {
+        AddedLight light = WorldSunShadows.lightOf(placement);
+        long record = light == null ? 0L : RayTracing.placeSun();
         if (record == 0L) {
-            return maps;
+            return light;
         }
-        return maps.withRays(new Rays(record, Minecraft.getInstance().getTextureManager().getTexture(Vibrancy.transmissionAtlasLocation).textureView()));
+        return light.withRays(new Rays(record, Minecraft.getInstance().getTextureManager().getTexture(Vibrancy.transmissionAtlasLocation).textureView(),
+                SkyLight.directionAt(SkyLight.getLightAngle())));
     }
 
     @Override
@@ -40,7 +41,7 @@ public final class TracedSunShadows implements SunShadows {
         RayTracing.failSun(problem);
     }
 
-    /** The scene belongs to {@link RayTracing}, and the maps to sky light. */
+    /** The scene belongs to {@link RayTracing}, and the maps that colour the light to sky light. */
     @Override
     public void close() {
     }

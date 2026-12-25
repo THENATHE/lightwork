@@ -44,8 +44,7 @@ void lite_water_colour(inout vec4 color, vec4 vertexColor, vec3 position, vec3 d
     bool realistic = lite_water(LITE_WATER_REALISTIC) || enhanced;
     vec3 texel = textureGrad(LiteWaterAtlas, uv, duvdx, duvdy).rgb;
     vec3 mean;
-    float texelsPerBlock;
-    lite_water_texture(texel, mean, texelsPerBlock, position, normal, uv, enhanced, dpdx, dpdy, duvdx, duvdy);
+    lite_water_texture(texel, mean, position, normal, uv, enhanced, dpdx, dpdy, duvdx, duvdy);
 
     vec3 light = vec3(lite_water_light_level(vertexColor.rgb));
     vec3 hue;

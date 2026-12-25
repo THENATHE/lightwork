@@ -2,6 +2,7 @@
 #extension GL_ARB_separate_shader_objects : require
 
 #include <litelights:light_post/rays_composite.glsl>
+#include <litelights:smooth_gradients.glsl>
 
 // Adds the smoothed ray traced sunbeams and lamp shafts to the level, screen-blended like the other
 // qualities (light_rays_composite.fsh). They have their colours already.
@@ -18,5 +19,5 @@ layout(location = 0) out vec4 fragColor;
 
 void main() {
     vec3 light = lite_rays_filtered(ShaftsSampler, DepthSampler, texCoord, Source.xy);
-    fragColor = vec4(lite_linear_to_srgb(min(light, vec3(1.0))), 0.0);
+    fragColor = vec4(lite_smooth_gradient(lite_linear_to_srgb(min(light, vec3(1.0)))), 0.0);
 }

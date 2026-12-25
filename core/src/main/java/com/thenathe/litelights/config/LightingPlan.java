@@ -3,6 +3,7 @@ package com.thenathe.litelights.config;
 import com.thenathe.litelights.api.ShadowMethod;
 import com.thenathe.litelights.config.LiteLightsOptions.LightingMode;
 import com.thenathe.litelights.config.LiteLightsOptions.MobShadows;
+import com.thenathe.litelights.config.LiteLightsOptions.RealtimeUpdates;
 import com.thenathe.litelights.config.LightOptions.TracedSun;
 
 /**
@@ -21,23 +22,25 @@ public final class LightingPlan {
     }
 
     /** The rows that hold what {@link Switches} were, except for torch shadows, which have a row of their own. */
-    public record Choices(LightingMode mode, TracedSun tracedSun, boolean liteShade) {
+    public record Choices(LightingMode mode, TracedSun tracedSun) {
     }
+
+    /** The furthest from the camera, in blocks, that mobs cast shadows from the sun and moon, which is as far as the sun's rays go. */
+    public static final int LONGEST_SUN_MOB_DISTANCE = 64;
 
     private LightingPlan() {
     }
 
-    /** The choices that draw the same. Torch shadows are always on with ray tracing. */
+    /** The choices that draw the same, but for both suns at once: the Realtime one is left. Torch shadows are always on with ray tracing. */
     public static Choices choicesFor(boolean liteSun, boolean realtimeSun, boolean rayTracing) {
-        boolean both = liteSun && realtimeSun;
         if (rayTracing) {
             TracedSun sun = realtimeSun ? TracedSun.REALTIME : liteSun ? TracedSun.LITE : TracedSun.OFF;
-            return new Choices(LightingMode.RAY_TRACED, sun, both);
+            return new Choices(LightingMode.RAY_TRACED, sun);
         }
         if (realtimeSun) {
-            return new Choices(LightingMode.REALTIME, TracedSun.REALTIME, both);
+            return new Choices(LightingMode.REALTIME, TracedSun.REALTIME);
         }
-        return new Choices(liteSun ? LightingMode.LITE : LightingMode.VANILLA, TracedSun.REALTIME, false);
+        return new Choices(liteSun ? LightingMode.LITE : LightingMode.VANILLA, TracedSun.REALTIME);
     }
 
     /** The switches to draw with. */
@@ -52,7 +55,7 @@ public final class LightingPlan {
         return needsSodium && !RequiredMod.SODIUM.installed() ? LightingMode.LITE : chosen;
     }
 
-    /** Whether Vibrancy's sun and moon light is drawn, which is the same with shadows from maps and from rays. */
+    /** Whether the sun and moon add light of their own, which is the same with shadows from the map and from rays. */
     public static boolean realtimeSun(OptionValues values) {
         return switch (mode(values)) {
             case REALTIME -> true;
@@ -64,24 +67,21 @@ public final class LightingPlan {
         };
     }
 
-    /** Whether LiteLights' kept sun map shades the world, by itself or underneath a Realtime sun. */
+    /** Whether LiteLights' kept sun map shades the world and nothing adds light to it. */
     public static boolean liteSun(OptionValues values) {
         return switch (mode(values)) {
-            case VANILLA -> false;
+            case VANILLA, REALTIME -> false;
             case LITE -> true;
-            case REALTIME -> values.on(LightOptions.LITE_SHADE);
-            case RAY_TRACED -> values.get(LightOptions.TRACED_SUN) == TracedSun.LITE
-                    || realtimeSun(values) && values.on(LightOptions.LITE_SHADE);
+            case RAY_TRACED -> values.get(LightOptions.TRACED_SUN) == TracedSun.LITE;
         };
     }
 
     /**
-     * How the sun and moon find out what is in their shadow near the camera, when there is one. The kept
-     * map is always there behind it, for what lies further away. With Lite's shade underneath a
-     * Realtime sun, each of the two keeps its own shadows as they were in two mods.
+     * How the sun and moon find out what is in their shadow near the camera, when there is one. With rays the
+     * map is still there behind them, for what lies further away.
      */
     public static ShadowMethod sunMethod(OptionValues values) {
-        if (!realtimeSun(values) || liteSun(values)) {
+        if (!realtimeSun(values)) {
             return ShadowMethod.CACHED_MAP;
         }
         boolean isRayTraced = mode(values) == LightingMode.RAY_TRACED && values.get(LightOptions.TRACED_SUN) == TracedSun.RAY_TRACED;
@@ -90,6 +90,29 @@ public final class LightingPlan {
 
     public static boolean anySun(OptionValues values) {
         return liteSun(values) || realtimeSun(values);
+    }
+
+    /** Whether the sun map keeps up with the sun, see {@link #sunMapUpdates}. What says when Lite's is redrawn has no part in that. */
+    public static boolean redrawsEveryFrame(OptionValues values) {
+        return realtimeSun(values);
+    }
+
+    /** How often the map is drawn that keeps up with the sun. Ray Traced only has the choice of gliding or not. */
+    public static RealtimeUpdates sunMapUpdates(OptionValues values) {
+        if (mode(values) == LightingMode.REALTIME) {
+            return values.get(LiteLightsOptions.REALTIME_UPDATES);
+        }
+        return values.on(LiteLightsOptions.SHADOW_GLIDE) ? RealtimeUpdates.GLIDING : RealtimeUpdates.EVERY_FRAME;
+    }
+
+    /** Whether shadows go evenly from one sun map to the next. */
+    public static boolean shadowsGlide(OptionValues values) {
+        return redrawsEveryFrame(values) ? sunMapUpdates(values) == RealtimeUpdates.GLIDING : values.on(LiteLightsOptions.SHADOW_GLIDE);
+    }
+
+    /** Whether there is a sun map that is kept for a while. */
+    public static boolean redrawsNowAndThen(OptionValues values) {
+        return anySun(values) && !redrawsEveryFrame(values);
     }
 
     /** Whether torches, lanterns and other lamps cast shadows. */
@@ -125,9 +148,9 @@ public final class LightingPlan {
         return byTorches ? MobShadows.TORCHES : MobShadows.OFF;
     }
 
-    /** How far from the camera, in blocks, mobs cast shadows in Lite: 24 up to a distance of 64, then in proportion. */
-    public static int liteMobDistance(OptionValues values) {
-        return Math.max(24, Math.round(values.get(LightOptions.MOB_DISTANCE) * 24 / 64f));
+    /** How far from the camera, in blocks, mobs cast shadows from the sun and moon. */
+    public static int sunMobDistance(OptionValues values) {
+        return Math.min(values.get(LightOptions.MOB_DISTANCE), LONGEST_SUN_MOB_DISTANCE);
     }
 
     /** How far from the camera, in blocks, mobs cast shadows by lamps. */

@@ -39,7 +39,8 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
  * wave, both hashed from the world position (see {@link VarietyHash}), so neighbouring blocks agree
  * where they meet while a long straight border stops repeating once per block. Like Continuity's
  * own overlays, every piece is drawn over the whole face: a smaller quad wouldn't share the face's
- * corners, and the tiny depth difference makes it flicker through the face below.
+ * corners, and the tiny depth difference makes it flicker through the face below. Each lies a hair
+ * above the one before ({@link #LIFT}), so that light is only added to what is seen.
  *
  * <p>Steps: on the top face of a receiver, a source block standing one step up on a neighbour
  * spills its side texture down onto this face, continuing its visible side.
@@ -61,6 +62,13 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
  * what it did before.
  */
 final class VarietyProcessor implements QuadProcessor {
+    /**
+     * How far each piece lies above the one below it, in blocks. Light that is added to finished terrain is drawn
+     * for every quad again; without this the block, and every piece under another, would add theirs to the piece on
+     * top. All pieces of a face stay within the distance that rays start above a surface.
+     */
+    static final float LIFT = 1.0f / 4096;
+
     /** Draws nothing; used when a file couldn't be set up. */
     static final QuadProcessor NOTHING = (quad, sprite, level, pos, appearanceState, state, random, pass, context)
         -> ProcessingResult.NEXT_PROCESSOR;
@@ -321,6 +329,7 @@ final class VarietyProcessor implements QuadProcessor {
         private final int centreY;
         private final int centreZ;
         private final StringBuilder drawn;
+        private int emitted;
         private boolean colorKnown;
         private int color;
         private BetterGrass.Settings betterGrass;
@@ -401,7 +410,10 @@ final class VarietyProcessor implements QuadProcessor {
                 drawn.append(piece).append(' ');
             }
             int tint = color();
-            emitter.square(face, 0, 0, 1, 1, 0);
+            emitted++;
+            emitter.square(face, 0, 0, 1, 1, -emitted * LIFT);
+            // off the face's plane it isn't taken for a part of the face
+            emitter.cullFace(face);
             emitter.color(tint, tint, tint, tint);
             emitter.uv(0, sprite.getU0(), sprite.getV0());
             emitter.uv(1, sprite.getU0(), sprite.getV1());

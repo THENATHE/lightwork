@@ -44,8 +44,13 @@ public final class AmbientLight {
     private static final float LEVELS_END = RADIUS * 16.0F;
     private static final float BOUNCE_END = RADIUS * 16.0F;
     private static final float FADE_LENGTH = 16.0F;
-    /** Bounced light is weak next to the game's own. This makes up for that. */
-    static final float BOUNCE_GAIN = 4.5F;
+    /**
+     * Bounced light is weak next to the game's own. This makes up for that. It can be well above what is physically right, as
+     * bounce_fill.glsl keeps shade darker than what is beside it.
+     */
+    static final float BOUNCE_GAIN = 10.0F;
+    /** Same as in ambient_lookup.glsl. */
+    private static final float VOLUME_GAIN = 1.25F;
 
     /**
      * What the sun adds is small only because the game already draws lit ground at full brightness, but that brightness
@@ -799,8 +804,8 @@ public final class AmbientLight {
 
         if (hasBounce && section.bounce != null && AmbientSampler.sampleNearSurface(section.bounce, localX, localY, localZ, SAMPLED)) {
             float brightness = (SAMPLED[0] * 0.3F + SAMPLED[1] * 0.59F + SAMPLED[2] * 0.11F)
-                    * options.quality().brightest() * BOUNCE_GAIN * VibrancySettings.globalIlluminationStrength * section.strength * bounceShare;
-            block = AmbientSampler.addBrightness(block / 240.0F, brightness) * 240.0F;
+                    * options.quality().brightest() * VOLUME_GAIN * BOUNCE_GAIN * VibrancySettings.globalIlluminationStrength * section.strength * bounceShare;
+            block = AmbientSampler.addBounce(block / 240.0F, brightness) * 240.0F;
         }
 
         return LightCoordsUtil.smoothPack(Math.clamp(Math.round(block), 0, 240), Math.clamp(Math.round(sky), 0, 240));

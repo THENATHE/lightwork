@@ -62,7 +62,7 @@ class RenderSettingsFeedTest {
         try (InputStream table = RenderSettingsFeedTest.class.getResourceAsStream("/config/old-setting-ids.tsv")) {
             return new String(table.readAllBytes(), StandardCharsets.UTF_8).lines()
                     .map(line -> line.split("\t"))
-                    .filter(cells -> cells[0].equals("litelights"))
+                    .filter(cells -> cells[0].equals("litelights") && !cells[3].equals("removed"))
                     .map(cells -> cells[2])
                     .filter(id -> !id.startsWith("far_terrain.") && !id.equals("weather.visual_snow.far"))
                     .collect(Collectors.toCollection(TreeSet::new));

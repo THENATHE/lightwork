@@ -73,8 +73,12 @@ public final class FrameState {
     public float mipBias;
     /** How much brighter HDR draws the world's brightest glowing texels: 0 as they are, 1 twice their encoded colour. */
     public float hdrGlow;
-    /** The Realtime sun (api.SunShadows): the light it adds and the reach of its maps, 0 for none. */
-    public final Vector4f realtimeSun = new Vector4f();
+    /** One step of the picture's 8 bits, as a grain to hide it with (render.post.SmoothGradients), or 0. */
+    public float smoothingStep;
+    /** How large the sun and moon are drawn, 1 as vanilla draws them. Their light doesn't go by it. */
+    public float sunAndMoonSize = 1.0f;
+    /** The light that the sun adds in Realtime and Ray Traced (api.SunShadows.AddedLight), and who gets it ({@link FrameFlags#addedSun}). */
+    public final Vector4f addedSun = new Vector4f();
     /** Where shaders find what they need to send rays to the sun (api.SunShadows.Rays), 0 while there are none. */
     public long tracedSun;
     /** What far water reflects (api.SkyReflections, in the order of the shader's LiteShine); all zero for nothing. */

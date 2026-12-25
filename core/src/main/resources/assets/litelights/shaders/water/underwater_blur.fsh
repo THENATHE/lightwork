@@ -2,6 +2,7 @@
 #extension GL_ARB_separate_shader_objects : require
 
 #include <litelights:frame.glsl>
+#include <litelights:smooth_gradients.glsl>
 #include <litelights:water/uniforms.glsl>
 
 // Underwater depth blur: a disc of samples whose size grows with distance, so nearby things stay
@@ -49,5 +50,5 @@ void main() {
         sum += texture(BlurSource, uv + offset * texel) * tapWeight;
         weight += tapWeight;
     }
-    fragColor = vec4((sum / weight).rgb, centre.a);
+    fragColor = vec4(lite_smooth_gradient((sum / weight).rgb), centre.a);
 }

@@ -73,38 +73,11 @@ public record RenderSettings(
     }
 
     /**
-     * Pixel lock snaps surface effects to the 16-texels-per-block grid of the surface they land on.
-     * An effect is locked when {@code enabled} and its own switch are both on.
+     * Whether shadows and the light sunbeams leave on surfaces are locked to the texels of what they
+     * land on. Every other effect on a surface always is (include/pixel_lock.glsl).
      */
-    public record PixelLock(
-        boolean enabled,
-        boolean shadows,
-        boolean caustics,
-        boolean waterSurface,
-        boolean glint,
-        boolean sunbeams
-    ) {
-        public static final PixelLock DEFAULTS = new PixelLock(true, true, true, true, true, true);
-
-        public boolean locksShadows() {
-            return enabled && shadows;
-        }
-
-        public boolean locksCaustics() {
-            return enabled && caustics;
-        }
-
-        public boolean locksWaterSurface() {
-            return enabled && waterSurface;
-        }
-
-        public boolean locksGlint() {
-            return enabled && glint;
-        }
-
-        public boolean locksSunbeams() {
-            return enabled && sunbeams;
-        }
+    public record PixelLock(boolean shadows, boolean sunbeams) {
+        public static final PixelLock DEFAULTS = new PixelLock(true, true);
     }
 
     public enum SkyPalette { VANILLA_COLOURS, COMPUTED }
@@ -249,7 +222,7 @@ public record RenderSettings(
     /**
      * Sun shadow map sizes. Sharpest is the default; each step up has about twice the texels of the
      * one below, and Ultra four times Sharpest's. The sun map is two textures of 4-byte depth (the
-     * one shaders read and the one a redraw goes into); the mob map is one, at 2048 from Sharpest up.
+     * one shaders read and the one a redraw goes into). The mob map is one more, see {@link ShadowMapSizes#mobMapSize}.
      */
     public enum ShadowDetail {
         FASTEST(1024),
@@ -273,13 +246,10 @@ public record RenderSettings(
             return mapSize;
         }
 
-        public int mobMapSize() {
-            return ShadowMapSizes.mobMapSize(mapSize);
-        }
-
-        /** Video memory for the two sun map textures and the mob map, in bytes. */
-        public long videoMemoryBytes() {
-            long mob = (long) mobMapSize() * mobMapSize() * BYTES_PER_TEXEL;
+        /** Video memory for the two sun map textures and the map of mobs with this reach, in bytes. */
+        public long videoMemoryBytes(int mobReach) {
+            long mobMapSize = ShadowMapSizes.mobMapSize(mapSize, mobReach);
+            long mob = mobMapSize * mobMapSize * BYTES_PER_TEXEL;
             return ShadowMapSizes.sunMapBytes(mapSize) + mob;
         }
 
@@ -321,8 +291,11 @@ public record RenderSettings(
         }
     }
 
-    /** What redraws the sun map as the light moves (the camera leaving its area and caster changes always do). */
-    public enum ShadowRedraw { SUN_MOVEMENT, TIMED }
+    /**
+     * What redraws the sun map as the light moves (the camera leaving its area and caster changes always do). Every
+     * frame is for Realtime and Ray Traced, whose map keeps up with the light: by gliding, or by being drawn again.
+     */
+    public enum ShadowRedraw { SUN_MOVEMENT, TIMED, EVERY_FRAME }
 
     /** How far a surface's shadow lookup moves off the surface, in shadow map texels. */
     public enum ShadowOffset {
@@ -342,7 +315,11 @@ public record RenderSettings(
         }
     }
 
-    /** {@code method} is what the sun and moon use near the camera; the kept map serves what lies further away. */
+    /**
+     * {@code redrawsPerSecond} is the most that a map is drawn which keeps up with the light and doesn't glide, 0 for once a frame.
+     * {@code mobReach} is how far from the camera mobs cast shadows, in blocks.
+     * {@code method} is what the sun and moon use near the camera; the kept map serves what lies further away.
+     */
     public record Shadows(
         boolean enabled,
         LightModel lightModel,
@@ -352,6 +329,7 @@ public record RenderSettings(
         int reach,
         ShadowDetail detail,
         boolean entityShadows,
+        int mobReach,
         boolean glide,
         boolean inWater,
         FarShadows farShadows,
@@ -360,20 +338,21 @@ public record RenderSettings(
         ShadowRedraw redraw,
         float redrawAngleDegrees,
         float redrawSeconds,
+        int redrawsPerSecond,
         ShadowMethod method
     ) {
         public static final Shadows DEFAULTS = new Shadows(
-            true, LightModel.RELIT, 1.0f, 0.0f, 1.0f, 256, ShadowDetail.SHARPEST, true, true, true, FarShadows.SCREEN_SPACE,
-            ShadowOffset.BALANCED, 6144, ShadowRedraw.SUN_MOVEMENT, 0.5f, 2.0f, ShadowMethod.CACHED_MAP);
+            true, LightModel.RELIT, 1.0f, 0.0f, 1.0f, 256, ShadowDetail.SHARPEST, true, 64, true, true, FarShadows.SCREEN_SPACE,
+            ShadowOffset.BALANCED, 6144, ShadowRedraw.SUN_MOVEMENT, 0.5f, 2.0f, 0, ShadowMethod.CACHED_MAP);
 
         /** The sun map's size as chosen: the Detail tier's, or the typed size for Custom. */
         public int sunMapSize() {
             return detail == ShadowDetail.CUSTOM ? customMapSize : detail.mapSize();
         }
 
-        /** The mob map that goes with the chosen sun map: 2048 from 4096 up, 1024 below. */
+        /** The mob map that goes with the chosen sun map and how far mobs cast shadows. */
         public int mobMapSize() {
-            return ShadowMapSizes.mobMapSize(sunMapSize());
+            return ShadowMapSizes.mobMapSize(sunMapSize(), mobReach);
         }
     }
 
@@ -390,27 +369,39 @@ public record RenderSettings(
     /** The swash's sheet: clear water, foam up and back, or foam up and clear water back. */
     public enum ShoreFilm { WATER, FOAM, FOAM_IN_WATER_OUT }
 
+    public enum ReflectionKind { CURRENT, SCREEN_SPACE, RAY_TRACED }
+
     /** Reflection detail, and the screen-space steps each reflected ray takes (lite_water_trace). */
     public enum MirrorDetail {
-        COARSE(12),
-        BALANCED(24),
-        FINE(40);
+        COARSE(12, 40),
+        BALANCED(24, 72),
+        FINE(40, 128);
 
         private final int reflectionSteps;
+        private final int screenSteps;
 
-        MirrorDetail(int reflectionSteps) {
+        MirrorDetail(int reflectionSteps, int screenSteps) {
             this.reflectionSteps = reflectionSteps;
+            this.screenSteps = screenSteps;
         }
 
         public int reflectionSteps() {
             return reflectionSteps;
         }
+
+        /** The most steps of the kinds other than Current (lite_screen_trace), which usually need far fewer. */
+        public int screenSteps() {
+            return screenSteps;
+        }
     }
 
     public record Water(
         WaterPalette palette,
+        ReflectionKind reflectionKind,
         boolean mirrors,
         boolean iceMirrors,
+        boolean smoothMirrors,
+        int reflectionReach,
         MirrorDetail mirrorDetail,
         float mirrorStrength,
         boolean biomeAndDepthColor,
@@ -435,7 +426,7 @@ public record RenderSettings(
         boolean wakeFoam
     ) {
         public static final Water DEFAULTS = new Water(
-            WaterPalette.VANILLA_COLOURS, true, true, MirrorDetail.BALANCED, 1.0f, true, true, true, 1, FoamMotion.STATIONARY, true, true, true, false,
+            WaterPalette.VANILLA_COLOURS, ReflectionKind.CURRENT, true, true, true, 64, MirrorDetail.BALANCED, 1.0f, true, true, true, 1, FoamMotion.STATIONARY, true, true, true, false,
             true, 4, 4, JumpSplash.ADVANCED, false, 1.0f, ShoreFilm.WATER, 1.0f, true, 1.0f, true);
     }
 
@@ -446,7 +437,6 @@ public record RenderSettings(
 
     public enum ParticleDensity { FULL, SPARSE, OFF }
 
-    public enum SnowSandSprites { VANILLA, DETAILED }
 
     /** How many dust specks float in the air, as a share of the amount before 1.2.4 (Dusty). */
     public enum DustAmount {
@@ -466,7 +456,6 @@ public record RenderSettings(
 
     public record Particles(
         ParticleDensity density,
-        SnowSandSprites snowSandSprites,
         boolean fireflySwarms,
         DustAmount dustAboveGround,
         DustAmount dustBelowGround,
@@ -481,7 +470,7 @@ public record RenderSettings(
         boolean fallingLeaves
     ) {
         public static final Particles DEFAULTS = new Particles(
-            ParticleDensity.FULL, SnowSandSprites.VANILLA, true, DustAmount.CLEAN, DustAmount.DUSTY, true, true, true, true, true,
+            ParticleDensity.FULL, true, DustAmount.CLEAN, DustAmount.DUSTY, true, true, true, true, true,
             true, SpawnDistance.NEAR, DistanceFill.SPREAD, true);
 
         /** Whether any dust specks are drawn anywhere. */
@@ -669,21 +658,9 @@ public record RenderSettings(
         }
     }
 
-    /** The pixel grid weather on glass snaps to, in texels per block. */
-    public enum GlassDetail {
-        TEXELS_16(16),
-        TEXELS_32(32);
-
-        public final int texelsPerBlock;
-
-        GlassDetail(int texelsPerBlock) {
-            this.texelsPerBlock = texelsPerBlock;
-        }
-    }
-
     /** Weather on glass: frost and snow, and dust after sandstorms, each with its own switch. */
-    public record Glass(boolean enabled, GlassDetail detail, boolean frost, boolean dust) {
-        public static final Glass DEFAULTS = new Glass(true, GlassDetail.TEXELS_16, true, true);
+    public record Glass(boolean enabled, boolean frost, boolean dust) {
+        public static final Glass DEFAULTS = new Glass(true, true, true);
     }
 
     public enum GlowColour { ENCHANT, BLUE, CYAN, GREEN, GOLD, RED, WHITE }

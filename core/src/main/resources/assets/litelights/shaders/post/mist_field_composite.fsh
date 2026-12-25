@@ -5,10 +5,11 @@
 // (mist_field.fsh) over the picture. Of the four half-resolution pixels around this one, those that
 // saw about as far as this pixel does count most, so the mist keeps the edges of what stands in it
 // instead of bleeding round them. Then it is lit as the puffs were, through the lightmap at the
-// camera's light and a shade darker low down, and covered by LiteLights' air in front of it. Blended
+// camera's light and a shade darker low down (rain and snow mist takes the sky's colour), and covered by LiteLights' air in front of it. Blended
 // as picture * T + colour * (1 - T), keeping the target's alpha (bloom's mask).
 
 #include <litelights:post_common.glsl>
+#include <litelights:smooth_gradients.glsl>
 #include <litelights:skyfog/atmosphere.glsl>
 
 uniform sampler2D FieldMarch;
@@ -20,7 +21,7 @@ layout(push_constant) uniform MistField {
     vec4 FieldLayer;   // x bottom and y top of the layer over its base; z share that is dust; w reach over the ground, in blocks
     vec4 FieldLight;   // xy block and sky light where the camera is (vanilla's light coordinates, 0 to 240); zw the land map's (mist_field.fsh)
     vec4 FieldMap;     // the land map's corner and the layer's slab (mist_field.fsh)
-    vec4 FieldStack;   // the stacked layers (mist_field.fsh)
+    vec4 FieldStack;   // the stacked layers (mist_field.fsh); z share that is rain or snow mist
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -65,8 +66,14 @@ void main() {
     float shade = mix(0.86, 1.04, field.b);
     vec3 color = FieldColor.rgb * light * shade;
     if (lite_feature(LITE_FEATURE_LITE_FOG) && lite_feature(LITE_FEATURE_HAZE)) {
-        vec4 air = lite_air(lite_view_direction(texCoord) * field.g, clamp(FieldLight.y / 240.0, 0.0, 1.0));
+        // Rain and snow mist has the colour the sky has at the horizon there, as far land and the
+        // clouds do. Lit by the lightmap it was a blue of its own, which trees and hills took on and
+        // the sky between them, with only thin mist in front, did not.
+        vec3 direction = lite_view_direction(texCoord);
+        float skyLight = clamp(FieldLight.y / 240.0, 0.0, 1.0);
+        color = mix(color, lite_horizon_color(direction) * lite_air_light(skyLight), FieldStack.z);
+        vec4 air = lite_air(direction * field.g, skyLight);
         color = mix(color, air.rgb, air.a);
     }
-    fragColor = vec4(color * (1.0 - transmittance), transmittance);
+    fragColor = vec4(lite_smooth_gradient(color * (1.0 - transmittance)), transmittance);
 }

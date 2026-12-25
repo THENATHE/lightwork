@@ -26,9 +26,9 @@ public final class TracedSunVariants {
     /** What has {@code litelights:shadow.glsl} in it and enables the extensions for rays in its first lines. */
     private static final Set<String> RECEIVERS = Set.of("litelights:core/entity", "litelights:core/item", "litelights:core/block",
         "litelights:sodium/block_layer_opaque");
-    /** The light of the sun that is added to the world. It has shadows of its own unless it shares the world's. */
-    private static final String ADDED_LIGHT = "vibrancy:sky_light/render";
-    private static final String SHARES_THE_WORLDS_SHADOWS = "SHARED_SUN";
+    /** What water and glass reflect of the sun. With a light of its own, such as an End flash, it has maps of its own. */
+    private static final String SKY_LIGHT = "vibrancy:sky_light/render";
+    private static final String ONLY_REFLECTS = "SHEEN_ONLY";
 
     private static final DerivedPipelines.Kind VARIANTS =
         DerivedPipelines.kind(DerivedPipelines.Role.STANDS_IN, TracedSunVariants::create);
@@ -47,6 +47,12 @@ public final class TracedSunVariants {
     /** Whether a pipeline is one of these. A failed compile is handled here rather than with the original shaders. */
     public static boolean isOne(RenderPipeline pipeline) {
         return pipeline.getShaderDefines().flags().contains(DEFINE);
+    }
+
+    /** What {@link #compiledFor} draws with in place of a pipeline, itself if that is the same. */
+    public static RenderPipeline inPlaceOf(RenderPipeline pipeline) {
+        RenderPipeline variant = tracing == null || !RenderSystem.isRenderingLevel ? null : VARIANTS.of(pipeline);
+        return variant == null ? pipeline : variant;
     }
 
     /** The compiled variant to draw with in place of {@code pipeline}, or null to go on with that one. */
@@ -82,6 +88,6 @@ public final class TracedSunVariants {
             return false;
         }
         String shader = fragmentShader.toString();
-        return RECEIVERS.contains(shader) || shader.equals(ADDED_LIGHT) && flags.contains(SHARES_THE_WORLDS_SHADOWS);
+        return RECEIVERS.contains(shader) || shader.equals(SKY_LIGHT) && flags.contains(ONLY_REFLECTS);
     }
 }

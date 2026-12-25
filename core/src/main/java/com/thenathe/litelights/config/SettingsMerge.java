@@ -227,9 +227,6 @@ final class SettingsMerge {
         if (choices.mode() == LightingMode.RAY_TRACED) {
             put("lighting.traced_sun", choices.tracedSun());
         }
-        if (choices.liteShade()) {
-            result.options().addProperty("lighting.lite_shade", true);
-        }
     }
 
     /** Distance and detail of the sun's shadow map. */

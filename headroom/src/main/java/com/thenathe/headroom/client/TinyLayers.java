@@ -22,7 +22,7 @@ public final class TinyLayers {
     private static final float SHIMMER_RETURNS = 28;
     private static final float DETAILS_GO = 12;
     private static final float DETAILS_RETURN = 14;
-    /** LiteLights makes the sun shadows of nearby entities out of the game's picture, up to 24 blocks away. */
+    /** LiteLights makes the sun shadows of entities out of the game's picture, and up to here they are large enough to show it. */
     private static final double NEAR = 26;
 
     /** How many pixels a block takes up at a distance of one block, or 0 before the first frame. */

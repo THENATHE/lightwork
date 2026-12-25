@@ -22,7 +22,15 @@ class SpecularMapTest {
     }
 
     @Test
-    void anEmptyImageIsNoMetal() {
+    void aTextureIsPolishedWhenMostOfItIsSmooth() {
+        int marble = 0xFF000AD0;
+        assertTrue(SpecularMap.isPolished(new int[] {marble, marble, marble, STONE}));
+        assertFalse(SpecularMap.isPolished(new int[] {marble, marble, STONE, STONE}));
+    }
+
+    @Test
+    void anEmptyImageIsNothing() {
         assertFalse(SpecularMap.isMetal(new int[0]));
+        assertFalse(SpecularMap.isPolished(new int[0]));
     }
 }

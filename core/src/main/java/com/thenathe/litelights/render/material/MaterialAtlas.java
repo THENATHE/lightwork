@@ -159,7 +159,7 @@ public final class MaterialAtlas implements AutoCloseable {
 
     private static Built build(Map<Identifier, SpriteArea> sprites, int atlasWidth, int atlasHeight, BlockStateModelSet models) {
         Map<Identifier, Integer> materialBySprite = classifySprites(sprites, models);
-        findMetals(materialBySprite, sprites);
+        findMetalsAndPolish(materialBySprite, sprites);
         float[] rockUniforms = sortOres(materialBySprite);
         int grid = 16;
         for (SpriteArea area : sprites.values()) {
@@ -217,11 +217,11 @@ public final class MaterialAtlas implements AutoCloseable {
     }
 
     /**
-     * A resource pack with maps for shaders says itself which of its textures are metal. Only for blocks
-     * that nothing else is known about: a mod's machines, or iron bars and rails. Reads the packs' {@code _s}
-     * images, which few have.
+     * A resource pack with maps for shaders says itself which of its textures are metal or polished. Only for
+     * blocks that nothing else is known about: a mod's machines, or iron bars and rails. Reads the packs' {@code _s}
+     * images, which few have. Without one the name has to tell whether a block is polished.
      */
-    private static void findMetals(Map<Identifier, Integer> materialBySprite, Map<Identifier, SpriteArea> sprites) {
+    private static void findMetalsAndPolish(Map<Identifier, Integer> materialBySprite, Map<Identifier, SpriteArea> sprites) {
         for (Identifier sprite : sprites.keySet()) {
             if (materialBySprite.getOrDefault(sprite, MaterialIds.DEFAULT) != MaterialIds.DEFAULT) {
                 continue;
@@ -229,6 +229,8 @@ public final class MaterialAtlas implements AutoCloseable {
             TexturePixels specular = readTexture(sprite.withSuffix("_s"));
             if (specular != null && SpecularMap.isMetal(specular.abgr())) {
                 materialBySprite.put(sprite, MaterialIds.METAL);
+            } else if (specular != null ? SpecularMap.isPolished(specular.abgr()) : MaterialClassifier.isPolished(sprite.getPath())) {
+                materialBySprite.put(sprite, MaterialIds.POLISHED);
             }
         }
     }

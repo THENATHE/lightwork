@@ -16,6 +16,9 @@
 #include <litelights:hooks.glsl>
 #endif
 #include <litelights:hooks/ambient_vertex.glsl>
+#ifdef LITE_TERRAIN_LITELIGHTS
+#include <litelights:corner_shade_vertex.glsl>
+#endif
 
 layout(location = 0) out vec4 lite_vertexColor;
 layout(location = 1) out vec2 lite_atlasUv;
@@ -30,6 +33,11 @@ layout(location = 4) out vec3 lite_cameraRelative;
 layout(location = 5) out vec2 lite_lightCoord;
 #ifdef LITE_TERRAIN_FOG
 layout(location = 6) out float lite_mistWisps;
+#endif
+#ifdef LITE_TERRAIN_SWAY
+// Where the vertex is without wind. That is how everything casts its shadow, and whatever is looked up
+// for a place on the surface (light, shadows, snow) is looked up from there, so that it sways along.
+layout(location = 7) out vec3 lite_stillPosition;
 #endif
 
 // When each section of the region appeared, for its fade-in (negative: not fading).
@@ -60,6 +68,7 @@ void main() {
 #endif
     lite_atlasUv = _vert_tex_diffuse_coord + _vert_tex_diffuse_coord_bias * u_TexCoordShrink;
 #ifdef LITE_TERRAIN_SWAY
+    lite_stillPosition = position;
     if (lite_world_pass()) {
         vec3 unmoved = position;
         position += lite_vegetation_offset(unmoved, _vert_tex_diffuse_coord, _vert_tex_diffuse_coord_bias);
@@ -77,6 +86,9 @@ void main() {
 
     // The lightmap is sampled per fragment, after shadows have had their say.
     lite_vertexColor = _vert_color;
+#ifdef LITE_TERRAIN_LITELIGHTS
+    lite_pass_corner_shade(_vert_color, gl_VertexIndex);
+#endif
     lite_cameraRelative = position;
     // Sodium stores light with a half-texel (+8) already added; vanilla's lightmap sampling adds it
     // itself, so take it back out.

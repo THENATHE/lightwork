@@ -123,6 +123,9 @@ final class OldSettings {
         if (schema < ConfigMigrations.LAST_LITELIGHTS_SCHEMA) {
             migrations.migrate(copy, schema, ConfigMigrations.LAST_LITELIGHTS_SCHEMA);
         }
+        // The settings file is at the current schema already, so its own steps for these aren't run on what comes from here.
+        ConfigMigrations.realtimeUpdates(copy);
+        ConfigMigrations.pixelLockSwitches(copy);
         return copy;
     }
 

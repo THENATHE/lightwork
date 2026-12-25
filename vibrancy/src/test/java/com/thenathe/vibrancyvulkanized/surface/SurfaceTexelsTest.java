@@ -155,18 +155,61 @@ class SurfaceTexelsTest {
     }
 
     @Test
-    @DisplayName("depth has each texel's place in the sprite, and is left out if there is none")
+    @DisplayName("depth has each texel's place in the sprite, and is left out if there is nothing to see of it")
     void depthHasPlaces() {
+        float[] plain = texture((x, y) -> 0.5F);
         float[] heights = texture((x, y) -> y == 4 ? 0.0F : 1.0F);
-        byte[] depth = SurfaceTexels.createDepth(16, 16, heights, material);
-        assertEquals(0, at(depth, 9, 4, 0));
-        assertEquals(255, at(depth, 9, 5, 0));
-        assertEquals(9, at(depth, 9, 5, 1));
-        assertEquals(5, at(depth, 9, 5, 2));
-        assertEquals(0x44, at(depth, 9, 5, 3));
-        assertNull(SurfaceTexels.createDepth(16, 16, texture((x, y) -> 1.0F), material));
-        assertNull(SurfaceTexels.createDepth(16, 16, heights, new SurfaceMaterial(0.5F, 0.0F)));
-        assertNull(SurfaceTexels.createDepth(12, 12, heights, material), "not a power of two");
+        byte[] depth = SurfaceTexels.createDepth(16, 16, heights, plain, material);
+        assertEquals(0, depthAt(depth, 9, 4, 0));
+        assertEquals(255, depthAt(depth, 9, 5, 0));
+        assertEquals(9, depthAt(depth, 9, 5, 2));
+        assertEquals(5, depthAt(depth, 9, 5, 4));
+        assertEquals(0x44, depthAt(depth, 9, 5, 6));
+        assertNull(SurfaceTexels.createDepth(16, 16, texture((x, y) -> 1.0F), plain, material));
+        assertNull(SurfaceTexels.createDepth(16, 16, heights, plain, new SurfaceMaterial(0.5F, 0.0F)));
+        assertEquals(0, depthAt(SurfaceTexels.createDepth(12, 12, heights, plain, material), 9, 5, 6), "not a power of two, so it only has a form");
+    }
+
+    @Test
+    @DisplayName("joints are darker than edges, and their sides lean to them")
+    void formOfJoints() {
+        SurfaceForm form = SurfaceForm.of(16, 16, texture((x, y) -> y == 4 ? 0.0F : 1.0F), texture((x, y) -> 0.5F), material);
+        assertTrue(form.light()[4 * 16] < -0.1F, "the joint");
+        assertTrue(form.light()[5 * 16] > 0.02F, "the edge beside it");
+        assertEquals(0.0F, form.light()[9 * 16], 0.001F);
+        assertTrue(form.alongV()[5 * 16] > 0.5F, "rises away from the joint");
+        assertTrue(form.alongV()[3 * 16] < -0.5F, "rises away from the joint");
+    }
+
+    @Test
+    @DisplayName("what is drawn with little contrast has a faint form, and one colour and grain have none")
+    void formOfDrawnTextures() {
+        float[] flat = texture((x, y) -> 1.0F);
+        SurfaceForm bars = SurfaceForm.of(16, 16, flat, texture((x, y) -> y / 3 % 2 == 0 ? 0.70F : 0.75F), material);
+        assertTrue(largest(bars.alongV()) > 0.1F && largest(bars.alongV()) < 0.4F, "bars: " + largest(bars.alongV()));
+
+        // the most that concrete has
+        SurfaceForm concrete = SurfaceForm.of(16, 16, flat, texture((x, y) -> (57 + (x * 7 + y * 13) % 3 / 2) / 255.0F), material);
+        assertEquals(0.0F, largest(concrete.light()));
+        assertEquals(0.0F, largest(concrete.alongU()));
+
+        var random = new java.util.Random(4);
+        float[] noise = texture((x, y) -> 0.4F + random.nextFloat() * 0.2F);
+        assertEquals(0.0F, largest(SurfaceForm.of(16, 16, flat, noise, material).alongU()), 0.02F);
+    }
+
+    private static float largest(float[] values) {
+        float largest = 0.0F;
+
+        for (float value : values) {
+            largest = Math.max(largest, Math.abs(value));
+        }
+
+        return largest;
+    }
+
+    private static int depthAt(byte[] texels, int x, int y, int channel) {
+        return texels[(y * 16 + x) * SurfaceTexels.DEPTH_BYTES + channel] & 0xFF;
     }
 
     @Test

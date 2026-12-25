@@ -48,6 +48,7 @@ uniform sampler2D FarLightmap;
 // Vanilla's fog where LiteLights' doesn't replace it (lite_far_vanilla_fog).
 #include <litelights:farterrain/far_vanilla_fog.glsl>
 #include <litelights:farterrain/far_land.glsl>
+#include <litelights:smooth_gradients.glsl>
 #ifdef LITE_FAR_WATER
 // The render distance's edge in blocks, where the near water hands over.
 float lite_far_edge() {
@@ -138,8 +139,14 @@ vec4 lite_far_ice(vec4 iceTexel, vec3 waterTint, vec3 light, LiteSurface surface
     direction.y = max(direction.y, 0.02);
     direction = normalize(direction);
     vec4 shade = lite_mirror_shade(surface.shadow, surface.facing);
-    vec3 reflection = lite_water_shaded_sky(direction, shade) * lite_water_sky_visibility(surface.lightCoord);
     int steps = LITE_WATER_TRACE_CAP(surface.position);
+#ifdef LITE_REFLECTIONS
+    vec3 world = lite_reflected_world(surface.position, surface.normal, direction, shade, lite_water_sky_visibility(surface.lightCoord),
+        lite_feature(LITE_FEATURE_CAMERA_UNDERWATER) ? 0.0 : LITE_WATER_TRACE_FADE(surface.position), min(lite_mirror_steps(), steps * 4));
+    color.rgb = mix(color.rgb, world, clamp(fresnel * LiteWaterParams.x, 0.0, 1.0));
+    return color;
+#endif
+    vec3 reflection = lite_water_shaded_sky(direction, shade) * lite_water_sky_visibility(surface.lightCoord);
     if (steps > 0 && lite_scene_copy_valid() && !lite_feature(LITE_FEATURE_CAMERA_UNDERWATER)) {
         vec4 hit = lite_water_trace(surface.position, direction, 0.5, steps, 2);
         hit.a *= LITE_WATER_TRACE_FADE(surface.position);
@@ -307,8 +314,14 @@ vec4 lite_far_plain_water(vec3 tintLight, float alpha, LiteSurface surface, floa
         direction = normalize(direction);
         float fresnel = 0.02 + 0.98 * pow(1.0 - clamp(-view.y, 0.0, 1.0), 5.0);
         reflectance = min(fresnel * LiteWaterParams.x * (realistic ? 0.8 : 0.5), realistic ? 0.7 : 0.4);
-        reflection = lite_water_shaded_sky(direction, lite_mirror_shade(surface.shadow, surface.facing) * vec4(1.0, 1.0, 1.0, cloudShade.y))
-            * lite_water_sky_visibility(surface.lightCoord);
+        vec4 shade = lite_mirror_shade(surface.shadow, surface.facing) * vec4(1.0, 1.0, 1.0, cloudShade.y);
+#ifdef LITE_REFLECTIONS
+        reflectance = clamp(fresnel * LiteWaterParams.x, 0.0, 1.0) * (realistic ? 1.0 : 0.75);
+        reflection = lite_reflected_world(surface.position, vec3(0.0, 1.0, 0.0), direction, shade, lite_water_sky_visibility(surface.lightCoord),
+            0.0, 0);
+#else
+        reflection = lite_water_shaded_sky(direction, shade) * lite_water_sky_visibility(surface.lightCoord);
+#endif
         if (!realistic) {
             reflection *= mix(vec3(1.0), hue / max(max(hue.r, hue.g), max(hue.b, 0.05)), 0.35);
         }
@@ -343,11 +356,11 @@ void lite_far_plain_only(vec3 normal) {
     vec4 plain = lite_far_plain_water(tint.rgb * worldLight.rgb, alpha, surface, LITE_FAR_WATER_DEPTHS[waterDepthClass]);
     vec4 color = vec4(plain.rgb / max(plain.a, 1.0e-4), plain.a);
     lite_light_surface(color, surface);
-    lite_far_shine(color, surface, LITE_SHINE_WATER, 1.0);
+    lite_far_shine(color, surface, LITE_SHINE_WATER);
     if (!lite_fog(color, surface, FogColor)) {
         color = lite_far_vanilla_fog(color, cameraRelative);
     }
-    fragColor = color;
+    fragColor = vec4(lite_smooth_gradient(color.rgb), color.a);
 }
 #endif
 
@@ -432,9 +445,12 @@ void main() {
     vec2 atlasUv = (vec2(sprite.xy) + fract(blockUv) * spriteSize) / atlasSize;
     vec2 duvdx = texelsDx / atlasSize;
     vec2 duvdy = texelsDy / atlasSize;
+    lite_find_texel(atlasUv * atlasSize, texelsDx, texelsDy, dFdx(cameraRelative), dFdy(cameraRelative));
     vec4 sampled = lite_far_sample_like_near(atlasUv, duvdx, duvdy, 1.0 / atlasSize);
     vec4 color = vec4(sampled.rgb * tint.rgb, sampled.a);
     #else
+    // From the unwrapped coordinate: the sprite's own jumps where it starts over at each block.
+    lite_find_texel(vec2(sprite.xy) + fract(blockUv) * spriteSize, texelsDx, texelsDy, dFdx(cameraRelative), dFdy(cameraRelative));
     vec4 color = texelFetch(FarAtlas, atlasTexel >> level, level);
     #ifdef LITE_FAR_CARDS
     // A plant's card shows its sprite's own shape. Its coarser mip levels hold how much of each
@@ -501,24 +517,25 @@ void main() {
     // Past the shadow distance the sun map's shadows have faded out to nothing (lite_sun_shadow ends
     // in a full fade there), and most far land lies past it: its texel fetches are left out
     // (far-perf-120). Far shadows fall on it after, in their own pass.
-    surface.shadow = lite_world_pass() && length(cameraRelative.xz) < LiteShadowParams.w ? lite_sun_shadow(cameraRelative, normal) : 1.0;
+    vec3 shadowPosition = lite_locked(LITE_LOCK_SHADOWS) ? cameraRelative + lite_toTexelCentre : cameraRelative;
+    surface.shadow = lite_world_pass() && length(cameraRelative.xz) < LiteShadowParams.w ? lite_sun_shadow(shadowPosition, normal) : 1.0;
 
     vec4 worldLight = lite_world_light(FarLightmap, lightCoord, surface.shadow, surface.facing);
     vec3 albedo = color.rgb;
     color *= worldLight;
-    color.rgb = lite_add_realtime_sun(color.rgb, albedo, normal, lightCoord.y, surface.shadow, surface.facing);
+    color.rgb = lite_add_sun_in_first_draw(color.rgb, albedo, normal, lightCoord.y, surface.shadow, surface.facing, LITE_SUN_ON_LAND, 1.0);
     #ifdef LITE_FAR_WATER
     if ((flags & LITE_FAR_FLAG_ICE) != 0) {
         surface.material = LITE_MATERIAL_ICE;
         color = lite_far_ice(sampled, tint.rgb, worldLight.rgb, surface);
         if (lite_world_pass()) {
             lite_light_surface(color, surface);
-            lite_far_shine(color, surface, LITE_SHINE_ICE, 1.0);
+            lite_far_shine(color, surface, LITE_SHINE_ICE);
         }
         if (!lite_fog(color, surface, FogColor)) {
             color = lite_far_vanilla_fog(color, cameraRelative);
         }
-        fragColor = color;
+        fragColor = vec4(lite_smooth_gradient(color.rgb), color.a);
         return;
     }
     vec3 dpdx = dFdx(cameraRelative);
@@ -547,11 +564,11 @@ void main() {
     if (lite_world_pass()) {
         lite_light_surface(color, surface);
         #ifdef LITE_FAR_WATER
-        lite_far_shine(color, surface, LITE_SHINE_WATER, lite_mirror_grid(surface, dpdx, dpdy, duvdx, duvdy));
+        lite_far_shine(color, surface, LITE_SHINE_WATER);
         #endif
     }
     if (!lite_fog(color, surface, FogColor)) {
         color = lite_far_vanilla_fog(color, cameraRelative);
     }
-    fragColor = color;
+    fragColor = vec4(lite_smooth_gradient(color.rgb), color.a);
 }

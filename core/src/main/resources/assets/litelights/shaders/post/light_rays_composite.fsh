@@ -2,6 +2,7 @@
 #extension GL_ARB_separate_shader_objects : require
 
 #include <litelights:light_post/rays_composite.glsl>
+#include <litelights:smooth_gradients.glsl>
 
 // Adds the light rays (drawn at a quarter, half or full resolution) to the level. The pipeline screen-blends the result
 // (source times one minus the destination, plus the destination), so rays never push past white.
@@ -21,5 +22,5 @@ void main() {
     vec3 added = Source.w > 0.5
         ? lite_rays_to_add_quick(RaysSampler, texCoord, Source.xy, Light.rgb, Source.z > 0.5)
         : lite_rays_to_add(RaysSampler, DepthSampler, texCoord, Source.xy, Light.rgb, Source.z > 0.5);
-    fragColor = vec4(added, 0.0);
+    fragColor = vec4(lite_smooth_gradient(added), 0.0);
 }

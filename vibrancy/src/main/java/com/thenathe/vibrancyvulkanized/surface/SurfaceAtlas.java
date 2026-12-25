@@ -3,6 +3,9 @@ package com.thenathe.vibrancyvulkanized.surface;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.vibrancyvulkanized.compat.Offenders;
@@ -64,15 +67,15 @@ final class SurfaceAtlas implements AutoCloseable {
         Texels drawn = draw(atlas, width, height, softness, withDepth);
         byte[] texels = drawn.surfaces;
 
-        texture = createTexture("Block surfaces", width, height, levels);
+        texture = createTexture("Block surfaces", GpuFormat.RGBA8_UNORM, width, height, levels);
 
         if (drawn.depth == null) {
             depthTexture = null;
             depthView = null;
         } else {
-            depthTexture = createTexture("Block depths", width, height, 1);
+            depthTexture = createTexture("Block depths", GpuFormat.RGBA16_UINT, width, height, 1);
             depthView = RenderSystem.getDevice().createTextureView(depthTexture);
-            upload(depthTexture, drawn.depth, 0, width, height);
+            fill(depthTexture, drawn.depth);
         }
 
         for (int level = 0; level < levels; level++) {
@@ -88,11 +91,11 @@ final class SurfaceAtlas implements AutoCloseable {
         view = RenderSystem.getDevice().createTextureView(texture);
     }
 
-    private static GpuTexture createTexture(String name, int width, int height, int levels) {
+    private static GpuTexture createTexture(String name, GpuFormat format, int width, int height, int levels) {
         return RenderSystem.getDevice().createTexture(
                 name,
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                GpuFormat.RGBA8_UNORM,
+                format,
                 width,
                 height,
                 1,
@@ -119,10 +122,25 @@ final class SurfaceAtlas implements AutoCloseable {
         }
     }
 
+    /** For texels of more than four bytes, which have to start at a multiple of their size. The game's own upload doesn't see to that. */
+    private static void fill(GpuTexture texture, byte[] texels) {
+        ByteBuffer data = MemoryUtil.memAlloc(texels.length);
+
+        try {
+            CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+            GpuBufferSlice staged = encoder.transientMemory().uploadStaging(data.put(texels).flip(), texture.getFormat().blockSize(), GpuBuffer.USAGE_COPY_SRC);
+            int width = texture.getWidth(0);
+            int height = texture.getHeight(0);
+            encoder.copyBufferToTexture(staged, 0, 0, width, height, texture, 0, 0, width, height, 0, 0);
+        } finally {
+            MemoryUtil.memFree(data);
+        }
+    }
+
     private static Texels draw(TextureAtlas atlas, int atlasWidth, int atlasHeight, float softness, boolean withDepth) {
         var texels = new byte[atlasWidth * atlasHeight * 4];
         Arrays.fill(texels, (byte) SurfaceTexels.MIDDLE);
-        var depth = withDepth ? new byte[texels.length] : null;
+        var depth = withDepth ? new byte[atlasWidth * atlasHeight * SurfaceTexels.DEPTH_BYTES] : null;
         Map<Identifier, Usage> usages = findUsages();
         ResourceManager resources = Minecraft.getInstance().getResourceManager();
         TextureAtlas shineAtlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(Vibrancy.materialAtlasId);
@@ -143,7 +161,7 @@ final class SurfaceAtlas implements AutoCloseable {
             float[] heights = withRelief ? heights(contents, width, height, usage, maps, resources) : null;
             byte[] surface = SurfaceTexels.create(width, height, brightness, shine, material,
                     new SurfaceTexels.Model(heights, maps.slopes(), maps.roughness(), softness));
-            byte[] columns = withDepth ? SurfaceTexels.createDepth(width, height, heights, material) : null;
+            byte[] columns = withDepth ? SurfaceTexels.createDepth(width, height, heights, brightness, material) : null;
             // the space around a sprite repeats its edge, so that smaller mip levels don't mix it with anything else
             int padding = ((TextureAtlasSpriteAccessor) sprite).vibrancy$padding();
 
@@ -154,7 +172,7 @@ final class SurfaceAtlas implements AutoCloseable {
                     System.arraycopy(surface, from * 4, texels, to * 4, 4);
 
                     if (columns != null) {
-                        System.arraycopy(columns, from * 4, depth, to * 4, 4);
+                        System.arraycopy(columns, from * SurfaceTexels.DEPTH_BYTES, depth, to * SurfaceTexels.DEPTH_BYTES, SurfaceTexels.DEPTH_BYTES);
                     }
                 }
             }

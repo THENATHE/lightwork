@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.config.LiteLightsOptions;
 import com.thenathe.litelights.render.feature.skyfog.SkyFogFeature;
 import com.thenathe.litelights.render.feature.skyfog.VanillaSkyPreview;
 import net.minecraft.client.Camera;
@@ -16,13 +17,15 @@ import org.joml.Vector4fc;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Lets LiteLights' sky take over parts of vanilla's: the sun, moon and stars whenever LiteLights
  * draws its own, and the sky disc and sunrise glow when the Realistic sky replaces them. While the
  * settings screen previews a time of day, vanilla's sky colours are those of the previewed time
- * (only the frame's render state changes; the world's time is never touched).
+ * (only the frame's render state changes; the world's time is never touched). The sun and moon take
+ * the size of the Sun and moon size row.
  */
 @Mixin(SkyRenderer.class)
 abstract class SkyRendererSkyFogMixin {
@@ -52,6 +55,16 @@ abstract class SkyRendererSkyFogMixin {
             return true;
         }
         return !SkyFogFeature.get().replacesSkyColours();
+    }
+
+    /** Sun and moon size: the width of vanilla's quads. The End's flash has a call of its own and keeps its size. */
+    @ModifyArg(method = {"renderSun", "renderMoon"}, index = 2, at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/renderer/SkyRenderer;applyCelestialBodyTransform(Lcom/mojang/blaze3d/vertex/PoseStack;FF)Lorg/joml/Matrix4f;"))
+    private float litelights$bodySize(float vanillaSize) {
+        if (VulkanOnly.switchedOff()) {
+            return vanillaSize;
+        }
+        return vanillaSize * LiteLightsOptions.SUN_AND_MOON_SIZE.get().scale();
     }
 
     @Inject(method = "extractRenderState", at = @At("TAIL"))

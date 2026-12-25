@@ -25,14 +25,12 @@ import org.jspecify.annotations.Nullable;
  * mob map was in the last frame.
  */
 public final class UnseenCasters {
-    /** The corners of the mob map are this far from its middle. */
-    private static final double REACH = MobShadowMap.RADIUS * Math.sqrt(2.0);
-
     private final ShadowsInView view = new ShadowsInView();
     private final Matrix4f viewProjection = new Matrix4f();
     private final Vector3f toLight = new Vector3f();
     private final IntSet found = new IntOpenHashSet();
     private Vec3 camera = Vec3.ZERO;
+    private double mapReach;
     private boolean active;
 
     public UnseenCasters() {
@@ -46,6 +44,7 @@ public final class UnseenCasters {
         if (active) {
             this.camera = camera.position();
             toLight.set(map.lightDirection());
+            mapReach = map.reach();
             view.look(camera.getViewRotationProjectionMatrix(viewProjection), this.camera);
         }
     }
@@ -56,7 +55,7 @@ public final class UnseenCasters {
             return false;
         }
         AABB box = entity.getInterpolatedBoundingBox(partialTick).inflate(0.5);
-        if (frustum.isVisible(box) || !isInMap(box, camera, toLight) || !view.seesSunShadow(box, toLight, MobShadowMap.DEPTH_RADIUS)
+        if (frustum.isVisible(box) || !isInMap(box, camera, toLight, mapReach) || !view.seesSunShadow(box, toLight, MobShadowMap.DEPTH_RADIUS)
             || !isUnderSky(entity)) {
             return false;
         }
@@ -64,11 +63,11 @@ public final class UnseenCasters {
         return true;
     }
 
-    /** Whether any of its shadow is in the part of the world that the mob map covers, which is a square around the camera. */
-    static boolean isInMap(AABB box, Vec3 camera, Vector3fc toLight) {
+    /** Whether any of its shadow comes as close to the camera as mobs cast shadows. */
+    static boolean isInMap(AABB box, Vec3 camera, Vector3fc toLight, double mapReach) {
         Vec3 way = box.getCenter().subtract(camera);
         double alongLight = way.x * toLight.x() + way.y * toLight.y() + way.z * toLight.z();
-        double reach = REACH + Math.sqrt(box.getXsize() * box.getXsize() + box.getYsize() * box.getYsize() + box.getZsize() * box.getZsize()) / 2.0;
+        double reach = mapReach + Math.sqrt(box.getXsize() * box.getXsize() + box.getYsize() * box.getYsize() + box.getZsize() * box.getZsize()) / 2.0;
         return way.lengthSqr() - alongLight * alongLight <= reach * reach && Math.abs(alongLight) <= MobShadowMap.DEPTH_RADIUS + reach;
     }
 

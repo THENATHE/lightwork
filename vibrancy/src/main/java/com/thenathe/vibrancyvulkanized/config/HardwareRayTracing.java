@@ -10,14 +10,23 @@ public final class HardwareRayTracing {
     private HardwareRayTracing() {
     }
 
-    /** Why it can't be used, null if ray tracing works on this device or will after a restart. */
-    private static @Nullable Component unavailableReason() {
+    /** Why it can't be used in this session, null if it can. */
+    private static @Nullable PartState unavailable() {
         String reason = RayTracing.unavailableReason();
-        return reason == null || RayTracing.needsRestart() ? null : Component.translatable("config.vibrancy.unavailable.ray_tracing", reason);
+        if (reason == null) {
+            return null;
+        }
+        return switch (RayTracing.startState()) {
+            case LEFT_OUT_ONCE -> new PartState.Unavailable("config.vibrancy.rayTracing.start.left_out");
+            case GIVEN_UP -> new PartState.Failed("config.vibrancy.rayTracing.start.given_up", RayTracing::tryNextStart);
+            case ASKED_AGAIN -> new PartState.RestartNeeded("config.vibrancy.rayTracing.start.asked_again");
+            case null, default -> new PartState.Unavailable(Component.translatable("config.vibrancy.unavailable.ray_tracing", reason).getString());
+        };
     }
 
     static PartState forShadows() {
-        return state("config.vibrancy.rayTracing.enabled.restart");
+        PartState unavailable = unavailable();
+        return unavailable != null ? unavailable : stateAfter(RayTracing.getFailure());
     }
 
     /** Mobs can fail alone, and torches keep their rays then. */
@@ -33,22 +42,7 @@ public final class HardwareRayTracing {
     }
 
     static PartState forBouncedLight() {
-        return state("config.vibrancy.globalIllumination.mode.restart");
-    }
-
-    /** {@code restartText} says what it looks like until the game was started again. */
-    private static PartState state(String restartText) {
-        Component reason = unavailableReason();
-
-        if (reason != null) {
-            return new PartState.Unavailable(reason.getString());
-        }
-
-        if (RayTracing.needsRestart()) {
-            return new PartState.RestartNeeded(restartText);
-        }
-
-        return stateAfter(RayTracing.getFailure());
+        return forShadows();
     }
 
     private static PartState stateAfter(@Nullable String failure) {

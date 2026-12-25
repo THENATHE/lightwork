@@ -22,8 +22,8 @@ class TracedSunVariantsTest {
     }
 
     @Test
-    void addedLightGetsThemWhereItSharesTheWorldsShadows() {
-        assertTrue(asks("vibrancy:sky_light/render", "SHARED_SUN"));
+    void reflectionsOfTheSunGetThem() {
+        assertTrue(asks("vibrancy:sky_light/render", "SHEEN_ONLY"));
         assertFalse(asks("vibrancy:sky_light/render"), "an End flash has maps of its own");
     }
 

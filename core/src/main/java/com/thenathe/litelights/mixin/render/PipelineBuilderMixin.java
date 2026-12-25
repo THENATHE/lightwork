@@ -15,6 +15,7 @@ import com.thenathe.litelights.render.pipeline.AmbientVariants;
 import com.thenathe.litelights.render.pipeline.EarlyPipelines;
 import com.thenathe.litelights.render.pipeline.PipelineOwners;
 import com.thenathe.litelights.render.pipeline.PipelineVariants;
+import com.thenathe.litelights.render.pipeline.ReflectionVariants;
 import com.thenathe.litelights.render.pipeline.TracedSunVariants;
 import com.thenathe.litelights.render.startup.StartupTrace;
 import org.spongepowered.asm.mixin.Mixin;
@@ -60,7 +61,7 @@ abstract class PipelineBuilderMixin {
             return pending;
         }
         RenderFeature owner = PipelineOwners.ownerOf(pipeline);
-        if (owner == null || AmbientVariants.isOne(pipeline) || TracedSunVariants.isOne(pipeline)) {
+        if (owner == null || AmbientVariants.isOne(pipeline) || TracedSunVariants.isOne(pipeline) || ReflectionVariants.isOne(pipeline)) {
             return pending;
         }
         RenderPipeline fallback = PipelineVariants.fallbackFor(pipeline);

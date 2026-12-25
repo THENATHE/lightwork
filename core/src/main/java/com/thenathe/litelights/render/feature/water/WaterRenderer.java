@@ -8,12 +8,14 @@ import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.litelights.config.DimensionOptions.Aspect;
 import com.thenathe.litelights.config.Feature;
 import com.thenathe.litelights.render.LiteLightsRenderer;
+import com.thenathe.litelights.render.PackResolution;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.RenderSettingsAccess;
 import com.thenathe.litelights.render.api.LiteRenderEvents;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
 import com.thenathe.litelights.render.feature.particles.ParticleBudget;
+import com.thenathe.litelights.render.feature.reflections.Reflections;
 import com.thenathe.litelights.render.feature.skyfog.StormAtmosphere;
 import com.thenathe.litelights.render.feature.vegetation.LeafColours;
 import com.thenathe.litelights.render.feature.water.splash.SplashEffects;
@@ -37,6 +39,7 @@ import com.thenathe.litelights.render.post.LitePostChain;
 import com.thenathe.litelights.render.post.PostContext;
 import com.thenathe.litelights.render.post.PostSlot;
 import com.thenathe.litelights.util.WorldSeedHash;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -87,6 +90,7 @@ public final class WaterRenderer {
     private final GlassWindowMap glassWindows = new GlassWindowMap();
     private final LargeFluidTextures largeTextures = new LargeFluidTextures();
     private final SceneCopy sceneCopy = new SceneCopy();
+    private final Reflections reflections = new Reflections();
     private final WaterSpriteLooks spriteLooks = new WaterSpriteLooks();
     private final TextureAtlasSprite[] alternateSprites = new TextureAtlasSprite[4];
     private @Nullable TextureAtlasSprite otherWaterStill;
@@ -137,6 +141,7 @@ public final class WaterRenderer {
         PipelineOwners.claim(RenderFeature.WATER, SceneCopy.PIPELINE);
         PipelineOwners.claim(RenderFeature.UNDERWATER_BLUR, UnderwaterBlur.PIPELINE);
         PipelineOwners.claim(RenderFeature.CAMERA_WATER_FOG, CameraWaterFog.PIPELINE);
+        Reflections.register();
         LiteRenderEvents.FRAME_UPDATE.register(this::onFrameUpdate);
         LiteRenderEvents.AFTER_LEVEL.register((target, frame) -> afterLevel());
         // Reflections are traced in the water shader itself; only the depth blur and the water of a
@@ -176,6 +181,7 @@ public final class WaterRenderer {
             blurThisFrame = false;
             if (uniforms != null) {
                 uniforms.flags.x = 0;
+                reflections.skipFrame(uniforms.reflections);
                 uniforms.upload();
             }
             RenderFeatureStatus.failed(RenderFeature.WATER, error);
@@ -192,6 +198,7 @@ public final class WaterRenderer {
     /** The graphics device is about to close: lets go of what is on it. */
     public void closeDeviceResources() {
         sceneCopy.close();
+        reflections.close();
         fluidData.close();
         if (bindings != null) {
             bindings.close();
@@ -212,11 +219,13 @@ public final class WaterRenderer {
         ClientLevel level = minecraft.level;
         sceneCopy.beginFrame();
         bindings.setScene(null);
+        bindings.setReflections(null, null);
         if (level == null || !RenderFeatureStatus.mayRun(RenderFeature.WATER)) {
             activeFlags = 0;
             wantsSceneCopy = false;
             blurThisFrame = false;
             uniforms.flags.x = 0;
+            reflections.skipFrame(uniforms.reflections);
             uniforms.upload();
             return false;
         }
@@ -267,6 +276,7 @@ public final class WaterRenderer {
                 columns.requestFullUpload();
                 glassWindows.requestUpload();
             }
+            columns.setRecordRain(Puddles.get().wantsRainTops());
             columns.setRecordFlow((flags & WaterFlags.DRIFTING_FOAM) != 0);
             columns.setRecordWaves((flags & WaterFlags.OCEAN_WAVES) != 0);
             columns.setRecordGroundLeaves((flags & WaterFlags.GROUND_LEAVES) != 0);
@@ -294,7 +304,8 @@ public final class WaterRenderer {
             glassWindows.forget();
         }
         boolean cameraUnderwater = (frame.featureFlags & FrameFlags.FEATURE_CAMERA_UNDERWATER) != 0;
-        wantsSceneCopy = (flags & WaterFlags.NEEDS_SCENE_COPY) != 0 && columns.hasReflectiveSurface();
+        updateReflections(minecraft.gameRenderer.mainRenderTarget(), water, flags);
+        wantsSceneCopy = (flags & WaterFlags.NEEDS_SCENE_COPY) != 0 && columns.hasReflectiveSurface() || reflections.mirrorsOnSolids();
         blurThisFrame = water.underwaterDepthBlur() && cameraUnderwater;
         activeFlags = flags;
 
@@ -302,6 +313,16 @@ public final class WaterRenderer {
         uniforms.upload();
         bindings.setTextures(fluidData.view(), minecraft.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView());
         return true;
+    }
+
+    /** The kinds of reflections other than Current. The solid world, drawn first, mirrors what the last frame left behind. */
+    private void updateReflections(RenderTarget mainTarget, RenderSettings.Water water, int flags) {
+        reflections.beginFrame(water, (flags & (WaterFlags.REFLECTIONS | WaterFlags.ICE_REFLECTIONS)) != 0, uniforms.reflections);
+        reflections.setScreen(uniforms.reflections, mainTarget.width, mainTarget.height);
+        GpuTextureView lastScene = reflections.mirrorsOnSolids() ? sceneCopy.last(mainTarget.width, mainTarget.height) : null;
+        if (lastScene != null) {
+            bindings.setReflections(reflections.lastMaps(), lastScene);
+        }
     }
 
     private int waterFlags(RenderSettings settings) {
@@ -405,7 +426,7 @@ public final class WaterRenderer {
         boolean zeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
         float depthA = zeroToOne ? -projection.m22() : 0.5f - 0.5f * projection.m22();
         float depthB = zeroToOne ? projection.m32() : 0.5f * projection.m32();
-        uniforms.depth.set(depthA, depthB, 0.0f, 0.0f);
+        uniforms.depth.set(depthA, depthB, PackResolution.lavaStill(), 0.0f);
 
         int blockX = frame.cameraBlockX;
         int blockY = frame.cameraBlockY;
@@ -465,7 +486,7 @@ public final class WaterRenderer {
                 swell.trainValue(train, 2), swell.trainValue(train, 3));
         }
         uniforms.waveInfo.set(swell.seaState(), swell.shorePhase(), OceanSwell.shoreWavenumber(), water.shoreRunUp());
-        uniforms.waveWind.set(swell.windX(), swell.windZ(), water.waveFoam(), seaTint(level, frame));
+        uniforms.waveWind.set(swell.driftX(), swell.driftZ(), water.waveFoam(), seaTint(level, frame));
     }
 
     /** The camera's block and the columns' change count when the sea's tint was last found, and the tint. */
@@ -554,8 +575,10 @@ public final class WaterRenderer {
     /** After the opaque world, before translucent terrain, with no render pass open. */
     public void copyScene(RenderTarget mainTarget) {
         try {
-            sceneCopy.take(mainTarget);
-            bindings.setScene(sceneCopy.view());
+            sceneCopy.take(mainTarget, reflections.mirrorsOnSolids());
+            GpuTextureView scene = sceneCopy.view();
+            bindings.setReflections(scene == null ? null : reflections.sceneCopied(scene), null);
+            bindings.setScene(scene);
             RenderFeatureStatus.succeeded(RenderFeature.WATER);
         } catch (RuntimeException error) {
             wantsSceneCopy = false;
@@ -588,6 +611,7 @@ public final class WaterRenderer {
         sceneCopy.invalidate();
         if (bindings != null) {
             bindings.setScene(null);
+            bindings.setReflections(null, null);
         }
     }
 
@@ -770,7 +794,9 @@ public final class WaterRenderer {
 
     /** What the water shaders' look at the scene is copied with, to compile it while the world loads. */
     public static List<PipelineRecipe> recipes() {
-        return List.of(new PipelineRecipe(SceneCopy.PIPELINE, PassLayouts.precompile(SceneCopy.PIPELINE)));
+        List<PipelineRecipe> recipes = new ArrayList<>(Reflections.recipes());
+        recipes.add(new PipelineRecipe(SceneCopy.PIPELINE, PassLayouts.precompile(SceneCopy.PIPELINE)));
+        return recipes;
     }
 
     /** The player left the world: forget its columns and the entities being watched for splashes. */
@@ -900,6 +926,11 @@ public final class WaterRenderer {
         return streamsSpray.installed() && streamsSpray.spraysWaterfalls();
     }
 
+    /** The kind of reflections drawn now, Current as {@code NONE}, and what the others have on the graphics card. */
+    public Reflections reflections() {
+        return reflections;
+    }
+
     public boolean sceneCopyWanted() {
         return wantsSceneCopy;
     }
@@ -976,9 +1007,40 @@ public final class WaterRenderer {
         return columns.columnForQa(x, z);
     }
 
+    /**
+     * QA: what this frame's shaders draw the ocean waves from: the four trains, the sea state and
+     * the shore waves, and the wind's lanes (the LiteWave uniforms in order), then the block the
+     * procedural patterns count from.
+     */
+    public float[] oceanWavesForQa() {
+        float[] values = new float[OceanSwell.TRAINS * 4 + 10];
+        int next = 0;
+        for (Vector4f train : uniforms.waveTrains) {
+            next = put(values, next, train);
+        }
+        next = put(values, next, uniforms.waveInfo);
+        next = put(values, next, uniforms.waveWind);
+        values[next++] = uniforms.anchor.x;
+        values[next] = uniforms.anchor.y;
+        return values;
+    }
+
+    private static int put(float[] values, int next, Vector4f lanes) {
+        values[next++] = lanes.x;
+        values[next++] = lanes.y;
+        values[next++] = lanes.z;
+        values[next++] = lanes.w;
+        return next;
+    }
+
+    /** QA: the shore field's texel at a world column as the shaders read it now (0 outside the field or without one). */
+    public int shoreFieldForQa(int x, int z) {
+        return columns.shoreFieldForQa(x, z);
+    }
+
     /** The wind's heading the swell follows now, in radians (x its cosine, z its sine). */
     public double oceanWindHeading() {
-        return Math.atan2(swell.windZ(), swell.windX());
+        return Math.IEEEremainder(swell.heading(), Math.PI * 2.0);
     }
 
 }

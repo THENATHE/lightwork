@@ -19,9 +19,8 @@ const int FLAG_TRANSLUCENT = 2;
 const int FLAG_ONLY_EDGES = 8;
 const int FLAG_MOBS = 16;
 const int FLAG_SOFT = 32;
+const int FLAG_SHARED = 64; // with the pixels next to it, see shared_rays.glsl
 
-// how much closer to the light something has to be than the surface, as a factor, to count as in front of it
-const float MIN_GAP = 1.002;
 // light that adds less than this to the screen isn't worth a ray, its shadow map can be wrong about an edge
 const float FAINT = 3.0 / 255.0;
 
@@ -74,8 +73,21 @@ bool isKnownFromShadowMap(vec3 lightToFrag, vec3 normal, float radius, float bri
 
 #include <vibrancy:traced_penumbra.glsl>
 
+// Both are called by every pixel, one before anything looks for a shadow and one after.
+void startSharing(vec3 lightToFrag, vec3 normal, int flags) {
+    if ((flags & FLAG_SHARED) != 0) {
+        startSharing(TracedLight(u_ShadowData.zw).position + lightToFrag - normal * 0.5, normal);
+    }
+}
+
+vec3 sharedWithSquare(vec3 shadow, int flags) {
+    return (flags & FLAG_SHARED) != 0 ? averageOfSquare(shadow) : shadow;
+}
+
 vec3 terrainShadow(vec3 lightToFrag, vec3 normal, float radius, float brightness, LightMaps maps) {
     TracedLight light = TracedLight(u_ShadowData.zw);
+    lightToFrag += ontoFace;
+    hasAnswer = true;
 
     if ((maps.flags & FLAG_SOFT) != 0 && brightness >= FAINT) {
         return softShadow(light, lightToFrag, normal, radius, maps);

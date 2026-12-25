@@ -84,6 +84,12 @@ public final class DynamicLights {
     private static final double HAND_DOWN = 0.55;
     /** How much further there has to be nothing in the way. */
     private static final double HAND_CLEARANCE = 1.25;
+    /** What can be left of the way to a wall while the hand is still drawn back from it. */
+    private static final double HAND_NEAREST = 0.95;
+    /** In how many seconds most of the way of a hand is done, when it turns with whoever has it or is drawn back. */
+    private static final float HAND_SECONDS = 0.07F;
+    /** How far to both sides, in radians, it looks out for corners that it could turn into. */
+    private static final float[] HAND_SIDEWAYS = {-0.5F, -0.25F, 0.25F, 0.5F};
 
     /** Where on an entity its light is. */
     private enum Place { BODY, HEAD, LEFT_HAND, RIGHT_HAND }
@@ -97,6 +103,10 @@ public final class DynamicLights {
         int undrawnTicks = MOST_UNDRAWN_TICKS;
         @Nullable DynamicLight light;
         boolean isChosen;
+        /** From the eyes to the hand, or null as long as it isn't known. */
+        @Nullable Vec3 wayToHand;
+        /** How far on that way the light is, from 0 to 1. */
+        double reach;
 
         Source(Entity entity) {
             this.entity = entity;
@@ -456,22 +466,73 @@ public final class DynamicLights {
                     ? entity.getPosition(partialTick).add(Vec3.atLowerCornerOf(frame.getDirection().getUnitVec3i()).scale(0.25))
                     : entity.getPosition(partialTick).add(0.0, Math.max(entity.getBbHeight() * 0.5, 0.35), 0.0);
             case HEAD -> eyes.add(0.0, 0.3, 0.0);
-            case LEFT_HAND, RIGHT_HAND -> handOf((LivingEntity) entity, eyes, source.place == Place.RIGHT_HAND, partialTick);
+            case LEFT_HAND, RIGHT_HAND -> handOf(source, partialTick);
         };
         return new Glow(eyes.x, eyes.y, eyes.z, from.x, from.y, from.z, source.luminance);
     }
 
-    /** About where the flame of a torch is that somebody holds, but not behind a wall that the hand reaches into. */
-    private static Vec3 handOf(LivingEntity entity, Vec3 eyes, boolean isRight, float partialTick) {
+    /** About where the flame of a torch is that somebody holds. */
+    private static Vec3 handOf(Source source, float partialTick) {
+        if (source.wayToHand == null) {
+            source.wayToHand = wantedWayToHand(source, partialTick);
+            source.reach = Math.min(clearReach(source, 0.0F, partialTick) / HAND_CLEARANCE, 1.0);
+        }
+
+        return eyesOf(source.entity, partialTick).add(source.wayToHand.scale(source.reach));
+    }
+
+    /**
+     * Has the hand follow where it should be, once a frame. It is close to the light's surroundings, so a jump of a few
+     * centimetres would be one of a block for shadows on the ground.
+     */
+    private static void moveHand(Source source, float partialTick, float seconds) {
+        if (source.place != Place.LEFT_HAND && source.place != Place.RIGHT_HAND) {
+            source.wayToHand = null;
+            return;
+        }
+
+        if (source.wayToHand == null) {
+            return;
+        }
+
+        double step = 1.0 - Math.exp(-seconds / HAND_SECONDS);
+        source.wayToHand = source.wayToHand.lerp(wantedWayToHand(source, partialTick), step);
+        double clear = clearReach(source, 0.0F, partialTick);
+        double clearAround = clear;
+
+        for (float sideways : HAND_SIDEWAYS) {
+            clearAround = Math.min(clearAround, clearReach(source, sideways, partialTick));
+        }
+
+        // it is drawn back before a wall gets in the way, and never ends up behind one
+        source.reach = Math.min(Mth.lerp(step, source.reach, Math.min(clearAround / HAND_CLEARANCE, 1.0)), clear * HAND_NEAREST);
+    }
+
+    private static Vec3 wantedWayToHand(Source source, float partialTick) {
+        LivingEntity entity = (LivingEntity) source.entity;
         double size = entity.getEyeHeight() / 1.62;
         double yaw = Math.toRadians(isFirstPerson(entity) ? entity.getViewYRot(partialTick) : Mth.rotLerp(partialTick, entity.yBodyRotO, entity.yBodyRot));
-        double side = isRight ? HAND_SIDE : -HAND_SIDE;
-        Vec3 way = new Vec3(
+        double side = source.place == Place.RIGHT_HAND ? HAND_SIDE : -HAND_SIDE;
+        return new Vec3(
                 (-Math.sin(yaw) * HAND_FORWARD - Math.cos(yaw) * side) * size,
                 -HAND_DOWN * size,
                 (Math.cos(yaw) * HAND_FORWARD - Math.sin(yaw) * side) * size);
-        HitResult hit = entity.level().clip(new ClipContext(eyes, eyes.add(way.scale(HAND_CLEARANCE)), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity));
-        return hit.getType() == HitResult.Type.MISS ? eyes.add(way) : eyes.add(hit.getLocation().subtract(eyes).scale(1.0 / HAND_CLEARANCE));
+    }
+
+    /**
+     * Where the first thing in the way to the hand is, as a part of that way, or how far was looked. {@code sideways} is how
+     * far to turn it before.
+     */
+    private static double clearReach(Source source, float sideways, float partialTick) {
+        Vec3 eyes = eyesOf(source.entity, partialTick);
+        Vec3 way = source.wayToHand.yRot(sideways).scale(HAND_CLEARANCE);
+        HitResult hit = source.entity.level().clip(new ClipContext(eyes, eyes.add(way), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, source.entity));
+        return hit.getType() == HitResult.Type.MISS ? HAND_CLEARANCE : hit.getLocation().distanceTo(eyes) / source.wayToHand.length();
+    }
+
+    /** The camera takes a moment to follow when the player sneaks, and what is in the hand goes with it. */
+    private static Vec3 eyesOf(Entity entity, float partialTick) {
+        return isFirstPerson(entity) ? Minecraft.getInstance().gameRenderer.mainCamera().position() : entity.getEyePosition(partialTick);
     }
 
     private static boolean isFirstPerson(Entity entity) {
@@ -557,6 +618,11 @@ public final class DynamicLights {
         moved = 0;
 
         if (sources.isEmpty()) {
+            if (isOwn) {
+                // or what the last of them was held by stays lit
+                OwnLights.show(List.of());
+            }
+
             return;
         }
 
@@ -570,7 +636,9 @@ public final class DynamicLights {
             }
 
             boolean isFrozen = level.tickRateManager().isEntityFrozen(source.entity);
-            light.follow(glowOf(source, minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(!isFrozen)), hiddenEntityOf(source));
+            float partialTick = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(!isFrozen);
+            moveHand(source, partialTick, seconds);
+            light.follow(glowOf(source, partialTick), hiddenEntityOf(source));
 
             if (!light.fade(source.isChosen, seconds)) {
                 release(source);

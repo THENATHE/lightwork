@@ -31,9 +31,10 @@ class ShaderIncludesTest {
     private static final Path MODULE_SHADERS = path("litelights.moduleShaders");
     private static final Path CORE_SHADERS = path("litelights.coreShaders");
     private static final Path VIBRANCY_SHADERS = path("litelights.vibrancyShaders");
-    /** The files of core's that may include Vibrancy's: the ambient and relief hooks, their host for the vanilla main, and shadows for the rays of the sun. */
+    /** The files of core's that may include Vibrancy's: the ambient and relief hooks, their host for the vanilla main, and shadows and reflections for their rays. */
     private static final Set<String> VIBRANCY_HOOKS = Set.of("include/hooks/ambient.glsl", "include/hooks/ambient_vertex.glsl", "include/hooks/relief.glsl",
-        "include/shadow.glsl", "sodium/block_layer_opaque.fsh");
+        "include/hooks/sun_surface.glsl",
+        "include/shadow.glsl", "include/reflections/world.glsl", "sodium/block_layer_opaque.fsh");
     private static final Path API_LIST = path("litelights.shaderIncludeList");
 
     private record Include(Path file, int line, String namespace, String path) {
