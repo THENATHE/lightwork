@@ -68,7 +68,7 @@ vec3 sunLight(SurfaceFrame frame, float sky) {
         // points of a grid that is turned a little, so that no two are in the same row
         vec2 place = (vec2(i, (i * 7) % SUN_RAYS) + 0.5) / float(SUN_RAYS);
         vec3 point = frame.corner + frame.u * place.x + frame.v * place.y + frame.normal * RAY_OFFSET;
-        light += lightAlongRay(u_Scene.xy, u_Scene.zw, MASK_TERRAIN, point, u_SunDirection.xyz, SUN_RAY_LENGTH);
+        light += lightAlongRay(u_Scene.xy, u_Scene.zw, u_FarScene.xy, u_FarScene.zw, MASK_TERRAIN, point, u_SunDirection.xyz, SUN_RAY_LENGTH);
     }
 
     return light * u_SunColor.rgb * (strength / float(SUN_RAYS));

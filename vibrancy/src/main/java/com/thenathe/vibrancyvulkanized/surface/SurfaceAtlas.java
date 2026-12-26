@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.compat.Offenders;
 import it.unimi.dsi.fastutil.ints.Int2FloatFunction;
 import java.nio.ByteBuffer;
@@ -47,6 +48,8 @@ import org.lwjgl.system.MemoryUtil;
 final class SurfaceAtlas implements AutoCloseable {
     /** All sides of a block, and null for quads that aren't at any of them. */
     private static final Direction[] SIDES = Arrays.copyOf(Direction.values(), Direction.values().length + 1);
+
+    private static final int VARIANTS_TRIED = 16;
 
     private final GpuTexture texture;
     private final GpuTextureView view;
@@ -141,7 +144,8 @@ final class SurfaceAtlas implements AutoCloseable {
         var texels = new byte[atlasWidth * atlasHeight * 4];
         Arrays.fill(texels, (byte) SurfaceTexels.MIDDLE);
         var depth = withDepth ? new byte[atlasWidth * atlasHeight * SurfaceTexels.DEPTH_BYTES] : null;
-        Map<Identifier, Usage> usages = findUsages();
+        Map<Identifier, Integer> edges = new HashMap<>();
+        Map<Identifier, Usage> usages = findUsages(edges);
         ResourceManager resources = Minecraft.getInstance().getResourceManager();
         TextureAtlas shineAtlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(Vibrancy.materialAtlasId);
 
@@ -158,10 +162,18 @@ final class SurfaceAtlas implements AutoCloseable {
             SurfaceMaterial material = usage.material;
             boolean withRelief = withDepth || softness > 0.0F;
             SurfaceMaps maps = SurfaceMaps.read(resources, name, width, height, withRelief);
-            float[] heights = withRelief ? heights(contents, width, height, usage, maps, resources) : null;
+            float[] heights = withRelief ? givenHeights(width, height, usage, maps, resources) : null;
+
+            if (heights != null) {
+                material = material.withGivenHeights();
+            } else if (withRelief) {
+                heights = SurfaceHeights.of(width, height, colors(contents, width, height), material);
+            }
+
             byte[] surface = SurfaceTexels.create(width, height, brightness, shine, material,
                     new SurfaceTexels.Model(heights, maps.slopes(), maps.roughness(), softness));
             byte[] columns = withDepth ? SurfaceTexels.createDepth(width, height, heights, brightness, material) : null;
+            int bits = edges.getOrDefault(name, 0);
             // the space around a sprite repeats its edge, so that smaller mip levels don't mix it with anything else
             int padding = ((TextureAtlasSpriteAccessor) sprite).vibrancy$padding();
 
@@ -173,6 +185,7 @@ final class SurfaceAtlas implements AutoCloseable {
 
                     if (columns != null) {
                         System.arraycopy(columns, from * SurfaceTexels.DEPTH_BYTES, depth, to * SurfaceTexels.DEPTH_BYTES, SurfaceTexels.DEPTH_BYTES);
+                        depth[(to + 1) * SurfaceTexels.DEPTH_BYTES - 1] |= (byte) bits;
                     }
                 }
             }
@@ -181,18 +194,14 @@ final class SurfaceAtlas implements AutoCloseable {
         return new Texels(texels, depth);
     }
 
-    /** By what a resource pack says, or else by what the texture shows. */
-    private static float[] heights(SpriteContents contents, int width, int height, Usage usage, SurfaceMaps maps, ResourceManager resources) {
+    /** What a resource pack says, null if it says nothing. */
+    private static float @Nullable [] givenHeights(int width, int height, Usage usage, SurfaceMaps maps, ResourceManager resources) {
         float[] given = usage.heights == null ? null : SurfaceMaps.readHeights(resources, usage.heights, width, height);
+        return given == null ? maps.heights() : given;
+    }
 
-        if (given != null) {
-            return given;
-        }
-
-        if (maps.heights() != null) {
-            return maps.heights();
-        }
-
+    /** Red, green and blue of each texel, NaN where there is a hole. */
+    private static float[] colors(SpriteContents contents, int width, int height) {
         var colors = new float[width * height * 3];
         // what can be seen through has no depth: plants, windows and water
         float[] red = average(contents, width, height, color -> ARGB.alpha(color) < 250 ? Float.NaN : ARGB.red(color) / 255.0F);
@@ -205,7 +214,7 @@ final class SurfaceAtlas implements AutoCloseable {
             colors[i * 3 + 2] = blue[i];
         }
 
-        return SurfaceHeights.of(width, height, colors, usage.material.shape(), usage.material.relief() < 0.0F);
+        return colors;
     }
 
     private static float brightness(int color) {
@@ -245,8 +254,11 @@ final class SurfaceAtlas implements AutoCloseable {
         static final Usage UNKNOWN = new Usage(SurfaceMaterial.FALLBACK, null);
     }
 
-    /** Looks up which blocks use a sprite. Where that is more than one, the block it is named after counts, or else the first. */
-    private static Map<Identifier, Usage> findUsages() {
+    /**
+     * Looks up which blocks use a sprite. Where that is more than one, the block it is named after counts, or else the first.
+     * Also finds the {@link SpriteEdges} of each.
+     */
+    private static Map<Identifier, Usage> findUsages(Map<Identifier, Integer> edges) {
         var models = Minecraft.getInstance().getModelManager();
         var usages = new HashMap<Identifier, Usage>();
         Set<BlockStateModel> seen = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -278,6 +290,10 @@ final class SurfaceAtlas implements AutoCloseable {
                             }
                         }
                     }
+
+                    if (state.isSolidRender()) {
+                        SpriteEdges.add(edges, variantsOf(model));
+                    }
                 });
             }
         }
@@ -285,6 +301,24 @@ final class SurfaceAtlas implements AutoCloseable {
         useFluid(usages, Fluids.WATER, Blocks.WATER);
         useFluid(usages, Fluids.LAVA, Blocks.LAVA);
         return usages;
+    }
+
+    /** The sides of a block in its random variants, as many as are likely to be among a few tries. */
+    private static List<SpriteEdges.Side[]> variantsOf(BlockStateModel model) {
+        var variants = new ArrayList<SpriteEdges.Side[]>();
+        var parts = new ArrayList<BlockStateModelPart>();
+
+        for (int seed = 0; seed < VARIANTS_TRIED; seed++) {
+            parts.clear();
+            model.collectParts(RandomSource.create(seed * 7919L), parts);
+            SpriteEdges.Side[] sides = SpriteEdges.sidesOf(parts);
+
+            if (variants.stream().noneMatch(known -> Arrays.equals(known, sides))) {
+                variants.add(sides);
+            }
+        }
+
+        return variants;
     }
 
     @SuppressWarnings("deprecation")
@@ -314,8 +348,8 @@ final class SurfaceAtlas implements AutoCloseable {
 
     private static Usage usageOf(Block block) {
         Identifier id = BuiltInRegistries.BLOCK.getKey(block);
-        String sound = block.defaultBlockState().getSounds().map(sounds -> sounds.identifier().getPath()).orElse(null);
-        SurfaceMaterial material = SurfaceMaterial.of(id.getPath(), sound);
+        SurfaceMaterial usual = SurfaceMaterial.of(block);
+        SurfaceMaterial material = usual.adjusted(VibrancySettings.reliefOfKind.get(usual.kind()), VibrancySettings.roughnessOfKind.get(usual.kind()));
         SurfaceFiles.Change change = SurfaceFiles.changes().get(id);
 
         return change == null ? new Usage(material, null) : new Usage(change.apply(material), change.heights());

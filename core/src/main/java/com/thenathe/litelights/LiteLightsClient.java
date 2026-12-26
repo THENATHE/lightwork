@@ -10,6 +10,7 @@ import com.thenathe.litelights.config.LiteLightsConfig;
 import com.thenathe.litelights.config.MatchingMods;
 import com.thenathe.litelights.gui.SettingsClient;
 import com.thenathe.litelights.gui.VulkanOnlyNotice;
+import com.thenathe.litelights.gui.debug.EffectsDebugEntry;
 import com.thenathe.litelights.overlays.OverlaysModule;
 import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.feature.clouds.LayeredClouds;
@@ -74,6 +75,7 @@ public final class LiteLightsClient implements ClientModInitializer {
         ParticleSystem.get().register();
         VegetationModule.initialize();
         SettingsClient.initialize();
+        EffectsDebugEntry.register();
         MatchingMods.findInstalled();
         HeadroomSettings.connect();
         ShaderLoopCaps.register();

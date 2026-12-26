@@ -97,6 +97,8 @@ final class TracedSurfaces implements AutoCloseable {
         @Nullable BoundingBox change;
         /** When it last had a result and had to start over. */
         long restartTime;
+        /** Its place in the order of work, set anew before every sorting. */
+        double urgency;
 
         Section(long key) {
             this.key = key;
@@ -566,12 +568,16 @@ final class TracedSurfaces implements AutoCloseable {
             }
         }
         int budget = Math.max(tracer.pace().rays(frameSeconds, effortFor(waiting, camera)) - tracer.entityRaysLastFrame(), RayPace.MIN_RAYS);
-        Comparator<Section> byUrgency = Comparator.comparingDouble(section -> urgency(section, camera, isVisible));
+        Comparator<Section> byUrgency = Comparator.comparingDouble(section -> section.urgency);
         boolean hasAdvanced = true;
 
         // one stage after the other as long as there are rays left. The tracer draws them in that order, too
         while (rays < budget && hasAdvanced && !waiting.isEmpty()) {
             hasAdvanced = false;
+            // once for each section and not once for each comparison, of which a sorting makes many
+            for (Section section : waiting) {
+                section.urgency = urgency(section, camera, isVisible);
+            }
             waiting.sort(byUrgency);
             for (Section section : waiting) {
                 if (rays >= budget) {

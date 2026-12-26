@@ -19,6 +19,8 @@ class RealtimeUpdatesMigrationTest {
         JsonObject root = new JsonObject();
         root.add("options", JsonParser.parseString(before));
         assertEquals(ConfigMigrations.CURRENT_SCHEMA, ConfigMigrations.standard().migrate(root, 9));
-        assertEquals(JsonParser.parseString(after), root.get("options"));
+        JsonObject options = root.getAsJsonObject("options");
+        options.remove("shadows.detail");
+        assertEquals(JsonParser.parseString(after), options);
     }
 }

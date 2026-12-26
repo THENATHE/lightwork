@@ -294,10 +294,11 @@ public final class LightPipelines {
 
     /**
      * What the shadows of lamps take from the game's own light, on what isn't translucent. Its alpha is what is left of the
-     * colour that is there. Formats of entities have to have the game's light in them.
+     * colour that is there. Formats of entities have to have the game's light in them. {@code isTraced} is for shadows from rays,
+     * where lamps have no maps.
      */
-    static RenderPipeline lampShade(@Nullable VertexFormat format) {
-        Variant variant = surfaceVariant("lamps_together/render", "shade_only", false, "");
+    static RenderPipeline lampShade(@Nullable VertexFormat format, boolean isTraced) {
+        Variant variant = surfaceVariant("lamps_together/render", isTraced ? "shade_only_traced" : "shade_only", false, "");
         VertexFormat vertexFormat = orTerrain(format);
         RenderPipeline existing = find(variant, vertexFormat);
 
@@ -308,7 +309,15 @@ public final class LightPipelines {
         RenderPipeline.Builder builder = start(variant, vertexFormat);
         matchSurface(builder, false);
         leaveOutCovered(builder, false);
-        castShadowsOfAll(builder);
+        int constants = format == null ? 5 : 3;
+
+        if (isTraced) {
+            traceShadowsOfAll(builder);
+            constants++;
+        } else {
+            castShadowsOfAll(builder);
+        }
+
         builder.withShaderDefine("SHADE_ONLY");
         builder.withBindGroupLayout(LIGHT_TEXTURE);
         // hidden sides of a model must not reach past its outline, they would draw a dark line there
@@ -317,13 +326,12 @@ public final class LightPipelines {
 
         if (format == null) {
             matchTerrain(builder, false);
-            builder.withPushConstantSize(5 * PushConstants.VEC4);
         } else {
             builder.withDepthStencilState(EVEN_LIGHT_DEPTH);
             leaveOutLayersBelow(builder, false);
-            builder.withPushConstantSize(3 * PushConstants.VEC4);
         }
 
+        builder.withPushConstantSize(constants * PushConstants.VEC4);
         return add(variant, vertexFormat, builder);
     }
 
@@ -366,6 +374,15 @@ public final class LightPipelines {
         builder.withBindGroupLayout(MATERIAL_TEXTURE);
         builder.withBindGroupLayout(EntityShadowMaps.getBindGroupLayout());
         builder.withBindGroupLayout(LampsTogether.getBindGroupLayout());
+    }
+
+    /** The same with rays instead of maps. */
+    private static void traceShadowsOfAll(RenderPipeline.Builder builder) {
+        builder.withFragmentShader(Vibrancy.id("lamps_together/render_ray_query"));
+        builder.withShaderDefine("RAY_QUERY");
+        builder.withBindGroupLayout(MATERIAL_TEXTURE);
+        builder.withBindGroupLayout(EntityShadowMaps.getBindGroupLayout());
+        builder.withBindGroupLayout(LampsTogether.getTracedLayout());
     }
 
     /** What a block light needs to know about its shadows. */

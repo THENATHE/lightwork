@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
+import com.thenathe.litelights.api.LightReport;
 import com.thenathe.vibrancyvulkanized.GlobalIllumination;
 import com.thenathe.vibrancyvulkanized.VanillaLightMode;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
@@ -158,6 +159,19 @@ public final class AmbientLight {
     /** Whether rays have a say in the bounced light. */
     static boolean isTraced() {
         return hasBounce && TracedIllumination.light() != null;
+    }
+
+    /** For the debug screen. */
+    public static LightReport.Bounce report() {
+        var problem = TerrainShader.owner() != null ? LightReport.TerrainProblem.OTHER_SHADER
+                : hasFailed || TerrainShader.isBroken() ? LightReport.TerrainProblem.FAILED : LightReport.TerrainProblem.NONE;
+
+        if (isTraced()) {
+            return new LightReport.Bounce(true, true, RayTracing.raysPerSpot(), RayTracing.bounces(), problem);
+        }
+
+        BounceQuality quality = BounceQuality.fromSettings();
+        return new LightReport.Bounce(hasBounce, false, quality.rays(), quality.bounces(), problem);
     }
 
     /** Whether everything is worked out and shown at full strength. */

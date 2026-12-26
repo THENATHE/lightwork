@@ -8,6 +8,7 @@ import com.thenathe.litelights.config.LiteLightsOptions;
 import com.thenathe.litelights.config.MatchingMods;
 import com.thenathe.litelights.config.OptionValues;
 import com.thenathe.litelights.config.PreviewTime;
+import com.thenathe.litelights.config.ShadowReach;
 
 /**
  * Turns the config system's options into {@link RenderSettings} snapshots. Once per frame,
@@ -41,7 +42,9 @@ public final class RenderSettingsFeed {
                 RenderSettings.Upscaling.valueOf(LiteLightsOptions.UPSCALING.get().name()),
                 LiteLightsOptions.RENDER_SCALE.value(),
                 LiteLightsOptions.UPSCALE_SHARPNESS.value()),
-            new RenderSettings.PixelLock(LiteLightsOptions.PIXEL_LOCK_SHADOWS.on(), LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.on()),
+            new RenderSettings.PixelLock(LiteLightsOptions.PIXEL_LOCK_SHADOWS.on(), LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.on(),
+                LiteLightsOptions.SOFTEN_SHADOW_EDGES.on(), LiteLightsOptions.SOFTER_WITH_DISTANCE.on(),
+                LiteLightsOptions.BLUR_ORDER.get() == LiteLightsOptions.BlurOrder.TEXELS_THEN_BLUR),
             new RenderSettings.Sky(
                 RenderSettings.SkyPalette.valueOf(LiteLightsOptions.SKY_PALETTE.get().name()),
                 LiteLightsOptions.FALLING_STARS.on(),
@@ -64,7 +67,7 @@ public final class RenderSettingsFeed {
                 LiteLightsOptions.SUNBEAM_STRENGTH.value(),
                 LiteLightsOptions.UNDERWATER_SUNBEAMS.on(),
                 LiteLightsOptions.UNDERWATER_SUNBEAM_STRENGTH.value(),
-                RenderSettings.SunbeamQuality.valueOf(LiteLightsOptions.SUNBEAM_QUALITY.get().name()),
+                RenderSettings.SunbeamQuality.valueOf(LiteLightsOptions.SUNBEAM_QUALITY.effective().name()),
                 LiteLightsOptions.GLINT_WATER.on(),
                 RenderSettings.WaterSparkle.valueOf(LiteLightsOptions.WATER_SPARKLE.get().name()),
                 LiteLightsOptions.GLINT_ICE_SNOW.on(),
@@ -82,7 +85,8 @@ public final class RenderSettingsFeed {
                 LiteLightsOptions.SUNBEAM_QUICK_EDGES.on(),
                 LiteLightsOptions.SUNBEAM_QUICK_SHADOWS.on(),
                 LiteLightsOptions.LAMP_SHAFTS.on(),
-                LiteLightsOptions.SUNBEAM_LANDING.on()),
+                LiteLightsOptions.SUNBEAM_LANDING.on(),
+                LiteLightsOptions.SUNBEAM_FRAMES.value()),
             new RenderSettings.ColorGrading(
                 gradeSchedule(),
                 grade(GradeTime.ALL_DAY),
@@ -97,15 +101,16 @@ public final class RenderSettingsFeed {
                 LiteLightsOptions.SHADOW_DARKNESS.value(),
                 LiteLightsOptions.SUN_BRIGHTNESS.value(),
                 LiteLightsOptions.SUNLIGHT_COLOUR.value(),
-                LiteLightsOptions.SHADOW_REACH.value(),
-                RenderSettings.ShadowDetail.valueOf(LiteLightsOptions.SHADOW_DETAIL.get().name()),
+                ShadowReach.fadedOut(OptionValues.LIVE),
+                ShadowReach.ofMap(OptionValues.LIVE),
+                shadowDetail(),
                 LightingPlan.mobsInSun(OptionValues.LIVE),
                 LightingPlan.sunMobDistance(OptionValues.LIVE),
                 LightingPlan.shadowsGlide(OptionValues.LIVE),
                 LiteLightsOptions.SHADOWS_IN_WATER.on(),
                 RenderSettings.FarShadows.valueOf(LiteLightsOptions.FAR_SHADOWS.get().name()),
                 RenderSettings.ShadowOffset.valueOf(LiteLightsOptions.SHADOW_OFFSET.get().name()),
-                LiteLightsOptions.SHADOW_CUSTOM_SIZE.value(),
+                customMapSize(),
                 shadowRedraw(),
                 LiteLightsOptions.SHADOW_REDRAW_ANGLE.value(),
                 LiteLightsOptions.SHADOW_REDRAW_SECONDS.value(),
@@ -226,6 +231,18 @@ public final class RenderSettingsFeed {
         LiteLightsOptions.StormRows rows = LiteLightsOptions.storm(type);
         return new RenderSettings.Storm(RenderSettings.StormFog.valueOf(rows.fog().get().name()),
             rows.clouds().get() == LiteLightsOptions.StormClouds.FOLLOW_DENSITY);
+    }
+
+    /** To the renderer Automatic is a size like one that was typed in. */
+    private static RenderSettings.ShadowDetail shadowDetail() {
+        LiteLightsOptions.ShadowDetail detail = LiteLightsOptions.SHADOW_DETAIL.get();
+        return detail == LiteLightsOptions.ShadowDetail.PIXEL_ACCURATE ? RenderSettings.ShadowDetail.CUSTOM
+            : RenderSettings.ShadowDetail.valueOf(detail.name());
+    }
+
+    private static int customMapSize() {
+        return LiteLightsOptions.SHADOW_DETAIL.get() == LiteLightsOptions.ShadowDetail.PIXEL_ACCURATE
+            ? LightingPlan.sunMapSize(OptionValues.LIVE) : LiteLightsOptions.SHADOW_CUSTOM_SIZE.value();
     }
 
     private static RenderSettings.ShadowRedraw shadowRedraw() {

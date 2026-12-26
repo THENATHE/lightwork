@@ -10,6 +10,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.headroom.culling.FaceCulling;
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.RoundShadows;
+import com.thenathe.litelights.api.LightReport;
 import com.thenathe.litelights.api.LightShafts;
 import com.thenathe.litelights.api.ReflectionRays;
 import com.thenathe.litelights.api.ShadowsInView;
@@ -31,6 +32,7 @@ import com.thenathe.vibrancyvulkanized.render.EntityMaterials;
 import com.thenathe.vibrancyvulkanized.render.EntityShadowMaps;
 import com.thenathe.vibrancyvulkanized.render.LightFrame;
 import com.thenathe.vibrancyvulkanized.render.LightPipelines;
+import com.thenathe.vibrancyvulkanized.render.LightReports;
 import com.thenathe.vibrancyvulkanized.render.QuadIndices;
 import com.thenathe.vibrancyvulkanized.render.SpriteScaling;
 import com.thenathe.vibrancyvulkanized.render.SubtleLightRenderer;
@@ -471,6 +473,7 @@ public final class Vibrancy implements ClientModInitializer {
         SunLight.offer(new TracedSunShadows());
         LightShafts.offer(new TracedLightShafts());
         ReflectionRays.offer(new TracedReflections());
+        LightReport.offer(LightReports::read);
         WorldPipelines.expect(LightPipelines::usualOnes);
         FaceCulling.keepBeside(state -> BlockLightType.Raytraced.registry.containsKey(state));
 

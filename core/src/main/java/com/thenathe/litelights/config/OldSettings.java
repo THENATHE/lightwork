@@ -126,6 +126,7 @@ final class OldSettings {
         // The settings file is at the current schema already, so its own steps for these aren't run on what comes from here.
         ConfigMigrations.realtimeUpdates(copy);
         ConfigMigrations.pixelLockSwitches(copy);
+        ConfigMigrations.keepShadowDetail(copy);
         return copy;
     }
 

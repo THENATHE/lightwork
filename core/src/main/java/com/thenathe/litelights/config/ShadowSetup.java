@@ -91,7 +91,8 @@ public final class ShadowSetup {
     private static final Map<Type, List<Row>> QUALITY = Map.of(
             //                                                               Low               Medium         High           Ultra
             Type.LITE, List.of(
-                    quality(Group.SHADOWS, "shadows.detail",                 "fast",           "sharpest",    "sharpest",    "ultra"),
+                    // Medium is what Lightwork comes with: Automatic, or Sharpest on an integrated graphics card.
+                    quality(Group.SHADOWS, "shadows.detail",                 "fast",           DEFAULT,       "pixel_accurate", "ultra"),
                     quality(Group.SHADOWS, "shadows.glide",                  true,             true,          true,          true),
                     quality(Group.SHADOWS, "shadows.far",                    "screen_space",   "advanced",    "advanced",    "advanced"),
                     quality(Group.SHADOWS, "shadows.mobs",                   "sun_and_moon",   "all",         "all",         "all"),
@@ -109,7 +110,8 @@ public final class ShadowSetup {
                     quality(Group.REFLECTIONS, "water.reflection_kind",      "current",        "current",     "screen_space", "screen_space"),
                     quality(Group.REFLECTIONS, "water.mirror_detail",        "balanced",       "balanced",    "balanced",    "fine")),
             Type.REALTIME, List.of(
-                    quality(Group.SHADOWS, "shadows.detail",                 "fast",           "sharpest",    "sharpest",    "ultra"),
+                    // Medium is what Lightwork comes with: Automatic, or Sharpest on an integrated graphics card.
+                    quality(Group.SHADOWS, "shadows.detail",                 "fast",           DEFAULT,       "pixel_accurate", "ultra"),
                     // Gliding costs the least and moves the most evenly; drawing the map more often only makes edges jump by a texel.
                     quality(Group.SHADOWS, "shadows.realtime_updates",       "gliding",        "gliding",     "gliding",     "gliding"),
                     quality(Group.SHADOWS, "shadows.far",                    "screen_space",   "advanced",    "advanced",    "advanced"),
@@ -140,7 +142,6 @@ public final class ShadowSetup {
                     quality(Group.SHADOWS, "shadows.chests",                 true,             true,          true,          true),
                     quality(Group.LAMPS, "shadows.traced_most",              32,               32,            64,            128),
                     quality(Group.LAMPS, "shadows.rays_at_edges",            true,             true,          true,          true),
-                    quality(Group.LAMPS, "shadows.smooth_rays",              true,             true,          true,          true),
                     quality(Group.LAMPS, "lights.most",                      400,              400,           400,           800),
                     quality(Group.LAMPS, "lights.redraws",                   8,                8,             8,             16),
                     quality(Group.LAMPS, "lights.moving_redraws",            8,                8,             8,             8),
@@ -192,6 +193,8 @@ public final class ShadowSetup {
     private static List<Row> forMaps() {
         return List.of(
                 row(Group.SHADOWS, "shadows.reach", Arrays.stream(Distance.values()).map(distance -> distance.shadows).toArray()),
+                // A distance that was asked for is the one there is.
+                same(Group.SHADOWS, "shadows.reach_render_distance", false),
                 row(Group.SHADOWS, "shadows.mob_distance", Arrays.stream(Distance.values()).map(distance -> distance.mobs).toArray()),
                 same(Group.LAMPS, "shadows.mob_distance_torches", "follow"));
     }

@@ -142,6 +142,24 @@ class RayPaceTest {
     }
 
     @Test
+    @DisplayName("one long frame among short ones gets the rays of a short one")
+    void oneLongFrameGetsTheRaysOfAShortOne() {
+        Card card = new Card(0.05, 2, 2, 0);
+        card.run(200, SHORT_FRAME, RayPace.Effort.NORMAL);
+        int usual = card.pace.rays(SHORT_FRAME, RayPace.Effort.NORMAL);
+        int afterAStall = card.pace.rays(0.1F, RayPace.Effort.NORMAL);
+        assertTrue(afterAStall <= usual * 1.05, () -> afterAStall + " after a stall, " + usual + " before it: " + card);
+
+        // a game that has become slow is followed within a few frames
+        int slow = 0;
+        for (int frame = 0; frame < 6; frame++) {
+            slow = card.pace.rays(FRAME, RayPace.Effort.NORMAL);
+        }
+        int most = slow;
+        assertTrue(most > usual * 1.3, () -> most + " in a slow game, " + usual + " in a fast one: " + card);
+    }
+
+    @Test
     @DisplayName("few rays say nothing about the speed")
     void fewRaysSayNothingAboutTheSpeed() {
         RayPace pace = new RayPace();

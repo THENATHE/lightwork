@@ -32,15 +32,15 @@ final class CasterGroups {
         }
 
         double originX() {
-            return tileX * TILE_SECTIONS * 16.0;
+            return originOfTile(tileX);
         }
 
         double originY() {
-            return (tileY * TILE_SECTIONS + LOWEST_SECTION) * 16.0;
+            return originOfTile(tileY) + LOWEST_SECTION * 16.0;
         }
 
         double originZ() {
-            return tileZ * TILE_SECTIONS * 16.0;
+            return originOfTile(tileZ);
         }
 
         private boolean takes(SectionCasters casters) {
@@ -108,6 +108,30 @@ final class CasterGroups {
         int y = SectionPos.y(sectionKey) - LOWEST_SECTION & TILE_SECTIONS - 1;
         int z = SectionPos.z(sectionKey) & TILE_SECTIONS - 1;
         return x | y << 5 | z << 10;
+    }
+
+    /** Whether two sections are in the same tile, so that one transform does for the vertices of both. */
+    static boolean inSameTile(long sectionKey, long otherKey) {
+        return tile(SectionPos.x(sectionKey)) == tile(SectionPos.x(otherKey))
+            && tile(SectionPos.y(sectionKey) - LOWEST_SECTION) == tile(SectionPos.y(otherKey) - LOWEST_SECTION)
+            && tile(SectionPos.z(sectionKey)) == tile(SectionPos.z(otherKey));
+    }
+
+    /** Where the tile of a section begins, in blocks. */
+    static double tileOriginX(long sectionKey) {
+        return originOfTile(tile(SectionPos.x(sectionKey)));
+    }
+
+    static double tileOriginY(long sectionKey) {
+        return originOfTile(tile(SectionPos.y(sectionKey) - LOWEST_SECTION)) + LOWEST_SECTION * 16.0;
+    }
+
+    static double tileOriginZ(long sectionKey) {
+        return originOfTile(tile(SectionPos.z(sectionKey)));
+    }
+
+    private static double originOfTile(int tile) {
+        return tile * TILE_SECTIONS * 16.0;
     }
 
     private static int tile(int section) {

@@ -73,10 +73,12 @@ public final class SettingsLayout {
         plan(Pages.SHADOWS)
                 .section("light_and_shadows", "lighting.mode", "lighting.traced_sun", "lights.torch_shadows",
                         "lights.dynamic_shadows", "lights.draw_held", "lights.hide_own_shadow")
-                .section("shadows", "shadows.darkness", "shadows.sun_brightness", "shadows.reach", "shadows.detail",
+                .section("shadows", "shadows.darkness", "shadows.sun_brightness", "shadows.reach",
+                        "shadows.reach_render_distance", "shadows.detail",
                         "shadows.custom_size", "shadows.realtime_updates", "shadows.far")
                 .folded("shadows_more", "shadows.redraw", "shadows.redraw_angle", "shadows.redraw_seconds", "shadows.glide",
-                        "shadows.offset", "shadows.in_water", "general.pixel_lock.shadows")
+                        "shadows.offset", "shadows.in_water", "general.pixel_lock.shadows", "shadows.soften_edges",
+                        "shadows.softer_with_distance", "shadows.blur_order")
                 .section("sunlight", "shadows.light_model", "lights.sunlight_brightness", "shadows.sunlight_colour",
                         "lights.coloured_sunlight")
                 .section("light", "lights.brightness", "lights.flicker", "lights.small_glow", "lights.small_brightness")
@@ -86,18 +88,22 @@ public final class SettingsLayout {
                 .folded("mobs_more", "shadows.round", "shadows.chests", "lights.sunlight_on_mobs", "lights.even_mob_shading",
                         "shadows.mob_torches")
                 .section("bounced_light", "lighting.bounce", "lighting.bounce_strength", "lighting.bounce_rays", "lighting.bounces")
-                .section("ray_traced", "shadows.rays", "shadows.smooth_rays", "shadows.light_size", "shadows.traced_most",
-                        "shadows.traced_distance", "shadows.rays_at_edges", "shadows.sun_rays_at_edges");
+                .section("ray_traced", "shadows.rays", "shadows.light_size", "shadows.traced_most",
+                        "shadows.traced_distance", "shadows.rays_at_edges", "shadows.sun_rays_at_edges",
+                        "shadows.sun_traced_everywhere");
         plan(Pages.LIGHTING)
                 .section("bloom", "lighting.halo", "lighting.halo_strength")
                 .section("glow_and_heat", "lighting.glow_heat", "lighting.heat_shimmer", "lighting.night_tone")
                 .section("light_rays", "lighting.sunbeams", "lighting.sunbeam_strength", "lighting.underwater_sunbeams",
-                        "lighting.underwater_sunbeam_strength", "lighting.sunbeam_quality", "lighting.lamp_shafts")
+                        "lighting.underwater_sunbeam_strength", "lighting.sunbeam_quality", "lighting.sunbeam_frames",
+                        "lighting.lamp_shafts")
                 .folded("light_rays_more", "lighting.sunbeam_landing", "lighting.sunbeam_quick_edges", "lighting.sunbeam_quick_shadows",
                         "general.speed_ups.gathered_sunbeams", "general.pixel_lock.sunbeams");
         plan(Pages.SURFACES)
                 .section("shine")
+                .folded("shine_more")
                 .section("relief")
+                .folded("relief_more")
                 .section("glint", "lighting.glint_water", "lighting.water_sparkle", "lighting.submerged_glint", "lighting.glint_ice_snow",
                         "lighting.glint_metal_glass", "lighting.glint_sand_stone", "lighting.glint_ores", "lighting.ore_sparkle")
                 .folded("glint_more", "lighting.glint_water_softness", "lighting.glint_water_intensity", "lighting.glint_ground_softness",
@@ -168,8 +174,9 @@ public final class SettingsLayout {
                 .folded("shadows_and_light",
                         "shadows.redraw", "shadows.redraw_angle", "shadows.redraw_seconds", "lights.most", "lights.redraws",
                         "lights.moving_redraws", "lights.together", "lights.skip_hidden", "shadows.mob_torches", "shadows.traced_most",
-                        "shadows.traced_distance", "shadows.rays_at_edges", "shadows.sun_rays_at_edges", "lighting.sunbeam_landing",
-                        "lighting.sunbeam_quick_edges", "lighting.sunbeam_quick_shadows",
+                        "shadows.traced_distance", "shadows.rays_at_edges", "shadows.sun_rays_at_edges",
+                        "shadows.sun_traced_everywhere", "lighting.sunbeam_landing", "lighting.sunbeam_quick_edges",
+                        "lighting.sunbeam_quick_shadows",
                         "headroom.client.light_budget")
                 .folded("rendering",
                         "general.upscaling", "general.render_scale", "fog.mist_wisps", "headroom.client.fast_filtering",

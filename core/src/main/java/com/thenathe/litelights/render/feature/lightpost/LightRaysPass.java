@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.thenathe.litelights.api.LightShafts;
 import com.thenathe.litelights.config.LiteLightsOptions;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.api.RenderFeature;
@@ -97,7 +98,7 @@ final class LightRaysPass implements PostPass {
         boolean underwater = lightPost.underwater();
         RenderFeature feature = underwater ? RenderFeature.UNDERWATER_RAYS : RenderFeature.LIGHT_RAYS;
         float intensity = intensity(context.settings().lighting(), underwater) * lightPost.thunderClear();
-        boolean anySunbeams = intensity > 0.0f && RenderFeatureStatus.mayRun(feature) && lightPost.lightAllowed() && lightPost.sunInView();
+        boolean anySunbeams = drawsSunbeams(context.settings().lighting());
         if (!underwater && lightPost.lightAllowed() && LightShaftsPass.wanted(context.settings().lighting())) {
             float strength = anySunbeams ? airStrength(context.frame(), intensity * lightPost.sunPower()) : 0.0f;
             if (shafts.draw(context, strength, context.settings().shadows().reach() * AIR_REACH_SHARE)) {
@@ -151,6 +152,20 @@ final class LightRaysPass implements PostPass {
             drawnThisFrame = false;
             RenderFeatureStatus.failed(feature, error);
         }
+    }
+
+    /** Whether there are any for the camera to see, in the air or under water. */
+    boolean drawsSunbeams(RenderSettings.Lighting lighting) {
+        boolean underwater = lightPost.underwater();
+        RenderFeature feature = underwater ? RenderFeature.UNDERWATER_RAYS : RenderFeature.LIGHT_RAYS;
+        float intensity = intensity(lighting, underwater) * lightPost.thunderClear();
+        return intensity > 0.0f && RenderFeatureStatus.mayRun(feature) && lightPost.lightAllowed() && lightPost.sunInView();
+    }
+
+    /** Whether rays draw them, and the light around lamps, instead of the walk through the shadow map. */
+    boolean areRayTraced(RenderSettings.Lighting lighting) {
+        LightShafts.Source source = LightShafts.source();
+        return !lightPost.underwater() && lightPost.lightAllowed() && LightShaftsPass.wanted(lighting) && source != null && source.rays() != null;
     }
 
     /**

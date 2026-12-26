@@ -1,5 +1,7 @@
 package com.thenathe.vibrancyvulkanized.surface;
 
+import com.thenathe.vibrancyvulkanized.SurfaceKind;
+
 /**
  * What the shaders know about a surface, four bytes per texel of the block's texture: how steeply it rises along u and v,
  * roughness, and height. Slopes are worked out here and not in the shader, where the neighbours of a texel at the edge of a
@@ -18,6 +20,8 @@ final class SurfaceTexels {
     private static final float GRAIN = 0.35F;
     /** How much smoother the bright parts of a texture are than the dark ones. */
     private static final float POLISH = 0.5F;
+    /** From this spread of its brightness on, in parts of the average, a texture is drawn with much contrast rather than on something rough. */
+    private static final float MUCH_CONTRAST = 0.18F;
     /** Roughness of what a material texture marks as fully shiny, relative to the rest of the block. */
     private static final float SHINY = 0.4F;
 
@@ -47,8 +51,9 @@ final class SurfaceTexels {
      * in the same range, null if it has none.
      */
     static byte[] create(int width, int height, float[] brightness, float[] shine, SurfaceMaterial material, Model model) {
-        float[] heights = heights(brightness);
-        float[] grain = model.softness == 0.0F ? null : blur(withoutHollows(heights, model.heights), width, height);
+        float[] heights = heights(brightness, material.kind() != SurfaceKind.GIVEN);
+        float[] leftToSee = model.softness == 0.0F ? null : SurfaceHeights.leftToSee(model.heights, material.kind());
+        float[] grain = leftToSee == null ? null : blur(withoutHollows(heights, leftToSee), width, height);
         // bumps have the same size in packs with a higher resolution
         int step = Math.max(width / 16, 1);
         var texels = new byte[brightness.length * 4];
@@ -67,14 +72,14 @@ final class SurfaceTexels {
                 float polished = material.roughness() * (1 - own * POLISH);
                 float roughness = model.roughness != null ? model.roughness[index] : polished * (1 - (shine == null ? 0.0F : shine[index]) * (1 - SHINY));
 
-                float slopeU = (right - left) * SLOPE * material.relief();
-                float slopeV = (below - above) * SLOPE * material.relief();
-                float level = own * 2 * material.relief();
+                float slopeU = (right - left) * SLOPE * material.grain();
+                float slopeV = (below - above) * SLOPE * material.grain();
+                float level = own * 2 * material.grain();
 
                 if (grain != null) {
                     float relief = Math.abs(material.relief());
                     // the ground of a joint is even, whatever its texels look like
-                    float grainRelief = GRAIN * material.relief() * model.heights[index];
+                    float grainRelief = GRAIN * material.grain() * leftToSee[index];
                     slopeU = Math.clamp(slopeU, -1.0F, 1.0F) * (1 - model.softness);
                     slopeV = Math.clamp(slopeV, -1.0F, 1.0F) * (1 - model.softness);
                     level = Math.clamp(level, -1.0F, 1.0F) * (1 - model.softness);
@@ -102,8 +107,11 @@ final class SurfaceTexels {
         return texels;
     }
 
-    /** From -0.5 to 0.5 around the average, NaN for holes. Dark blocks have as much relief as pale ones. */
-    private static float[] heights(float[] brightness) {
+    /**
+     * From -0.5 to 0.5 around the average, NaN for holes. Dark blocks have as much relief as pale ones, and if {@code isEvened}
+     * those that are drawn with much contrast no more than others.
+     */
+    private static float[] heights(float[] brightness, boolean isEvened) {
         double sum = 0.0;
         int solid = 0;
 
@@ -116,11 +124,19 @@ final class SurfaceTexels {
 
         float average = solid == 0 ? 0.0F : (float) (sum / solid);
         var heights = new float[brightness.length];
+        float squares = 0.0F;
 
         for (int i = 0; i < heights.length; i++) {
-            heights[i] = Float.isNaN(brightness[i])
-                    ? Float.NaN
-                    : Math.clamp((brightness[i] - average) / Math.max(average, 0.1F) * 0.5F, -0.5F, 0.5F);
+            float away = (brightness[i] - average) / Math.max(average, 0.1F);
+            squares += Float.isNaN(away) ? 0.0F : away * away;
+            heights[i] = away;
+        }
+
+        float contrast = solid == 0 ? 0.0F : (float) Math.sqrt(squares / solid);
+        float scale = isEvened ? 0.5F * Math.min(MUCH_CONTRAST / Math.max(contrast, 1e-4F), 1.0F) : 0.5F;
+
+        for (int i = 0; i < heights.length; i++) {
+            heights[i] = Float.isNaN(heights[i]) ? Float.NaN : Math.clamp(heights[i] * scale, -0.5F, 0.5F);
         }
 
         return heights;

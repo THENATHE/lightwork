@@ -58,6 +58,12 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
 
     /** At least how often changes to terrain show while the game's time stands still. */
     private static final long REDRAW_NANOSECONDS = 50_000_000L;
+    /**
+     * The most texels across when only what colours the light is drawn. The setting follows the size of LiteLights' sun map
+     * then, which needs far more of them for the same detail: this map gets coarser with distance and has 128 texels on a
+     * block near the camera at this size. At the size of the largest sun maps it would take hundreds of megabytes.
+     */
+    private static final int MOST_TINT_ONLY_SIZE = 4096;
     /** While chunks load in only one half is drawn for each change, until there was none for this long. */
     private static final long LOOK_AHEAD_NANOSECONDS = 100_000_000L;
 
@@ -356,7 +362,8 @@ public final class SkyShadowMapProvider implements SkyShadowProvider {
 
     /** Returns whether the maps were created or replaced. */
     private boolean resize(boolean needsHalves) {
-        int size = Math.clamp(VibrancySettings.skyLightResolution, 512, largestSize());
+        int wanted = onlyTints ? Math.min(VibrancySettings.skyLightResolution, MOST_TINT_ONLY_SIZE) : VibrancySettings.skyLightResolution;
+        int size = Math.clamp(wanted, 512, largestSize());
 
         if (this.size == size && hasHalves == needsHalves && canTint == VibrancySettings.skyLightTranslucentEnabled) {
             return false;

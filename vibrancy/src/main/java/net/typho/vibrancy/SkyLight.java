@@ -20,6 +20,7 @@ import com.thenathe.vibrancyvulkanized.render.SkyShadowProvider;
 import com.thenathe.vibrancyvulkanized.render.VisibleTerrain;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientTerrain;
 import com.thenathe.vibrancyvulkanized.render.SunTint;
+import com.thenathe.vibrancyvulkanized.rt.RayTracing;
 import com.thenathe.vibrancyvulkanized.surface.SurfaceShading;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -124,7 +125,8 @@ public final class SkyLight {
 
         isAdded = true;
 
-        if (VibrancySettings.skyLightTranslucentEnabled && Vibrancy.getSectionManager() != null && shadows.useOnlyTints(true)) {
+        // rays find out about colours by themselves
+        if (!RayTracing.replacesMaps() && VibrancySettings.skyLightTranslucentEnabled && Vibrancy.getSectionManager() != null && shadows.useOnlyTints(true)) {
             placeTints(placement);
             tintPlacement = placement;
         }
@@ -210,7 +212,7 @@ public final class SkyLight {
 
     /** The game's own End flash lights everything evenly, it is left out when this draws one with shadows. */
     public static boolean replacesEndFlash(ClientLevel level) {
-        return VibrancySettings.enabled && VibrancySettings.hideEndFlash && VibrancySettings.skyLightEnabled && level.dimensionType().hasEndFlashes();
+        return VibrancySettings.enabled && !RayTracing.replacesMaps() && VibrancySettings.hideEndFlash && VibrancySettings.skyLightEnabled && level.dimensionType().hasEndFlashes();
     }
 
     /** Returns false if there is no light at the moment. */
@@ -317,7 +319,8 @@ public final class SkyLight {
             lightColor.zero();
         }
 
-        if (!VibrancySettings.skyLightEnabled || isAddedByTerrain) {
+        // light of its own would need maps, and goes without them only by not being there
+        if (!VibrancySettings.skyLightEnabled || isAddedByTerrain || RayTracing.replacesMaps()) {
             if (isTinted) {
                 isRendered = false;
             } else {

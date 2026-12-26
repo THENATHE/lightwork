@@ -4,6 +4,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendFactor;
@@ -12,19 +13,25 @@ import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.thenathe.litelights.api.LightReport;
+import com.thenathe.litelights.api.LightSettings.PartState;
 import com.thenathe.litelights.api.SkyReflections;
 import com.thenathe.vibrancyvulkanized.SurfaceDepth;
+import com.thenathe.vibrancyvulkanized.SurfaceKind;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientTerrain;
+import com.thenathe.vibrancyvulkanized.ambient.TerrainShader;
 import java.nio.ByteBuffer;
 import java.util.Collection;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
 import net.minecraft.data.AtlasIds;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.material.FogType;
+import net.minecraft.world.phys.Vec3;
 import net.typho.vibrancy.SkyLight;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -42,16 +49,19 @@ public final class SurfaceShading {
 
     private static final int UNIFORM_BYTES = 80;
     private static final int DEPTH_UNIFORM_BYTES = 16;
+    /** With where the camera is among the {@link ReliefBlocks}, and those. */
+    private static final int EDGES_HEAD_BYTES = 32;
     /** How deep textures are at most, in blocks, at a strength of 1. */
     private static final float DEPTH = 1.0F / 16.0F;
     /** How much of a light its shadows inside the relief keep out. All of it would make every joint a black line. */
     private static final float DEPTH_SHADOW = 0.5F;
     /** The surfaces are only worked out again once the player has let go of the slider. */
-    private static final long SOFTNESS_DELAY = 300_000_000L;
+    private static final long SLIDER_DELAY = 300_000_000L;
     private static final String SHINE_DEFINE = "FAUX_PBR";
     private static final String RAKING_DEFINE = "RAKING_LIGHT";
     private static final String BUMPS_DEFINE = "BUMPS";
     public static final String DEPTH_DEFINE = "SURFACE_DEPTH";
+    private static final String EDGES_DEFINE = "RELIEF_EDGES";
 
     private static final BindGroupLayout BIND_GROUP_LAYOUT = BindGroupLayout.builder()
             .withUniform("u_SurfaceShading", UniformType.UNIFORM_BUFFER)
@@ -65,25 +75,40 @@ public final class SurfaceShading {
             .build();
 
     private static final ByteBuffer UNIFORM_DATA = MemoryUtil.memAlloc(UNIFORM_BYTES);
+    private static final ByteBuffer BLOCK_DATA = MemoryUtil.memAlloc(ReliefBlocks.BYTES);
     private static GpuBuffer uniforms;
     private static GpuBuffer depthUniforms;
+    /** Null unless relief goes around the edges of blocks. */
+    private static ReliefBlocks reliefBlocks;
     private static SurfaceAtlas atlas;
 
     // what the atlas was made from
     private static GpuTextureView blockTexture;
     private static BlockStateModelSet models;
     private static Map<Identifier, SurfaceFiles.Change> changes;
-    private static float softness;
+    private static Sliders sliders;
 
-    private static float wantedSoftness;
-    private static long softnessChanged;
+    private static Sliders wantedSliders;
+    private static long slidersChanged;
 
     private static boolean isBroken;
     private static boolean isDepthBroken;
+    private static boolean areEdgesBroken;
     private static boolean isTerrainBroken;
     private static boolean hasSkySheen;
 
     private SurfaceShading() {
+    }
+
+    /** The settings that go into the atlas. */
+    private record Sliders(float softness, Map<SurfaceKind, Float> relief, Map<SurfaceKind, Float> roughness) {
+        static Sliders chosen() {
+            return new Sliders(chosenSoftness(), Map.copyOf(VibrancySettings.reliefOfKind), Map.copyOf(VibrancySettings.roughnessOfKind));
+        }
+
+        boolean isChosen() {
+            return softness == chosenSoftness() && relief.equals(VibrancySettings.reliefOfKind) && roughness.equals(VibrancySettings.roughnessOfKind);
+        }
     }
 
     /** Whether surfaces reflect the sky at the moment, which doesn't need the sun or the moon to shine. */
@@ -114,8 +139,46 @@ public final class SurfaceShading {
         return atlas != null && atlas.depthView() != null && wantsDepth();
     }
 
+    /** Whether grooves go on around the edges of blocks in this frame. */
+    public static boolean hasEdges() {
+        return hasDepth() && reliefBlocks != null;
+    }
+
     private static boolean hasDepth(boolean translucent) {
         return hasDepth() && !translucent;
+    }
+
+    /** For the debug screen, what of it solid terrain has in this frame. */
+    public static LightReport.Surfaces report() {
+        return new LightReport.Surfaces(isShiny(), isRaked(false), isBumpy(false), hasDepth(), hasEdges());
+    }
+
+    /** For the rows of the settings, as are the next two. Simple shine isn't drawn here. */
+    public static PartState shineState() {
+        return VibrancySettings.fauxPbrEnabled && isBroken ? failed("shine") : PartState.READY;
+    }
+
+    public static PartState reliefState() {
+        boolean wantsAny = VibrancySettings.rakingLightEnabled || VibrancySettings.surfaceDepth != SurfaceDepth.OFF;
+
+        if (wantsAny && isBroken) {
+            return failed("relief");
+        }
+
+        if (VibrancySettings.surfaceDepth != SurfaceDepth.PARALLAX) {
+            return PartState.READY;
+        }
+
+        Component reason = TerrainShader.unavailableReason();
+        return reason != null ? new PartState.NotWorking(reason.getString()) : isDepthBroken ? failed("depth") : PartState.READY;
+    }
+
+    public static PartState edgesState() {
+        return VibrancySettings.surfaceDepthEdges && areEdgesBroken ? failed("edges") : PartState.READY;
+    }
+
+    private static PartState failed(String part) {
+        return new PartState.Failed("config.vibrancy.surfaces.failed." + part, SurfaceShading::retry);
     }
 
     /** Whether lights also darken what is there, so that it matters which one comes first. */
@@ -142,7 +205,18 @@ public final class SurfaceShading {
 
     /** The same for passes that only have to show the right texel. */
     public static String depthVariant(boolean translucent) {
-        return hasDepth(translucent) ? "_depth" : "";
+        if (!hasDepth(translucent)) {
+            return "";
+        }
+
+        return hasEdges() ? "_depth_edges" : "_depth";
+    }
+
+    /** What a shader with depth needs besides its define. */
+    public static void configureEdges(Collection<String> flags) {
+        if (hasEdges()) {
+            flags.add(EDGES_DEFINE);
+        }
     }
 
     /**
@@ -209,6 +283,11 @@ public final class SurfaceShading {
     public static void configureDepth(RenderPipeline.Builder pipeline, boolean translucent) {
         if (hasDepth(translucent)) {
             pipeline.withShaderDefine(DEPTH_DEFINE);
+
+            if (hasEdges()) {
+                pipeline.withShaderDefine(EDGES_DEFINE);
+            }
+
             pipeline.withBindGroupLayout(DEPTH_LAYOUT);
         }
     }
@@ -226,8 +305,15 @@ public final class SurfaceShading {
         }
     }
 
-    /** When terrain can't be drawn with depth. The other effects don't need it. */
+    /** When terrain can't be drawn with depth. The other effects don't need it, and without edges it may work. */
     public static void giveUpDepth() {
+        if (hasEdges()) {
+            areEdgesBroken = true;
+            reliefBlocks = null;
+            LOGGER.error("(Vibrancy) The relief of textures ends at the edges of blocks on {}", RenderSystem.getDevice().getDeviceInfo().name());
+            return;
+        }
+
         if (!isDepthBroken) {
             isDepthBroken = true;
             LOGGER.error("(Vibrancy) Textures can't have depth on {}", RenderSystem.getDevice().getDeviceInfo().name());
@@ -247,6 +333,7 @@ public final class SurfaceShading {
         isBroken = false;
         isTerrainBroken = false;
         isDepthBroken = false;
+        areEdgesBroken = false;
     }
 
     /** For everything that happens outside of render passes. Called after {@link SkyLight#prepare}. */
@@ -271,15 +358,17 @@ public final class SurfaceShading {
         return VibrancySettings.surfaceDepth == SurfaceDepth.OFF ? 0.0F : 1.0F;
     }
 
-    private static boolean keepsSoftness() {
-        float chosen = chosenSoftness();
-
-        if (chosen != wantedSoftness) {
-            wantedSoftness = chosen;
-            softnessChanged = System.nanoTime();
+    private static boolean keepsSliders() {
+        if (sliders.isChosen()) {
+            return true;
         }
 
-        return softness == chosen || System.nanoTime() - softnessChanged < SOFTNESS_DELAY;
+        if (wantedSliders == null || !wantedSliders.isChosen()) {
+            wantedSliders = Sliders.chosen();
+            slidersChanged = System.nanoTime();
+        }
+
+        return System.nanoTime() - slidersChanged < SLIDER_DELAY;
     }
 
     private static void updateAtlas() {
@@ -290,7 +379,7 @@ public final class SurfaceShading {
 
         boolean isCurrent = blockTexture == currentTexture && models == currentModels && changes == SurfaceFiles.changes();
 
-        if (atlas != null && isCurrent && keepsSoftness() && (atlas.depthView() != null) == wantsDepth()) {
+        if (atlas != null && isCurrent && keepsSliders() && (atlas.depthView() != null) == wantsDepth()) {
             return;
         }
 
@@ -300,8 +389,8 @@ public final class SurfaceShading {
             atlas.close();
         }
 
-        softness = chosenSoftness();
-        atlas = new SurfaceAtlas(blocks, softness, wantsDepth());
+        sliders = Sliders.chosen();
+        atlas = new SurfaceAtlas(blocks, sliders.softness, wantsDepth());
         blockTexture = currentTexture;
         models = currentModels;
         changes = SurfaceFiles.changes();
@@ -361,20 +450,57 @@ public final class SurfaceShading {
     }
 
     private static void writeDepthUniforms() {
-        if (depthUniforms == null) {
+        var level = Minecraft.getInstance().level;
+        boolean withEdges = VibrancySettings.surfaceDepthEdges && !areEdgesBroken && level != null;
+
+        if (depthUniforms != null && withEdges != (reliefBlocks != null)) {
+            depthUniforms.close();
+            depthUniforms = null;
+        }
+
+        boolean isNew = depthUniforms == null;
+
+        if (isNew) {
+            reliefBlocks = withEdges ? new ReliefBlocks() : null;
             depthUniforms = RenderSystem.getDevice().createBuffer(
                     () -> "Surface depth",
                     GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST,
-                    DEPTH_UNIFORM_BYTES
+                    withEdges ? EDGES_HEAD_BYTES + ReliefBlocks.BYTES : DEPTH_UNIFORM_BYTES
             );
         }
 
         float end = VibrancySettings.surfaceDepthDistance;
         float shadow = VibrancySettings.surfaceDepthShadows ? DEPTH_SHADOW * VibrancySettings.shadowDarkness : 0.0F;
+        CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
 
         UNIFORM_DATA.clear();
         putVec4(DEPTH * VibrancySettings.surfaceDepthStrength, end * 2.0F / 3.0F, end, shadow);
-        RenderSystem.getDevice().createCommandEncoder().writeToBuffer(depthUniforms.slice(), UNIFORM_DATA.flip());
+
+        if (withEdges) {
+            Vec3 camera = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState.pos;
+            reliefBlocks.follow(level, camera.x, camera.y, camera.z);
+            putVec4(amongBlocks(camera.x), amongBlocks(camera.y), amongBlocks(camera.z), ReliefBlocks.REACH);
+
+            if (isNew || reliefBlocks.isChanged()) {
+                BLOCK_DATA.clear();
+                reliefBlocks.write(BLOCK_DATA);
+                encoder.writeToBuffer(depthUniforms.slice(EDGES_HEAD_BYTES, ReliefBlocks.BYTES), BLOCK_DATA.flip());
+            }
+        }
+
+        UNIFORM_DATA.flip();
+        encoder.writeToBuffer(depthUniforms.slice(0, UNIFORM_DATA.remaining()), UNIFORM_DATA);
+    }
+
+    private static float amongBlocks(double place) {
+        return (float) (place - Math.floor(place / ReliefBlocks.SIZE) * ReliefBlocks.SIZE);
+    }
+
+    /** Blocks that are different, both ends included. */
+    public static void blocksChanged(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        if (reliefBlocks != null) {
+            reliefBlocks.blocksChanged(minX, minY, minZ, maxX, maxY, maxZ);
+        }
     }
 
     private static void putVec4(float x, float y, float z, float w) {
@@ -413,6 +539,7 @@ public final class SurfaceShading {
         atlas = null;
         uniforms = null;
         depthUniforms = null;
+        reliefBlocks = null;
         blockTexture = null;
         models = null;
         changes = null;

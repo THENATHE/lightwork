@@ -88,6 +88,16 @@ public final class LightingPlan {
         return isRayTraced ? ShadowMethod.RAYS : ShadowMethod.REALTIME_MAP;
     }
 
+    /** Whether rays find every shadow of the sun, the moon, lamps and mobs, so that no shadow map is drawn but those of far terrain. */
+    public static boolean tracesEverything(OptionValues values) {
+        return sunMethod(values) == ShadowMethod.RAYS && values.on(LightOptions.SUN_TRACED_EVERYWHERE);
+    }
+
+    /** Whether shadows of the sun and moon come from a map anywhere, which is so beside the usual rays as well. */
+    static boolean drawsSunMap(OptionValues values) {
+        return anySun(values) && !tracesEverything(values);
+    }
+
     public static boolean anySun(OptionValues values) {
         return liteSun(values) || realtimeSun(values);
     }
@@ -177,11 +187,21 @@ public final class LightingPlan {
 
     /** Width of the sun map in texels, which every sun uses. */
     public static int sunMapSize(OptionValues values) {
-        return sunMapSize(values.get(LiteLightsOptions.SHADOW_DETAIL), values.get(LiteLightsOptions.SHADOW_CUSTOM_SIZE));
+        LiteLightsOptions.ShadowDetail detail = values.get(LiteLightsOptions.SHADOW_DETAIL);
+        if (detail == LiteLightsOptions.ShadowDetail.PIXEL_ACCURATE) {
+            return ShadowMapSizes.automatic(ShadowReach.ofMap(values), sunMapTextures(values));
+        }
+        return sunMapSize(detail, values.get(LiteLightsOptions.SHADOW_CUSTOM_SIZE));
+    }
+
+    /** How many textures of that size there are: only one for a map that is drawn anew whenever the light moves. */
+    static int sunMapTextures(OptionValues values) {
+        return redrawsEveryFrame(values) && !shadowsGlide(values) ? 1 : 2;
     }
 
     static int sunMapSize(LiteLightsOptions.ShadowDetail detail, int customSize) {
         return switch (detail) {
+            case PIXEL_ACCURATE -> throw new IllegalArgumentException("Automatic has no size of its own");
             case FASTEST -> 1024;
             case FAST -> 2048;
             case SHARP -> 3072;
@@ -194,7 +214,8 @@ public final class LightingPlan {
     /** The detail with a map of this size, Custom where none of the named ones has it. */
     static LiteLightsOptions.ShadowDetail detailFor(int size) {
         for (LiteLightsOptions.ShadowDetail detail : LiteLightsOptions.ShadowDetail.values()) {
-            if (detail != LiteLightsOptions.ShadowDetail.CUSTOM && sunMapSize(detail, 0) == size) {
+            boolean hasOwnSize = detail != LiteLightsOptions.ShadowDetail.CUSTOM && detail != LiteLightsOptions.ShadowDetail.PIXEL_ACCURATE;
+            if (hasOwnSize && sunMapSize(detail, 0) == size) {
                 return detail;
             }
         }

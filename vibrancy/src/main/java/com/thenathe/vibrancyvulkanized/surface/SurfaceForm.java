@@ -100,19 +100,19 @@ record SurfaceForm(float[] light, float[] alongU, float[] alongV) {
         }
 
         var contrast = new float[brightness.length];
+        float[] left = SurfaceHeights.leftToSee(heights, material.kind());
 
         for (int i = 0; i < contrast.length; i++) {
-            // what is deep has a shape already
-            contrast[i] = (brightness[i] / Math.max(average, 0.05F) - 1.0F) * heights[i];
+            contrast[i] = (brightness[i] / Math.max(average, 0.05F) - 1.0F) * left[i];
         }
 
-        var texture = new SurfaceHeights(width, height, false);
+        var texture = new SurfaceHeights(width, height, false, material.kind());
         int step = Math.max(width / 16, 1);
         float across = texture.likeness(contrast, step, 0);
         float down = texture.likeness(contrast, 0, step);
         float strength = SurfaceTexels.smoothstep(ONE_COLOR, CONTRAST, spread(contrast))
                 * SurfaceTexels.smoothstep(GRAIN, DRAWN, Math.max(across, down))
-                * Math.signum(material.relief());
+                * Math.signum(material.relief()) * material.kind().grain * material.strength();
 
         if (strength == 0.0F) {
             return none;

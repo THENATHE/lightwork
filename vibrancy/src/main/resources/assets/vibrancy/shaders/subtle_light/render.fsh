@@ -78,7 +78,14 @@ void main() {
         discard;
     }
 
-    coverTerrain(color, faceColor, v_StillPosition, positionDx, positionDy, normal, v_TexCoord, texCoordDx, texCoordDy, v_LightCoord);
+    bool isBuried = coverTerrain(color, faceColor, v_StillPosition, positionDx, positionDy, normal, v_TexCoord, texCoordDx, texCoordDy, v_LightCoord);
+
+#ifdef RELIEF_EDGES
+    // the terrain isn't there
+    if (depth.isOpen && !isBuried) {
+        discard;
+    }
+#endif
 
     // Half a block in front of the surface, which is where its light comes from. Any closer and faces of solid blocks would
     // be lit from inside of them, also when the light is on the other side.

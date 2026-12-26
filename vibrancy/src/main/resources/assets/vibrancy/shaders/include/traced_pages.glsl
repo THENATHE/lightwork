@@ -31,6 +31,7 @@ layout(push_constant) uniform TracedPages {
     vec4 u_SunDirection;
 #endif
     vec4 u_SunColor; // w: brightness of things that glow
+    uvec4 u_FarScene; // xy: the structure that far land has to itself, zw: its sections, 0 without it
 };
 
 ivec2 singleTexel(int page) {

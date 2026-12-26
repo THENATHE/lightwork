@@ -51,8 +51,10 @@ import org.lwjgl.system.MemoryUtil;
  * <p>Each chunk owns a fixed 16 x 16 slot of the wrapping grid (chunk x mod 16, chunk z mod 16), so
  * the camera moving a chunk only rescans the chunks that came into range. A chunk is scanned on
  * the render thread when it enters the window, loads, or has a block changed; a scan reads two
- * heightmaps and a few block states per column (tens of microseconds per chunk), and a few chunks
- * are scanned per frame, nearest first.
+ * heightmaps and a few block states per column, and a few chunks are scanned per frame, nearest
+ * first. A changed chunk's texels are written again together with those of the chunks around it, a
+ * few chunks per frame as well: flying brings a row of chunks into the window at once, and all of
+ * that in one frame is a frame the player sees.
  *
  * <p>The scan also finds where falling water lands, for the waterfall foam and mist particles,
  * where rain stops in each column ({@link RainTopGrid}), for weather on glass, while there are puddles
@@ -68,6 +70,12 @@ final class FluidColumnMap implements AutoCloseable {
     private static final int CHUNKS = FluidColumnGrid.SIZE / 16;
     private static final int SLOT_COUNT = CHUNKS * CHUNKS;
     private static final int SCANS_PER_FRAME = 6;
+    /** A frame's scans stop once they have taken this long, in nanoseconds. One is always done. */
+    private static final long SCAN_NANOS_PER_FRAME = 250_000L;
+    /** Chunks a frame whose texels are written again, nearest first: a changed chunk with the eight around it. */
+    private static final int UPLOADS_PER_FRAME = 9;
+    /** No chunk's texels wait for more frames than this, however much nearer ones keep changing. */
+    private static final int MOST_FRAMES_WAITING = 8;
     /** Chunks a frame whose columns are asked whether it rains on them (256 biome lookups each). */
     private static final int RAIN_NOTES_PER_FRAME = 2;
     private static final long NO_CHUNK = Long.MIN_VALUE;
@@ -98,6 +106,11 @@ final class FluidColumnMap implements AutoCloseable {
     /** Whether a slot's next scan counts as a change whatever it finds: more than a block may have changed since the last. */
     private final boolean[] countsAsChanged = new boolean[SLOT_COUNT];
     private final boolean[] needsUpload = new boolean[SLOT_COUNT];
+    /** Slots whose texels are written in this frame whatever else waits: the texture holds another chunk's there, or nothing. */
+    private final boolean[] uploadsAtOnce = new boolean[SLOT_COUNT];
+    private final int[] framesWaiting = new int[SLOT_COUNT];
+    /** Whether the last frame left texels to write for the next. */
+    private boolean uploadsWaiting;
     private final boolean[] needsRainNote = new boolean[SLOT_COUNT];
     private boolean shoreOnlyAgainstBlocks;
     private int foamMinBlocks;
@@ -184,14 +197,17 @@ final class FluidColumnMap implements AutoCloseable {
         int newOriginX = (int) Math.floor(cameraX / 16.0) - CHUNKS / 2;
         int newOriginZ = (int) Math.floor(cameraZ / 16.0) - CHUNKS / 2;
         if (!hasOrigin || newOriginX != originChunkX || newOriginZ != originChunkZ) {
+            boolean hadOrigin = hasOrigin;
+            int oldOriginX = originChunkX;
+            int oldOriginZ = originChunkZ;
             originChunkX = newOriginX;
             originChunkZ = newOriginZ;
             hasOrigin = true;
             grid.setWindow(originChunkX * 16, originChunkZ * 16);
             claimSlots();
-            // Columns along the window's edge lost the neighbours beyond it: their shore and canopy
-            // data are worked out again, so nothing stale from before the move remains there.
-            markWindowEdgeForUpload();
+            if (hadOrigin) {
+                markWhereNeighboursLeft(oldOriginX, oldOriginZ);
+            }
         }
         // Where it snows changes with the season: every canopy is noted again, and where it rains.
         if (climateChanges != LocalClimate.changes()) {
@@ -271,10 +287,15 @@ final class FluidColumnMap implements AutoCloseable {
     }
 
     void requestFullUpload() {
+        uploadEverythingAtOnce();
+        shoreFieldUploadWanted = shoreFieldReady != null;
+    }
+
+    private void uploadEverythingAtOnce() {
         for (int slot = 0; slot < SLOT_COUNT; slot++) {
             needsUpload[slot] = slotChunk[slot] != NO_CHUNK;
+            uploadsAtOnce[slot] = needsUpload[slot];
         }
-        shoreFieldUploadWanted = shoreFieldReady != null;
     }
 
     /**
@@ -287,9 +308,7 @@ final class FluidColumnMap implements AutoCloseable {
         }
         shoreOnlyAgainstBlocks = onlyAgainstBlocks;
         grid.setShoreOnlyAgainstBlocks(onlyAgainstBlocks);
-        for (int slot = 0; slot < SLOT_COUNT; slot++) {
-            needsUpload[slot] = slotChunk[slot] != NO_CHUNK;
-        }
+        uploadEverythingAtOnce();
     }
 
     /**
@@ -302,9 +321,7 @@ final class FluidColumnMap implements AutoCloseable {
         }
         foamMinBlocks = minBlocks;
         grid.setFoamMinBlocks(minBlocks);
-        for (int slot = 0; slot < SLOT_COUNT; slot++) {
-            needsUpload[slot] = slotChunk[slot] != NO_CHUNK;
-        }
+        uploadEverythingAtOnce();
     }
 
     /**
@@ -508,9 +525,9 @@ final class FluidColumnMap implements AutoCloseable {
         return false;
     }
 
-    /** Every chunk in the window that exists has been scanned (for the QA harness). */
+    /** Every chunk in the window that exists has been scanned and its texels written (for the QA harness). */
     boolean isComplete() {
-        return complete;
+        return complete && !uploadsWaiting;
     }
 
     /** QA only: a column's packed value and its shader texel, or zeros outside the map. */
@@ -621,7 +638,9 @@ final class FluidColumnMap implements AutoCloseable {
                     needsRainNote[slot] = true;
                     rainNotesWanted = true;
                     scanWanted = true;
+                    // The texture still holds the texels of the chunk that left the slot, sixteen chunks from here.
                     needsUpload[slot] = true;
+                    uploadsAtOnce[slot] = true;
                     complete = false;
                 }
             }
@@ -635,6 +654,7 @@ final class FluidColumnMap implements AutoCloseable {
             return 0;
         }
         scanWanted = false;
+        long started = System.nanoTime();
         int scanned = 0;
         int changed = 0;
         boolean allDone = true;
@@ -647,7 +667,7 @@ final class FluidColumnMap implements AutoCloseable {
             if (!needsScan[slot]) {
                 continue;
             }
-            if (scanned == SCANS_PER_FRAME) {
+            if (scanned == SCANS_PER_FRAME || scanned > 0 && System.nanoTime() - started >= SCAN_NANOS_PER_FRAME) {
                 allDone = false;
                 break;
             }
@@ -760,13 +780,35 @@ final class FluidColumnMap implements AutoCloseable {
         return true;
     }
 
-    private void markWindowEdgeForUpload() {
+    /**
+     * The window moved. The chunks along its edge that had a neighbour in the old window and have none
+     * there now lost what their shore and canopy data read of it: they are worked out again, so nothing
+     * stale from before the move remains. The rest of the edge reads what it read before.
+     */
+    private void markWhereNeighboursLeft(int oldOriginX, int oldOriginZ) {
         for (int i = 0; i < CHUNKS; i++) {
-            markUpload(originChunkX + i, originChunkZ);
-            markUpload(originChunkX + i, originChunkZ + CHUNKS - 1);
-            markUpload(originChunkX, originChunkZ + i);
-            markUpload(originChunkX + CHUNKS - 1, originChunkZ + i);
+            markIfNeighbourLeft(originChunkX + i, originChunkZ, oldOriginX, oldOriginZ);
+            markIfNeighbourLeft(originChunkX + i, originChunkZ + CHUNKS - 1, oldOriginX, oldOriginZ);
+            markIfNeighbourLeft(originChunkX, originChunkZ + i, oldOriginX, oldOriginZ);
+            markIfNeighbourLeft(originChunkX + CHUNKS - 1, originChunkZ + i, oldOriginX, oldOriginZ);
         }
+    }
+
+    private void markIfNeighbourLeft(int chunkX, int chunkZ, int oldOriginX, int oldOriginZ) {
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                int x = chunkX + dx;
+                int z = chunkZ + dz;
+                if (isInWindow(x, z, oldOriginX, oldOriginZ) && !isInWindow(x, z, originChunkX, originChunkZ)) {
+                    markUpload(chunkX, chunkZ);
+                    return;
+                }
+            }
+        }
+    }
+
+    private static boolean isInWindow(int chunkX, int chunkZ, int originX, int originZ) {
+        return chunkX >= originX && chunkZ >= originZ && chunkX < originX + CHUNKS && chunkZ < originZ + CHUNKS;
     }
 
     private void markUpload(int chunkX, int chunkZ) {
@@ -1223,12 +1265,29 @@ final class FluidColumnMap implements AutoCloseable {
         return fluid.is(FluidTags.WATER) && fluid.isFalling();
     }
 
+    /**
+     * Writes the texels of the chunks that are marked, nearest first. Those that can't wait all go in
+     * this frame, the others a few per frame and none later than a few frames on.
+     */
     private void uploadChanged(FluidDataTexture target) {
-        for (int slot = 0; slot < SLOT_COUNT; slot++) {
+        uploadsWaiting = false;
+        int centreX = originChunkX + CHUNKS / 2;
+        int centreZ = originChunkZ + CHUNKS / 2;
+        int uploaded = 0;
+        for (int[] offset : OFFSETS_NEAREST_FIRST) {
+            int slot = slotOf(centreX + offset[0], centreZ + offset[1]);
             if (!needsUpload[slot] || slotChunk[slot] == NO_CHUNK) {
                 continue;
             }
+            if (!uploadsAtOnce[slot] && uploaded >= UPLOADS_PER_FRAME && framesWaiting[slot] < MOST_FRAMES_WAITING) {
+                framesWaiting[slot]++;
+                uploadsWaiting = true;
+                continue;
+            }
+            uploaded++;
             needsUpload[slot] = false;
+            uploadsAtOnce[slot] = false;
+            framesWaiting[slot] = 0;
             long key = slotChunk[slot];
             int baseX = chunkX(key) * 16;
             int baseZ = chunkZ(key) * 16;

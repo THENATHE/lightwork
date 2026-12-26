@@ -9,18 +9,16 @@
 // around the texel, so a beam goes when the door it came through is closed.
 
 uniform sampler2D ShaftsSampler;
+uniform sampler2D ShadeSampler;    // y how many frames are joined at a texel, this one included (light_shafts.fsh)
 uniform sampler2D HistorySampler;
 
 layout(push_constant) uniform Smooth {
-    vec4 Target;   // xy one texel in texture units, z 1 when the history can be used, w weight of the new frame
+    vec4 Target;   // x 1 when the history can be used, y how far it may stray where the picture stands still, as a share of itself, z the same where it moves
 };
 
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-// Where along the line of sight light in the air counts as being when the camera moves. It is spread over
-// all of the line, and most of what can be seen of it is near.
-const float LIGHT_DISTANCE = 24.0;
 // How far from the mean the history may be, in standard deviations.
 const float HISTORY_RANGE = 1.5;
 
@@ -53,18 +51,18 @@ void main() {
     vec3 mean = sum / weights;
     vec3 deviation = sqrt(max(squares / weights - mean * mean, vec3(0.0)));
 
-    if (Target.z > 0.5) {
-        vec3 eye = lite_view_origin();
-        vec3 position = eye + lite_view_direction(texCoord) * min(here.a, LIGHT_DISTANCE);
-        vec4 before = LiteViewProjectionPrev * vec4(position, 1.0);
-        vec2 uv = before.xy / max(before.w, 1.0e-4) * 0.5 + 0.5;
-        if (before.w > 0.0 && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
-            vec4 history = texture(HistorySampler, uv);
-            vec3 range = deviation * HISTORY_RANGE;
+    if (Target.x > 0.5) {
+        vec3 air = lite_view_origin() + lite_view_direction(texCoord) * min(here.a, LITE_RAYS_AIR_DISTANCE);
+        vec3 found = lite_rays_before(air, last + 1);
+        if (found.z >= 0.0) {
+            bool still = found.z > 0.5;
+            vec4 history = still ? texelFetch(HistorySampler, pixel, 0) : texture(HistorySampler, found.xy);
+            // Spread over many frames, a beam is missing around a texel in some of them, and holding the
+            // history to those would dim it.
+            vec3 range = deviation * HISTORY_RANGE + history.rgb * (still ? Target.y : Target.z);
             vec3 held = clamp(history.rgb, mean - range, mean + range);
-            // Behind another surface than before there was another stretch of air.
-            float sameSurface = exp(-max(abs(history.a - here.a) - tolerance, 0.0) / tolerance);
-            light = mix(light, held, (1.0 - Target.w) * sameSurface);
+            float joined = max(texelFetch(ShadeSampler, pixel, 0).y, 1.0);
+            light = mix(held, light, 1.0 / joined);
         }
     }
     fragColor = vec4(light, here.a);

@@ -44,6 +44,12 @@ public final class FrameFlags {
     public static final int FEATURE_END_TINT = 1 << 30;         // sky-fog
 
     public static final int LOCK_SHADOWS = 1;
+    /** Soften shadow edges. */
+    public static final int SOFT_EDGES = 2;
+    /** Softer with distance. */
+    public static final int SOFT_DISTANCE = 4;
+    /** Blur and texels is at "Texels, then blur", shadows are locked and one of the two blurs is on. */
+    public static final int BLUR_OVER_TEXELS = 8;
     public static final int LOCK_LIGHT_RAYS = 16;
 
     public static final int PASS_NEUTRAL = 0;

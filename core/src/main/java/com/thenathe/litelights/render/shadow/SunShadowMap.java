@@ -237,15 +237,18 @@ public final class SunShadowMap implements AutoCloseable {
         drawingSpace.set(light, camera, radius, size, (float) radius + DEPTH_RADIUS_EXTRA, zeroToOneDepth);
         drawQueue.clear();
         double reach = radius + SECTION_RADIUS;
-        store.forEachBuilt(casters -> {
-            long key = casters.sectionKey();
-            double x = SectionPos.sectionToBlockCoord(SectionPos.x(key)) + 8.0;
-            double y = SectionPos.sectionToBlockCoord(SectionPos.y(key)) + 8.0;
-            double z = SectionPos.sectionToBlockCoord(SectionPos.z(key)) + 8.0;
-            if (Math.abs(drawingSpace.lightRight(x, y, z)) <= reach && Math.abs(drawingSpace.lightUp(x, y, z)) <= reach) {
-                drawQueue.add(key);
+        // Group by group, so that the sections one draw call can take follow each other in every frame's share.
+        for (CasterGroups.Group group : store.groups().all()) {
+            for (ShadowCasterStore.SectionCasters casters : group.sections) {
+                long key = casters.sectionKey();
+                double x = SectionPos.sectionToBlockCoord(SectionPos.x(key)) + 8.0;
+                double y = SectionPos.sectionToBlockCoord(SectionPos.y(key)) + 8.0;
+                double z = SectionPos.sectionToBlockCoord(SectionPos.z(key)) + 8.0;
+                if (Math.abs(drawingSpace.lightRight(x, y, z)) <= reach && Math.abs(drawingSpace.lightUp(x, y, z)) <= reach) {
+                    drawQueue.add(key);
+                }
             }
-        });
+        }
         drawPosition = 0;
         redrawFrames = hurried || oneFrameForQa ? 1
             : Math.clamp((drawQueue.size() + SECTIONS_PER_FRAME - 1) / SECTIONS_PER_FRAME, MIN_REDRAW_FRAMES, MAX_REDRAW_FRAMES);

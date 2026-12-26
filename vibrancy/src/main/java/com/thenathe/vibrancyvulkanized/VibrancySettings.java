@@ -1,6 +1,8 @@
 package com.thenathe.vibrancyvulkanized;
 
 import com.thenathe.vibrancyvulkanized.config.VibrancyOptions;
+import java.util.EnumMap;
+import java.util.Map;
 
 /**
  * The current value of everything that can be tuned. All of it is read every frame and can be changed at any time. The
@@ -47,6 +49,11 @@ public final class VibrancySettings {
     public static int surfaceDepthDistance = 22;
     /** Whether the parts of a texture that stick out keep light from the rest. */
     public static boolean surfaceDepthShadows = true;
+    public static boolean surfaceDepthEdges = false;
+
+    /** How much of its relief each kind of material has, and how rough it is, both of what is usual for it. */
+    public static final Map<SurfaceKind, Float> reliefOfKind = usualForAll();
+    public static final Map<SurfaceKind, Float> roughnessOfKind = usualForAll();
 
     public static boolean raytracedLightsEnabled = true;
     /** The nearest lights on screen are drawn, up to this many. */
@@ -108,11 +115,16 @@ public final class VibrancySettings {
     public static boolean raysOnlyAtShadowEdges = true;
     /** The same for the sun and moon, whose map is LiteLights'. */
     public static boolean sunRaysOnlyAtShadowEdges = false;
+    /** Rays to the sun and moon as far as shadows reach, and for every lamp, without any shadow maps beside them. */
+    public static boolean sunTracedEverywhere = false;
     /** Only a wish as well. The shadows of mobs, and of everything else that isn't terrain, from block lights. */
     public static EntityShadowMethod entityShadowMethod = EntityShadowMethod.SHADOW_MAPS;
-    /** 1 gives shadows sharp edges unless they are {@link #smoothRays smoothed}, more make them as soft as {@link #shadowLightSize} says. */
+    /** 1 gives shadows sharp edges unless pixels {@link #smoothRays share their rays}, more make them as soft as {@link #shadowLightSize} says. */
     public static int raysPerShadow = 1;
-    /** Whether neighbouring pixels share the rays they send to a lamp. */
+    /**
+     * Whether the four pixels of a 2x2 square share the rays they send to a lamp: on with Soften shadow edges or Softer with
+     * distance, which are Lightwork's. How they blur with that is in {@code shared_rays.glsl}.
+     */
     public static boolean smoothRays = true;
     /** Radius of a lamp in blocks. */
     public static float shadowLightSize = 0.15F;
@@ -131,5 +143,11 @@ public final class VibrancySettings {
     public static boolean entityShadowsInBlockLight = true;
 
     private VibrancySettings() {
+    }
+
+    private static Map<SurfaceKind, Float> usualForAll() {
+        var usual = new EnumMap<SurfaceKind, Float>(SurfaceKind.class);
+        SurfaceKind.WITH_SLIDER.forEach(kind -> usual.put(kind, 1.0F));
+        return usual;
     }
 }

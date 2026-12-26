@@ -44,7 +44,6 @@ public final class VibrancySwitches implements LightSettings {
             LightOptions.BOUNCES, List.of("lighting.bounces"),
             LightOptions.MOBS_TRACED, List.of("rayTracing.entityShadowMethod"),
             LightOptions.RAYS, List.of("shadows.rays"),
-            LightOptions.SMOOTH_RAYS, List.of("shadows.smooth_rays"),
             LightOptions.LIGHT_SIZE, List.of("shadows.light_size"),
             LightOptions.DYNAMIC_SHADOWS, List.of("lights.dynamic_shadows"),
             LightOptions.DRAW_HELD_LIGHTS, List.of("lights.draw_held"),
@@ -69,7 +68,11 @@ public final class VibrancySwitches implements LightSettings {
         heldLights();
         copied("lights.skip_hidden", LightOptions.SKIP_HIDDEN);
         copied("shadows.sun_rays_at_edges", LightOptions.SUN_RAYS_AT_EDGES);
-        copied("shadows.smooth_rays", LightOptions.SMOOTH_RAYS);
+        entry("shadows.sun_traced_everywhere", values -> onOff(LightingPlan.tracesEverything(values)), VibrancySwitches::traceEverything);
+        // The four pixels of a square share their rays for either of the two blurs. Vibrancy still calls that what the row was called
+        // that had it alone, and whoever switches it there switches the first of them.
+        entries.put("shadows.smooth_rays", new Entry(values -> onOff(LiteLightsOptions.softShadowEdges(values)),
+                value -> registry.chooseStored(LiteLightsOptions.SOFTEN_SHADOW_EDGES, value)));
         followers();
         registry.addListener(option -> changed());
     }
@@ -89,7 +92,7 @@ public final class VibrancySwitches implements LightSettings {
     @Override
     public SharedShadows sharedShadows() {
         return new SharedShadows(LiteLightsOptions.SHADOW_DARKNESS.get(), LiteLightsOptions.SUN_BRIGHTNESS.get(),
-                LiteLightsOptions.SHADOW_REACH.get(), LiteLightsOptions.SUNLIGHT_COLOUR.get(),
+                ShadowReach.ofMap(OptionValues.LIVE), LiteLightsOptions.SUNLIGHT_COLOUR.get(),
                 LightingPlan.mobsInSun(OptionValues.LIVE), LightingPlan.mobsByTorches(OptionValues.LIVE));
     }
 
@@ -142,6 +145,9 @@ public final class VibrancySwitches implements LightSettings {
             case RAY_TRACED_BOUNCED_LIGHT -> LightOptions.TRACED_BOUNCES_FEATURE;
             case SMOOTH_LIGHT -> LightOptions.SMOOTH_LIGHT_FEATURE;
             case HELD_LIGHTS -> LightOptions.HELD_LIGHTS_FEATURE;
+            case SHINE -> LightOptions.SHINE_FEATURE;
+            case RELIEF -> LightOptions.RELIEF_FEATURE;
+            case RELIEF_EDGES -> LightOptions.RELIEF_EDGES_FEATURE;
         };
         Feature.of(feature).stateFrom(() -> switch (state.get()) {
             case PartState.Ready ignored -> RowState.READY;
@@ -266,6 +272,9 @@ public final class VibrancySwitches implements LightSettings {
         copied("surfaceDepth.strength", LightOptions.DEPTH_INTENSITY);
         copied("surfaceDepth.distance", LightOptions.RELIEF_DISTANCE);
         copied("surfaceDepth.shadows", LightOptions.RELIEF_SHADOWS);
+        copied("surfaces.relief_edges", LightOptions.RELIEF_EDGES);
+        LightOptions.RELIEF_OF_KINDS.forEach(option -> copied(option.id(), option));
+        LightOptions.ROUGHNESS_OF_KINDS.forEach(option -> copied(option.id(), option));
     }
 
     private static String depthOf(OptionValues values) {
@@ -312,6 +321,15 @@ public final class VibrancySwitches implements LightSettings {
         }, value -> registry.chooseStored(LightOptions.BOUNCES, value == null || value.getAsInt() == 0 ? null : value)));
     }
 
+    /** Only means something to a ray traced sun, so this turns that on as well. */
+    private static void traceEverything(boolean isOn) {
+        if (isOn) {
+            LiteLightsOptions.LIGHTING_MODE.set(LightingMode.RAY_TRACED);
+            LightOptions.TRACED_SUN.set(LightOptions.TracedSun.RAY_TRACED);
+        }
+        LightOptions.SUN_TRACED_EVERYWHERE.set(isOn);
+    }
+
     /** Vibrancy counts rays, where the row has a choice for each number. */
     private void softShadows() {
         entries.put("shadows.rays", new Entry(values -> new JsonPrimitive(values.get(LightOptions.RAYS).count()), value -> {
@@ -352,7 +370,7 @@ public final class VibrancySwitches implements LightSettings {
     }
 
     private static <T> JsonPrimitive written(Option<T> option, OptionValues values) {
-        return option.write(values.get(option)).getAsJsonPrimitive();
+        return option.write(option.effective(values)).getAsJsonPrimitive();
     }
 
     /** A switch that is one side of a choice. Its default is what the choices' defaults come to. */

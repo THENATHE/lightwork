@@ -43,7 +43,9 @@ final class LightDetails {
     }
 
     private static boolean isRayTracedBounce() {
-        return LightOptions.BOUNCE.get() == BouncedLight.RAY_TRACED;
+        // where the card can't send rays, light is bounced as with On
+        return LightOptions.BOUNCE.get() == BouncedLight.RAY_TRACED
+                && LightOptions.BOUNCE.choiceState(BouncedLight.RAY_TRACED) instanceof RowState.Ready;
     }
 
     static @Nullable Component mobDistance() {

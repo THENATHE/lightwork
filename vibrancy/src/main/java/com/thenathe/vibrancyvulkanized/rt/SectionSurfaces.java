@@ -113,14 +113,25 @@ final class SectionSurfaces {
         return (long) CELLS * Integer.BYTES + (long) surfaces * BYTES_PER_SURFACE;
     }
 
-    /** The {@code Surfaces} struct of traced_surfaces.glsl. */
+    /**
+     * The {@code Surfaces} struct of traced_surfaces.glsl. Nothing is read from {@code target}: it is memory for uploads, which
+     * the processor can write quickly and only read very slowly. The surfaces of a block follow each other, so its entry is
+     * put together here and written once.
+     */
     void write(long target) {
         MemoryUtil.memSet(target, 0, (long) CELLS * Integer.BYTES);
+        int cell = -1;
+        int entry = 0;
         for (int i = 0; i < surfaces.length; i++) {
             Surface surface = surfaces[i];
-            long cell = target + (long) surface.cell * Integer.BYTES;
-            int entry = MemoryUtil.memGetInt(cell);
-            MemoryUtil.memPutInt(cell, (entry == 0 ? i << SIDES : entry) | 1 << surface.side);
+            if (surface.cell != cell) {
+                if (cell >= 0) {
+                    MemoryUtil.memPutInt(target + (long) cell * Integer.BYTES, entry);
+                }
+                cell = surface.cell;
+                entry = i << SIDES;
+            }
+            entry |= 1 << surface.side;
 
             long record = target + (long) CELLS * Integer.BYTES + (long) i * BYTES_PER_SURFACE;
             MemoryUtil.memPutInt(record, surface.page);
@@ -128,6 +139,9 @@ final class SectionSurfaces {
             MemoryUtil.memPutInt(record + 8, surface.uvMax);
             MemoryUtil.memPutInt(record + 12, surface.tint & 0xFFFFFF | surface.depth << 24);
             MemoryUtil.memPutInt(record + 16, surface.glow & 0xFFFFFF | surface.sky << 24);
+        }
+        if (cell >= 0) {
+            MemoryUtil.memPutInt(target + (long) cell * Integer.BYTES, entry);
         }
     }
 

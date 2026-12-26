@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.thenathe.vibrancyvulkanized.SurfaceKind;
 import com.thenathe.vibrancyvulkanized.surface.SurfaceHeights.Shape;
 import java.util.Random;
 import org.junit.jupiter.api.DisplayName;
@@ -34,7 +35,48 @@ class SurfaceHeightsTest {
     }
 
     private static float[] heights(float[] colors, Shape shape) {
-        return SurfaceHeights.of(16, 16, colors, shape, false);
+        return heights(16, 16, colors, shape, false);
+    }
+
+    /** As for a block that a resource pack says something about, where a joint has all of the depth. */
+    private static float[] heights(int width, int height, float[] colors, Shape shape, boolean isInverted) {
+        return SurfaceHeights.of(width, height, colors, new SurfaceMaterial(0.5F, isInverted ? -1.0F : 1.0F, shape, SurfaceKind.GIVEN, 1.0F));
+    }
+
+    private static float[] heights(float[] colors, SurfaceKind kind, float strength) {
+        Shape shape = kind == SurfaceKind.ORE ? Shape.SPOTS : Shape.AUTO;
+        return SurfaceHeights.of(16, 16, colors, new SurfaceMaterial(0.5F, 1.0F, shape, kind, strength));
+    }
+
+    private static float deepest(float[] heights) {
+        float lowest = 1.0F;
+
+        for (float height : heights) {
+            lowest = Math.min(lowest, height);
+        }
+
+        return 1.0F - lowest;
+    }
+
+    private static float averageDepth(float[] heights) {
+        float sum = 0.0F;
+
+        for (float height : heights) {
+            sum += 1.0F - height;
+        }
+
+        return sum / heights.length;
+    }
+
+    /** Boards four texels high with a gap of one between them. */
+    private static int[] board(int x, int y, int gap) {
+        return y % 4 == 3 ? gray(gap) : new int[] {162, 130, 78};
+    }
+
+    /** Round light stones on dark ground. */
+    private static int[] cobble(int x, int y) {
+        double away = Math.hypot(x % 8 - 3.5, y % 8 - 3.5);
+        return gray(away < 2.6 ? 170 : away < 3.9 ? 140 : 110);
     }
 
     private static int[] gray(int value) {
@@ -125,7 +167,7 @@ class SurfaceHeightsTest {
         float[] colors = paint(16, (x, y) -> y == 7 ? gray(200) : GRAY);
         assertEquals(1.0F, heights(colors, Shape.AUTO)[7 * 16]);
         assertEquals(0.0F, heights(colors, Shape.LIGHT_JOINTS)[7 * 16]);
-        assertEquals(0.0F, SurfaceHeights.of(16, 16, colors, Shape.AUTO, true)[7 * 16]);
+        assertEquals(0.0F, heights(16, 16, colors, Shape.AUTO, true)[7 * 16]);
     }
 
     @Test
@@ -148,7 +190,7 @@ class SurfaceHeightsTest {
     @DisplayName("bricks are the same in a finer texture")
     void finerTexture() {
         float[] coarse = heights(paint(16, SurfaceHeightsTest::brick), Shape.AUTO);
-        float[] fine = SurfaceHeights.of(64, 64, paint(64, (x, y) -> brick(x / 4, y / 4)), Shape.AUTO, false);
+        float[] fine = heights(64, 64, paint(64, (x, y) -> brick(x / 4, y / 4)), Shape.AUTO, false);
 
         for (int i = 0; i < fine.length; i++) {
             assertEquals(coarse[i / 64 / 4 * 16 + i % 64 / 4], fine[i]);
@@ -170,14 +212,94 @@ class SurfaceHeightsTest {
             }
 
             for (Shape shape : Shape.values()) {
-                float[] heights = SurfaceHeights.of(width, height, colors, shape, seed % 2 == 0);
+                var material = new SurfaceMaterial(0.5F, seed % 2 == 0 ? -1.0F : 1.0F, shape, SurfaceKind.values()[seed % SurfaceKind.values().length], 2.0F);
+                float[] heights = SurfaceHeights.of(width, height, colors, material);
 
                 for (float value : heights) {
                     assertTrue(value >= 0.0F && value <= 1.0F, shape + " " + value);
                 }
 
-                assertArrayEquals(heights, SurfaceHeights.of(width, height, colors.clone(), shape, seed % 2 == 0));
+                assertArrayEquals(heights, SurfaceHeights.of(width, height, colors.clone(), material));
             }
         }
+    }
+
+    @Test
+    @DisplayName("the gap between boards is a fine groove, however dark it is, and mortar is more of one")
+    void linesAreAsDeepAsTheirMaterialHasThem() {
+        float dark = deepest(heights(paint(16, (x, y) -> board(x, y, 60)), SurfaceKind.WOOD, 1.0F));
+        float darker = deepest(heights(paint(16, (x, y) -> board(x, y, 10)), SurfaceKind.WOOD, 1.0F));
+        assertEquals(dark, darker, 0.001F, "the contrast of its colours makes it no deeper");
+        assertTrue(dark > 0.1F && dark < 0.35F, "boards: " + dark);
+        assertTrue(deepest(heights(paint(16, SurfaceHeightsTest::brick), SurfaceKind.BRICK, 1.0F)) > 2.0F * dark);
+    }
+
+    @Test
+    @DisplayName("boards are flat between their gaps, and shallower on the whole than cobbles")
+    void boardsAreCalmerThanCobbles() {
+        float[] boards = heights(paint(16, (x, y) -> board(x, y, 40)), SurfaceKind.WOOD, 1.0F);
+        float[] cobbles = heights(paint(16, SurfaceHeightsTest::cobble), SurfaceKind.STONE, 1.0F);
+
+        for (int i = 0; i < boards.length; i++) {
+            assertTrue(i / 16 % 4 == 3 ? boards[i] < 1.0F : boards[i] == 1.0F, i % 16 + ", " + i / 16);
+        }
+
+        assertTrue(averageDepth(cobbles) > 1.2F * averageDepth(boards), averageDepth(cobbles) + " and " + averageDepth(boards));
+    }
+
+    @Test
+    @DisplayName("no texel of a shape is a cliff beside the next one")
+    void shapesHaveNoCliffs() {
+        float[] heights = heights(paint(16, (x, y) -> x / 4 % 2 == 0 ? gray(20) : gray(230)), SurfaceKind.STONE, 1.0F);
+
+        for (int i = 0; i < heights.length; i++) {
+            assertTrue(heights[i / 16 * 16 + (i + 1) % 16] - heights[i] <= 0.5F, i % 16 + ", " + i / 16);
+        }
+    }
+
+    @Test
+    @DisplayName("one colour is flat in every material, and a gradient is no cliff")
+    void flatColoursAndGradients() {
+        for (SurfaceKind kind : SurfaceKind.values()) {
+            if (kind != SurfaceKind.ORE) {
+                assertFlat(heights(paint(16, (x, y) -> GRAY), kind, 1.0F));
+            }
+
+            float[] slope = heights(paint(16, (x, y) -> gray(90 + 5 * y)), kind, 1.0F);
+
+            for (int i = 16; i < slope.length; i++) {
+                assertTrue(Math.abs(slope[i] - slope[i - 16]) <= 0.5F, kind + " " + i / 16);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("noise is flat, but on rock it leaves shallow shapes")
+    void noiseByMaterial() {
+        var random = new Random(3);
+        float[] noise = paint(16, (x, y) -> gray(70 + random.nextInt(120)));
+        assertFlat(heights(noise, SurfaceKind.SOFT, 1.0F));
+        assertFlat(heights(noise, SurfaceKind.WOOD, 1.0F));
+        float onRock = deepest(heights(noise, SurfaceKind.STONE, 1.0F));
+        assertTrue(onRock > 0.0F && onRock <= 0.3F, "rock: " + onRock);
+    }
+
+    @Test
+    @DisplayName("gems stand on rock that has a shape of its own")
+    void gemsStandOnRock() {
+        float[] ore = heights(paint(16, (x, y) -> x / 3 == 2 && y / 3 == 2 ? new int[] {40, 220, 210} : cobble(x, y)), SurfaceKind.ORE, 1.0F);
+        assertEquals(1.0F, ore[7 * 16 + 7]);
+        assertTrue(ore[3 * 16 + 3] < 0.7F, "the stones are below them");
+        assertTrue(ore[8 * 16 + 15] < ore[3 * 16 + 3], "and what is between the stones is lower still");
+    }
+
+    @Test
+    @DisplayName("a material's slider makes all of its heights smaller, up to twice as large")
+    void strengthOfMaterials() {
+        float[] colors = paint(16, (x, y) -> board(x, y, 40));
+        float usual = deepest(heights(colors, SurfaceKind.WOOD, 1.0F));
+        assertEquals(usual / 2, deepest(heights(colors, SurfaceKind.WOOD, 0.5F)), 0.001F);
+        assertEquals(usual * 2, deepest(heights(colors, SurfaceKind.WOOD, 2.0F)), 0.001F);
+        assertFlat(heights(colors, SurfaceKind.WOOD, 0.0F));
     }
 }

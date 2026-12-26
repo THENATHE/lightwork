@@ -27,6 +27,29 @@ float lite_rays_distance(vec2 uv, float depth) {
     return depth <= 0.0 ? LITE_RAYS_SKY_DISTANCE : min(length(lite_position_from_depth(uv, depth)), LITE_RAYS_SKY_DISTANCE);
 }
 
+// Where along the line of sight light in the air counts as being when the camera moves. It is spread over
+// all of the line, and most of what can be seen of it is near.
+const float LITE_RAYS_AIR_DISTANCE = 24.0;
+
+// Where a point in the air was in a texture of this size the frame before, in texture units. z is 1 if that
+// is this very texel, which has to be fetched then, as reading between texels would soften it frame by
+// frame; 0 if it moved; below 0 if it was off the screen.
+vec3 lite_rays_before(vec3 position, ivec2 size) {
+    vec4 before = LiteViewProjectionPrev * vec4(position, 1.0);
+    vec2 uv = before.xy / max(before.w, 1.0e-4) * 0.5 + 0.5;
+    if (before.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+        return vec3(uv, -1.0);
+    }
+    vec2 moved = uv * vec2(size) - gl_FragCoord.xy;
+    return vec3(uv, dot(moved, moved) < 0.75 ? 1.0 : 0.0);
+}
+
+// How surely a view line ends on the surface it ended on before: behind another there was another stretch of air.
+float lite_rays_same_surface(float before, float now) {
+    float tolerance = 0.05 * min(now, 4096.0) + 0.3;
+    return exp(-max(abs(before - now) - tolerance, 0.0) / tolerance);
+}
+
 // Quick sunbeam edges (an option, off by default; sunbeams-high-121): the plain bilinear blend of
 // the four texels around the pixel, without the depth test. No depth read and four taps instead of
 // up to sixteen, but where a texel's view line ended on something else (a leaf against the sky) its beams

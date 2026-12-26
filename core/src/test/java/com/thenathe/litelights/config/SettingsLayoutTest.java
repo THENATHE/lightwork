@@ -94,7 +94,7 @@ class SettingsLayoutTest {
         assertEquals(List.of("light_and_shadows", "shadows", "shadows_more", "sunlight", "light", "fine_tuning", "mobs", "mobs_more",
                 "bounced_light", "ray_traced"), sectionIds(Pages.SHADOWS));
         assertEquals(List.of("bloom", "glow_and_heat", "light_rays", "light_rays_more"), sectionIds(Pages.LIGHTING));
-        assertEquals(List.of("shine", "relief", "glint", "glint_more"), sectionIds(Pages.SURFACES));
+        assertEquals(List.of("shine", "shine_more", "relief", "relief_more", "glint", "glint_more"), sectionIds(Pages.SURFACES));
         assertEquals(List.of("everything", "image", "hdr", "world_colours", "compatibility"), sectionIds(Pages.GENERAL));
         assertEquals(List.of("grading", "grade", "colour_channels"), sectionIds(Pages.COLOUR_GRADING));
         assertEquals(List.of("sky", "clouds", "cloud_shape"), sectionIds(Pages.SKY));
@@ -116,8 +116,8 @@ class SettingsLayoutTest {
         assertEquals(List.of("shadows_and_light", "rendering", "terrain_and_chunks", "entities", "small_work", "memory_and_loading",
                 "world_and_server", "network", "measuring"), groups.stream().map(Section::id).toList());
         List<Row> rows = groups.stream().flatMap(group -> group.rows().stream()).toList();
-        assertEquals(120, rows.size());
-        assertEquals(30, rows.stream().filter(Row::mirror).count());
+        assertEquals(121, rows.size());
+        assertEquals(31, rows.stream().filter(Row::mirror).count());
         assertTrue(groups.stream().allMatch(Section::startsFolded), "every group is closed until it is opened or has a changed row");
     }
 

@@ -60,7 +60,7 @@ class LiteLightsOptionsTest {
         assertEquals(0.5F, LiteLightsOptions.GLINT_GROUND_INTENSITY.value());
         assertEquals(LiteLightsOptions.GradeSchedule.BY_TIME_OF_DAY, LiteLightsOptions.GRADE_SCHEDULE.get());
         assertEquals(192, LiteLightsOptions.SHADOW_REACH.value());
-        assertEquals(LiteLightsOptions.ShadowDetail.SHARPEST, LiteLightsOptions.SHADOW_DETAIL.get());
+        assertEquals(LiteLightsOptions.ShadowDetail.PIXEL_ACCURATE, LiteLightsOptions.SHADOW_DETAIL.get());
         assertEquals(LiteLightsOptions.ShadowOffset.BALANCED, LiteLightsOptions.SHADOW_OFFSET.get());
         assertFalse(LiteLightsOptions.UNDERWATER_BLUR.on());
         assertEquals(4, LiteLightsOptions.LARGE_WATER_SCALE.value());
@@ -298,6 +298,9 @@ class LiteLightsOptionsTest {
                 addChoiceRows(choice, rows);
             }
         }
+        // LightOptions has the rows of these two say whether the card can send rays at all, and then what they report
+        assertTrue(rows.containsAll(Set.of(LightOptions.TRACED_SUNBEAMS_FEATURE, LightOptions.TRACED_REFLECTIONS_FEATURE)));
+        rows.addAll(Set.of(RenderFeature.LIGHT_SHAFTS.settingsFeature(), RenderFeature.TRACED_REFLECTIONS.settingsFeature()));
         for (RenderFeature feature : RenderFeature.values()) {
             String row = feature.settingsFeature();
             assertTrue(row == null || rows.contains(row), feature + " reports on " + row + ", which no option has");

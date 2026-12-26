@@ -5,6 +5,7 @@ import com.thenathe.litelights.config.EnumOption;
 import com.thenathe.litelights.config.FloatOption;
 import com.thenathe.litelights.config.IntOption;
 import com.thenathe.litelights.config.LiteLightsConfig;
+import com.thenathe.litelights.config.LiteLightsOptions;
 import com.thenathe.litelights.config.Option;
 import com.thenathe.litelights.config.TestConfigFile;
 import java.io.IOException;
@@ -43,6 +44,8 @@ class RenderSettingsFeedTest {
 
     @Test
     void everySettingOfLiteLightsChangesTheSnapshotOrIsReadElsewhere() throws IOException {
+        // The typed size of the shadow map is only read with this choice.
+        LiteLightsOptions.SHADOW_DETAIL.set(LiteLightsOptions.ShadowDetail.CUSTOM);
         Set<String> unread = new TreeSet<>();
         for (String id : oldLiteLightsSettings()) {
             Option<?> option = LiteLightsConfig.registry().get(id);

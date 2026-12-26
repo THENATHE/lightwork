@@ -1,5 +1,6 @@
 package com.thenathe.vibrancyvulkanized.surface;
 
+import com.thenathe.vibrancyvulkanized.SurfaceKind;
 import java.util.Arrays;
 
 /**
@@ -14,6 +15,10 @@ import java.util.Arrays;
  * joints are as straight and complete as they are meant to be, whatever single texels in them look like.
  * <li>Anything else that is drawn, such as cobbles, gets rounded shapes in a few steps.
  * </ul>
+ *
+ * <p>How deep all of that is doesn't follow from how dark it is drawn, or the pale boards of oak with their nearly black gaps
+ * would be deeper than cobblestone. A line only has to be clearly darker than what is around it. From there on it is as deep
+ * as such a line is in what the block is made of, see {@link SurfaceKind}.
  */
 final class SurfaceHeights {
     /** What to look for in a texture. */
@@ -47,7 +52,14 @@ final class SurfaceHeights {
     /** How far from the usual colour of a texture, in parts of that, a spot is. */
     private static final float SPOT = 0.2F;
     private static final int STEPS = 4;
-    private static final float SHAPE_DEPTH = 0.55F;
+    /** How much lower than what is next to it a texel of a shape can be. More would be a cliff, where only a colour changes. */
+    private static final float STEEPEST = 0.5F;
+    /** How far apart the light and the dark parts of a texture are for its shapes to count, in parts of the light ones. */
+    private static final float PAINTED = 0.04F;
+    private static final float SHAPED = 0.16F;
+    /** How high the gems of ore stand above the rock, and how much of the rock's own shape there is between them. */
+    private static final float GEM = 0.35F;
+    private static final float AROUND_GEMS = 0.5F;
 
     private final int width;
     private final int height;
@@ -55,17 +67,52 @@ final class SurfaceHeights {
     private final int step;
     /** Whether what is bright is deep. */
     private final boolean isInverted;
+    private final SurfaceKind kind;
 
-    SurfaceHeights(int width, int height, boolean isInverted) {
+    SurfaceHeights(int width, int height, boolean isInverted, SurfaceKind kind) {
         this.width = width;
         this.height = height;
         step = Math.max(width / 16, 1);
         this.isInverted = isInverted;
+        this.kind = kind;
     }
 
-    /** {@code colors} has red, green and blue from 0 to 1 for each texel, NaN for holes. If {@code isInverted}, dark is high. */
-    static float[] of(int width, int height, float[] colors, Shape shape, boolean isInverted) {
-        return new SurfaceHeights(width, height, isInverted || shape == Shape.LIGHT_JOINTS).find(colors, shape);
+    /** {@code colors} has red, green and blue from 0 to 1 for each texel, NaN for holes. */
+    static float[] of(int width, int height, float[] colors, SurfaceMaterial material) {
+        Shape shape = material.shape();
+        // below 0 dark is high
+        boolean isInverted = material.relief() < 0.0F || shape == Shape.LIGHT_JOINTS;
+        float[] heights = new SurfaceHeights(width, height, isInverted, material.kind()).find(colors, shape);
+
+        for (int i = 0; i < heights.length; i++) {
+            heights[i] = Math.max(1.0F - (1.0F - heights[i]) * material.strength(), 0.0F);
+        }
+
+        return heights;
+    }
+
+    /**
+     * How much of what is drawn on each texel still says something about it once its height is known. The dark of a groove was
+     * what made it one, and would make its edges steeper again if it counted a second time.
+     */
+    static float[] leftToSee(float[] heights, SurfaceKind kind) {
+        if (kind == SurfaceKind.GIVEN) {
+            return heights;
+        }
+
+        float lowest = 1.0F;
+
+        for (float height : heights) {
+            lowest = Math.min(lowest, height);
+        }
+
+        var left = new float[heights.length];
+
+        for (int i = 0; i < left.length; i++) {
+            left[i] = lowest > 0.99F ? 1.0F : (heights[i] - lowest) / (1.0F - lowest);
+        }
+
+        return left;
     }
 
     private float[] find(float[] colors, Shape shape) {
@@ -85,7 +132,7 @@ final class SurfaceHeights {
         }
 
         if (shape == Shape.SPOTS) {
-            return spots(colors);
+            return spots(colors, brightness);
         }
 
         if (shape != Shape.NO_JOINTS) {
@@ -115,7 +162,7 @@ final class SurfaceHeights {
             boolean[] found = second == null ? null : lines(second);
 
             if (found != null && isNarrow(found) && covers(found, second)) {
-                return joints(found, 1.0F);
+                return joints(found, kind.jointDepth);
             }
         }
 
@@ -128,7 +175,7 @@ final class SurfaceHeights {
         }
 
         boolean[] found = lines(depth);
-        return found == null ? null : joints(found, jointDepth(found, depth));
+        return found == null ? null : joints(found, jointDepth(found, depth) * kind.jointDepth);
     }
 
     /** A line that is hardly darker than the rest, like the one along sandstone, is only a shallow one. */
@@ -380,7 +427,7 @@ final class SurfaceHeights {
 
     // shapes
 
-    private float[] spots(float[] colors) {
+    private float[] spots(float[] colors, float[] brightness) {
         var common = new float[3];
         var channel = new float[width * height];
 
@@ -402,13 +449,33 @@ final class SurfaceHeights {
         Arrays.sort(sorted);
         float limit = Math.max(SPOT * (common[0] + common[1] + common[2]), sorted[sorted.length / 2] * 2.5F);
         var heights = new float[channel.length];
-        float ground = 1.0F - 1.0F / STEPS;
+        float ground = 1.0F - (kind == SurfaceKind.GIVEN ? 1.0F / STEPS : GEM);
 
         for (int i = 0; i < heights.length; i++) {
             heights[i] = channel[i] > limit ? 1.0F : ground;
         }
 
-        return withoutSpecks(heights);
+        heights = withoutSpecks(heights);
+
+        if (kind == SurfaceKind.GIVEN) {
+            return heights;
+        }
+
+        // the rock as it would be without them
+        float rock = common[0] * 0.3F + common[1] * 0.59F + common[2] * 0.11F;
+        var around = brightness.clone();
+
+        for (int i = 0; i < around.length; i++) {
+            around[i] = heights[i] == 1.0F ? rock : around[i];
+        }
+
+        float[] shapes = shapes(around);
+
+        for (int i = 0; i < heights.length; i++) {
+            heights[i] -= heights[i] == 1.0F ? 0.0F : (1.0F - shapes[i]) * AROUND_GEMS;
+        }
+
+        return heights;
     }
 
     private float[] shapes(float[] brightness) {
@@ -428,9 +495,9 @@ final class SurfaceHeights {
 
         float across = likeness(brightness, step, 0);
         float down = likeness(brightness, 0, step);
-        float weight = SHAPE_DEPTH * SurfaceTexels.smoothstep(GRAIN, DRAWN, Math.max((across + down) / 2, Math.max(across, down) - 0.25F));
+        float weight = SurfaceTexels.smoothstep(GRAIN, DRAWN, Math.max((across + down) / 2, Math.max(across, down) - 0.25F));
 
-        if (weight <= 0.0F) {
+        if (weight <= 0.0F && kind.leastShape == 0.0F) {
             return flat();
         }
 
@@ -449,8 +516,10 @@ final class SurfaceHeights {
         Arrays.sort(sorted);
         float low = sorted[sorted.length / 10];
         float high = sorted[sorted.length * 6 / 10];
-        // what hardly changes is painted, not shaped
-        weight *= SurfaceTexels.smoothstep(0.04F, 0.16F, (high - low) / Math.max(high, 0.08F));
+        float contrast = (high - low) / Math.max(high, 0.08F);
+        // what hardly changes is painted, not shaped, unless it is of something that is never even
+        weight = Math.max(weight * SurfaceTexels.smoothstep(PAINTED, SHAPED, contrast),
+                kind.leastShape * SurfaceTexels.smoothstep(PAINTED / 2, PAINTED, contrast)) * kind.shapeDepth;
         var heights = new float[smooth.length];
 
         for (int i = 0; i < heights.length; i++) {
@@ -459,7 +528,30 @@ final class SurfaceHeights {
         }
 
         // twice, as filling in a texel can leave the next one on its own
-        return withoutSpecks(withoutSpecks(heights));
+        heights = withoutSpecks(withoutSpecks(heights));
+        return kind == SurfaceKind.GIVEN ? heights : withoutCliffs(heights);
+    }
+
+    /** Raises what is too far below any of the four texels next to it, and then what is too far below those. */
+    private float[] withoutCliffs(float[] heights) {
+        float[] result = heights;
+
+        // no shape is deeper than twice what is allowed for one step
+        for (int round = 0; round < 2; round++) {
+            var raised = new float[result.length];
+
+            for (int i = 0; i < raised.length; i++) {
+                int x = i % width;
+                int y = i / width;
+                float across = Math.max(at(result, x - step, y), at(result, x + step, y));
+                float down = Math.max(at(result, x, y - step), at(result, x, y + step));
+                raised[i] = Math.max(result[i], Math.max(across, down) - STEEPEST);
+            }
+
+            result = raised;
+        }
+
+        return result;
     }
 
     /** How alike neighbours are, from about 0 where every texel is on its own to 1. */
@@ -509,7 +601,7 @@ final class SurfaceHeights {
         if (step > 1) {
             int columns = (width + step - 1) / step;
             int rows = (height + step - 1) / step;
-            var coarse = new SurfaceHeights(columns, rows, isInverted);
+            var coarse = new SurfaceHeights(columns, rows, isInverted, kind);
             float[] around = coarse.medians(averages(values, columns, rows));
             var result = new float[values.length];
 

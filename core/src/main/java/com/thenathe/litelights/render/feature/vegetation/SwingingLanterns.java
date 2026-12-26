@@ -269,10 +269,15 @@ public final class SwingingLanterns {
         if (read.isEmpty()) {
             return;
         }
-        if (sections.keySet().removeIf((long key) -> SectionPos.x(key) == chunkX && SectionPos.z(key) == chunkZ)) {
-            listChanged = true;
+        // All that is known lies within reach of the scan's centre (forgetDistantSections), so only those heights are asked for.
+        // A walk over everything for each chunk adds up when flying loads and unloads a row of chunks at once.
+        for (int sectionY = scanCentreY - SECTION_REACH - 1; sectionY <= scanCentreY + SECTION_REACH + 1; sectionY++) {
+            long key = SectionPos.asLong(chunkX, sectionY, chunkZ);
+            if (sections.remove(key) != null) {
+                listChanged = true;
+            }
+            read.remove(key);
         }
-        read.removeIf((long key) -> SectionPos.x(key) == chunkX && SectionPos.z(key) == chunkZ);
     }
 
     /** Reads one section's columns again, replacing what was known of it. */

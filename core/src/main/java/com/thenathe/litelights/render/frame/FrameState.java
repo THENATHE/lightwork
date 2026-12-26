@@ -81,6 +81,8 @@ public final class FrameState {
     public final Vector4f addedSun = new Vector4f();
     /** Where shaders find what they need to send rays to the sun (api.SunShadows.Rays), 0 while there are none. */
     public long tracedSun;
+    /** Whether those rays are all there is, so that the sun has shadows without a map. */
+    public boolean sunHasOnlyRays;
     /** What far water reflects (api.SkyReflections, in the order of the shader's LiteShine); all zero for nothing. */
     public final Vector4f[] shine = {new Vector4f(), new Vector4f(), new Vector4f(), new Vector4f()};
     /** How the kept sun map's clip space changes over the two steps across the light that ray landing looks around with. */

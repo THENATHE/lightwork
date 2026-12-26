@@ -35,11 +35,14 @@ final class SunRays implements AutoCloseable {
     private final SunGlide movement = new SunGlide(1.0F);
     private DeviceMemory.@Nullable Buffer record;
     private boolean isPlaced;
+    /** How far shadows reach where rays have to find all of them, 0 where they only do so close by. */
+    private int farReach;
 
     private @Nullable TracedTerrain coveredTerrain;
     private long coveredVersion;
     private @Nullable SectionPos coveredCenter;
     private @Nullable SunCoverage coverage;
+    private boolean isFarComplete;
     private boolean hasMobs;
 
     SunRays(TracedScene scene) {
@@ -48,12 +51,13 @@ final class SunRays implements AutoCloseable {
 
     /**
      * Before the level is drawn, in every frame whose sun is to be ray traced. Returns the address of its record, which is the
-     * same one for all who ask in a frame.
+     * same one for all who ask in a frame. {@code shadowReach} only matters where there are no maps.
      */
-    long place() {
+    long place(double shadowReach) {
         if (isPlaced && record != null) {
             return record.address;
         }
+        farReach = RayTracing.replacesMaps() ? Mth.ceil(shadowReach) : 0;
         release();
         DeviceMemory.Buffer created = scene.memory.upload(SunRecord.BYTES, DeviceMemory.STORAGE);
         SunRecord.clear(created.mapped);
@@ -65,6 +69,10 @@ final class SunRays implements AutoCloseable {
     /** Whether the frame that is being prepared wants rays. */
     boolean isPlaced() {
         return isPlaced;
+    }
+
+    int farReach() {
+        return farReach;
     }
 
     /** The record once it is filled in, 0 in a frame that has nothing to send rays through. */
@@ -85,30 +93,39 @@ final class SunRays implements AutoCloseable {
             coverage = null;
             return;
         }
-        updateCoverage(terrain, SectionPos.of(BlockPos.containing(frame.camera.x, frame.camera.y, frame.camera.z)));
+        SectionPos center = SectionPos.of(BlockPos.containing(frame.camera.x, frame.camera.y, frame.camera.z));
+        if (farReach > 0) {
+            // there is nobody else to ask about what isn't in the scene yet, so none of it is left out
+            coverage = SunCoverage.everything(center, farReach, terrain.minSectionY(), terrain.maxSectionY());
+            coveredCenter = null;
+            isFarComplete = terrain.hasAllInSun();
+        } else {
+            updateCoverage(terrain, center);
+        }
         if (coverage == null) {
             return;
         }
 
         int flags = 0;
-        hasMobs = mobs != null && mobs.coversSun();
+        hasMobs = mobs != null && (mobs.coversSun() || farReach > 0);
         if (hasMobs) {
             flags |= SunRecord.HAS_ALL_MOBS;
             if (mobs.hasMobsInSun()) {
                 flags |= SunRecord.HAS_MOBS;
             }
         }
-        if (VibrancySettings.sunRaysOnlyAtShadowEdges) {
+        if (VibrancySettings.sunRaysOnlyAtShadowEdges && farReach == 0) {
             flags |= SunRecord.ONLY_EDGES;
         }
         BlockPos origin = scene.origin();
         float angle = SkyLight.getLightAngle();
         Vector3f turn = movement.isTurning(angle, System.nanoTime()) ? SkyLight.directionAt(angle + Mth.HALF_PI).mul(STEP) : new Vector3f();
         SunRecord.write(record.mapped, scene.structures.sceneAddress(), scene.structures.sectionTableAddress(),
+                scene.structures.farSceneAddress(), scene.structures.farSectionTableAddress(),
                 mobs == null ? 0L : mobs.sceneAddress(), mobs == null ? 0L : mobs.tableAddress(),
                 relative(frame.camera.x, frame.camera.y, frame.camera.z, origin.getX(), origin.getY(), origin.getZ()), SUN_SIZE,
                 relative(coverage.minX() * 16, coverage.minY() * 16, coverage.minZ() * 16, frame.camera.x, frame.camera.y, frame.camera.z),
-                SunCoverage.REACH,
+                farReach > 0 ? coverage.reachWithoutMaps(farReach, frame.camera.y) : SunCoverage.REACH,
                 relative(coverage.maxX() * 16 + 16, coverage.maxY() * 16 + 16, coverage.maxZ() * 16 + 16, frame.camera.x, frame.camera.y, frame.camera.z),
                 flags, VibrancySettings.raysPerShadow, turn, Mth.frac(angle / STEP));
     }
@@ -129,7 +146,15 @@ final class SunRays implements AutoCloseable {
 
     /** Whether the last frame had rays for all there is around the camera. */
     boolean isComplete() {
+        if (farReach > 0) {
+            return coverage != null && isFarComplete;
+        }
         return coverage != null && coveredCenter != null && coverage.isComplete(coveredCenter);
+    }
+
+    /** Whether rays had the shadows of every mob in the sun in the last frame that was filled in. */
+    boolean hasAllMobs() {
+        return hasMobs;
     }
 
     String describe() {

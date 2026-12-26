@@ -4,6 +4,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.api.LightShafts;
 import com.thenathe.litelights.render.RenderSettings;
@@ -13,11 +14,12 @@ import com.thenathe.litelights.render.frame.FrameClock;
 import com.thenathe.litelights.render.frame.FrameState;
 import com.thenathe.litelights.render.pipeline.GuardedRenderPass;
 import com.thenathe.litelights.render.pipeline.LiteBindings;
+import com.thenathe.litelights.render.pipeline.PassLayouts;
 import com.thenathe.litelights.render.post.PostContext;
 import com.thenathe.litelights.render.post.PostPipelines;
 import com.thenathe.litelights.render.post.PostTexture;
 import java.nio.ByteBuffer;
-import java.util.Optional;
+import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 
@@ -25,24 +27,26 @@ import org.lwjgl.system.MemoryStack;
  * The Ray traced quality of the sunbeams, and the shafts of light around ray traced lamps. At half the resolution
  * each pixel walks its line of sight in a few steps and sends a ray to the sun from each, and two to lamps
  * (post/light_shafts.fsh); the grain this leaves is smoothed over neighbours and frames
- * (post/light_shafts_smooth.fsh) and the result blended onto the level. The rays come from whoever offers
+ * (post/light_shafts_smooth.fsh) and the result blended onto the level. The steps can be spread over several
+ * frames ({@link SunbeamSpread}). The rays come from whoever offers
  * {@link LightShafts}. {@link LightRaysPass} draws in its place when there are none, or when this fails.
  */
 final class LightShaftsPass {
     private static final int DIVISOR = 2;
-    private static final int MARCH_PUSH_BYTES = 64;
+    private static final int MARCH_PUSH_BYTES = 96;
     /** Only devices with ray tracing can compile it, so it isn't among {@link LightRaysPass#pipelines()}. */
     private static final RenderPipeline MARCH = PostPipelines.fullScreen("light_shafts", "light_shafts",
-        PostPipelines.samplers("DepthSampler"), PostPipelines.HALF_FLOAT, MARCH_PUSH_BYTES).build();
+        PostPipelines.samplers("DepthSampler", "HistorySampler", "ShadeHistorySampler"), PostPipelines.HALF_FLOAT, MARCH_PUSH_BYTES)
+        .withColorTargetState(1, PostPipelines.HALF_FLOAT).build();
     private static final RenderPipeline SMOOTH = PostPipelines.fullScreen("light_shafts_smooth", "light_shafts_smooth",
-        PostPipelines.samplers("ShaftsSampler", "HistorySampler"), PostPipelines.HALF_FLOAT, 16).build();
+        PostPipelines.samplers("ShaftsSampler", "ShadeSampler", "HistorySampler"), PostPipelines.HALF_FLOAT, 16).build();
     private static final RenderPipeline COMPOSITE = PostPipelines.fullScreen("light_shafts_composite", "light_shafts_composite",
         PostPipelines.samplers("ShaftsSampler", "DepthSampler"), PostPipelines.MAIN_TARGET_SCREEN, 16).build();
 
     private static final int SLICES = 12;
     private static final float LAMP_STRENGTH = 0.02f;
-    /** Weight of the new frame: the history holds roughly the last twelve. */
-    private static final float NEW_FRAME_WEIGHT = 0.08f;
+    /** Light that turned further than this in one frame, as the cosine of three degrees: the time was set, or the night slept through. */
+    private static final float LIGHT_JUMP = 0.99863f;
     /** The noise repeats after this many frames, which keeps its numbers small enough to be exact. */
     private static final int NOISE_FRAMES = 1024;
 
@@ -51,8 +55,15 @@ final class LightShaftsPass {
         new PostTexture("light shafts history A", GpuFormat.RGBA16_FLOAT, DIVISOR),
         new PostTexture("light shafts history B", GpuFormat.RGBA16_FLOAT, DIVISOR)
     };
+    /** The shaded share of each line of sight and how many frames are joined there, beside the history of the same number. */
+    private final PostTexture[] shades = {
+        new PostTexture("light shafts shade A", GpuFormat.RG16_FLOAT, DIVISOR),
+        new PostTexture("light shafts shade B", GpuFormat.RG16_FLOAT, DIVISOR)
+    };
     private final Vector4f slices = new Vector4f();
     private final FrameTrail trail = new FrameTrail();
+    private final Vector3f lastSun = new Vector3f();
+    private final Vector3f lastLight = new Vector3f();
     private int currentHistory;
 
     /** Whether the frame that is about to be drawn is to have them, as far as the settings go. */
@@ -78,10 +89,11 @@ final class LightShaftsPass {
         try {
             int width = context.width();
             int height = context.height();
-            boolean hasHistory = trail.followsOn(context) && histories[currentHistory].width() == Math.max(1, width / DIVISOR)
+            boolean sameLight = lightFollowsOn(context.frame());
+            boolean hasHistory = trail.followsOn(context) && sameLight && histories[currentHistory].width() == Math.max(1, width / DIVISOR)
                 && histories[currentHistory].height() == Math.max(1, height / DIVISOR);
-            march(context, rays, lamps, sunStrength, farthest);
-            smooth(context, hasHistory);
+            march(context, rays, lamps, sunStrength, farthest, hasHistory);
+            smooth(context, hasHistory, sunStrength > 0.0f ? context.settings().lighting().sunbeamFrames() : 1);
             composite(context);
             trail.drawn();
             RenderFeatureStatus.succeeded(RenderFeature.LIGHT_SHAFTS);
@@ -93,15 +105,38 @@ final class LightShaftsPass {
         }
     }
 
-    private void march(PostContext context, LightShafts.Rays rays, long lamps, float sunStrength, float farthest) {
+    /**
+     * Whether the sun is about where it was the frame before, and the light the shadows are drawn with too, which can
+     * get there some frames later.
+     */
+    private boolean lightFollowsOn(FrameState frame) {
+        Vector3f sun = new Vector3f(frame.sunDirection.x, frame.sunDirection.y, frame.sunDirection.z);
+        Vector3f light = new Vector3f(frame.shadowLightDirection.x, frame.shadowLightDirection.y, frame.shadowLightDirection.z);
+        boolean followsOn = sun.dot(lastSun) > LIGHT_JUMP && light.dot(lastLight) > LIGHT_JUMP;
+        lastSun.set(sun);
+        lastLight.set(light);
+        return followsOn;
+    }
+
+    private void march(PostContext context, LightShafts.Rays rays, long lamps, float sunStrength, float farthest, boolean hasHistory) {
         GpuTextureView target = shafts.ensure(context.width(), context.height());
+        GpuTextureView before = histories[currentHistory].ensure(context.width(), context.height());
+        GpuTextureView shadeBefore = shades[currentHistory].ensure(context.width(), context.height());
+        GpuTextureView shade = shades[1 - currentHistory].ensure(context.width(), context.height());
+        int frames = context.settings().lighting().sunbeamFrames();
+        long frame = FrameClock.frameNumber();
         LightRaysPass.spreadSlices(slices, SLICES, farthest);
-        try (RenderPass pass = GuardedRenderPass.open(() -> "LiteLights light shafts", target, Optional.empty());
+        RenderPassDescriptor.Builder targets = PassLayouts.descriptor(() -> "LiteLights light shafts", target, shade);
+        targets.withAttachment(target);
+        targets.withAttachment(shade);
+        try (RenderPass pass = GuardedRenderPass.open(targets.build());
              MemoryStack stack = MemoryStack.stackPush()) {
             pass.setPipeline(RenderSystem.getCompiledPipeline(MARCH, pass.activeSubpass()));
             context.bindUniforms(pass);
             pass.setUniform(LiteBindings.TRACED_ATLAS, rays.blockAtlas(), PostContext.nearestSampler());
             pass.setUniform("DepthSampler", context.sceneDepth(), PostContext.nearestSampler());
+            pass.setUniform("HistorySampler", before, PostContext.linearSampler());
+            pass.setUniform("ShadeHistorySampler", shadeBefore, PostContext.linearSampler());
             ByteBuffer push = stack.malloc(MARCH_PUSH_BYTES);
             push.putLong(0, rays.sun());
             push.putLong(8, lamps);
@@ -110,13 +145,20 @@ final class LightShaftsPass {
             push.putFloat(32, sunStrength).putFloat(36, LAMP_STRENGTH);
             push.putFloat(40, LightRaysPass.AIR_ASYMMETRY).putFloat(44, LightRaysPass.AIR_ISOTROPIC);
             push.putFloat(48, 1.0f / shafts.width()).putFloat(52, 1.0f / shafts.height());
-            push.putFloat(56, FrameClock.frameNumber() % NOISE_FRAMES).putFloat(60, 0.0f);
+            push.putFloat(56, frame % NOISE_FRAMES).putFloat(60, hasHistory ? 1.0f : 0.0f);
+            push.putFloat(64, frames).putFloat(68, SunbeamSpread.rowStep(frames));
+            // A round looks at the same places all through, and each step moves on evenly from round to round.
+            push.putFloat(72, SunbeamSpread.turn(frame, frames)).putFloat(76, frame / frames % NOISE_FRAMES);
+            // Lamps have the same two rays in every frame, so alone they need no more frames than ever.
+            int spread = sunStrength > 0.0f ? frames : 1;
+            push.putFloat(80, SunbeamSpread.joinedStill(spread)).putFloat(84, SunbeamSpread.joinedMoving(spread));
+            push.putFloat(88, 0.0f).putFloat(92, 0.0f);
             pass.pushConstants(push);
             pass.draw(3, 1, 0, 0);
         }
     }
 
-    private void smooth(PostContext context, boolean hasHistory) {
+    private void smooth(PostContext context, boolean hasHistory, int frames) {
         GpuTextureView before = histories[currentHistory].ensure(context.width(), context.height());
         currentHistory = 1 - currentHistory;
         PostTexture next = histories[currentHistory];
@@ -124,10 +166,11 @@ final class LightShaftsPass {
                  next.ensure(context.width(), context.height()));
              MemoryStack stack = MemoryStack.stackPush()) {
             pass.setUniform("ShaftsSampler", shafts.view(), PostContext.nearestSampler());
+            pass.setUniform("ShadeSampler", shades[currentHistory].view(), PostContext.nearestSampler());
             pass.setUniform("HistorySampler", before, PostContext.linearSampler());
             ByteBuffer push = stack.malloc(16);
-            push.putFloat(0, 1.0f / next.width()).putFloat(4, 1.0f / next.height());
-            push.putFloat(8, hasHistory ? 1.0f : 0.0f).putFloat(12, NEW_FRAME_WEIGHT);
+            push.putFloat(0, hasHistory ? 1.0f : 0.0f).putFloat(4, SunbeamSpread.strayStill(frames));
+            push.putFloat(8, SunbeamSpread.strayMoving(frames)).putFloat(12, 0.0f);
             pass.pushConstants(push);
             pass.draw(3, 1, 0, 0);
         }

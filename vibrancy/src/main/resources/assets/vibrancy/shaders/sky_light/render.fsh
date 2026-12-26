@@ -64,7 +64,7 @@ void main() {
     vec3 viewPositionDy = dFdy(v_ViewPosition);
 #ifndef SHEEN_ONLY
     vec2 blockTexSize = vec2(textureSize(u_BlockTex, 0));
-    vec3 shadowPosition = lite_locked(LITE_LOCK_SHADOWS)
+    vec3 shadowPosition = lite_shadows_at_texels()
             ? alignPixel(blockTexSize, v_TexCoord, v_ShadowPosition, texCoordDx, texCoordDy, dFdx(v_ShadowPosition), dFdy(v_ShadowPosition))
             : v_ShadowPosition;
 #endif
@@ -136,6 +136,12 @@ void main() {
 #ifdef TERRAIN
     if (isBuried) {
         flatten(depth);
+    }
+#endif
+#ifdef RELIEF_EDGES
+    // the terrain isn't there
+    if (depth.isOpen) {
+        return;
     }
 #endif
     // as the terrain's own shader has it, whose colour this light is added to

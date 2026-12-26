@@ -74,4 +74,16 @@ vec3 lightAlongRay(uvec2 scene, uvec2 sections, uint mask, vec3 origin, vec3 dir
     return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? transmitted : vec3(0.0);
 }
 
+// The same on the way to the sun, where land far from the camera can have a scene to itself. That one is built much less often
+// than the first, and has nothing in it that the first has, so a ray goes through one and then the other.
+vec3 lightAlongRay(uvec2 scene, uvec2 sections, uvec2 farScene, uvec2 farSections, uint mask, vec3 origin, vec3 direction, float rayLength) {
+    vec3 transmitted = lightAlongRay(scene, sections, mask, origin, direction, rayLength);
+
+    if (farScene != uvec2(0u) && transmitted != vec3(0.0)) {
+        transmitted *= lightAlongRay(farScene, farSections, mask, origin, direction, rayLength);
+    }
+
+    return transmitted;
+}
+
 #endif

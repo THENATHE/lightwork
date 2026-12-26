@@ -32,6 +32,7 @@ public final class PackResolution {
     private static volatile int waterFlow = 2 * VANILLA;
     private static volatile int lavaStill = VANILLA;
     private static volatile int glass = VANILLA;
+    private static volatile int mostBlocks = VANILLA;
 
     private PackResolution() {
     }
@@ -42,6 +43,7 @@ public final class PackResolution {
         waterFlow = frameWidth(regions, "water_flow", 2 * waterStill);
         lavaStill = frameWidth(regions, "lava_still", VANILLA);
         glass = frameWidth(regions, "glass", VANILLA);
+        mostBlocks = middle(Arrays.stream(COMMON_BLOCKS).mapToInt(block -> frameWidth(regions, block, VANILLA)).toArray());
     }
 
     private static int frameWidth(Map<Identifier, TextureAtlasSprite> regions, String texture, int fallback) {
@@ -60,6 +62,11 @@ public final class PackResolution {
 
     public static int glass() {
         return glass;
+    }
+
+    /** The resolution most of the blocks in the atlas are drawn at. */
+    public static int mostBlocks() {
+        return mostBlocks;
     }
 
     /** LiteFeatureValuesD.x: the still water's texels to a block, and above bit 12 the falling water's. */

@@ -122,7 +122,7 @@ public final class SurfaceTracer implements AutoCloseable {
                 .withShaderDefine("PAGES_PER_ROW", PAGES_PER_ROW)
                 .withShaderDefine("SINGLE_WIDTH", SINGLE_WIDTH)
                 .withCull(false)
-                .withPushConstantSize(4 * PushConstants.VEC4);
+                .withPushConstantSize(5 * PushConstants.VEC4);
     }
 
     private static RenderPipeline.Builder forSingleTexels(RenderPipeline.Builder builder) {
@@ -490,6 +490,7 @@ public final class SurfaceTracer implements AutoCloseable {
                     .vec4(sun == null ? 0 : sun.x(), sun == null ? 1 : sun.y(), sun == null ? 0 : sun.z(), 0);
         }
         constants.vec4(sun == null ? 0 : sun.red(), sun == null ? 0 : sun.green(), sun == null ? 0 : sun.blue(), inputs.sources.glowBrightness())
+                .longs(inputs.structures.farSceneAddress(), inputs.structures.farSectionTableAddress())
                 .push(pass);
         pass.draw(jobs.count() * 6, 1, 0, 0);
     }

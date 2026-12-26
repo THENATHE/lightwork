@@ -76,8 +76,13 @@ public record RenderSettings(
      * Whether shadows and the light sunbeams leave on surfaces are locked to the texels of what they
      * land on. Every other effect on a surface always is (include/pixel_lock.glsl).
      */
-    public record PixelLock(boolean shadows, boolean sunbeams) {
-        public static final PixelLock DEFAULTS = new PixelLock(true, true);
+    /**
+     * @param softEdges         whether the edges of shadows are blurred by about a texel
+     * @param softerWithDistance whether they are blurred more the further a shadow is cast
+     * @param blurOverTexels    whether a blur goes over shadows that are locked to texels, instead of being cut to them
+     */
+    public record PixelLock(boolean shadows, boolean sunbeams, boolean softEdges, boolean softerWithDistance, boolean blurOverTexels) {
+        public static final PixelLock DEFAULTS = new PixelLock(true, true, true, false, false);
     }
 
     public enum SkyPalette { VANILLA_COLOURS, COMPUTED }
@@ -132,11 +137,12 @@ public record RenderSettings(
         boolean sunbeamQuickEdges,
         boolean sunbeamQuickShadows,
         boolean lampShafts,
-        boolean sunbeamLanding
+        boolean sunbeamLanding,
+        int sunbeamFrames
     ) {
         public static final Lighting DEFAULTS = new Lighting(
             true, 1.0f, true, true, 2.0f, true, 1.5f, SunbeamQuality.MEDIUM, true, WaterSparkle.GENTLE, true, true, false, true,
-            0.5f, 0.5f, 0.5f, 0.5f, true, true, true, OreSparkle.GENTLE, false, false, true, true);
+            0.5f, 0.5f, 0.5f, 0.5f, true, true, true, OreSparkle.GENTLE, false, false, true, true, 2);
 
         /** Whether anything glints above water. */
         public boolean landGlint() {
@@ -318,6 +324,8 @@ public record RenderSettings(
     /**
      * {@code redrawsPerSecond} is the most that a map is drawn which keeps up with the light and doesn't glide, 0 for once a frame.
      * {@code mobReach} is how far from the camera mobs cast shadows, in blocks.
+     * {@code reach} is where shadows have faded out, and {@code mapReach} how far there is something in the map, which can be
+     * less if no land is drawn beyond it.
      * {@code method} is what the sun and moon use near the camera; the kept map serves what lies further away.
      */
     public record Shadows(
@@ -327,6 +335,7 @@ public record RenderSettings(
         float sunBrightness,
         float sunlightColour,
         int reach,
+        int mapReach,
         ShadowDetail detail,
         boolean entityShadows,
         int mobReach,
@@ -342,7 +351,7 @@ public record RenderSettings(
         ShadowMethod method
     ) {
         public static final Shadows DEFAULTS = new Shadows(
-            true, LightModel.RELIT, 1.0f, 0.0f, 1.0f, 256, ShadowDetail.SHARPEST, true, 64, true, true, FarShadows.SCREEN_SPACE,
+            true, LightModel.RELIT, 1.0f, 0.0f, 1.0f, 256, 256, ShadowDetail.SHARPEST, true, 64, true, true, FarShadows.SCREEN_SPACE,
             ShadowOffset.BALANCED, 6144, ShadowRedraw.SUN_MOVEMENT, 0.5f, 2.0f, 0, ShadowMethod.CACHED_MAP);
 
         /** The sun map's size as chosen: the Detail tier's, or the typed size for Custom. */

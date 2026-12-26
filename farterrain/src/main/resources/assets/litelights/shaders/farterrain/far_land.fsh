@@ -517,8 +517,8 @@ void main() {
     // Past the shadow distance the sun map's shadows have faded out to nothing (lite_sun_shadow ends
     // in a full fade there), and most far land lies past it: its texel fetches are left out
     // (far-perf-120). Far shadows fall on it after, in their own pass.
-    vec3 shadowPosition = lite_locked(LITE_LOCK_SHADOWS) ? cameraRelative + lite_toTexelCentre : cameraRelative;
-    surface.shadow = lite_world_pass() && length(cameraRelative.xz) < LiteShadowParams.w ? lite_sun_shadow(shadowPosition, normal) : 1.0;
+    vec3 shadowPosition = lite_shadows_at_texels() ? cameraRelative + lite_toTexelCentre : cameraRelative;
+    surface.shadow = lite_world_pass() && length(cameraRelative.xz) < LiteShadowParams.w ? lite_sun_shadow(shadowPosition, normal, true) : 1.0;
 
     vec4 worldLight = lite_world_light(FarLightmap, lightCoord, surface.shadow, surface.facing);
     vec3 albedo = color.rgb;

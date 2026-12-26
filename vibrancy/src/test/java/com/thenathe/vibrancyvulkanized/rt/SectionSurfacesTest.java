@@ -129,4 +129,40 @@ class SectionSurfacesTest {
         assertEquals(15 << 24, MemoryUtil.memGetInt(record + 16));
         MemoryUtil.nmemFree(memory);
     }
+
+    @Test
+    @DisplayName("every block's entry has its first surface and all of its sides")
+    void everyBlocksEntryHasItsFirstSurfaceAndAllOfItsSides() {
+        java.util.Random random = new java.util.Random(7);
+        SectionSurfaces.Builder builder = new SectionSurfaces.Builder();
+        for (int i = 0; i < 3000; i++) {
+            int x = random.nextInt(16);
+            int y = random.nextInt(16);
+            int z = random.nextInt(16);
+            // the top or the bottom of the block, or a level in the middle of it seen from either side
+            float height = y + random.nextInt(3) * 0.5F;
+            builder.add(x, y, z, random.nextBoolean() ? level(x, height, z) : levelDown(x, height, z), UVS, i, 0);
+        }
+        SectionSurfaces surfaces = builder.build();
+
+        long memory = MemoryUtil.nmemAlloc(surfaces.bytes());
+        MemoryUtil.memSet(memory, -1, surfaces.bytes());
+        surfaces.write(memory);
+
+        int[] expected = new int[SectionSurfaces.CELLS];
+        for (int i = 0; i < surfaces.surfaces.length; i++) {
+            SectionSurfaces.Surface surface = surfaces.surfaces[i];
+            if (expected[surface.cell] == 0) {
+                expected[surface.cell] = i << SectionSurfaces.SIDES;
+            }
+            expected[surface.cell] |= 1 << surface.side;
+            long record = memory + SectionSurfaces.CELLS * 4L + (long) i * SectionSurfaces.BYTES_PER_SURFACE;
+            assertEquals(surface.tint | surface.depth << 24, MemoryUtil.memGetInt(record + 12));
+        }
+        for (int cell = 0; cell < SectionSurfaces.CELLS; cell++) {
+            assertEquals(expected[cell], MemoryUtil.memGetInt(memory + cell * 4L), "block " + cell);
+        }
+        assertTrue(surfaces.surfaces.length > 1500);
+        MemoryUtil.nmemFree(memory);
+    }
 }

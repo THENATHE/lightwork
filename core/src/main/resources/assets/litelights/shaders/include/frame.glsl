@@ -112,6 +112,10 @@ const int LITE_FEATURE_END_TINT = 1 << 30;         // sky-fog
 
 // LiteFlags.y
 const int LITE_LOCK_SHADOWS = 1;
+const int LITE_SOFT_EDGES = 2;       // Soften shadow edges
+const int LITE_SOFT_DISTANCE = 4;    // Softer with distance
+// Blur and texels is at "Texels, then blur": set only while shadows are locked and one of the two above is on.
+const int LITE_BLUR_OVER_TEXELS = 8;
 const int LITE_LOCK_LIGHT_RAYS = 16;
 
 // LiteFlags.z: 1 in a world pass, 2 for the first-person hand, 0 (neutral) anywhere else. Anything
@@ -131,6 +135,18 @@ bool lite_feature(int bit) {
 
 bool lite_locked(int bit) {
     return (LiteFlags.y & bit) != 0;
+}
+
+// Whether any of these LITE_SOFT_* bits is set.
+bool lite_blurs(int bits) {
+    return (LiteFlags.y & bits) != 0;
+}
+
+// Whether a shadow is looked up at the centre of the texel it falls on. With "Texels, then blur" it is looked up at
+// the pixel's own place although shadows are locked: a blur is at least a texel wide, and read at the centres it would
+// be cut back to the texels it is meant to go over.
+bool lite_shadows_at_texels() {
+    return (LiteFlags.y & (LITE_LOCK_SHADOWS | LITE_BLUR_OVER_TEXELS)) == LITE_LOCK_SHADOWS;
 }
 
 bool lite_world_pass() {

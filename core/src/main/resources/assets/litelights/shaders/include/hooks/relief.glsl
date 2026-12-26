@@ -34,6 +34,15 @@ void lite_relief_covered(vec3 before, vec3 after) {
 #endif
 }
 
+// Leaves out what is looked through: a groove that goes around the edge of its block. After leaves and snow, which fill those.
+void lite_relief_leave_open() {
+#if defined(LITE_RELIEF) && defined(RELIEF_EDGES)
+    if (lite_relief.isOpen) {
+        discard;
+    }
+#endif
+}
+
 // How much of the sun's or moon's light the relief lets through, 1 where there is none.
 float lite_relief_shadow(vec3 normal, vec3 toLight) {
 #ifdef LITE_RELIEF

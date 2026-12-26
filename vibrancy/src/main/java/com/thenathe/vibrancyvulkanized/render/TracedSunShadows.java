@@ -28,12 +28,17 @@ public final class TracedSunShadows implements SunShadows {
     @Override
     public @Nullable AddedLight addedLight(Placement placement) {
         AddedLight light = WorldSunShadows.lightOf(placement);
-        long record = light == null ? 0L : RayTracing.placeSun();
+        long record = light == null ? 0L : RayTracing.placeSun(placement.reach());
         if (record == 0L) {
             return light;
         }
         return light.withRays(new Rays(record, Minecraft.getInstance().getTextureManager().getTexture(Vibrancy.transmissionAtlasLocation).textureView(),
                 SkyLight.directionAt(SkyLight.getLightAngle())));
+    }
+
+    @Override
+    public boolean replacesMaps() {
+        return RayTracing.replacesMaps();
     }
 
     @Override

@@ -46,7 +46,9 @@ class ShadowDetailTest {
     @Test
     void settingsChoicesMatchTheRendererTiers() {
         assertEquals(
-            Arrays.stream(LiteLightsOptions.ShadowDetail.values()).map(Enum::name).toList(),
+            // the settings turn Automatic into a size
+            Arrays.stream(LiteLightsOptions.ShadowDetail.values()).filter(detail -> detail != LiteLightsOptions.ShadowDetail.PIXEL_ACCURATE)
+                .map(Enum::name).toList(),
             Arrays.stream(ShadowDetail.values()).map(Enum::name).toList());
         assertEquals(
             Arrays.stream(LiteLightsOptions.ShadowOffset.values()).map(Enum::name).toList(),
@@ -70,11 +72,11 @@ class ShadowDetailTest {
     @Test
     void customSizeAndMobMapFollowTheTypedSize() {
         RenderSettings.Shadows defaults = RenderSettings.Shadows.DEFAULTS;
-        RenderSettings.Shadows custom = new RenderSettings.Shadows(true, defaults.lightModel(), 1, 0, 1, 192, ShadowDetail.CUSTOM,
+        RenderSettings.Shadows custom = new RenderSettings.Shadows(true, defaults.lightModel(), 1, 0, 1, 192, 192, ShadowDetail.CUSTOM,
             true, 32, true, true, defaults.farShadows(), defaults.offset(), 3584, defaults.redraw(), 0.5f, 2.0f, 0, defaults.method());
         assertEquals(3584, custom.sunMapSize());
         assertEquals(1024, custom.mobMapSize());
-        RenderSettings.Shadows large = new RenderSettings.Shadows(true, defaults.lightModel(), 1, 0, 1, 192, ShadowDetail.CUSTOM,
+        RenderSettings.Shadows large = new RenderSettings.Shadows(true, defaults.lightModel(), 1, 0, 1, 192, 192, ShadowDetail.CUSTOM,
             true, 32, true, true, defaults.farShadows(), defaults.offset(), 4096, defaults.redraw(), 0.5f, 2.0f, 0, defaults.method());
         assertEquals(2048, large.mobMapSize());
         assertEquals(4096, defaults.sunMapSize());

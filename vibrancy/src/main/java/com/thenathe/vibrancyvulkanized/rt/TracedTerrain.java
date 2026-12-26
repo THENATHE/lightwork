@@ -5,6 +5,8 @@ import com.thenathe.headroom.culling.LeafMode;
 import com.thenathe.headroom.vulkan.DeviceMemory;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -28,10 +30,18 @@ import org.lwjgl.vulkan.VkCommandBuffer;
  * The terrain that lights can reach, in one level. A section is meshed when the first light reaches it and again when its
  * blocks change, and dropped some time after the last light has gone. With {@link TracedSurfaces} the terrain around the
  * camera is there too, for global illumination, and so it is for rays to the sun.
+ *
+ * <p>Where rays to the sun go as far as shadows reach, most sections are only there to cast those shadows. They are far from the
+ * camera and from every lamp, so they are meshed without what bounced light and reflections read of a section, and get it when the
+ * camera comes close. They also have a scene to themselves, which only rays to the sun go through and which is built a few times
+ * a second at most. The first scene, which has to follow every change at once, stays as small as it is without them: it only
+ * stands in for the far one with what that hasn't been given yet.
  */
 final class TracedTerrain implements AutoCloseable {
     /** In generated land 27 to 97 KB each were measured, so this is 30 to 100 MB. Lights that don't fit keep their shadow maps. */
     static final int MAX_SECTIONS = 1024;
+    /** The same where there are no shadow maps to keep, so that lights that don't fit would have no shadows. */
+    private static final int MAX_SECTIONS_WITHOUT_MAPS = 4096;
 
     /** Meshes the threads are given at once, so that new changes don't wait behind a long queue. */
     private static final int MAX_WAITING = 8 * SectionMesher.THREADS;
@@ -47,6 +57,13 @@ final class TracedTerrain implements AutoCloseable {
     private static final long KEEP_SCRATCH = TimeUnit.SECONDS.toNanos(5);
     /** How often to look for sections that nothing needs any more. */
     private static final long CLEANUP_INTERVAL = TimeUnit.MILLISECONDS.toNanos(250);
+    /** How long the scene of far land waits before it takes up what has changed. */
+    private static final long FAR_SCENE_INTERVAL = TimeUnit.MILLISECONDS.toNanos(250);
+    /**
+     * How far around the camera sections are never left to the scene of far land, where rays to the sun go as far as shadows
+     * reach. A shadow that is gone from there, of a block that was broken, would stay for a moment.
+     */
+    private static final int NEAR_RADIUS = 2;
 
     /** What meshes are made with. The models are replaced on resource reload, and the texture coordinates in a mesh with them. */
     private record MeshInputs(@Nullable ClientLevel level, Object blockModels, Object fluidModels, Object blockColors, boolean cutoutLeaves,
@@ -73,8 +90,15 @@ final class TracedTerrain implements AutoCloseable {
         boolean isDirty = true;
         boolean isWaiting;
         boolean isWanted;
+        /** Whether bounced light and reflections can get to it: it is around the camera or within reach of a lamp. */
+        boolean isNear;
+        /** Whether its structures came with what those two read of a section, as far as there is any of that. */
+        boolean hasSurfaceData;
+        /** Whether the scene of far land was last built with the structures it has now. */
+        boolean isInFarScene;
         long version;
         long lastWanted;
+        long lastNear;
         /** What has changed since the last mesh was asked for, in blocks. */
         @Nullable BoundingBox changes;
         @Nullable BoundingBox meshedChanges;
@@ -89,12 +113,17 @@ final class TracedTerrain implements AutoCloseable {
         }
 
         void releaseStructures() {
+            isInFarScene = false;
             if (section != null) {
                 section.release();
             }
             if (plants != null) {
                 plants.release();
             }
+            releaseSurfaceData();
+        }
+
+        void releaseSurfaceData() {
             if (looks != null) {
                 looks.release();
                 looks = null;
@@ -111,6 +140,7 @@ final class TracedTerrain implements AutoCloseable {
             plants = null;
             isBuilt = false;
             isDirty = true;
+            hasSurfaceData = false;
         }
     }
 
@@ -149,6 +179,7 @@ final class TracedTerrain implements AutoCloseable {
     private final Long2ObjectOpenHashMap<Entry> entries = new Long2ObjectOpenHashMap<>();
     private final int minSectionY;
     private final int maxSectionY;
+    private final SunSections sunSections;
 
     /** Also has the lights that didn't fit, so that their sections aren't worked out again every time. */
     private Map<RaytracedLight, TracedLight> tracedLights = new IdentityHashMap<>();
@@ -164,12 +195,19 @@ final class TracedTerrain implements AutoCloseable {
     private long lastCleanup;
     private long lastVersion;
     private boolean sceneChanged = true;
+    private boolean farSceneChanged = true;
+    /** Whether the scene of far land can't wait, as all of it is placed anew. */
+    private boolean isFarSceneDue = true;
+    private long lastFarBuild;
     private boolean hasSkipped;
     private int sectionLimit = MAX_SECTIONS;
     private long buildVersion;
+    /** {@link #buildVersion} when everything the sun gets to was last found to be there, -1 when that has to be looked at again. */
+    private long allInSunVersion = -1;
     private long now = System.nanoTime();
     private long lastBuild = now;
     private int sceneBuilds;
+    private int farSceneBuilds;
 
     TracedTerrain(Minecraft client, ClientLevel level, AccelerationStructures structures, @Nullable TracedSurfaces surfaces,
             @Nullable DeviceMemory looksMemory) {
@@ -181,6 +219,7 @@ final class TracedTerrain implements AutoCloseable {
         mesher = new SectionMesher(client, surfaces != null, looksMemory != null);
         minSectionY = level.getMinSectionY();
         maxSectionY = level.getMaxSectionY();
+        sunSections = new SunSections(level);
     }
 
     /** Whether it belongs to another level, or to resources that have been replaced. */
@@ -191,6 +230,14 @@ final class TracedTerrain implements AutoCloseable {
     /** Changes whenever {@link #isBuilt} does. */
     long buildVersion() {
         return buildVersion;
+    }
+
+    int minSectionY() {
+        return minSectionY;
+    }
+
+    int maxSectionY() {
+        return maxSectionY;
     }
 
     /** The lights that get a place in the structure, nearest first. */
@@ -205,11 +252,13 @@ final class TracedTerrain implements AutoCloseable {
 
     /**
      * {@code nearest} is sorted by distance to {@code camera}. With {@code isSunlit} there are rays to the sun or moon from everywhere
-     * around that. Returns whether anything is different from the last time.
+     * around that, or from wherever the sun gets to within {@code sunReach} blocks if that isn't 0. Returns whether anything is
+     * different from the last time.
      */
-    boolean select(List<RaytracedLight> nearest, SectionPos camera, boolean isSunlit) {
+    boolean select(List<RaytracedLight> nearest, SectionPos camera, boolean isSunlit, int sunReach) {
         SectionPos center = surfaces == null && looksMemory == null && !isSunlit ? null : camera;
-        if (Objects.equals(center, this.center) && isSunlit == this.isSunlit && areSameLights(nearest)) {
+        boolean isSunNew = sunSections.update(camera, isSunlit ? sunReach : 0);
+        if (!isSunNew && Objects.equals(center, this.center) && isSunlit == this.isSunlit && areSameLights(nearest)) {
             return false;
         }
 
@@ -224,11 +273,18 @@ final class TracedTerrain implements AutoCloseable {
             reachedByLight.add(known.wanted);
         }
 
-        long[] around = center == null ? new long[0] : around(center, isSunlit);
-        SectionSelection.Selection selection = SectionSelection.choose(reachedByLight, MAX_SECTIONS, around);
+        long[] aroundCamera = center == null ? new long[0] : around(center, isSunlit, sunReach);
+        long[] around = sunSections.isEmpty() ? aroundCamera : together(aroundCamera, sunSections.chosen());
+        int limit = RayTracing.replacesMaps() ? MAX_SECTIONS_WITHOUT_MAPS : MAX_SECTIONS;
+        SectionSelection.Selection selection = SectionSelection.choose(reachedByLight, limit, around);
+        // null where that is all of them
+        LongSet near = sunSections.isEmpty() ? null : nearSections(aroundCamera, reachedByLight.subList(0, selection.lights()));
+        if (isSunNew) {
+            allInSunVersion = -1;
+        }
         this.center = center;
         this.isSunlit = isSunlit;
-        sectionLimit = MAX_SECTIONS + around.length;
+        sectionLimit = limit + around.length;
         tracedLights = traced;
         lights = nearest;
         chosen = selection.lights();
@@ -241,23 +297,81 @@ final class TracedTerrain implements AutoCloseable {
         }
         for (Entry entry : entries.values()) {
             boolean isWanted = selection.sections().contains(entry.key);
+            boolean isNear = near == null || near.contains(entry.key);
+            if (entry.isWanted != isWanted || entry.isNear != isNear && isWanted) {
+                changeScenes(entry);
+            }
             if (entry.isWanted != isWanted) {
                 entry.isWanted = isWanted;
                 mayNeedMeshes = true;
                 entry.lastWanted = now;
-                sceneChanged = sceneChanged || entry.hasStructures();
+            }
+            if (entry.isNear && !isNear) {
+                entry.lastNear = now;
+            }
+            if (entry.isNear != isNear) {
+                entry.isNear = isNear;
+                farSceneChanged = farSceneChanged || isWanted && entry.hasStructures();
+            }
+            if (isWanted && isNear && !entry.isWaiting && lacksSurfaceData(entry)) {
+                entry.isDirty = true;
+                mayNeedMeshes = true;
             }
         }
         return true;
     }
 
+    private static long[] together(long[] first, long[] second) {
+        LongOpenHashSet all = new LongOpenHashSet(first, 0, first.length, LongOpenHashSet.DEFAULT_LOAD_FACTOR);
+        all.ensureCapacity(first.length + second.length);
+        for (long section : second) {
+            all.add(section);
+        }
+        return all.toLongArray();
+    }
+
+    /** The sections that bounced light and reflections can get to: those around the camera and those the chosen lamps reach. */
+    private static LongSet nearSections(long[] aroundCamera, List<long[]> reachedByLight) {
+        LongOpenHashSet near = new LongOpenHashSet(aroundCamera);
+        for (long[] reached : reachedByLight) {
+            for (long section : reached) {
+                near.add(section);
+            }
+        }
+        return near;
+    }
+
+    private boolean collectsSurfaceData() {
+        return surfaces != null || looksMemory != null;
+    }
+
+    /** Whether a section has come near with structures that were made for casting shadows only. */
+    private boolean lacksSurfaceData(Entry entry) {
+        return collectsSurfaceData() && entry.isBuilt && entry.hasStructures() && !entry.hasSurfaceData;
+    }
+
+    /**
+     * Has the scenes built again that a section with structures is in, or is to be in. The first is cheap to build, so it is
+     * only the far one that is looked at closely.
+     */
+    private void changeScenes(Entry entry) {
+        if (entry.hasStructures()) {
+            sceneChanged = true;
+            farSceneChanged = farSceneChanged || entry.isInFarScene || !entry.isNear;
+        }
+    }
+
     /** What global illumination, or the sun and reflections, need around the camera, whichever is more. */
-    private long[] around(SectionPos center, boolean isSunlit) {
+    private long[] around(SectionPos center, boolean isSunlit, int sunReach) {
         int horizontal = surfaces == null ? 0 : TracedSurfaces.RADIUS + 1;
         int vertical = surfaces == null ? 0 : TracedSurfaces.RADIUS_Y + 1;
-        if (isSunlit || looksMemory != null) {
+        if (isSunlit && sunReach == 0 || looksMemory != null) {
             horizontal = Math.max(horizontal, SunCoverage.RADIUS);
             vertical = Math.max(vertical, SunCoverage.RADIUS_Y);
+        }
+        if (isSunlit && sunReach > 0) {
+            horizontal = Math.max(horizontal, NEAR_RADIUS);
+            vertical = Math.max(vertical, NEAR_RADIUS);
         }
         return SectionSelection.around(center, horizontal, vertical, minSectionY, maxSectionY);
     }
@@ -275,6 +389,7 @@ final class TracedTerrain implements AutoCloseable {
     }
 
     void blockChanged(BlockPos pos) {
+        sunSections.blockChanged(pos);
         // a block's faces depend on its neighbours, so one at the edge changes the next section too
         for (int x = pos.getX() - 1 >> 4; x <= pos.getX() + 1 >> 4; x++) {
             for (int y = pos.getY() - 1 >> 4; y <= pos.getY() + 1 >> 4; y++) {
@@ -300,8 +415,10 @@ final class TracedTerrain implements AutoCloseable {
     }
 
     void chunkLoaded(int chunkX, int chunkZ) {
+        sunSections.chunkLoaded(chunkX, chunkZ);
         // also for sections that were waiting for their neighbours
         mayNeedMeshes = true;
+        allInSunVersion = -1;
         for (Entry entry : entries.values()) {
             if (Math.abs(SectionPos.x(entry.key) - chunkX) <= 1 && Math.abs(SectionPos.z(entry.key) - chunkZ) <= 1) {
                 entry.isDirty = true;
@@ -310,6 +427,7 @@ final class TracedTerrain implements AutoCloseable {
     }
 
     void lightChanged(long section) {
+        sunSections.lightChanged(SectionPos.x(section), SectionPos.z(section));
         Entry entry = looksMemory == null ? null : entries.get(section);
         if (entry != null && entry.light != null) {
             entry.isLightOld = true;
@@ -344,6 +462,8 @@ final class TracedTerrain implements AutoCloseable {
     /** Everything is placed relative to another point from now on. */
     void originChanged() {
         sceneChanged = true;
+        farSceneChanged = true;
+        isFarSceneDue = true;
     }
 
     /** Asks for the meshes that are missing. Returns whether {@link #record} has something to do or a light may have become ready. */
@@ -359,7 +479,16 @@ final class TracedTerrain implements AutoCloseable {
     }
 
     boolean needsRecording() {
-        return sceneChanged || mesher.hasFinished() || structures.hasCompactionWaiting();
+        return sceneChanged || isFarSceneDue() || mesher.hasFinished() || structures.hasCompactionWaiting();
+    }
+
+    private boolean isFarSceneOld() {
+        return farSceneChanged || structures.isFarSceneOutdated();
+    }
+
+    /** Whether the scene of far land is to be built in this frame. Until then it shows what it was last built from. */
+    private boolean isFarSceneDue() {
+        return isFarSceneOld() && (isFarSceneDue || now - lastFarBuild >= FAR_SCENE_INTERVAL);
     }
 
     private void dropUnused() {
@@ -370,7 +499,9 @@ final class TracedTerrain implements AutoCloseable {
         lastCleanup = now;
         entries.values().removeIf(entry -> {
             if (!level.getChunkSource().hasChunk(SectionPos.x(entry.key), SectionPos.z(entry.key))) {
-                sceneChanged = sceneChanged || entry.isWanted && entry.hasStructures();
+                if (entry.isWanted) {
+                    changeScenes(entry);
+                }
                 release(entry);
                 return !entry.isWanted;
             }
@@ -378,8 +509,23 @@ final class TracedTerrain implements AutoCloseable {
                 release(entry);
                 return true;
             }
+            if (!entry.isNear && entry.hasSurfaceData && now - entry.lastNear > KEEP_UNUSED) {
+                dropSurfaceData(entry);
+            }
             return false;
         });
+    }
+
+    /** For a section that has only cast shadows for a while: what bounced light and reflections read of it goes. */
+    private void dropSurfaceData(Entry entry) {
+        entry.hasSurfaceData = false;
+        entry.releaseSurfaceData();
+        if (surfaces != null) {
+            surfaces.remove(entry.key);
+        }
+        // the scene has the addresses of what is gone
+        sceneChanged = sceneChanged || entry.isWanted && entry.hasStructures();
+        buildVersion++;
     }
 
     private void release(Entry entry) {
@@ -421,7 +567,7 @@ final class TracedTerrain implements AutoCloseable {
             entry.meshedChanges = entry.changes;
             entry.changes = null;
             waiting++;
-            mesher.submit(entry.key, entry.version, regions.createRegion(level, entry.key));
+            mesher.submit(entry.key, entry.version, regions.createRegion(level, entry.key), entry.isNear);
         }
     }
 
@@ -431,7 +577,7 @@ final class TracedTerrain implements AutoCloseable {
         if (!chunk.getSection(chunk.getSectionIndexFromSectionY(SectionPos.y(entry.key))).hasOnlyAir()) {
             return false;
         }
-        sceneChanged = sceneChanged || entry.hasStructures();
+        changeScenes(entry);
         if (surfaces != null) {
             surfaces.clear(entry.key, entry.changes);
         }
@@ -472,13 +618,24 @@ final class TracedTerrain implements AutoCloseable {
                 continue;
             }
             entry.isWaiting = false;
-            // it can have changed in the meantime
+            entry.hasSurfaceData = result.hasSurfaceData();
+            // it can have changed in the meantime, or have come near
+            entry.isDirty = entry.isDirty || entry.isNear && !entry.hasSurfaceData && collectsSurfaceData();
             mayNeedMeshes = mayNeedMeshes || entry.isDirty;
             built.add(entry);
             meshes.add(result.mesh());
         }
         if (!meshes.isEmpty()) {
             build(commands, built, meshes);
+        }
+        if (isFarSceneDue()) {
+            structures.buildFarScene(commands, farPlacements(), origin);
+            farSceneChanged = false;
+            isFarSceneDue = false;
+            lastFarBuild = now;
+            farSceneBuilds++;
+            // the first scene has stood in for what the far one has now
+            sceneChanged = true;
         }
         if (sceneChanged) {
             structures.buildScene(commands, placements(), origin);
@@ -497,17 +654,22 @@ final class TracedTerrain implements AutoCloseable {
         List<AccelerationStructures.@Nullable Section> sections = structures.build(commands, withPlants);
         for (int i = 0; i < built.size(); i++) {
             Entry entry = built.get(i);
+            farSceneChanged = farSceneChanged || entry.isInFarScene || !entry.isNear;
             entry.releaseStructures();
             entry.section = sections.get(i);
             entry.plants = sections.get(meshes.size() + i);
             entry.isBuilt = true;
-            if (looksMemory != null) {
+            if (looksMemory != null && entry.hasSurfaceData) {
                 uploadLooks(entry, meshes.get(i));
             }
         }
         if (surfaces != null) {
             for (int i = 0; i < built.size(); i++) {
                 Entry entry = built.get(i);
+                if (!entry.hasSurfaceData) {
+                    surfaces.remove(entry.key);
+                    continue;
+                }
                 SectionSurfaces found = meshes.get(i).surfaces;
                 surfaces.replace(commands, entry.key, found != null ? found : SectionSurfaces.EMPTY, entry.meshedChanges);
             }
@@ -531,10 +693,29 @@ final class TracedTerrain implements AutoCloseable {
         }
     }
 
+    /** What the scene of far land is built from: all that only casts shadows of the sun, which needs no more than its shape. */
+    private List<AccelerationStructures.Placement> farPlacements() {
+        List<AccelerationStructures.Placement> placements = new ArrayList<>();
+        for (Entry entry : entries.values()) {
+            entry.isInFarScene = entry.isWanted && !entry.isNear && entry.hasStructures();
+            if (!entry.isInFarScene) {
+                continue;
+            }
+            if (entry.section != null) {
+                placements.add(new AccelerationStructures.Placement(entry.section, entry.origin, 0L, 0L, 0L, AccelerationStructures.MASK_TERRAIN));
+            }
+            if (entry.plants != null) {
+                placements.add(new AccelerationStructures.Placement(entry.plants, entry.origin, 0L, 0L, 0L, AccelerationStructures.MASK_PLANTS));
+            }
+        }
+        return placements;
+    }
+
+    /** Everything else, and what the scene of far land is to have but hasn't been built with yet. */
     private List<AccelerationStructures.Placement> placements() {
         List<AccelerationStructures.Placement> placements = new ArrayList<>();
         for (Entry entry : entries.values()) {
-            if (!entry.isWanted) {
+            if (!entry.isWanted || entry.isInFarScene && !entry.isNear) {
                 continue;
             }
             long light = entry.light == null ? 0L : entry.light.address;
@@ -578,9 +759,36 @@ final class TracedTerrain implements AutoCloseable {
         return y < minSectionY || y > maxSectionY || isBuilt(SectionPos.asLong(x, y, z));
     }
 
+    /** The same for reflections, which can only show a section that came with what it looks like. */
+    boolean isBuiltWithLooks(int x, int y, int z) {
+        if (y < minSectionY || y > maxSectionY) {
+            return true;
+        }
+        Entry entry = entries.get(SectionPos.asLong(x, y, z));
+        return entry != null && entry.isBuilt && (entry.hasSurfaceData || !entry.hasStructures());
+    }
+
+    /** Whether everything that the sun gets to is in the structure, as far as it can be: what is at the edge of the loaded world can't. */
+    boolean hasAllInSun() {
+        if (!sunSections.isSettled()) {
+            return false;
+        }
+        // asked in every frame, and it only stops being so when a section goes, the sun gets to others or a chunk arrives
+        if (allInSunVersion == buildVersion) {
+            return true;
+        }
+        for (long section : sunSections.chosen()) {
+            if (!isBuilt(section) && hasNeighbours(section)) {
+                return false;
+            }
+        }
+        allInSunVersion = buildVersion;
+        return true;
+    }
+
     /** Whether nothing is left to do until something changes. */
     boolean isSettled() {
-        if (waiting != 0 || sceneChanged || structures.hasCompactionWaiting()) {
+        if (waiting != 0 || !sunSections.isSettled() || sceneChanged || isFarSceneOld() || structures.hasCompactionWaiting()) {
             return false;
         }
         for (Entry entry : entries.values()) {
@@ -596,6 +804,7 @@ final class TracedTerrain implements AutoCloseable {
     String describe() {
         int sections = 0;
         int empty = 0;
+        int shadowsOnly = 0;
         int quads = 0;
         long structureBytes = 0;
         long builtBytes = 0;
@@ -604,6 +813,8 @@ final class TracedTerrain implements AutoCloseable {
         for (Entry entry : entries.values()) {
             if (!entry.hasStructures()) {
                 empty++;
+            } else if (!entry.hasSurfaceData) {
+                shadowsOnly++;
             }
             looksBytes += (entry.looks == null ? 0L : entry.looks.size) + (entry.light == null ? 0L : entry.light.size);
             for (AccelerationStructures.Section section : new AccelerationStructures.Section[] {entry.section, entry.plants}) {
@@ -622,9 +833,11 @@ final class TracedTerrain implements AutoCloseable {
                 ready++;
             }
         }
-        return "lights=" + ready + "/" + lights.size() + " sections=" + sections + " empty=" + empty + " quads=" + quads
+        return "lights=" + ready + "/" + lights.size() + " sections=" + sections + " empty=" + empty
+                + (collectsSurfaceData() ? " shadowsOnly=" + shadowsOnly : "") + " quads=" + quads
                 + " structures=" + structureBytes / 1024 + " KB (before compaction " + builtBytes / 1024 + " KB) shading=" + shadingBytes / 1024
-                + " KB" + (looksMemory == null ? "" : " looks=" + looksBytes / 1024 + " KB") + " meshed=" + mesher.meshed() + " averageMesh=" + "%.2f".formatted(mesher.averageMilliseconds()) + " ms sceneBuilds=" + sceneBuilds;
+                + " KB" + (looksMemory == null ? "" : " looks=" + looksBytes / 1024 + " KB") + " meshed=" + mesher.meshed() + " averageMesh=" + "%.2f".formatted(mesher.averageMilliseconds()) + " ms sceneBuilds=" + sceneBuilds
+                + (farSceneBuilds > 1 ? " farSceneBuilds=" + farSceneBuilds : "");
     }
 
     @Override

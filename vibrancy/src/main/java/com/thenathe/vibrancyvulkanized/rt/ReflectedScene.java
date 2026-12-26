@@ -69,7 +69,7 @@ final class ReflectedScene implements AutoCloseable {
         if (terrain == coveredTerrain && terrain.buildVersion() == coveredVersion && center.equals(coveredCenter) && coverage != null) {
             return;
         }
-        coverage = SunCoverage.around(center, terrain::isBuilt);
+        coverage = SunCoverage.around(center, terrain::isBuiltWithLooks);
         coveredTerrain = terrain;
         coveredVersion = terrain.buildVersion();
         coveredCenter = center;

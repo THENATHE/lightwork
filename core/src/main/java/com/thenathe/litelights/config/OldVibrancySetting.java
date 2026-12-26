@@ -19,6 +19,8 @@ import org.jspecify.annotations.Nullable;
  */
 record OldVibrancySetting(String id, JsonPrimitive usualDefault, JsonPrimitive slowDefault, double min, double max,
                           List<String> choices) {
+    /** The kinds of material with sliders of their own. Listed here because old files are read while {@link LightOptions} loads. */
+    static final List<String> SURFACE_KINDS = List.of("wood", "stone", "ore", "brick", "metal", "soft", "plant", "other");
     static final Map<String, OldVibrancySetting> ALL = new LinkedHashMap<>();
 
     static {
@@ -41,6 +43,11 @@ record OldVibrancySetting(String id, JsonPrimitive usualDefault, JsonPrimitive s
         factor("surfaceDepth.strength", 0, 2);
         number("surfaceDepth.distance", 22, 8, 48);
         onOff("surfaceDepth.shadows", true);
+        onOff("surfaces.relief_edges", false);
+        for (String kind : SURFACE_KINDS) {
+            factor("surfaces.relief_of." + kind, 0, 2);
+            factor("surfaces.roughness_of." + kind, 0, 2);
+        }
         onOff("blockLights.raytraced.enabled", true);
         factor("blockLights.raytraced.brightness", 0.1, 2);
         number("blockLights.raytraced.maxRendered", 400, 200, 25, 1000);
@@ -48,6 +55,7 @@ record OldVibrancySetting(String id, JsonPrimitive usualDefault, JsonPrimitive s
         number("blockLights.raytraced.animatedUpdatesPerFrame", 8, 2, 0, 32);
         onOff("lights.skip_hidden", true);
         onOff("shadows.sun_rays_at_edges", false);
+        onOff("shadows.sun_traced_everywhere", false);
         onOff("shadows.smooth_rays", true);
         onOff("lights.together", true);
         onOff("lights.dynamic_shadows", true);

@@ -14,6 +14,8 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.dynamic.DynamicLight;
+import com.thenathe.vibrancyvulkanized.rt.LampTable;
+import com.thenathe.vibrancyvulkanized.rt.RayTracing;
 import com.thenathe.vibrancyvulkanized.rt.RayTracingSupport;
 import com.thenathe.vibrancyvulkanized.surface.SurfaceShading;
 import java.nio.ByteBuffer;
@@ -21,11 +23,14 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.ToDoubleFunction;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.minecraft.client.Minecraft;
+import net.typho.vibrancy.Vibrancy;
 import net.typho.vibrancy.storage.RaytracedLight;
 import net.typho.vibrancy.util.ShadowMap;
 import org.joml.Vector3f;
@@ -52,6 +57,11 @@ final class LampsTogether {
     private static final int SECTION_MASK_INTS = RenderRegion.REGION_SIZE / Integer.SIZE;
 
     private static final BindGroupLayout BIND_GROUP_LAYOUT = createLayout();
+    private static final BindGroupLayout TRACED_LAYOUT = startLayout()
+            .withUniform("u_TransmissionTex", UniformType.COMBINED_IMAGE_SAMPLER)
+            .withUniform("u_ShadowTex", UniformType.COMBINED_IMAGE_SAMPLER)
+            .withUniform("u_TranslucentDepthTex", UniformType.COMBINED_IMAGE_SAMPLER)
+            .build();
 
     /** What the device can bind for one shader, unsigned. Set by hand only to try out the way without. */
     private static final Supplier<Integer> MOST_TEXTURES = Suppliers.memoize(() -> Integer.getInteger("vibrancy.debug.maxTextures", RayTracingSupport.maxSamplersPerStage()));
@@ -74,6 +84,8 @@ final class LampsTogether {
     private boolean isShading;
     /** Whether one draw does both on terrain. */
     private boolean isShadeWithLight;
+    /** Where rays find the lamps, null while their shadows are on maps. */
+    private @Nullable LampTable traced;
 
     /** The driver doesn't take the shaders. */
     private static boolean isBroken;
@@ -88,11 +100,15 @@ final class LampsTogether {
         this.shadowMaps = shadowMaps;
     }
 
-    private static BindGroupLayout createLayout() {
-        BindGroupLayout.Builder builder = BindGroupLayout.builder()
+    private static BindGroupLayout.Builder startLayout() {
+        return BindGroupLayout.builder()
                 .withUniform("u_Lamps", UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_UINT)
                 .withUniform("u_LampCells", UniformType.TEXEL_BUFFER, GpuFormat.RG32_UINT)
                 .withUniform("u_LampLists", UniformType.TEXEL_BUFFER, GpuFormat.R32_UINT);
+    }
+
+    private static BindGroupLayout createLayout() {
+        BindGroupLayout.Builder builder = startLayout();
 
         for (int page = 0; page < ShadowMapSlots.PAGES; page++) {
             builder.withUniform("u_ShadowPage" + page, UniformType.COMBINED_IMAGE_SAMPLER)
@@ -107,21 +123,21 @@ final class LampsTogether {
         return BIND_GROUP_LAYOUT;
     }
 
+    /** For {@link #prepareShadeFromRays}. */
+    static BindGroupLayout getTracedLayout() {
+        return TRACED_LAYOUT;
+    }
+
     /**
      * Outside of render passes, once the maps for this frame are drawn. {@code share} is how much of a light is drawn with its
      * shadow map.
      */
     void prepare(List<RaytracedLight> visible, ToDoubleFunction<RaytracedLight> share, LightFrame frame) {
-        drawn.clear();
-        shading.clear();
-        litSections.clear();
-        isActive = false;
-        isShading = false;
-        isShadeWithLight = false;
+        startFrame();
         boolean canDraw = VibrancySettings.lampsTogether && !isBroken
                 && isWithinLimits(LightPipelines.lampsTogether(null, false, false, false))
                 && isWithinLimits(LightPipelines.lampsTogether(null, true, false, false));
-        boolean canShade = wantsShade() && !isShadeBroken && isWithinLimits(LightPipelines.lampShade(null));
+        boolean canShade = wantsShade() && !isShadeBroken && isWithinLimits(LightPipelines.lampShade(null, false));
 
         if (!canDraw && !canShade) {
             return;
@@ -156,6 +172,44 @@ final class LampsTogether {
         isShadeWithLight = canDrawBoth;
     }
 
+    /**
+     * The same where there are no shadow maps. Only takes the shadows of lamps out of the game's own light then, as all lamps are
+     * drawn by themselves. {@code isTraced} tells which of them rays are ready for.
+     */
+    void prepareShadeFromRays(List<RaytracedLight> visible, Predicate<RaytracedLight> isTraced, LightFrame frame) {
+        startFrame();
+        LampTable table = RayTracing.lampTable();
+
+        if (table == null || !wantsShade() || isShadeBroken || !isWithinLimits(LightPipelines.lampShade(null, true))) {
+            return;
+        }
+
+        for (RaytracedLight light : visible) {
+            if (!(light instanceof DynamicLight) && isTraced.test(light) && table.numbers().containsKey(light)) {
+                shading.add(light);
+            }
+        }
+
+        if (shading.isEmpty() || !updateGrid(table.numbers().keySet())) {
+            return;
+        }
+
+        traced = table;
+        writeLamps(light -> 1.0, frame);
+        shading.forEach(this::addLitSections);
+        isShading = true;
+    }
+
+    private void startFrame() {
+        drawn.clear();
+        shading.clear();
+        litSections.clear();
+        isActive = false;
+        isShading = false;
+        isShadeWithLight = false;
+        traced = null;
+    }
+
     /** Whether shadows of lamps are drawn in the game's own light. Every lamp needs a shadow map then, ray traced or not. */
     static boolean wantsShade() {
         return VibrancySettings.shadowDarkness > 0.0F;
@@ -183,25 +237,45 @@ final class LampsTogether {
     /** Returns false if the device can't have buffers that large. */
     private boolean updateGrid() {
         if (gridVersion != shadowMaps.getSolidChanges()) {
-            List<int[]> cellsOfLamps = new ArrayList<>();
-            numbers.clear();
-            shadowMaps.forEachReady(light -> {
-                if (!(light instanceof DynamicLight)) {
-                    numbers.put(light, numbers.size());
-                    cellsOfLamps.add(light.getLampCells());
-                }
-            });
-
-            grid.build(cellsOfLamps);
+            List<RaytracedLight> ready = new ArrayList<>();
+            shadowMaps.forEachReady(ready::add);
+            buildGrid(ready);
             gridVersion = shadowMaps.getSolidChanges();
-
-            if (fits()) {
-                cells = write(cells, "Lamp cells", grid.getTable(), grid.getTable().length);
-                lists = write(lists, "Lamp lists", grid.getLists(), grid.getListsLength());
-            }
         }
 
         return fits();
+    }
+
+    /** The same for lamps without maps. */
+    private boolean updateGrid(Set<RaytracedLight> lights) {
+        List<RaytracedLight> still = lights.stream().filter(light -> !(light instanceof DynamicLight)).toList();
+
+        if (gridVersion != -1 || numbers.size() != still.size() || !numbers.keySet().containsAll(still)) {
+            buildGrid(still);
+            // the next one from maps has to be made again
+            gridVersion = -1;
+        }
+
+        return fits();
+    }
+
+    private void buildGrid(List<RaytracedLight> lights) {
+        List<int[]> cellsOfLamps = new ArrayList<>();
+        numbers.clear();
+
+        for (RaytracedLight light : lights) {
+            if (!(light instanceof DynamicLight)) {
+                numbers.put(light, numbers.size());
+                cellsOfLamps.add(light.getLampCells());
+            }
+        }
+
+        grid.build(cellsOfLamps);
+
+        if (fits()) {
+            cells = write(cells, "Lamp cells", grid.getTable(), grid.getTable().length);
+            lists = write(lists, "Lamp lists", grid.getLists(), grid.getListsLength());
+        }
     }
 
     private boolean fits() {
@@ -217,13 +291,13 @@ final class LampsTogether {
         for (RaytracedLight light : shading) {
             Vector3f color = light.color(frame, 1.0F);
             EntityShadowMaps.Row entityShadows = light.getEntityShadows();
-            int flags = shadowMaps.flagsOf(light) | (entityShadows == null ? 0 : entityShadows.flags());
+            int flags = traced != null ? BlockLightRenderer.rayFlagsOf(light) : shadowMaps.flagsOf(light) | (entityShadows == null ? 0 : entityShadows.flags());
 
             data.position(numbers.get(light) * LAMP_BYTES);
             data.putFloat((float) (light.x - frame.camera.intX)).putFloat((float) (light.y - frame.camera.intY)).putFloat((float) (light.z - frame.camera.intZ));
             data.putFloat(light.info.radius());
             data.putFloat(color.x).putFloat(color.y).putFloat(color.z).putInt(flags);
-            data.putInt(light.shadowPlaces());
+            data.putInt(traced != null ? traced.numbers().get(light) : light.shadowPlaces());
             data.putFloat(light.state.getLightEmission()).putFloat(light.getLimitFade()).putFloat((float) share.applyAsDouble(light));
         }
 
@@ -299,7 +373,7 @@ final class LampsTogether {
 
     /** Takes from the game's light on terrain what the shadows of lamps do, before any light, unless {@link #renderTerrain} will. */
     void shadeTerrain(RenderPass pass, LightFrame frame) {
-        if (isShading && !isShadeWithLight && !drawTerrain(pass, frame, false, LightPipelines.lampShade(null))) {
+        if (isShading && !isShadeWithLight && !drawTerrain(pass, frame, false, LightPipelines.lampShade(null, traced != null))) {
             isShadeBroken = true;
         }
     }
@@ -315,7 +389,7 @@ final class LampsTogether {
 
         VisibleTerrain.draw(pass, pipeline, frame.camera, translucent, sections -> litSections.containsKey(sections.getRegion()), region -> {
             int[] mask = litSections.get(region);
-            startConstants(
+            PushConstants constants = startConstants(
                     region.getOriginX() - frame.camera.intX,
                     region.getOriginY() - frame.camera.intY,
                     region.getOriginZ() - frame.camera.intZ,
@@ -323,8 +397,8 @@ final class LampsTogether {
                     region.getId(),
                     frame)
                     .ints(mask[0], mask[1], mask[2], mask[3])
-                    .ints(mask[4], mask[5], mask[6], mask[7])
-                    .push(pass);
+                    .ints(mask[4], mask[5], mask[6], mask[7]);
+            withTracedLamps(constants).push(pass);
         });
 
         return true;
@@ -345,7 +419,7 @@ final class LampsTogether {
     /** The same as {@link #shadeTerrain} for entities, where nothing else does it. */
     void shadeEntities(RenderPass pass, LightFrame frame) {
         if (isShading) {
-            isShadeBroken |= drawEntities(pass, frame, shading, false, true, LightPipelines::lampShade) != Drawn.ALL;
+            isShadeBroken |= drawEntities(pass, frame, shading, false, true, format -> LightPipelines.lampShade(format, traced != null)) != Drawn.ALL;
         }
     }
 
@@ -388,13 +462,14 @@ final class LampsTogether {
                 }
             }
 
-            startConstants(
+            PushConstants constants = startConstants(
                     (float) (frame.camera.x - frame.camera.intX),
                     (float) (frame.camera.y - frame.camera.intY),
                     (float) (frame.camera.z - frame.camera.intZ),
                     0.0F,
                     batch.getLayers(),
-                    frame).push(pass);
+                    frame);
+            withTracedLamps(constants).push(pass);
             batch.bindTexture(pass);
             batch.bindMaterial(pass);
             QuadDraws.draw(pass);
@@ -428,6 +503,10 @@ final class LampsTogether {
                 .ints(frame.camera.intX, frame.camera.intY, frame.camera.intZ, grid.getShift());
     }
 
+    private PushConstants withTracedLamps(PushConstants constants) {
+        return traced == null ? constants : constants.longs(traced.scene(), traced.lamps());
+    }
+
     private void bind(RenderPass pass) {
         GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
 
@@ -435,6 +514,15 @@ final class LampsTogether {
         pass.setUniform("u_LampCells", cells);
         pass.setUniform("u_LampLists", lists);
         pass.setUniform("u_LightTex", Minecraft.getInstance().gameRenderer.lightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+
+        if (traced != null) {
+            pass.setUniform("u_TransmissionTex",
+                    Minecraft.getInstance().getTextureManager().getTexture(Vibrancy.transmissionAtlasLocation).textureView(), sampler);
+            // only asked by rays that go where a map leaves open what is lit
+            pass.setUniform("u_ShadowTex", ShadowMap.getEmpty().getDepth(), sampler);
+            pass.setUniform("u_TranslucentDepthTex", ShadowMap.getEmpty().getDepth(), sampler);
+            return;
+        }
 
         for (int page = 0; page < ShadowMapSlots.PAGES; page++) {
             ShadowMap tint = shadowMaps.getTranslucentPages().pageOrEmpty(page);
@@ -464,6 +552,7 @@ final class LampsTogether {
         gridVersion = -1;
         isActive = false;
         isShading = false;
+        traced = null;
     }
 
     void close() {

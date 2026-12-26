@@ -48,6 +48,8 @@ public final class BlockLightRenderer {
     /** Always there. Lights that {@link #shadows} isn't ready for use these. */
     private static final ShadowMapProvider shadowMaps = new ShadowMapProvider();
     private static LightShadowProvider shadows = shadowMaps;
+    /** Whether rays do all of the work, and there are no maps to go back to for a light that they aren't ready for. */
+    private static boolean hasOnlyRays;
     private static final LampsTogether together = new LampsTogether(shadowMaps);
 
     private static long frameCount;
@@ -203,7 +205,12 @@ public final class BlockLightRenderer {
         drawUrgentMaps();
         updateShadows(frame);
         updateEntityMaps(frame);
-        together.prepare(visible, light -> shareOf(light, shadowMaps), frame);
+
+        if (hasOnlyRays) {
+            together.prepareShadeFromRays(visible, light -> shareOf(light, shadows) > 0.0F, frame);
+        } else {
+            together.prepare(visible, light -> shareOf(light, shadowMaps), frame);
+        }
 
         for (RaytracedLight light : visible) {
             if (isDrawnAlone(light)) {
@@ -239,6 +246,10 @@ public final class BlockLightRenderer {
 
     /** However many there are: a room that was just opened, or one somebody turns to, would be dark for some frames otherwise. */
     private static void drawUrgentMaps() {
+        if (RayTracing.replacesMaps()) {
+            return;
+        }
+
         for (RaytracedLight light : visible) {
             if (light.needsMapAtOnce()) {
                 light.setNeedsMapAtOnce(false);
@@ -252,7 +263,8 @@ public final class BlockLightRenderer {
 
     /** Whether any terrain is drawn only for this light, which takes a list of what it reaches. */
     private static boolean isDrawnAlone(RaytracedLight light) {
-        return !together.canDrawTerrain(false)
+        return hasOnlyRays
+                || !together.canDrawTerrain(false)
                 || !together.canDrawTerrain(true)
                 || light instanceof DynamicLight
                 || shadows != shadowMaps && shareOf(light, shadows) > 0.0F;
@@ -260,11 +272,16 @@ public final class BlockLightRenderer {
 
     /** Whether any of it was drawn with a shadow map in the last frame, or would be in this one. */
     private static boolean needsMap(RaytracedLight light) {
-        return shareOf(light, shadows) < 1.0F;
+        return !RayTracing.replacesMaps() && shareOf(light, shadows) < 1.0F;
     }
 
     /** For the lights that aren't drawn entirely by a provider with entity shadows of its own. */
     private static void updateEntityMaps(LightFrame frame) {
+        if (hasOnlyRays) {
+            EntityShadowMaps.close();
+            return;
+        }
+
         mapped.clear();
         mapped.addAll(visible);
         // but the shadows in the game's own light always come from maps
@@ -281,6 +298,7 @@ public final class BlockLightRenderer {
 
     private static void updateShadows(LightFrame frame) {
         boolean wasRayTracing = shadows != shadowMaps;
+        boolean hadOnlyRays = hasOnlyRays;
 
         if (RayTracing.provider(shadowMaps) == null) {
             // global illumination can need the terrain without any light doing so
@@ -292,6 +310,11 @@ public final class BlockLightRenderer {
         // asked again, as it can fail in the update
         LightShadowProvider tracing = RayTracing.provider(shadowMaps);
         shadows = tracing == null ? shadowMaps : tracing;
+        hasOnlyRays = tracing != null && RayTracing.replacesMaps();
+
+        if (hadOnlyRays && !hasOnlyRays) {
+            shadowMaps.catchUp();
+        }
 
         if (shadows == shadowMaps) {
             if (wasRayTracing) {
@@ -303,6 +326,12 @@ public final class BlockLightRenderer {
             }
 
             shadowMaps.update(lights, visible, frame);
+        } else if (hasOnlyRays) {
+            shadowMaps.close();
+
+            for (RaytracedLight light : visible) {
+                light.setTracedShare(1.0F);
+            }
         } else {
             updateMapsBesideRays(frame);
         }
@@ -310,6 +339,10 @@ public final class BlockLightRenderer {
 
     /** The nearest lights, and those that are on their way to a shadow map until they got there. A new list every time, as it is kept. */
     private static List<RaytracedLight> chooseTraced() {
+        if (RayTracing.replacesMaps()) {
+            return chooseAllTraced();
+        }
+
         distances.clear();
 
         for (RaytracedLight light : lights) {
@@ -326,6 +359,22 @@ public final class BlockLightRenderer {
 
         for (RaytracedLight light : visible) {
             if (!light.wantsRays() && tracedShare(light, 0.0F) > 0.0F) {
+                traced.add(light);
+            }
+        }
+
+        return traced;
+    }
+
+    /** All that are drawn, and as many of the nearest that aren't on screen, so that turning around doesn't show unlit places. */
+    private static List<RaytracedLight> chooseAllTraced() {
+        List<RaytracedLight> traced = new ArrayList<>();
+
+        for (RaytracedLight light : lights) {
+            boolean isTraced = traced.size() < VibrancySettings.maxRaytracedLights || visibleSet.contains(light);
+            light.setWantsRays(isTraced);
+
+            if (isTraced) {
                 traced.add(light);
             }
         }
@@ -532,6 +581,11 @@ public final class BlockLightRenderer {
         boundGeometry = null;
     }
 
+    /** What a shader that looks at all lamps has to know about the rays to one, which can't be shared between pixels there. */
+    static int rayFlagsOf(RaytracedLight light) {
+        return RayTracing.lampFlags(shadows.hasEntityShadows(light), VibrancySettings.raysPerShadow > 1, VibrancySettings.smoothRays);
+    }
+
     /** For when the driver rejected one of the shaders with rays. Everything has shadow maps from then on. */
     public static void giveUpRays() {
         RayTracing.fail(new IllegalStateException("the graphics driver rejected the ray tracing shader"));
@@ -657,6 +711,7 @@ public final class BlockLightRenderer {
     public static void stop() {
         RayTracing.close();
         shadows = shadowMaps;
+        hasOnlyRays = false;
         visible.clear();
         visibleSet.clear();
         shadowMaps.close();

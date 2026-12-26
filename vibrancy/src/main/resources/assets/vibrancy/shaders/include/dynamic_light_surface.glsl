@@ -115,7 +115,7 @@ Shadow findShadow() {
     if (towardsLight > 0.0) {
         // far enough in front for the pixels of a shadow map, which are long where light grazes a surface
         vec3 position = v_Position + litNormal * 0.05;
-        vec3 shadowPosition = lite_locked(LITE_LOCK_SHADOWS)
+        vec3 shadowPosition = lite_shadows_at_texels()
                 ? alignPixel(vec2(textureSize(u_BlockTex, 0)), v_TexCoord, position, texCoordDx, texCoordDy, positionDx, positionDy)
                 : position;
         shadow = blockLightShadow(shadowPosition, litNormal, radius, 1.0, readLightMaps(int(u_LightPosition.w), int(u_Surface.w)));
@@ -133,7 +133,7 @@ Shadow findShadow() {
 void main() {
 #ifdef RAY_QUERY
     vec3 normal = stillNormal(dFdx(v_Position), dFdy(v_Position), dFdx(v_ViewPosition), dFdy(v_ViewPosition), v_ViewPosition);
-    startSharing(v_Position, normal, int(u_LightPosition.w));
+    startSharing(v_Position, normal, v_TexCoord, vec2(textureSize(u_BlockTex, 0)), int(u_LightPosition.w));
 #endif
     Shadow shadow = findShadow();
 #ifdef RAY_QUERY

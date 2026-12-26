@@ -302,7 +302,7 @@ public interface RowValue {
             return switch (option) {
                 case BoolOption toggle -> toggle.effective() ? 1 : 0;
                 case EnumOption<?> choice -> choice.listedChoices().indexOf(choice.get());
-                case IntOption whole -> whole.valueCount() <= 3 ? (whole.value() - whole.min()) / whole.step() : whole.value();
+                case IntOption whole -> whole.valueCount() <= 3 ? (whole.effective() - whole.min()) / whole.step() : whole.effective();
                 case FloatOption decimal -> decimal.stepIndex(decimal.value());
                 case TextOption ignored -> 0;
             };

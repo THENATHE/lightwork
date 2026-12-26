@@ -90,6 +90,13 @@ float lite_lit_on_sun_map(vec3 ndc) {
     return mix(1.0, mix(mix(lit.w, lit.z, blend.x), mix(lit.x, lit.y, blend.x), blend.y), coverage);
 }
 
+#ifdef LITE_SUN_RAYS_ONLY
+// Blocks from a spot to those around it, as in LightPostFrame.
+const float LITE_LANDING_REACH = 1.75;
+// Blocks from the camera at which it isn't looked for any more.
+const float LITE_LANDING_RAYS_REACH = 64.0;
+#endif
+
 // Extra light, as a multiple of the surface colour, where light rays land. Under water the ray
 // pattern lands as moving shafts of light on the floor. In air, a sunlit spot whose surroundings
 // are shaded (a sun patch on a forest floor, light through a window) is where visible beams end,
@@ -110,6 +117,21 @@ vec3 lite_ray_landing(LiteSurface surface, float strength) {
         float shafts = lite_lp_ray_pattern(position, true);
         return vec3(0.75, 0.95, 1.0) * (0.12 * light * shafts);
     }
+#ifdef LITE_SUN_RAYS_ONLY
+    // The same four spots, with a ray from each. Far away they are too close together to tell apart.
+    float nearness = 1.0 - smoothstep(LITE_LANDING_RAYS_REACH * 0.75, LITE_LANDING_RAYS_REACH, length(surface.position));
+    if (nearness <= 0.0) {
+        return vec3(0.0);
+    }
+    vec3 side;
+    vec3 across;
+    acrossOf(LiteShadowLightDirection.xyz, side, across);
+    side *= LITE_LANDING_REACH;
+    across *= LITE_LANDING_REACH;
+    float litAround = lite_single_ray_shadow(position + side, axis) + lite_single_ray_shadow(position - side, axis)
+        + lite_single_ray_shadow(position + across, axis) + lite_single_ray_shadow(position - across, axis);
+    light *= nearness;
+#else
     if (!lite_feature(LITE_FEATURE_SUN_MAP)) {
         return vec3(0.0);
     }
@@ -121,6 +143,7 @@ vec3 lite_ray_landing(LiteSurface surface, float strength) {
     vec3 across = LiteRayLanding[1].xyz;
     float litAround = lite_lit_on_sun_map(onMap + side) + lite_lit_on_sun_map(onMap - side)
         + lite_lit_on_sun_map(onMap + across) + lite_lit_on_sun_map(onMap - across);
+#endif
     float shadedAround = 1.0 - litAround * 0.25;
     // Open ground, sunlit all round, gets nothing: no need to work out the pattern.
     if (shadedAround <= 0.0) {

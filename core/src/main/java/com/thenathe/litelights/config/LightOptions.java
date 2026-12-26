@@ -1,6 +1,7 @@
 package com.thenathe.litelights.config;
 
 import com.thenathe.litelights.config.LiteLightsOptions.LightingMode;
+import java.util.List;
 
 /**
  * The settings of lamps, the Realtime and Ray Traced sun, bounced light and surfaces, which came with
@@ -24,6 +25,9 @@ public final class LightOptions {
     static final String TRACED_BOUNCES_FEATURE = "ray_traced_bounced_light";
     static final String SMOOTH_LIGHT_FEATURE = "smooth_light";
     static final String HELD_LIGHTS_FEATURE = "held_lights";
+    static final String SHINE_FEATURE = "shine";
+    static final String RELIEF_FEATURE = "relief";
+    static final String RELIEF_EDGES_FEATURE = "relief_edges";
 
     static {
         Feature.of(TRACED_SUNBEAMS_FEATURE).stateFrom(() -> {
@@ -166,9 +170,6 @@ public final class LightOptions {
     public static final EnumOption<RaysPerShadow> RAYS = choice("shadows.rays", RaysPerShadow.class, RaysPerShadow.RAYS_1)
             .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).cost(Cost.HIGH).choiceCost(RaysPerShadow.RAYS_1, Cost.FREE)
             .enabledWhen(LightOptions::rayTraced).notBuilt().register();
-    /** Neighbouring pixels share their rays, so that shadows of lamps have soft edges with one ray as well. */
-    public static final BoolOption SMOOTH_RAYS = onOff("shadows.smooth_rays", true)
-            .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).enabledWhen(LightOptions::rayTraced).notBuilt().register();
     /** How large a lamp counts as, which is how soft its shadows get. */
     public static final FloatOption LIGHT_SIZE = FloatOption.builder("shadows.light_size", 0.15F, 0.05F, 0.5F, 0.05F)
             .followsDefault().needsMod(RequiredMod.SODIUM)
@@ -177,18 +178,26 @@ public final class LightOptions {
     public static final EnumOption<MobShadowMethod> MOBS_TRACED = choice("shadows.mobs_traced", MobShadowMethod.class,
                     MobShadowMethod.SHADOW_MAPS)
             .at(Pages.SHADOWS, "ray_traced").feature(TRACED_MOBS_FEATURE).cost(Cost.MEDIUM)
-            .enabledWhen(LightOptions::rayTraced).notBuilt().register();
+            .enabledWhen(LightOptions::rayTraced)
+            .forcedWhen(LightingPlan::tracesEverything, MobShadowMethod.RAY_TRACED, "litelights.tag.all_ray_traced").notBuilt().register();
     public static final IntOption TRACED_MOST = number("shadows.traced_most", 32, 8, 8, 400, 8)
-            .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).cost(Cost.HIGH).enabledWhen(LightOptions::rayTraced).register();
+            .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).cost(Cost.HIGH).enabledWhen(LightOptions::choosesLampsToTrace)
+            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced").register();
     public static final IntOption TRACED_DISTANCE = number("shadows.traced_distance", 48, 24, 8, 256, 8)
             .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).cost(Cost.HIGH).format(ValueFormat.BLOCKS)
-            .enabledWhen(LightOptions::rayTraced).register();
+            .enabledWhen(LightOptions::choosesLampsToTrace)
+            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced").register();
     /** Only where a shadow map leaves open whether a spot is lit. */
     public static final BoolOption RAYS_AT_EDGES = onOff("shadows.rays_at_edges", true)
-            .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).enabledWhen(LightOptions::rayTraced).register();
+            .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).enabledWhen(LightOptions::rayTraced)
+            .forcedWhen(LightingPlan::tracesEverything, false, "litelights.tag.all_ray_traced").register();
     /** The same for the sun and moon, by LiteLights' map of them. */
     public static final BoolOption SUN_RAYS_AT_EDGES = onOff("shadows.sun_rays_at_edges", false)
-            .at(Pages.SHADOWS, "ray_traced").feature(TRACED_SUN_FEATURE).enabledWhen(LightOptions::tracedSun).register();
+            .at(Pages.SHADOWS, "ray_traced").feature(TRACED_SUN_FEATURE).enabledWhen(LightOptions::tracedSun)
+            .forcedWhen(LightingPlan::tracesEverything, false, "litelights.tag.all_ray_traced").register();
+    /** Rays as far as shadows reach, for lamps and mobs as well, and no shadow map but those of far terrain. */
+    public static final BoolOption SUN_TRACED_EVERYWHERE = onOff("shadows.sun_traced_everywhere", false)
+            .at(Pages.SHADOWS, "ray_traced").feature(TRACED_SUN_FEATURE).cost(Cost.HIGH).enabledWhen(LightOptions::tracedSun).register();
 
     // Fine tuning
 
@@ -198,13 +207,15 @@ public final class LightOptions {
     public static final BoolOption SKIP_HIDDEN = onOff("lights.skip_hidden", true)
             .at(Pages.SHADOWS, "fine_tuning").enabledWhen(values -> LightingPlan.anyLamp(values) || LightingPlan.realtimeSun(values)).register();
     public static final IntOption REDRAWS = number("lights.redraws", 8, 4, 1, 32, 1)
-            .at(Pages.SHADOWS, "fine_tuning").cost(Cost.MEDIUM).enabledWhen(LightingPlan::anyLamp).register();
+            .at(Pages.SHADOWS, "fine_tuning").cost(Cost.MEDIUM).enabledWhen(LightOptions::drawsLampMaps)
+            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced").register();
     /** Every surface once for all lamps on it, instead of once for each. The last digit of a colour can differ, which is why it can be switched off. */
     public static final BoolOption TOGETHER = onOff("lights.together", true)
             .at(Pages.SHADOWS, "fine_tuning").enabledWhen(LightingPlan::anyLamp).register();
     /** Because of animated textures such as water. */
     public static final IntOption MOVING_REDRAWS = number("lights.moving_redraws", 8, 2, 0, 32, 1)
-            .at(Pages.SHADOWS, "fine_tuning").cost(Cost.MEDIUM).enabledWhen(LightingPlan::anyLamp).register();
+            .at(Pages.SHADOWS, "fine_tuning").cost(Cost.MEDIUM).enabledWhen(LightOptions::drawsLampMaps)
+            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced").register();
     public static final IntOption MOB_TORCHES = number("shadows.mob_torches", 24, 8, 1, 100, 1)
             .at(Pages.SHADOWS, "fine_tuning").cost(Cost.MEDIUM).enabledWhen(LightOptions::mobsByAnyLamp).register();
     public static final IntOption MOB_DISTANCE_TORCHES = IntOption.startingAt(
@@ -218,7 +229,7 @@ public final class LightOptions {
     // Surfaces
 
     public static final EnumOption<Shine> SHINE = choice("surfaces.shine", Shine.class, Shine.SIMPLE)
-            .at(Pages.SURFACES, "shine").cost(Cost.LOW).choiceCost(Shine.OFF, Cost.FREE).choiceCost(Shine.FULL, Cost.MEDIUM).register();
+            .at(Pages.SURFACES, "shine").feature(SHINE_FEATURE).cost(Cost.LOW).choiceCost(Shine.OFF, Cost.FREE).choiceCost(Shine.FULL, Cost.MEDIUM).register();
     public static final FloatOption SHINE_STRENGTH = percent("surfaces.shine_strength", 0.0F, 2.0F, 0.05F)
             .at(Pages.SURFACES, "shine").enabledWhen(LightOptions::shines).register();
     public static final FloatOption METAL_STRENGTH = following("surfaces.metal_strength", 0.0F, 2.0F)
@@ -226,7 +237,7 @@ public final class LightOptions {
     public static final FloatOption METAL_SHARPNESS = percent("surfaces.metal_sharpness", 0.25F, 4.0F, 0.25F)
             .at(Pages.SURFACES, "shine").enabledWhen(LightOptions::shines).register();
     public static final EnumOption<Relief> RELIEF = choice("surfaces.relief", Relief.class, Relief.OFF)
-            .at(Pages.SURFACES, "relief").cost(Cost.MEDIUM).choiceCost(Relief.OFF, Cost.FREE)
+            .at(Pages.SURFACES, "relief").feature(RELIEF_FEATURE).cost(Cost.MEDIUM).choiceCost(Relief.OFF, Cost.FREE)
             .choiceCost(Relief.DEEP, Cost.HIGH).choiceCost(Relief.DEEP_SIDE_LIGHT, Cost.HIGH).register();
     /** Also that of bumps, which are lit from the side. Its id is from when it was that of depth as well. */
     public static final FloatOption SIDE_LIGHT_INTENSITY = percent("surfaces.relief_strength", 0.0F, 2.0F, 0.05F)
@@ -241,6 +252,17 @@ public final class LightOptions {
             .enabledWhen(LightOptions::hasDepth).register();
     public static final BoolOption RELIEF_SHADOWS = onOff("surfaces.relief_shadows", true)
             .at(Pages.SURFACES, "relief").enabledWhen(LightOptions::hasDepth).register();
+    public static final BoolOption RELIEF_EDGES = onOff("surfaces.relief_edges", false)
+            .at(Pages.SURFACES, "relief").feature(RELIEF_EDGES_FEATURE).cost(Cost.MEDIUM).enabledWhen(LightOptions::hasDepth).register();
+    /** Vibrancy's {@code SurfaceKind}, by the last part of the rows' ids. */
+    static final List<String> SURFACE_KINDS = OldVibrancySetting.SURFACE_KINDS;
+    static final List<FloatOption> RELIEF_OF_KINDS = SURFACE_KINDS.stream()
+            .map(kind -> percent("surfaces.relief_of." + kind, 0.0F, 2.0F, 0.1F)
+                    .at(Pages.SURFACES, "relief_more").enabledWhen(values -> values.get(RELIEF) != Relief.OFF).register()).toList();
+    /** Only what reflects the sky and the sun goes by how rough a surface is. */
+    static final List<FloatOption> ROUGHNESS_OF_KINDS = SURFACE_KINDS.stream()
+            .map(kind -> percent("surfaces.roughness_of." + kind, 0.0F, 2.0F, 0.1F)
+                    .at(Pages.SURFACES, "shine_more").enabledWhen(values -> values.get(SHINE) == Shine.FULL).register()).toList();
 
     // Dimensions
 
@@ -254,6 +276,14 @@ public final class LightOptions {
 
     private static boolean tracedSun(OptionValues values) {
         return rayTraced(values) && values.get(TRACED_SUN) == TracedSun.RAY_TRACED;
+    }
+
+    private static boolean choosesLampsToTrace(OptionValues values) {
+        return rayTraced(values) && !LightingPlan.tracesEverything(values);
+    }
+
+    private static boolean drawsLampMaps(OptionValues values) {
+        return LightingPlan.anyLamp(values) && !LightingPlan.tracesEverything(values);
     }
 
     private static boolean rayTraced(OptionValues values) {

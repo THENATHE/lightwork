@@ -57,16 +57,27 @@ public final class BlockLightStorage implements AutoCloseable {
             boolean maybeSubtle = chunkSection.maybeHas(subtleRegistry::containsKey);
 
             if (maybeRaytraced || maybeSubtle) {
+                // most blocks are the same as the one before them, so what the registries say is kept from one to the next
+                BlockState last = null;
+                boolean isRaytraced = false;
+                BlockLightType.Subtle.Info lastSubtle = null;
+
                 for (int x = 0; x < 16; x++) {
                     for (int y = 0; y < 16; y++) {
                         for (int z = 0; z < 16; z++) {
                             BlockState state = chunkSection.getBlockState(x, y, z);
 
-                            if (maybeRaytraced && registry.containsKey(state)) {
+                            if (state != last) {
+                                last = state;
+                                isRaytraced = maybeRaytraced && registry.containsKey(state);
+                                lastSubtle = maybeSubtle ? subtleRegistry.get(state) : null;
+                            }
+
+                            if (isRaytraced) {
                                 lights.add(new LightBlock(new BlockPos(x + section.getOriginX(), y + section.getOriginY(), z + section.getOriginZ()), state));
                             }
 
-                            var subtle = maybeSubtle ? subtleRegistry.get(state) : null;
+                            var subtle = lastSubtle;
 
                             if (subtle != null) {
                                 subtleLights.add(x, y, z, subtle);

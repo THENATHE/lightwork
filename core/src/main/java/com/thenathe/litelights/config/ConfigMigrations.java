@@ -20,9 +20,11 @@ import java.util.function.Consumer;
  * Schema 9 has a slider for the relief's side light and one for its depth, which had one together.
  * Schema 10 has a row for how often Realtime draws its shadow map, where Gliding shadows had a say.
  * Schema 11 has no switch over the pixel lock of shadows and sunbeams, the only two left to choose.
+ * Schema 12 has Shadow detail at Automatic for new players only.
+ * Schema 13 has Soften shadow edges for every shadow, where Smooth ray traced edges had lamps with rays.
  */
 public record ConfigMigrations(int currentSchema, List<Step> steps) {
-    public static final int CURRENT_SCHEMA = 11;
+    public static final int CURRENT_SCHEMA = 13;
     /** The last schema of litelights.json, which {@link OldSettings} still reads. */
     static final int LAST_LITELIGHTS_SCHEMA = 7;
     /** Glint softness's default before 0.9.7: a file holding it was never changed there. */
@@ -46,7 +48,10 @@ public record ConfigMigrations(int currentSchema, List<Step> steps) {
                         SettingsMerge::foldLiteLights),
                 new Step(8, "relief: Relief strength becomes Side light intensity and Depth intensity", ConfigMigrations::reliefIntensities),
                 new Step(9, "shadows: Gliding shadows switched off becomes Every frame in Realtime", ConfigMigrations::realtimeUpdates),
-                new Step(10, "pixel lock: a master switch that was off turns off the shadows' and the sunbeams' own", ConfigMigrations::pixelLockSwitches)));
+                new Step(10, "pixel lock: a master switch that was off turns off the shadows' and the sunbeams' own", ConfigMigrations::pixelLockSwitches),
+                new Step(11, "shadows: Shadow detail stays at Sharpest where the file didn't say, which is no longer the default",
+                        ConfigMigrations::keepShadowDetail),
+                new Step(12, "shadows: Smooth ray traced edges becomes Soften shadow edges", ConfigMigrations::softShadowEdges)));
     }
 
     /**
@@ -248,6 +253,25 @@ public record ConfigMigrations(int currentSchema, List<Step> steps) {
         if (master != null && master.isJsonPrimitive() && master.getAsJsonPrimitive().isBoolean() && !master.getAsBoolean()) {
             values.addProperty("general.pixel_lock.shadows", false);
             values.addProperty("general.pixel_lock.sunbeams", false);
+        }
+    }
+
+    /** Sharpest was the default until Automatic was. */
+    static void keepShadowDetail(JsonObject root) {
+        JsonElement options = root.get("options");
+        if (options != null && options.isJsonObject() && !options.getAsJsonObject().has("shadows.detail")) {
+            options.getAsJsonObject().addProperty("shadows.detail", "sharpest");
+        }
+    }
+
+    /**
+     * Smooth ray traced edges softened the shadows of lamps with rays. Soften shadow edges does that for every shadow, so whoever had
+     * switched the one off or on has the other the same way. The old row stays in the file, unread.
+     */
+    static void softShadowEdges(JsonObject root) {
+        JsonElement options = root.get("options");
+        if (options != null && options.isJsonObject()) {
+            copySwitch(options.getAsJsonObject(), "shadows.smooth_rays", "shadows.soften_edges");
         }
     }
 

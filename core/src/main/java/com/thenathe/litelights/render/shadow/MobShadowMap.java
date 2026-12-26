@@ -129,7 +129,7 @@ public final class MobShadowMap implements AutoCloseable {
         return reach * 2.0 / size;
     }
 
-    double reach() {
+    public double reach() {
         return reach;
     }
 
@@ -138,7 +138,7 @@ public final class MobShadowMap implements AutoCloseable {
     }
 
     /** Unit vector toward the light the map was last placed for. */
-    Vector3f lightDirection() {
+    public Vector3f lightDirection() {
         return space.lightDirection();
     }
 

@@ -18,6 +18,14 @@ public interface SunShadows extends ShadowProvider {
      */
     @Nullable AddedLight addedLight(Placement placement);
 
+    /**
+     * Whether its rays answer for everything as far as shadows reach, those of mobs included. Core then neither draws nor keeps
+     * shadow maps of its own, not even for a frame in which {@link #addedLight} has no rays yet.
+     */
+    default boolean replacesMaps() {
+        return false;
+    }
+
     /** From core when it can't draw with the rays of {@link #addedLight}: their shaders didn't compile. */
     default void failed(Throwable problem) {
     }
@@ -47,8 +55,8 @@ public interface SunShadows extends ShadowProvider {
     }
 
     /**
-     * What the shaders need for rays. The kept map is still there beside it: it takes over where the ray traced scene ends,
-     * and for all of a frame in which it isn't ready.
+     * What the shaders need for rays. Unless they {@linkplain #replacesMaps replace} it, the kept map is still there beside it:
+     * it takes over where the ray traced scene ends, and for all of a frame in which it isn't ready.
      *
      * @param address     where the {@code TracedSun} of {@code vibrancy:traced_sun.glsl} is on the graphics card. What is in it
      *                    may be written after this was given out, up to when the level's first pass begins

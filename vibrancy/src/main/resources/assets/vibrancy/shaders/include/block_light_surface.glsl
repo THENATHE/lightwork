@@ -141,7 +141,7 @@ Shadow lightSurface() {
 #define texCoord v_TexCoord
 #endif
     // the light is the texel's own either way: only where its shadow is looked up follows Pixel-locked shadows
-    vec3 shadowPosition = lite_locked(LITE_LOCK_SHADOWS) ? alignedPosition : position;
+    vec3 shadowPosition = lite_shadows_at_texels() ? alignedPosition : position;
 #ifdef SURFACE_DEPTH
     // relief shows another texel here than the one under the pixel, and the shadow has to be that one's
     shadowPosition = depth.strength > 0.0 ? alignedPosition : shadowPosition;
@@ -190,6 +190,12 @@ Shadow lightSurface() {
     Surface shiny = coverSurface(surface, isBuried);
 #elif defined(FAUX_PBR)
     Surface shiny = surface;
+#endif
+#ifdef RELIEF_EDGES
+    // the terrain isn't there
+    if (depth.isOpen && !isBuried) {
+        return found;
+    }
 #endif
 #if defined(RELIEF) && defined(TERRAIN)
     if (isBuried) {
@@ -268,7 +274,7 @@ Shadow lightSurface() {
 void main() {
 #ifdef RAY_QUERY
     vec3 normal = stillNormal(dFdx(v_Position), dFdy(v_Position), dFdx(v_ViewPosition), dFdy(v_ViewPosition), v_ViewPosition);
-    startSharing(v_Position, normal, int(u_LightPosition.w));
+    startSharing(v_Position, normal, v_TexCoord, vec2(textureSize(u_BlockTex, 0)), int(u_LightPosition.w));
 #endif
     Shadow shadow = lightSurface();
 #ifdef RAY_QUERY

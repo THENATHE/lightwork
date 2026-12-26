@@ -36,7 +36,8 @@ import org.lwjgl.vulkan.VkQueryPoolCreateInfo;
 
 /**
  * Records the acceleration structure work into the game's frame: one bottom-level structure per chunk section and one
- * top-level structure over the sections in use. {@link MobStructures} has those of mobs, made with the same parts. Everything
+ * top-level structure over the sections in use. Land that only casts shadows of the sun far from the camera can have a second
+ * one to itself, which is built far less often. {@link MobStructures} has those of mobs, made with the same parts. Everything
  * here runs on the render thread.
  */
 final class AccelerationStructures {
@@ -60,6 +61,8 @@ final class AccelerationStructures {
         private long compactedSize;
         private boolean isFinalSize;
         private boolean released;
+        /** The scene that still leads here until it is built again, whatever the owner of this does in the meantime. */
+        private @Nullable TerrainScene keptBy;
 
         private Section(SectionMesh mesh, Structure structure, DeviceMemory.Buffer shading) {
             this.quads = mesh.quads();
@@ -82,8 +85,14 @@ final class AccelerationStructures {
         }
 
         void release() {
-            if (!released) {
-                released = true;
+            if (released) {
+                return;
+            }
+            released = true;
+            if (keptBy != null) {
+                keptBy.retire(structure);
+                keptBy.retire(shading);
+            } else {
                 structure.release();
                 shading.release();
             }
@@ -213,6 +222,101 @@ final class AccelerationStructures {
         }
     }
 
+    /** A scene of terrain, with the table that tells shaders about each of its sections. */
+    private final class TerrainScene {
+        private final Scene scene = new Scene();
+        private final Scratch scratch;
+        /**
+         * Whether it is built less often than its sections change. Rays still go through all it was built from, so it keeps what
+         * the owners of those sections let go of until it is built the next time.
+         */
+        private final boolean keepsSections;
+        private DeviceMemory.@Nullable Buffer sectionTable;
+        private DeviceMemory.@Nullable Buffer instances;
+        private List<Section> kept = List.of();
+        private final List<Structure> retiredStructures = new ArrayList<>();
+        private final List<DeviceMemory.Buffer> retiredBuffers = new ArrayList<>();
+
+        TerrainScene(Scratch scratch, boolean keepsSections) {
+            this.scratch = scratch;
+            this.keepsSections = keepsSections;
+        }
+
+        /** Rebuilds the top-level structure in place, with every position relative to {@code origin}. */
+        void build(VkCommandBuffer commands, Collection<Placement> placements, BlockPos origin) {
+            int count = placements.size();
+            releaseTables();
+            sectionTable = memory.upload((long) Math.max(count, 1) * SECTION_ENTRY_BYTES, DeviceMemory.STORAGE);
+            instances = memory.upload((long) Math.max(count, 1) * INSTANCE_BYTES, DeviceMemory.BUILD_INPUT);
+            int index = 0;
+            for (Placement placement : placements) {
+                Section section = placement.section();
+                writeInstance(instances.mapped + (long) index * INSTANCE_BYTES, index, section.structure.address, placement.origin().subtract(origin), placement.mask());
+                long entry = sectionTable.mapped + (long) index * SECTION_ENTRY_BYTES;
+                MemoryUtil.memPutLong(entry, section.shading.address);
+                MemoryUtil.memPutLong(entry + 8, placement.surfaces());
+                MemoryUtil.memPutLong(entry + 16, placement.looks());
+                MemoryUtil.memPutLong(entry + 24, placement.light());
+                index++;
+            }
+
+            scene.build(commands, instances.address, count, KHRAccelerationStructure.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR, scratch);
+            if (keepsSections) {
+                keep(placements);
+            }
+        }
+
+        /** Leaves no scene at all, for when there is nothing to put into it. */
+        void clear() {
+            scene.release();
+            releaseTables();
+            keep(List.of());
+        }
+
+        private void releaseTables() {
+            if (sectionTable != null) {
+                sectionTable.release();
+                instances.release();
+                sectionTable = null;
+                instances = null;
+            }
+        }
+
+        /** From now on nothing leads to what was let go of before, and these are what must stay. */
+        private void keep(Collection<Placement> placements) {
+            for (Section section : kept) {
+                section.keptBy = null;
+            }
+            retiredStructures.forEach(Structure::release);
+            retiredStructures.clear();
+            retiredBuffers.forEach(DeviceMemory.Buffer::release);
+            retiredBuffers.clear();
+
+            List<Section> sections = new ArrayList<>(placements.size());
+            for (Placement placement : placements) {
+                placement.section().keptBy = this;
+                sections.add(placement.section());
+            }
+            kept = sections;
+        }
+
+        void retire(Structure structure) {
+            retiredStructures.add(structure);
+        }
+
+        void retire(DeviceMemory.Buffer buffer) {
+            retiredBuffers.add(buffer);
+        }
+
+        boolean hasRetired() {
+            return !retiredStructures.isEmpty();
+        }
+
+        long tableAddress() {
+            return sectionTable == null ? 0L : sectionTable.address;
+        }
+    }
+
     private final VulkanDevice device;
     private final DeviceMemory memory;
     private final Set<Structure> live = new HashSet<>();
@@ -224,9 +328,8 @@ final class AccelerationStructures {
     private final Scratch scratch = new Scratch();
     private final List<Section> readyToCompact = new ArrayList<>();
 
-    private final Scene scene = new Scene();
-    private DeviceMemory.@Nullable Buffer sectionTable;
-    private DeviceMemory.@Nullable Buffer instances;
+    private final TerrainScene scene = new TerrainScene(scratch, false);
+    private final TerrainScene farScene = new TerrainScene(new Scratch(), true);
 
     AccelerationStructures(VulkanDevice device, DeviceMemory memory) {
         this.device = device;
@@ -293,8 +396,9 @@ final class AccelerationStructures {
 
                 // Always two geometries, the shader only sees the second.
                 var geometry = VkAccelerationStructureGeometryKHR.calloc(2);
-                describe(geometry.get(0), positions.address + positionOffset, mesh.opaqueQuads, KHRAccelerationStructure.VK_GEOMETRY_OPAQUE_BIT_KHR);
-                describe(geometry.get(1), positions.address + positionOffset + (long) mesh.opaqueQuads * SectionMesh.POSITION_BYTES_PER_QUAD,
+                long corners = positions.address + positionOffset;
+                describe(geometry.get(0), corners, mesh.opaqueQuads, KHRAccelerationStructure.VK_GEOMETRY_OPAQUE_BIT_KHR);
+                describe(geometry.get(1), corners + emptyOrAfter(mesh.opaqueQuads, mesh.otherQuads),
                         mesh.otherQuads, KHRAccelerationStructure.VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR);
                 geometries.add(geometry);
                 var range = VkAccelerationStructureBuildRangeInfoKHR.calloc(2);
@@ -353,6 +457,14 @@ final class AccelerationStructures {
         return scratchAlignment;
     }
 
+    /**
+     * Where the second geometry's corners start, in bytes after the first one's. An empty geometry still has to name an address inside the buffer,
+     * and behind the quads before it the buffer may end.
+     */
+    static long emptyOrAfter(int quadsBefore, int quads) {
+        return quads > 0 ? (long) quadsBefore * SectionMesh.POSITION_BYTES_PER_QUAD : 0;
+    }
+
     /** Needs {@link #ensureQuadIndices} for at least as many quads before. */
     void describe(VkAccelerationStructureGeometryKHR geometry, long positions, int quads, int flags) {
         geometry.sType$Default().geometryType(KHRAccelerationStructure.VK_GEOMETRY_TYPE_TRIANGLES_KHR).flags(flags);
@@ -386,6 +498,7 @@ final class AccelerationStructures {
     /** Gives the build scratch space back once nothing has been built for a while. */
     void releaseScratch() {
         scratch.release();
+        farScene.scratch.release();
     }
 
     // ---- compaction ---------------------------------------------------------------------------------------------
@@ -425,7 +538,10 @@ final class AccelerationStructures {
         VK10.vkDestroyQueryPool(device.vkDevice(), pool, null);
     }
 
-    /** Moves finished structures into buffers of their real size. True if any moved, as the scene then points at old addresses. */
+    /**
+     * Moves finished structures into buffers of their real size. True if any moved, as the scene then points at old addresses.
+     * The scene of far land keeps those it points at, see {@link #isFarSceneOutdated}.
+     */
     boolean compact(VkCommandBuffer commands) {
         boolean moved = false;
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -438,7 +554,11 @@ final class AccelerationStructures {
                 KHRAccelerationStructure.vkCmdCopyAccelerationStructureKHR(commands, VkCopyAccelerationStructureInfoKHR.calloc(stack).sType$Default()
                         .src(section.structure.handle).dst(small.handle)
                         .mode(KHRAccelerationStructure.VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR));
-                section.structure.release();
+                if (section.keptBy != null) {
+                    section.keptBy.retire(section.structure);
+                } else {
+                    section.structure.release();
+                }
                 section.structure = small;
                 moved = true;
             }
@@ -458,26 +578,24 @@ final class AccelerationStructures {
 
     /** Rebuilds the top-level structure in place, with every position relative to {@code origin}. */
     void buildScene(VkCommandBuffer commands, Collection<Placement> placements, BlockPos origin) {
-        int count = placements.size();
-        if (sectionTable != null) {
-            sectionTable.release();
-            instances.release();
-        }
-        sectionTable = memory.upload((long) Math.max(count, 1) * SECTION_ENTRY_BYTES, DeviceMemory.STORAGE);
-        instances = memory.upload((long) Math.max(count, 1) * INSTANCE_BYTES, DeviceMemory.BUILD_INPUT);
-        int index = 0;
-        for (Placement placement : placements) {
-            Section section = placement.section();
-            writeInstance(instances.mapped + (long) index * INSTANCE_BYTES, index, section.structure.address, placement.origin().subtract(origin), placement.mask());
-            long entry = sectionTable.mapped + (long) index * SECTION_ENTRY_BYTES;
-            MemoryUtil.memPutLong(entry, section.shading.address);
-            MemoryUtil.memPutLong(entry + 8, placement.surfaces());
-            MemoryUtil.memPutLong(entry + 16, placement.looks());
-            MemoryUtil.memPutLong(entry + 24, placement.light());
-            index++;
-        }
+        scene.build(commands, placements, origin);
+    }
 
-        scene.build(commands, instances.address, count, KHRAccelerationStructure.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR, scratch);
+    /**
+     * The same for the scene that far land has to itself. It may be built long after its sections were replaced or let go of:
+     * what it was built from stays until then. Without placements there is no such scene afterwards.
+     */
+    void buildFarScene(VkCommandBuffer commands, Collection<Placement> placements, BlockPos origin) {
+        if (placements.isEmpty()) {
+            farScene.clear();
+        } else {
+            farScene.build(commands, placements, origin);
+        }
+    }
+
+    /** Whether the scene of far land leads to sections that are gone or have moved, and should be built again some time. */
+    boolean isFarSceneOutdated() {
+        return farScene.hasRetired();
     }
 
     /** One VkAccelerationStructureInstanceKHR: a 3x4 matrix, then index and mask, flags, and the structure's address. */
@@ -504,15 +622,24 @@ final class AccelerationStructures {
     }
 
     long sceneAddress() {
-        return scene.address();
+        return scene.scene.address();
     }
 
     long sectionTableAddress() {
-        return sectionTable == null ? 0L : sectionTable.address;
+        return scene.tableAddress();
+    }
+
+    /** 0 while far land has no scene to itself. */
+    long farSceneAddress() {
+        return farScene.scene.address();
+    }
+
+    long farSectionTableAddress() {
+        return farScene.tableAddress();
     }
 
     long sceneBytes() {
-        return scene.bytes();
+        return scene.scene.bytes() + farScene.scene.bytes();
     }
 
     /** Only once the graphics card has finished every frame that used the structures. */

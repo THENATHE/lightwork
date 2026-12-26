@@ -364,11 +364,12 @@ class VibrancySwitchesTest {
         assertEquals(List.of(0.6F, 0.2F, 0.4F), List.of(shared.shadowDarkness(), shared.extraDarkness(), shared.sunlightColour()));
         assertEquals(320, shared.sunReach());
 
-        int[] sizes = {1024, 2048, 3072, 4096, 8192};
-        for (int i = 0; i < sizes.length; i++) {
-            LiteLightsOptions.SHADOW_DETAIL.set(ShadowDetail.values()[i]);
-            assertEquals(sizes[i], number("skyLights.resolution"));
-        }
+        var sizes = Map.of(ShadowDetail.FASTEST, 1024, ShadowDetail.FAST, 2048, ShadowDetail.SHARP, 3072, ShadowDetail.SHARPEST, 4096,
+            ShadowDetail.ULTRA, 8192);
+        sizes.forEach((detail, size) -> {
+            LiteLightsOptions.SHADOW_DETAIL.set(detail);
+            assertEquals(size, number("skyLights.resolution"));
+        });
         LiteLightsOptions.SHADOW_DETAIL.set(ShadowDetail.CUSTOM);
         LiteLightsOptions.SHADOW_CUSTOM_SIZE.set(5120);
         assertEquals(5120, number("skyLights.resolution"));
@@ -406,9 +407,16 @@ class VibrancySwitchesTest {
         assertEquals(LightOptions.RaysPerShadow.RAYS_4, LightOptions.RAYS.get());
         LightOptions.LIGHT_SIZE.set(0.5F);
         assertEquals(0.5F, factor("shadows.light_size"));
+        // pixels share their rays for either of the two blurs, and Vibrancy's old switch is the first of them
         assertTrue(switches.value("shadows.smooth_rays").getAsBoolean());
         change("shadows.smooth_rays", false);
-        assertFalse(LightOptions.SMOOTH_RAYS.get());
+        assertFalse(LiteLightsOptions.SOFTEN_SHADOW_EDGES.get());
+        assertFalse(switches.value("shadows.smooth_rays").getAsBoolean());
+        LiteLightsOptions.SOFTER_WITH_DISTANCE.set(true);
+        assertTrue(switches.value("shadows.smooth_rays").getAsBoolean());
+        LiteLightsOptions.SOFTER_WITH_DISTANCE.reset();
+        change("shadows.smooth_rays", true);
+        assertTrue(LiteLightsOptions.SOFTEN_SHADOW_EDGES.get());
 
         LightOptions.SHINE_STRENGTH.set(1.7F);
         assertEquals(List.of(1.7F, 1.7F), List.of(factor("fauxPbr.strength"), factor("specularReflections.strength")));
@@ -522,6 +530,23 @@ class VibrancySwitchesTest {
             assertEquals(RowState.READY, LightOptions.TRACED_MOST.feature().state());
         } finally {
             LightOptions.MOBS_TRACED.feature().stateFrom(null);
+        }
+    }
+
+    @Test
+    void reliefAndShineSayWhatFailedOnTheirOwnRows() {
+        switches.report(Part.RELIEF, () -> new PartState.Failed("rejected", () -> { }));
+        switches.report(Part.RELIEF_EDGES, () -> PartState.READY);
+        switches.report(Part.SHINE, () -> PartState.READY);
+        try {
+            assertInstanceOf(RowState.Failed.class, LightOptions.RELIEF.state());
+            assertTrue(LightOptions.RELIEF.state().editable());
+            assertEquals(RowState.READY, LightOptions.SHINE.feature().state());
+            assertEquals(RowState.READY, LightOptions.RELIEF_EDGES.feature().state());
+        } finally {
+            LightOptions.RELIEF.feature().stateFrom(null);
+            LightOptions.RELIEF_EDGES.feature().stateFrom(null);
+            LightOptions.SHINE.feature().stateFrom(null);
         }
     }
 

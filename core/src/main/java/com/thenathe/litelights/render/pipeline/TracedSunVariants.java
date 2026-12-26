@@ -23,6 +23,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class TracedSunVariants {
     static final String DEFINE = "LITE_TRACED_SUN";
+    /** Beside {@link #DEFINE} where there is no shadow map either, and what else would ask one sends rays too. */
+    static final String ONLY_RAYS_DEFINE = "LITE_SUN_RAYS_ONLY";
     /** What has {@code litelights:shadow.glsl} in it and enables the extensions for rays in its first lines. */
     private static final Set<String> RECEIVERS = Set.of("litelights:core/entity", "litelights:core/item", "litelights:core/block",
         "litelights:sodium/block_layer_opaque");
@@ -31,10 +33,13 @@ public final class TracedSunVariants {
     private static final String ONLY_REFLECTS = "SHEEN_ONLY";
 
     private static final DerivedPipelines.Kind VARIANTS =
-        DerivedPipelines.kind(DerivedPipelines.Role.STANDS_IN, TracedSunVariants::create);
+        DerivedPipelines.kind(DerivedPipelines.Role.STANDS_IN, source -> create(source, false));
+    private static final DerivedPipelines.Kind ONLY_RAYS_VARIANTS =
+        DerivedPipelines.kind(DerivedPipelines.Role.STANDS_IN, source -> create(source, true));
 
     /** Whose rays the level is drawn with, or null for none. */
     private static @Nullable SunShadows tracing;
+    private static boolean hasOnlyRays;
 
     private TracedSunVariants() {
     }
@@ -42,6 +47,11 @@ public final class TracedSunVariants {
     /** Before each level. */
     public static void use(@Nullable SunShadows shadows) {
         tracing = shadows;
+        hasOnlyRays = shadows != null && shadows.replacesMaps();
+    }
+
+    private static @Nullable RenderPipeline variantOf(RenderPipeline pipeline) {
+        return (hasOnlyRays ? ONLY_RAYS_VARIANTS : VARIANTS).of(pipeline);
     }
 
     /** Whether a pipeline is one of these. A failed compile is handled here rather than with the original shaders. */
@@ -51,7 +61,7 @@ public final class TracedSunVariants {
 
     /** What {@link #compiledFor} draws with in place of a pipeline, itself if that is the same. */
     public static RenderPipeline inPlaceOf(RenderPipeline pipeline) {
-        RenderPipeline variant = tracing == null || !RenderSystem.isRenderingLevel ? null : VARIANTS.of(pipeline);
+        RenderPipeline variant = tracing == null || !RenderSystem.isRenderingLevel ? null : variantOf(pipeline);
         return variant == null ? pipeline : variant;
     }
 
@@ -61,7 +71,7 @@ public final class TracedSunVariants {
         if (shadows == null || !RenderSystem.isRenderingLevel) {
             return null;
         }
-        RenderPipeline variant = VARIANTS.of(pipeline);
+        RenderPipeline variant = variantOf(pipeline);
         if (variant == null) {
             return null;
         }
@@ -73,12 +83,16 @@ public final class TracedSunVariants {
         return compiled;
     }
 
-    private static @Nullable RenderPipeline create(RenderPipeline source) {
+    private static @Nullable RenderPipeline create(RenderPipeline source, boolean onlyRays) {
         ShaderDefines defines = source.getShaderDefines();
         if (!asksForTheSun(source.getShaders().get(ShaderType.FRAGMENT), defines.flags())) {
             return null;
         }
-        ShaderDefines withRays = defines.withOverrides(ShaderDefines.builder().define(DEFINE).build());
+        ShaderDefines.Builder added = ShaderDefines.builder().define(DEFINE);
+        if (onlyRays) {
+            added.define(ONLY_RAYS_DEFINE);
+        }
+        ShaderDefines withRays = defines.withOverrides(added.build());
         return PipelineVariants.build(source, source.getShaders(), withRays, source.getColorTargetStates().toArray(new ColorTargetState[0]),
             source.getDepthStencilState(), source.isCull(), source.getLocation());
     }

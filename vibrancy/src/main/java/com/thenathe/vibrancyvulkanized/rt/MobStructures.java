@@ -122,7 +122,7 @@ final class MobStructures {
                 // like in the sections, the shader only sees the second one
                 long corners = positions.address + positionOffset;
                 structures.describe(geometries.get(i * 2), corners, pose.solidQuads(), KHRAccelerationStructure.VK_GEOMETRY_OPAQUE_BIT_KHR);
-                structures.describe(geometries.get(i * 2 + 1), corners + (long) pose.solidQuads() * SectionMesh.POSITION_BYTES_PER_QUAD,
+                structures.describe(geometries.get(i * 2 + 1), corners + AccelerationStructures.emptyOrAfter(pose.solidQuads(), pose.otherQuads()),
                         pose.otherQuads(), KHRAccelerationStructure.VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR);
                 ranges.get(i * 2).primitiveCount(pose.solidQuads() * TRIANGLES_PER_QUAD);
                 ranges.get(i * 2 + 1).primitiveCount(pose.otherQuads() * TRIANGLES_PER_QUAD);

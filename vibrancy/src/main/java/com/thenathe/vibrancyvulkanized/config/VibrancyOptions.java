@@ -10,16 +10,19 @@ import com.google.gson.JsonPrimitive;
 import com.thenathe.vibrancyvulkanized.EntityShadowMethod;
 import com.thenathe.vibrancyvulkanized.GlobalIllumination;
 import com.thenathe.vibrancyvulkanized.SurfaceDepth;
+import com.thenathe.vibrancyvulkanized.SurfaceKind;
 import com.thenathe.vibrancyvulkanized.VanillaLightMode;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * Every setting of this renderer. A new one needs a field in {@link VibrancySettings}, an entry here, and a row with its texts
  * in core's list of settings (docs/SETTINGS-API.md).
  */
 public final class VibrancyOptions {
-    public static final List<Setting<?>> ALL = List.of(
+    private static final List<Setting<?>> SINGLE = List.of(
             new BooleanSetting("general.modEnabled", GENERAL,
                     () -> VibrancySettings.enabled, value -> VibrancySettings.enabled = value),
             new BooleanSetting("general.translucentLight", GENERAL,
@@ -63,6 +66,8 @@ public final class VibrancyOptions {
                     () -> VibrancySettings.surfaceDepthDistance, value -> VibrancySettings.surfaceDepthDistance = value),
             new BooleanSetting("surfaceDepth.shadows", GENERAL,
                     () -> VibrancySettings.surfaceDepthShadows, value -> VibrancySettings.surfaceDepthShadows = value),
+            new BooleanSetting("surfaces.relief_edges", GENERAL,
+                    () -> VibrancySettings.surfaceDepthEdges, value -> VibrancySettings.surfaceDepthEdges = value),
 
             new BooleanSetting("blockLights.raytraced.enabled", BLOCK_LIGHTS,
                     () -> VibrancySettings.raytracedLightsEnabled, value -> VibrancySettings.raytracedLightsEnabled = value),
@@ -139,6 +144,8 @@ public final class VibrancyOptions {
                     () -> VibrancySettings.raysOnlyAtShadowEdges, value -> VibrancySettings.raysOnlyAtShadowEdges = value),
             new BooleanSetting("shadows.sun_rays_at_edges", RAY_TRACING,
                     () -> VibrancySettings.sunRaysOnlyAtShadowEdges, value -> VibrancySettings.sunRaysOnlyAtShadowEdges = value),
+            new BooleanSetting("shadows.sun_traced_everywhere", RAY_TRACING,
+                    () -> VibrancySettings.sunTracedEverywhere, value -> VibrancySettings.sunTracedEverywhere = value),
             ChoiceSetting.ofEnum("rayTracing.entityShadowMethod", RAY_TRACING, EntityShadowMethod.class,
                     () -> VibrancySettings.entityShadowMethod, value -> VibrancySettings.entityShadowMethod = value),
             new ChoiceSetting<>("shadows.rays", RAY_TRACING, List.of(1, 2, 4, 8, 16),
@@ -150,6 +157,17 @@ public final class VibrancyOptions {
                     () -> VibrancySettings.shadowLightSize, value -> VibrancySettings.shadowLightSize = value)
     );
 
+    public static final List<Setting<?>> ALL = Stream.of(
+            SINGLE.stream(),
+            ofKinds("surfaces.relief_of.", VibrancySettings.reliefOfKind),
+            ofKinds("surfaces.roughness_of.", VibrancySettings.roughnessOfKind)
+    ).<Setting<?>>flatMap(settings -> settings).toList();
+
     private VibrancyOptions() {
+    }
+
+    private static Stream<Setting<?>> ofKinds(String prefix, Map<SurfaceKind, Float> values) {
+        return SurfaceKind.WITH_SLIDER.stream().map(kind -> new FactorSetting(prefix + kind.id(), GENERAL, 0f, 2f, 0.1f,
+                () -> values.get(kind), value -> values.put(kind, value)));
     }
 }

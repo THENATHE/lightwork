@@ -68,7 +68,7 @@ public final class AmbientTerrain {
     private static final BindGroupLayout TRACED = textureLayout("u_TracedLight");
 
     /** What a pipeline of Sodium's is drawn with, and whether its shader has LiteLights' hook. */
-    private record Effects(boolean hooked, boolean smooth, boolean bounce, boolean traced, boolean depth, String sunOnSurface, boolean tinted) {
+    private record Effects(boolean hooked, boolean smooth, boolean bounce, boolean traced, boolean depth, boolean edges, String sunOnSurface, boolean tinted) {
         boolean isAmbient() {
             return smooth || bounce;
         }
@@ -104,7 +104,7 @@ public final class AmbientTerrain {
 
         boolean isHooked = isHooked(pipeline, subpass);
         String sunOnSurface = isHooked && !isTranslucent(pipeline) ? SurfaceShading.terrainVariant() : "";
-        var effects = new Effects(isHooked, AmbientLight.isSmooth(), AmbientLight.hasBounce(), AmbientLight.isTraced(), SurfaceShading.hasDepth(), sunOnSurface, isHooked && SunTint.isActive());
+        var effects = new Effects(isHooked, AmbientLight.isSmooth(), AmbientLight.hasBounce(), AmbientLight.isTraced(), SurfaceShading.hasDepth(), SurfaceShading.hasEdges(), sunOnSurface, isHooked && SunTint.isActive());
 
         if (!effects.isAmbient() && !effects.depth && sunOnSurface.isEmpty() && !effects.tinted) {
             return null;
@@ -241,7 +241,8 @@ public final class AmbientTerrain {
         if (effects.depth) {
             flags.add(effects.hooked ? RELIEF_HOOK : SurfaceShading.DEPTH_DEFINE);
             layouts.add(SurfaceShading.DEPTH_LAYOUT);
-            suffix.append("_depth");
+            SurfaceShading.configureEdges(flags);
+            suffix.append(SurfaceShading.depthVariant(false));
         }
 
         if (!effects.sunOnSurface.isEmpty()) {

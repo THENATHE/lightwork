@@ -1,6 +1,7 @@
 // How much of a block light reaches a point, as a colour. Terrain shadows come from a LightShadowProvider, each supplies
 // vec3 terrainShadow(vec3 lightToFrag, vec3 normal, float radius, float brightness, LightMaps maps)
 // and picks it with the define from LightShadowProvider.shaderDefine. Entity shadows are the same for all of them.
+#include <litelights:frame.glsl>
 #include <vibrancy:shadow_map.glsl>
 
 // the maps of all lights, one row for each
@@ -40,8 +41,11 @@ struct ShadowMapSample {
 
 // how much closer to the light something has to be than the surface, as a factor, to count as in front of it
 const float MIN_GAP = 1.002;
-// Half the width of a flame, in blocks: how soft the edges of shadows from maps are. Rays have a size of their own.
+// Half the width of a flame, in blocks: how soft Softer with distance has the edges of shadows from maps. Rays have a size of
+// their own.
 const float FLAME_SIZE = 0.06;
+// How far Soften shadow edges blurs an edge to each side, in blocks: a texel of a texture with 16 to the block.
+const float SOFT_EDGE = 1.0 / 16.0;
 // edges are never sharper than this many texels to each side, so that they glide over the texels as a light moves
 const float LEAST_BLUR = 1.25;
 
@@ -82,8 +86,9 @@ ShadowMapSample locateInEntityMaps(vec3 lightToFrag, vec3 normal, float radius, 
 float coveredBy(sampler2D map, ShadowMapSample location, float radius) {
     vec2 inTexture = location.center + vec2(location.origin);
     vec2 size = vec2(textureSize(map, 0));
-    float covered = 0.0;
-    float total = 0.0;
+    vec4 nearnesses[4];
+    vec4 inFronts[4];
+    bool isAnyInFront = false;
 
     for (int i = 0; i < 4; i++) {
         vec2 offset = vec2((i & 1) * 2 - 1, (i >> 1) * 2 - 1);
@@ -91,15 +96,36 @@ float coveredBy(sampler2D map, ShadowMapSample location, float radius) {
         vec4 x = offset.x + vec4(-0.5, 0.5, 0.5, -0.5);
         vec4 y = offset.y + vec4(0.5, 0.5, -0.5, -0.5);
         // the map is 0 where it is empty
-        vec4 nearness = shadowNearness(textureGather(map, (inTexture + offset) / size));
+        nearnesses[i] = shadowNearness(textureGather(map, (inTexture + offset) / size));
         vec4 limits = location.limit + x * location.slope.x + y * location.slope.y;
-        vec4 inFront = vec4(greaterThan(nearness, max(limits, 0.0)));
+        inFronts[i] = vec4(greaterThan(nearnesses[i], max(limits, 0.0)));
+        isAnyInFront = isAnyInFront || inFronts[i] != vec4(0.0);
+    }
+
+    // Most points have nothing in front of them at all. That hides nothing, however far a shadow would blur there.
+    if (!isAnyInFront) {
+        return 0.0;
+    }
+
+    float covered = 0.0;
+    float total = 0.0;
+    // Soften shadow edges: the same width everywhere, in texels of the map where the surface is
+    float softened = lite_blurs(LITE_SOFT_EDGES) ? SOFT_EDGE * (SHADOW_FACE_SIZE * 0.5) / location.self : 0.0;
+
+    for (int i = 0; i < 4; i++) {
+        vec2 offset = vec2((i & 1) * 2 - 1, (i >> 1) * 2 - 1);
+        vec4 x = offset.x + vec4(-0.5, 0.5, 0.5, -0.5);
+        vec4 y = offset.y + vec4(0.5, 0.5, -0.5, -0.5);
+        vec4 nearness = nearnesses[i];
+        vec4 inFront = inFronts[i];
 
         vec4 distances = radius / (nearness + 1.0);
-        vec4 blur = FLAME_SIZE * max(1.0 - distances / location.self, 0.0) / distances * (SHADOW_FACE_SIZE * 0.5);
+        // Softer with distance: a flame reaches the further around what is in its way the further that is from the surface
+        vec4 blur = lite_blurs(LITE_SOFT_DISTANCE)
+                ? FLAME_SIZE * max(1.0 - distances / location.self, 0.0) / distances * (SHADOW_FACE_SIZE * 0.5) : vec4(0.0);
         vec4 across = abs(x - location.shift.x);
         vec4 along = abs(y - location.shift.y);
-        vec4 counts = clamp(blur + LEAST_BLUR - max(across, along), 0.0, 1.0);
+        vec4 counts = clamp(blur + softened + LEAST_BLUR - max(across, along), 0.0, 1.0);
         // of a square of 3x3 texels around the point
         vec4 share = clamp(2.0 - across, 0.0, 1.0) * clamp(2.0 - along, 0.0, 1.0);
 

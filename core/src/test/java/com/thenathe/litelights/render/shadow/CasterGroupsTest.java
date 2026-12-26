@@ -47,6 +47,25 @@ class CasterGroupsTest {
     }
 
     @Test
+    void aSectionsTileIsTheOneOfItsGroup() {
+        Random random = new Random(5);
+        for (int i = 0; i < 2_000; i++) {
+            long key = SectionPos.asLong(random.nextInt(4_000) - 2_000, random.nextInt(200) - 100, random.nextInt(4_000) - 2_000);
+            long near = SectionPos.asLong(SectionPos.x(key) + random.nextInt(5) - 2, SectionPos.y(key) + random.nextInt(5) - 2,
+                SectionPos.z(key) + random.nextInt(5) - 2);
+            CasterGroups groups = new CasterGroups();
+            groups.add(casters(SectionPos.x(key), SectionPos.y(key), SectionPos.z(key)));
+            CasterGroups.Group group = groups.all().getFirst();
+            assertEquals(group.originX(), CasterGroups.tileOriginX(key));
+            assertEquals(group.originY(), CasterGroups.tileOriginY(key));
+            assertEquals(group.originZ(), CasterGroups.tileOriginZ(key));
+            // sections are in one group when they are in one tile, as they all are in the same buffer here
+            groups.add(casters(SectionPos.x(near), SectionPos.y(near), SectionPos.z(near)));
+            assertEquals(groups.all().size() == 1, CasterGroups.inSameTile(key, near));
+        }
+    }
+
+    @Test
     void theOverworldIsOneTileHigh() {
         CasterGroups groups = new CasterGroups();
         for (int y = -4; y < 20; y++) {

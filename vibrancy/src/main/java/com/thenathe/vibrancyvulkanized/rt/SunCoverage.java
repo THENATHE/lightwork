@@ -39,6 +39,24 @@ record SunCoverage(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         return box;
     }
 
+    /** All that can cast a shadow up to {@code reach} blocks from the camera, whether it is in the scene yet or not. */
+    static SunCoverage everything(SectionPos center, int reach, int minSectionY, int maxSectionY) {
+        int radiusX = SunSections.radiusAlongSun(reach);
+        int radiusZ = SunSections.radius(reach);
+        // the camera can be above or below the world, and still sees the shadows in it
+        return new SunCoverage(center.x() - radiusX, Math.min(center.y(), minSectionY) - 1, center.z() - radiusZ,
+                center.x() + radiusX, Math.max(center.y(), maxSectionY) + 1, center.z() + radiusZ);
+    }
+
+    /**
+     * What to give shaders as the reach of rays, where these answer for everything up to {@code reach} blocks to the side of the
+     * camera, however far down that is. They start to fade out at three quarters of it.
+     */
+    float reachWithoutMaps(int reach, double cameraY) {
+        double height = Math.max(cameraY - minY * 16, maxY * 16 + 16 - cameraY);
+        return (float) Math.hypot(reach, height) / 0.75F + 1.0F;
+    }
+
     /** The layer of sections next to one side, going west, down, north, east, up and south. */
     private SunCoverage next(int side) {
         return switch (side) {

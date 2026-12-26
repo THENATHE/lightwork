@@ -303,6 +303,10 @@ public final class MobScene implements AutoCloseable {
                 continue;
             }
             if (!isReady(entry)) {
+                // without maps, all others would go without a shadow until this one is there
+                if (RayTracing.replacesMaps()) {
+                    continue;
+                }
                 return false;
             }
             isReached = true;

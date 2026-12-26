@@ -5,12 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.thenathe.vibrancyvulkanized.SurfaceKind;
 import java.util.Arrays;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class SurfaceTexelsTest {
-    private final SurfaceMaterial material = new SurfaceMaterial(0.5F, 1.0F);
+    private final SurfaceMaterial material = new SurfaceMaterial(0.5F, 1.0F, SurfaceKind.GIVEN);
     /** A dark column on a bright block. */
     private final float[] groove = texture((x, y) -> x == 8 ? 0.3F : 0.6F);
 
@@ -66,10 +67,10 @@ class SurfaceTexelsTest {
     @Test
     @DisplayName("relief can be turned around or off")
     void reliefCanBeTurnedAroundOrOff() {
-        byte[] inverted = create(groove, new SurfaceMaterial(0.5F, -1.0F));
+        byte[] inverted = create(groove, new SurfaceMaterial(0.5F, -1.0F, SurfaceKind.GIVEN));
         assertTrue(at(inverted, 8, 5, 3) > 128);
         assertTrue(at(inverted, 7, 5, 0) > 128);
-        byte[] flat = create(groove, new SurfaceMaterial(0.5F, 0.0F));
+        byte[] flat = create(groove, new SurfaceMaterial(0.5F, 0.0F, SurfaceKind.GIVEN));
         assertEquals(128, at(flat, 7, 5, 0));
         assertEquals(128, at(flat, 8, 5, 3));
     }
@@ -166,7 +167,7 @@ class SurfaceTexelsTest {
         assertEquals(5, depthAt(depth, 9, 5, 4));
         assertEquals(0x44, depthAt(depth, 9, 5, 6));
         assertNull(SurfaceTexels.createDepth(16, 16, texture((x, y) -> 1.0F), plain, material));
-        assertNull(SurfaceTexels.createDepth(16, 16, heights, plain, new SurfaceMaterial(0.5F, 0.0F)));
+        assertNull(SurfaceTexels.createDepth(16, 16, heights, plain, new SurfaceMaterial(0.5F, 0.0F, SurfaceKind.GIVEN)));
         assertEquals(0, depthAt(SurfaceTexels.createDepth(12, 12, heights, plain, material), 9, 5, 6), "not a power of two, so it only has a form");
     }
 
@@ -210,6 +211,31 @@ class SurfaceTexelsTest {
 
     private static int depthAt(byte[] texels, int x, int y, int channel) {
         return texels[(y * 16 + x) * SurfaceTexels.DEPTH_BYTES + channel] & 0xFF;
+    }
+
+    @Test
+    @DisplayName("a texture that is drawn with twice the contrast doesn't have twice the slopes")
+    void contrastIsEvenedOut() {
+        var stone = new SurfaceMaterial(0.5F, 1.0F, SurfaceKind.STONE);
+        byte[] faint = create(texture((x, y) -> x / 4 % 2 == 0 ? 0.4F : 0.6F), stone);
+        byte[] strong = create(texture((x, y) -> x / 4 % 2 == 0 ? 0.2F : 0.8F), stone);
+        assertEquals(at(faint, 3, 5, 0), at(strong, 3, 5, 0), 3);
+        assertTrue(at(faint, 3, 5, 0) > 150, "but it still has some");
+    }
+
+    @Test
+    @DisplayName("less relief for a material is less of all of it, and none is none")
+    void strengthOfMaterials() {
+        float[] flat = texture((x, y) -> 1.0F);
+        float[] bars = texture((x, y) -> y / 3 % 2 == 0 ? 0.6F : 0.75F);
+        var stone = new SurfaceMaterial(0.5F, 1.0F, SurfaceKind.STONE);
+        float usual = largest(SurfaceForm.of(16, 16, flat, bars, stone).alongV());
+        float half = largest(SurfaceForm.of(16, 16, flat, bars, stone.adjusted(0.5F, 1.0F)).alongV());
+        assertTrue(half < usual * 0.7F && half > usual * 0.3F, half + " of " + usual);
+        assertEquals(0.0F, largest(SurfaceForm.of(16, 16, flat, bars, stone.adjusted(0.0F, 1.0F)).alongV()));
+        assertEquals(128, at(create(groove, stone.adjusted(0.0F, 1.0F)), 7, 5, 0));
+        assertEquals(1.0F, stone.adjusted(1.0F, 2.0F).roughness());
+        assertEquals(0.25F, stone.adjusted(1.0F, 0.5F).roughness());
     }
 
     @Test

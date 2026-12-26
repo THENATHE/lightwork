@@ -40,16 +40,14 @@ public final class TerrainCasterRenderer {
 
     /**
      * Depth only, both faces (a one-block wall casts from either side), with a little slope-scaled
-     * depth bias on top of the normal offset the receiving shaders apply.
+     * depth bias on top of the normal offset the receiving shaders apply. For many sections in one call:
+     * the vertices say where in the tile their section is ({@link CasterGroups}).
      */
-    public static final RenderPipeline PIPELINE = casters("terrain_shadow_casters").build();
-    /** The same for many sections in one call: the vertices say where in the tile their section is ({@link CasterGroups}). */
     public static final RenderPipeline TILE_PIPELINE = casters("terrain_shadow_casters_tile").withShaderDefine("TILE").build();
     /** A/B switch: side B draws all of a Realtime map in every frame, and not only what can cast a shadow into the picture. */
     public static final String DRAW_ALL = "shadows.every_frame_whole";
 
     static {
-        PipelineOwners.claim(RenderFeature.SHADOWS, PIPELINE);
         PipelineOwners.claim(RenderFeature.SHADOWS, TILE_PIPELINE);
     }
 
@@ -75,12 +73,69 @@ public final class TerrainCasterRenderer {
 
     /**
      * Draws one frame's share of a redraw into the map's back texture, clearing it first on the
-     * redraw's first frame.
+     * redraw's first frame. Sections that follow each other in the share and are in the same buffer and
+     * the same tile go to the graphics driver in one call, as in {@link #drawFrame}:
+     * {@link SunShadowMap#beginRedraw} puts them in that order.
      */
     public void draw(SunShadowMap map, LongArrayList sections, ShadowCasterStore store, GpuTextureView blockAtlas, boolean clear) {
         RedrawTimings.begin();
-        long quads = drawSections(map, sections, store, blockAtlas, clear);
-        RedrawTimings.end(sections.size(), sections.size(), quads);
+        CompiledRenderPipeline pipeline = RenderSystem.getCompiledPipeline(TILE_PIPELINE, PassLayouts.only(PassLayouts.of(map.drawTarget())));
+        RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+        GpuBuffer indexBuffer = quadIndices.getBuffer(Math.max(6, store.groups().largestQuadCount() * 6));
+        RenderPassDescriptor.Builder targets = PassLayouts.descriptor(() -> "LiteLights sun shadow", map.drawTarget());
+        if (clear) {
+            targets.withAttachment(map.drawTarget(), 1.0f);
+        } else {
+            targets.withAttachment(map.drawTarget());
+        }
+        RenderPassDescriptor descriptor = targets.build();
+        int mostPerCall = mostDrawsPerCall();
+        LightSpace space = map.drawingSpace();
+        Vector3d anchor = space.anchor();
+        if (groupDraws.capacity() < sections.size() * INTS_PER_DRAW) {
+            groupDraws = MemoryUtil.memRealloc(groupDraws, sections.size() * 2 * INTS_PER_DRAW);
+        }
+        int drawn = 0;
+        int calls = 0;
+        long quads = 0;
+        try (RenderPass pass = GuardedRenderPass.open(descriptor);
+             MemoryStack stack = MemoryStack.stackPush()) {
+            pass.setPipeline(pipeline);
+            pass.setUniform("Sampler0", blockAtlas, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            pass.setIndexBuffer(indexBuffer, quadIndices.type());
+            ByteBuffer push = stack.malloc(PUSH_CONSTANT_SIZE);
+            GpuBuffer boundPage = null;
+            int next = 0;
+            while (next < sections.size()) {
+                long first = sections.getLong(next);
+                ShadowCasterStore.SectionCasters casters = store.get(first);
+                if (casters == null) {
+                    // left the store since the redraw began
+                    next++;
+                    continue;
+                }
+                GpuBuffer page = casters.buffer();
+                groupDraws.clear();
+                while (casters != null && casters.buffer() == page && CasterGroups.inSameTile(first, casters.sectionKey())) {
+                    groupDraws.put(0).put(casters.quadCount() * 6).put(casters.firstVertex());
+                    quads += casters.quadCount();
+                    next++;
+                    casters = next < sections.size() ? store.get(sections.getLong(next)) : null;
+                }
+                groupDraws.flip();
+                int draws = groupDraws.remaining() / INTS_PER_DRAW;
+                pushTransform(pass, push, space, CasterGroups.tileOriginX(first) - anchor.x, CasterGroups.tileOriginY(first) - anchor.y,
+                    CasterGroups.tileOriginZ(first) - anchor.z);
+                // Sections share a few large buffers; bind one only when it changes.
+                if (page != boundPage) {
+                    boundPage = page;
+                    pass.setVertexBuffer(0, boundPage.slice());
+                }
+                calls += drawCollected(pass, draws, mostPerCall);
+                drawn += draws;
+            }
+        }
+        RedrawTimings.end(drawn, calls, quads);
     }
 
     /**
@@ -95,8 +150,7 @@ public final class TerrainCasterRenderer {
         RenderPassDescriptor.Builder targets = PassLayouts.descriptor(() -> "LiteLights sun shadow", map.drawTarget());
         targets.withAttachment(map.drawTarget(), 1.0f);
         RenderPassDescriptor descriptor = targets.build();
-        DeviceInfo device = RenderSystem.getDevice().getDeviceInfo();
-        int mostPerCall = device.features().multiDrawDirectInterleaved() ? device.limits().maxMultiDrawDirectInterleavedDrawCount() : 1;
+        int mostPerCall = mostDrawsPerCall();
         LightSpace space = map.drawingSpace();
         Vector3d anchor = space.anchor();
         int sections = 0;
@@ -151,6 +205,12 @@ public final class TerrainCasterRenderer {
         return quads;
     }
 
+    /** How many sections the graphics driver takes in one call. */
+    private static int mostDrawsPerCall() {
+        DeviceInfo device = RenderSystem.getDevice().getDeviceInfo();
+        return device.features().multiDrawDirectInterleaved() ? device.limits().maxMultiDrawDirectInterleavedDrawCount() : 1;
+    }
+
     /** Returns in how many calls. */
     private int drawCollected(RenderPass pass, int draws, int mostPerCall) {
         if (mostPerCall <= 1) {
@@ -176,56 +236,5 @@ public final class TerrainCasterRenderer {
             .scale(1.0f / CasterMesh.POSITION_SCALE);
         sectionMatrix.get(0, push);
         pass.pushConstants(push);
-    }
-
-    /** Returns how many quads the sections have. */
-    private long drawSections(SunShadowMap map, LongArrayList sections, ShadowCasterStore store, GpuTextureView blockAtlas, boolean clear) {
-        CompiledRenderPipeline pipeline = RenderSystem.getCompiledPipeline(PIPELINE, PassLayouts.only(PassLayouts.of(map.drawTarget())));
-        int largestQuadCount = 0;
-        for (int i = 0; i < sections.size(); i++) {
-            ShadowCasterStore.SectionCasters casters = store.get(sections.getLong(i));
-            if (casters != null) {
-                largestQuadCount = Math.max(largestQuadCount, casters.quadCount());
-            }
-        }
-        RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-        GpuBuffer indexBuffer = quadIndices.getBuffer(Math.max(6, largestQuadCount * 6));
-
-        RenderPassDescriptor.Builder targets = PassLayouts.descriptor(() -> "LiteLights sun shadow", map.drawTarget());
-        if (clear) {
-            targets.withAttachment(map.drawTarget(), 1.0f);
-        } else {
-            targets.withAttachment(map.drawTarget());
-        }
-        RenderPassDescriptor descriptor = targets.build();
-        LightSpace space = map.drawingSpace();
-        Vector3d anchor = space.anchor();
-        long quads = 0;
-        try (RenderPass pass = GuardedRenderPass.open(descriptor);
-             MemoryStack stack = MemoryStack.stackPush()) {
-            pass.setPipeline(pipeline);
-            pass.setUniform("Sampler0", blockAtlas, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-            pass.setIndexBuffer(indexBuffer, quadIndices.type());
-            ByteBuffer push = stack.malloc(PUSH_CONSTANT_SIZE);
-            GpuBuffer boundPage = null;
-            for (int i = 0; i < sections.size(); i++) {
-                long key = sections.getLong(i);
-                ShadowCasterStore.SectionCasters casters = store.get(key);
-                if (casters == null) {
-                    continue;
-                }
-                pushTransform(pass, push, space, SectionPos.sectionToBlockCoord(SectionPos.x(key)) - anchor.x,
-                    SectionPos.sectionToBlockCoord(SectionPos.y(key)) - anchor.y,
-                    SectionPos.sectionToBlockCoord(SectionPos.z(key)) - anchor.z);
-                // Sections share a few large buffers; bind one only when it changes.
-                if (casters.buffer() != boundPage) {
-                    boundPage = casters.buffer();
-                    pass.setVertexBuffer(0, boundPage.slice());
-                }
-                pass.drawIndexed(casters.quadCount() * 6, 1, 0, casters.firstVertex(), 0);
-                quads += casters.quadCount();
-            }
-        }
-        return quads;
     }
 }

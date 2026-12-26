@@ -19,7 +19,7 @@ class SunRecordTest {
                 assertEquals(0, MemoryUtil.memGetInt(record + offset));
             }
 
-            SunRecord.write(record, 1L << 40, 2L, 3L, 4L, new Vector3f(5, 6, 7), 0.5F, new Vector3f(-8, -9, -10), 64F, new Vector3f(11, 12, 13),
+            SunRecord.write(record, 1L << 40, 2L, 17L << 33, 18L, 3L, 4L, new Vector3f(5, 6, 7), 0.5F, new Vector3f(-8, -9, -10), 64F, new Vector3f(11, 12, 13),
                     SunRecord.HAS_ALL_MOBS, 16, new Vector3f(14, 15, 16), 0.25F);
             assertEquals(1L << 40, MemoryUtil.memGetLong(record));
             assertEquals(4L, MemoryUtil.memGetLong(record + 24));
@@ -32,6 +32,8 @@ class SunRecordTest {
             assertEquals(16, MemoryUtil.memGetInt(record + 80));
             assertEquals(14F, MemoryUtil.memGetFloat(record + 96));
             assertEquals(0.25F, MemoryUtil.memGetFloat(record + 108));
+            assertEquals(17L << 33, MemoryUtil.memGetLong(record + 112));
+            assertEquals(18L, MemoryUtil.memGetLong(record + 120));
         }
     }
 }

@@ -97,4 +97,11 @@ class PackingTest {
             assertEquals(0x10, MemoryUtil.memGetInt(record + 44));
         }
     }
+
+    @Test
+    void anEmptySecondGeometryStaysInsideTheBuffer() {
+        assertEquals(3L * SectionMesh.POSITION_BYTES_PER_QUAD, AccelerationStructures.emptyOrAfter(3, 2));
+        assertEquals(0, AccelerationStructures.emptyOrAfter(3, 0));
+        assertEquals(0, AccelerationStructures.emptyOrAfter(0, 2));
+    }
 }

@@ -48,7 +48,7 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
     private boolean surfaceRowsReady;
 
     private boolean underwater;
-    private boolean sunMap;
+    private boolean sunShadows;
     private boolean overworldSky;
     private int cameraSkyLight;
     private float sunPower;
@@ -60,7 +60,7 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
     public void onFrameUpdate(FrameState frame, RenderSettings settings) {
         RenderSettings.Lighting lighting = settings.lighting();
         underwater = (frame.featureFlags & FrameFlags.FEATURE_CAMERA_UNDERWATER) != 0;
-        sunMap = (frame.featureFlags & FrameFlags.FEATURE_SUN_MAP) != 0;
+        sunShadows = (frame.featureFlags & FrameFlags.FEATURE_SUN_MAP) != 0 || frame.sunHasOnlyRays;
         overworldSky = frame.dimensionKind == FrameFlags.DIMENSION_OVERWORLD;
         float aboveHorizon = LiteMath.smoothstep(0.0f, 0.12f, frame.sunDirection.w);
         sunPower = frame.sunColor.w * aboveHorizon * (1.0f - 0.85f * frame.weather.x);
@@ -158,7 +158,7 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
             return lighting.underwaterSunbeams() && RenderFeatureStatus.mayRun(RenderFeature.UNDERWATER_RAYS)
                 ? lighting.underwaterSunbeamStrength() / 1.5f : 0.0f;
         }
-        return lighting.sunbeams() && sunMap && RenderFeatureStatus.mayRun(RenderFeature.LIGHT_RAYS)
+        return lighting.sunbeams() && sunShadows && RenderFeatureStatus.mayRun(RenderFeature.LIGHT_RAYS)
             ? lighting.sunbeamStrength() / 2.0f : 0.0f;
     }
 
@@ -179,14 +179,9 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
         return underwater;
     }
 
-    /** Whether there can be sunbeams where the camera is: the sun is up, and in air its map is drawn and the sky not far. */
+    /** Whether there can be sunbeams where the camera is: the sun is up, and in air it has shadows and the sky is not far. */
     boolean sunInView() {
-        return overworldSky && sunPower > 0.01f && (underwater || sunMap && cameraSkyLight != 0);
-    }
-
-    /** The cached sun shadow map is drawn and bound this frame. */
-    boolean sunMap() {
-        return sunMap;
+        return overworldSky && sunPower > 0.01f && (underwater || sunShadows && cameraSkyLight != 0);
     }
 
     boolean overworldSky() {

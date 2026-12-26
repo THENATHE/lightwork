@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
  * the game has to draw these as well, which outside of the picture costs little more than building their models.
  *
  * <p>Asked while the game picks the entities of a frame, before that frame's light is worked out, so this goes by where the
- * mob map was in the last frame.
+ * shadows were in the last frame.
  */
 public final class UnseenCasters {
     private final ShadowsInView view = new ShadowsInView();
@@ -37,14 +37,14 @@ public final class UnseenCasters {
         EntityVisibility.drawnForShadowsBy(found::contains);
     }
 
-    /** {@code map} is null while there are no shadows of mobs. */
-    public void begin(Camera camera, @Nullable MobShadowMap map) {
+    /** {@code light} is where the shadows of mobs come from, null while there are none, and {@code reach} how far away there are any. */
+    public void begin(Camera camera, @Nullable Vector3fc light, double reach) {
         found.clear();
-        active = map != null;
+        active = light != null;
         if (active) {
             this.camera = camera.position();
-            toLight.set(map.lightDirection());
-            mapReach = map.reach();
+            toLight.set(light);
+            mapReach = reach;
             view.look(camera.getViewRotationProjectionMatrix(viewProjection), this.camera);
         }
     }

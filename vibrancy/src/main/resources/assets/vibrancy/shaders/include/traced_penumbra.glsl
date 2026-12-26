@@ -12,25 +12,34 @@ const float CLOSEST_OCCLUDER = 0.3;
 const float NARROWEST_PROBE = 0.01;
 // from the middle of a texel of the shadow map to its corner, and a bit, one block away from the light
 const float TEXEL_REACH = 1.6 / SHADOW_FACE_SIZE;
-// Where the single rays of a square go, for a lamp with a radius of 1. Evenly spread both ways, and the same everywhere: turned
-// by another amount in every texel, as more rays are, so few leave specks along the edge.
-const vec2 SQUARE_ON_LAMP[4] = vec2[](vec2(0.75, 0.25), vec2(-0.25, 0.75), vec2(-0.75, -0.25), vec2(0.25, -0.75));
 
-// Looks up what the shadow map has in a direction. Returns whether that is in front of the surface through lightToFrag. part is how
-// far on the way there it is, from 0 at the light to 1, and side the least distance from that way it can have in blocks, as it can be
-// anywhere in the texel.
-bool isInFront(sampler2D map, ivec2 origin, vec3 direction, vec3 lightToFrag, vec3 normal, float radius, out float part, out float side) {
-    int face = directionToFace(direction);
-    vec3 faceSpace = directionToFaceSpace(direction, face);
+// The way from the light to a point and the normal of the surface there, as a face of the shadow map has them. They are the same for
+// every direction that lands on that face.
+struct WayOnFace {
+    int face;
+    vec3 way;
+    float waySquared;
+    vec3 normal;
+    // how far in front of the surface something has to be to count as that
+    float least;
+};
+
+WayOnFace wayOnFace(int face, vec3 lightToFrag, vec3 normal) {
+    vec3 way = directionToFaceSpace(lightToFrag, face);
+    return WayOnFace(face, way, dot(way, way), directionToFaceSpace(normal, face), 0.01 + 0.002 * length(way));
+}
+
+// Looks up what the shadow map has in a direction, which is given as its face has it. Returns whether that is in front of the surface
+// at the end of the way. part is how far on the way there it is, from 0 at the light to 1, and side the least distance from that way
+// it can have in blocks, as it can be anywhere in the texel.
+bool isInFront(sampler2D map, ivec2 origin, WayOnFace on, vec3 faceSpace, float radius, out float part, out float side) {
     ivec2 texel = ivec2(clamp((faceSpace.xy / faceSpace.z * 0.5 + 0.5) * SHADOW_FACE_SIZE, 0.0, SHADOW_FACE_SIZE - 1.0));
-    float depth = texelFetch(map, origin + texel + ivec2(face * int(SHADOW_FACE_SIZE), 0), 0).r;
+    float depth = texelFetch(map, origin + texel + ivec2(on.face * int(SHADOW_FACE_SIZE), 0), 0).r;
     vec3 point = vec3((vec2(texel) + 0.5) / SHADOW_FACE_SIZE * 2.0 - 1.0, 1.0) * shadowDepthToDistance(depth, radius);
 
-    vec3 way = directionToFaceSpace(lightToFrag, face);
-    part = dot(point, way) / dot(way, way);
-    side = max(distance(point, way * part) - point.z * TEXEL_REACH, 0.0);
-    float distanceToSurface = dot(point - way, directionToFaceSpace(normal, face));
-    return depth > 0.0 && distanceToSurface > 0.01 + 0.002 * length(way);
+    part = dot(point, on.way) / on.waySquared;
+    side = max(distance(point, on.way * part) - point.z * TEXEL_REACH, 0.0);
+    return depth > 0.0 && dot(point - on.way, on.normal) > on.least;
 }
 
 // Whether the shadow map leaves no doubt that all of the lamp can be seen from a point, or nothing of it. Something can be in front of
@@ -50,19 +59,35 @@ int shadowFromMap(vec3 lightToFrag, vec3 normal, float radius, float size, Light
     bool isTouched = false;
     vec2 around = vec2(1.0, 0.0);
 
+    // Nearly every probe lands on the face of the map that the point itself is on, so what that face needs is worked out once, and
+    // the probes are aimed in its space. One that lands on another face gets its own.
+    WayOnFace own = wayOnFace(directionToFace(axis), lightToFrag, normal);
+    vec3 axisOnFace = directionToFaceSpace(axis, own.face);
+    vec3 tangentOnFace = directionToFaceSpace(tangent, own.face);
+    vec3 bitangentOnFace = directionToFaceSpace(bitangent, own.face);
+    ivec2 solid = shadowMapOrigin(maps.solid);
+    ivec2 tint = shadowMapOrigin(maps.tint);
+
     for (int i = 0; i <= probes; i++) {
         // the first goes to the point itself
         float offset = i == 0 ? 0.0 : slope;
-        vec3 direction = axis + (tangent * around.x + bitangent * around.y) * offset;
+        vec3 faceSpace = axisOnFace + (tangentOnFace * around.x + bitangentOnFace * around.y) * offset;
+        WayOnFace on = own;
         float part;
         float side;
 
-        if ((maps.flags & FLAG_TRANSLUCENT) != 0 && isInFront(u_TranslucentDepthTex, shadowMapOrigin(maps.tint), direction, lightToFrag, normal, radius, part, side)
+        if (faceSpace.z <= max(abs(faceSpace.x), abs(faceSpace.y))) {
+            vec3 direction = axis + (tangent * around.x + bitangent * around.y) * offset;
+            on = wayOnFace(directionToFace(direction), lightToFrag, normal);
+            faceSpace = directionToFaceSpace(direction, on.face);
+        }
+
+        if ((maps.flags & FLAG_TRANSLUCENT) != 0 && isInFront(u_TranslucentDepthTex, tint, on, faceSpace, radius, part, side)
                 && side <= size * (1.0 - part) + offset * part * distanceToLight * 0.5) {
             return SHADOW_UNKNOWN;
         }
 
-        if (isInFront(u_ShadowTex, shadowMapOrigin(maps.solid), direction, lightToFrag, normal, radius, part, side)) {
+        if (isInFront(u_ShadowTex, solid, on, faceSpace, radius, part, side)) {
             // what is between two probes counts for the closer one
             if (side <= size * (1.0 - part) * 1.1 + offset * part * distanceToLight * 0.5) {
                 isTouched = true;
@@ -122,12 +147,11 @@ vec3 softShadow(TracedLight light, vec3 lightToFrag, vec3 normal, float radius, 
     bool isShared = (maps.flags & FLAG_SHARED) != 0;
     uint first = isShared ? uint(numberInSquare()) : 0u;
     uint step = isShared ? 4u : 1u;
-    bool isSingle = isShared && light.rays == 1u;
 
     for (uint i = first; i < light.rays * step; i += step) {
         float angle = rotation + float(i) * GOLDEN_ANGLE;
         float offset = light.size * sqrt((float(i) + 0.5) / float(light.rays * step));
-        vec2 onLamp = isSingle ? SQUARE_ON_LAMP[i] * light.size : vec2(cos(angle), sin(angle)) * offset;
+        vec2 onLamp = vec2(cos(angle), sin(angle)) * offset;
         vec3 way = toLight + tangent * onLamp.x + bitangent * onLamp.y;
 
         // a part of the lamp that is behind the surface

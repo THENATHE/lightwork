@@ -27,7 +27,8 @@ import org.slf4j.LoggerFactory;
  * at once too. Only the buffers it writes to have to be a thread's own.
  */
 final class SectionMesher {
-    record Result(long section, long version, SectionMesh mesh) {
+    /** {@code hasSurfaceData} is whether the mesh was asked to come with what bounced light and reflections need. */
+    record Result(long section, long version, SectionMesh mesh, boolean hasSurfaceData) {
     }
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Vibrancy ray tracing");
@@ -62,38 +63,40 @@ final class SectionMesher {
                 client.getModelManager().getFluidStateModelSet(), client.getBlockColors());
     }
 
-    void submit(long section, long version, RenderSectionRegion region) {
+    /** {@code withSurfaceData} leaves out what only bounced light and reflections need, for a section that only casts shadows. */
+    void submit(long section, long version, RenderSectionRegion region, boolean withSurfaceData) {
         workers.execute(() -> {
             if (closed) {
                 return;
             }
             long start = System.nanoTime();
-            SectionMesh mesh = mesh(section, region);
+            SectionMesh mesh = mesh(section, region, withSurfaceData);
             nanoseconds.add(System.nanoTime() - start);
             meshed.incrementAndGet();
             synchronized (finished) {
                 if (closed) {
                     mesh.free();
                 } else {
-                    finished.add(new Result(section, version, mesh));
+                    finished.add(new Result(section, version, mesh, withSurfaceData));
                 }
             }
         });
     }
 
-    private SectionMesh mesh(long section, RenderSectionRegion region) {
+    private SectionMesh mesh(long section, RenderSectionRegion region, boolean withSurfaceData) {
         SectionCompiler.Results results = null;
         SectionBufferBuilderPack buffers = takeBuffers();
         try {
             results = compiler.compile(SectionPos.of(section), region, VertexSorting.DISTANCE_TO_ORIGIN, buffers);
             BlockPos origin = SectionPos.of(section).origin();
-            SectionSurfaces.Builder surfaces = surfaceCollector == null ? null : new SectionSurfaces.Builder();
+            boolean withLooks = collectsLooks && withSurfaceData;
+            SectionSurfaces.Builder surfaces = surfaceCollector == null || !withSurfaceData ? null : new SectionSurfaces.Builder();
             SectionMesh mesh = SectionMesh.decode(results.renderedLayers, region, origin,
-                    surfaces == null ? null : surfaceCollector.into(surfaces), collectsLooks ? new SectionLooks() : null);
+                    surfaces == null ? null : surfaceCollector.into(surfaces), withLooks ? new SectionLooks() : null);
             if (surfaces != null) {
                 mesh.surfaces = surfaceCollector.complete(region, origin, surfaces);
             }
-            if (collectsLooks) {
+            if (withLooks) {
                 mesh.light = SectionLooks.readLight(region, origin);
             }
             return mesh;

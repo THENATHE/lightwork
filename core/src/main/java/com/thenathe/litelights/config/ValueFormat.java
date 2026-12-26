@@ -26,5 +26,7 @@ public enum ValueFormat {
     /** A render scale in whole percent, with AMD's name for the point where it has one: "67% (Quality)". */
     RENDER_SCALE,
     /** A brightness on screen: "200 nits". */
-    NITS
+    NITS,
+    /** A number of frames: "1 frame", "5 frames". */
+    FRAMES
 }

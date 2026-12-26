@@ -34,6 +34,14 @@ record TracedQuality(int rounds, int passes) {
                 VibrancySettings.bounces == VibrancySettings.AUTOMATIC ? STANDARD_BOUNCES : VibrancySettings.bounces);
     }
 
+    int rays() {
+        return rounds * RAYS_PER_ROUND;
+    }
+
+    int bounces() {
+        return passes + 1;
+    }
+
     /** The first round. After it there is something to show. */
     int gather() {
         return BOUNCE + passes;

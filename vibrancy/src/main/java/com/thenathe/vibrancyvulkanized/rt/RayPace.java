@@ -1,5 +1,7 @@
 package com.thenathe.vibrancyvulkanized.rt;
 
+import java.util.Arrays;
+
 /**
  * How many rays fit into a frame. Graphics cards differ by a factor of twenty in how fast they trace, so this goes by the
  * time that the rays of earlier frames took and gives them a part of the frame.
@@ -34,6 +36,8 @@ final class RayPace {
      * is done, so getting there sooner costs less than going on with next to nothing.
      */
     private static final double RAYS_SHARE = 0.5;
+    /** The frames that tell how long a frame takes these days. */
+    private static final int FRAMES = 9;
 
     enum Effort {
         /** For light that changes slowly by itself, which goes on for as long as the sun moves. */
@@ -63,6 +67,10 @@ final class RayPace {
     private double fixedNanoseconds;
     private double nanosecondsPerRay = FIRST_GUESS;
     private boolean isProbing;
+
+    private final float[] frameTimes = new float[FRAMES];
+    private final float[] sortedFrameTimes = new float[FRAMES];
+    private int frames;
 
     double nanosecondsPerRay() {
         return nanosecondsPerRay;
@@ -123,7 +131,7 @@ final class RayPace {
     }
 
     int rays(float frameSeconds, Effort effort) {
-        double allowance = effort.nanoseconds(frameSeconds);
+        double allowance = effort.nanoseconds(usualFrame(frameSeconds));
         double slowdown = slowdown();
         double timeForRays = Math.max(allowance - fixedNanoseconds * slowdown, allowance * RAYS_SHARE);
         int rays = (int) Math.min(timeForRays / (nanosecondsPerRay * slowdown), mostRaysNext());
@@ -133,6 +141,18 @@ final class RayPace {
             return isProbing ? (int) (MIN_RAYS * GROWTH) : MIN_RAYS;
         }
         return rays;
+    }
+
+    /**
+     * The time that most frames took lately, with this one. A single long frame among short ones, as when chunks arrive, isn't
+     * how fast the game runs: its share in rays would make the frame after it a long one, too.
+     */
+    private float usualFrame(float frameSeconds) {
+        frameTimes[frames++ % FRAMES] = frameSeconds;
+        int known = Math.min(frames, FRAMES);
+        System.arraycopy(frameTimes, 0, sortedFrameTimes, 0, known);
+        Arrays.sort(sortedFrameTimes, 0, known);
+        return sortedFrameTimes[known / 2];
     }
 
     /** How much longer the last result took than expected. Something else may be keeping the card busy from now on. */

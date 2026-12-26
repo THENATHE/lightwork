@@ -2,6 +2,7 @@ package com.thenathe.vibrancyvulkanized.rt;
 
 import com.mojang.logging.LogUtils;
 import com.thenathe.headroom.vulkan.StartGuard;
+import com.thenathe.litelights.api.LightReport;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.vibrancyvulkanized.EntityShadowMethod;
 import com.thenathe.vibrancyvulkanized.GlobalIllumination;
@@ -26,6 +27,9 @@ import org.slf4j.Logger;
  */
 public final class RayTracing {
     private static final Logger LOGGER = LogUtils.getLogger();
+
+    /** How far from the camera the sun and moon are ray traced, in blocks. */
+    private static final int SUN_REACH = (int) SunCoverage.REACH;
 
     private static @Nullable TracedScene scene;
     private static @Nullable RayQueryProvider active;
@@ -100,19 +104,40 @@ public final class RayTracing {
     }
 
     /**
-     * Has the sun or moon ray traced in the frame that comes next. Returns the address of what shaders need for that, see
-     * {@code traced_sun.glsl}, or 0 while there is nothing to send rays through.
+     * Whether rays are all there is for shadows, however far away and whatever casts them, so that nobody draws or keeps maps.
+     * Once any of the rays failed there are maps again for everything.
      */
-    public static long placeSun() {
+    public static boolean replacesMaps() {
+        return VibrancySettings.sunTracedEverywhere && VibrancySettings.enabled && VibrancySettings.hardwareRayTracing
+                && failure == null && sunFailure == null && mobFailure == null && unavailableReason() == null;
+    }
+
+    /**
+     * Has the sun or moon ray traced in the frame that comes next, with shadows up to {@code shadowReach} blocks away if there are
+     * no maps for that. Returns the address of what shaders need for that, see {@code traced_sun.glsl}, or 0 while there is
+     * nothing to send rays through.
+     */
+    public static long placeSun(double shadowReach) {
         if (active == null || sunFailure != null) {
             return 0L;
         }
         try {
-            return active.sun().place();
+            return active.sun().place(shadowReach);
         } catch (Throwable problem) {
             failSun(problem);
             return 0L;
         }
+    }
+
+    /** How far from the camera the sun's or moon's shadows come from rays, in blocks. */
+    public static int sunReach() {
+        int farReach = active == null ? 0 : active.sun().farReach();
+        return farReach > 0 ? farReach : SUN_REACH;
+    }
+
+    /** The same for someone who only needs it close by. */
+    public static long placeSun() {
+        return placeSun(0.0);
     }
 
     /** Where that is once the frame is prepared, or 0 while there is nothing to send rays through. */
@@ -123,6 +148,16 @@ public final class RayTracing {
     /** Whether the last frame had the sun's or moon's shadows of mobs from rays, or is to have them as soon as there are mobs. */
     public static boolean hasMobsInSun() {
         return sunAddress() != 0L && wantsMobs();
+    }
+
+    /** Whether the last frame had the shadows of all mobs in the sun or moon from rays, so that it had no use for a map of them. */
+    public static boolean hasAllMobsInSun() {
+        return sunAddress() != 0L && active.sun().hasAllMobs();
+    }
+
+    /** Whether the nearest lamps have the shadows of mobs from rays. */
+    public static boolean hasMobsByLamps() {
+        return active != null && active.hasMobs();
     }
 
     /**
@@ -152,6 +187,16 @@ public final class RayTracing {
         if (active != null) {
             active.shaftLamps().place();
         }
+    }
+
+    /** Where shaders find the lamps that are ray traced in this frame, null while there are none. */
+    public static @Nullable LampTable lampTable() {
+        return active == null ? null : active.lampTable();
+    }
+
+    /** What {@code ray_query_term.glsl} calls flags, for a lamp in {@link #lampTable}. */
+    public static int lampFlags(boolean hasMobs, boolean isSoft, boolean isShared) {
+        return RayQueryProvider.flags(hasMobs, isSoft, isShared);
     }
 
     /** The {@code ShaftLamps} of this frame, or 0 if there are none. */
@@ -198,6 +243,16 @@ public final class RayTracing {
     /** The scene if it has what global illumination needs. */
     public static @Nullable TracedScene getIlluminationScene() {
         return scene != null && scene.hasSurfaces() ? scene : null;
+    }
+
+    /** How many rays each spot of a surface sends for global illumination. */
+    public static int raysPerSpot() {
+        return TracedQuality.fromSettings().rays();
+    }
+
+    /** How many times that light is reflected. */
+    public static int bounces() {
+        return TracedQuality.fromSettings().bounces();
     }
 
     public static void init() {
@@ -288,7 +343,7 @@ public final class RayTracing {
             if (active != null) {
                 active.update(lights, visible, frame);
             } else if (scene != null) {
-                scene.update(List.of(), false, frame);
+                scene.update(List.of(), false, 0, frame);
             }
             if (reflected != null) {
                 reflected.update(frame);
@@ -325,6 +380,20 @@ public final class RayTracing {
 
     public static boolean isSettled() {
         return scene != null && scene.isSettled();
+    }
+
+    /** For the debug screen, how far the scene is that all rays go through. */
+    public static LightReport.Scene sceneState() {
+        if (unavailableReason() != null) {
+            return LightReport.Scene.UNAVAILABLE;
+        }
+        if (failure != null) {
+            return LightReport.Scene.FAILED;
+        }
+        if (scene == null) {
+            return LightReport.Scene.NONE;
+        }
+        return scene.isSettled() ? LightReport.Scene.COMPLETE : LightReport.Scene.BUILDING;
     }
 
     /** Numbers for the debug screen and for tests. */

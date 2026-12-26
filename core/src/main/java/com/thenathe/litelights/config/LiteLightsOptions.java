@@ -78,8 +78,11 @@ public final class LiteLightsOptions {
     /** Relit: the sun also relights the world. Shadows only: vanilla's light with shadows added. */
     public enum LightModel { RELIT, SHADOWS_ONLY }
 
-    /** Sun shadow map sizes, from 1024 to 8192 texels a side, or a size the player types (Custom). */
-    public enum ShadowDetail { FASTEST, FAST, SHARP, SHARPEST, ULTRA, CUSTOM }
+    /**
+     * Sun shadow map sizes: the smallest that is as fine as blocks' textures, from 1024 to 8192 texels a side, or a
+     * size the player types (Custom).
+     */
+    public enum ShadowDetail { PIXEL_ACCURATE, FASTEST, FAST, SHARP, SHARPEST, ULTRA, CUSTOM }
 
     /** When the sun map follows the light: once the sun has turned by an angle, or after a time. */
     public enum ShadowRedraw { SUN_MOVEMENT, TIMED }
@@ -109,6 +112,9 @@ public final class LiteLightsOptions {
 
     /** How far a surface's shadow lookup steps off the surface: 0.5, 1, 1.5 or 2 shadow map texels. */
     public enum ShadowOffset { CONTACT, DETAILED, BALANCED, CLEAN }
+
+    /** A blurred shadow cut to the texels it falls on, in steps, or a smooth blur over a shadow that was cut to them. */
+    public enum BlurOrder { BLUR_THEN_TEXELS, TEXELS_THEN_BLUR }
 
     public enum FarShadows { OFF, SCREEN_SPACE, ADVANCED }
 
@@ -402,11 +408,21 @@ public final class LiteLightsOptions {
             .choiceCost(SunbeamQuality.HIGH, Cost.MEDIUM).choiceCost(SunbeamQuality.ULTRA, Cost.HIGH)
             .choiceCost(SunbeamQuality.RAY_TRACED, Cost.HIGH).choiceNeedsMod(SunbeamQuality.RAY_TRACED, RequiredMod.SODIUM)
             .choiceFeature(SunbeamQuality.RAY_TRACED, LightOptions.TRACED_SUNBEAMS_FEATURE).detail(LightDetails::sunbeamQuality)
-            .enabledWhen(values -> anySunbeams(values) || lampShaftsPossible(values)).register();
+            .enabledWhen(values -> anySunbeams(values) || lampShaftsPossible(values))
+            .forcedWhen(LightingPlan::tracesEverything, SunbeamQuality.RAY_TRACED, "litelights.tag.all_ray_traced").register();
     /** Light in the air around ray traced lamps, a part of the Ray traced quality with a switch of its own. */
     public static final BoolOption LAMP_SHAFTS = BoolOption.builder("lighting.lamp_shafts", true)
-            .at(Pages.LIGHTING, "light_rays").feature("light_shafts").cost(Cost.MEDIUM).needsMod(RequiredMod.SODIUM)
-            .enabledWhen(values -> values.get(SUNBEAM_QUALITY) == SunbeamQuality.RAY_TRACED && lampShaftsPossible(values)).register();
+            .at(Pages.LIGHTING, "light_rays").feature(LightOptions.TRACED_SUNBEAMS_FEATURE).cost(Cost.MEDIUM).needsMod(RequiredMod.SODIUM)
+            .enabledWhen(values -> SUNBEAM_QUALITY.effective(values) == SunbeamQuality.RAY_TRACED && lampShaftsPossible(values)).register();
+    /**
+     * Over how many frames the Ray traced quality spreads the points it sends rays from; 1 asks all of them in
+     * every frame. Ultra's halving has its own switch, {@link #GATHERED_SUNBEAMS}.
+     */
+    public static final IntOption SUNBEAM_FRAMES = IntOption.builder("lighting.sunbeam_frames", 2, 1, 10, 1)
+            .at(Pages.LIGHTING, "light_rays").feature(LightOptions.TRACED_SUNBEAMS_FEATURE).needsMod(RequiredMod.SODIUM)
+            .format(ValueFormat.FRAMES).needs(SUNBEAMS)
+            .enabledWhen(values -> SUNBEAM_QUALITY.effective(values) == SunbeamQuality.RAY_TRACED && values.get(LiteLightsOptions.LIGHTING_MODE) == LightingMode.RAY_TRACED)
+            .register();
     /** The warm glow of a sunlit spot with shade around it, and the light moving over the floor under water. */
     public static final BoolOption SUNBEAM_LANDING = BoolOption.builder("lighting.sunbeam_landing", true)
             .at(Pages.LIGHTING, "light_rays").feature("light_rays")
@@ -475,13 +491,19 @@ public final class LiteLightsOptions {
             .at(Pages.SHADOWS, "shadows").feature("shadows").enabledWhen(LightingPlan::anySun).register();
     public static final IntOption SHADOW_REACH = IntOption.builder("shadows.reach", 192, 64, 512, 16)
             .at(Pages.SHADOWS, "quality").feature("shadows").enabledWhen(LightingPlan::anySun).cost(Cost.HIGH).format(ValueFormat.BLOCKS)
+            .forcedWhen(ShadowReach::followsLand, () -> ShadowReach.shown(OptionValues.LIVE), "litelights.tag.follows_render_distance")
             .setOnRelease().register();
+    /** Shadows up to the last chunk that is drawn, whatever Shadow distance says ({@link ShadowReach}). */
+    public static final BoolOption SHADOWS_TO_LAND_EDGE = BoolOption.builder("shadows.reach_render_distance", false)
+            .at(Pages.SHADOWS, "quality").feature("shadows").enabledWhen(LightingPlan::drawsSunMap).cost(Cost.HIGH)
+            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced").register();
     public static final EnumOption<ShadowDetail> SHADOW_DETAIL = EnumOption.builder("shadows.detail",
-                    ShadowDetail.class, ShadowDetail.SHARPEST)
-            .at(Pages.SHADOWS, "quality").feature("shadows").enabledWhen(LightingPlan::anySun).cost(Cost.MEDIUM)
-            .choiceCost(ShadowDetail.FASTEST, Cost.LOW).choiceCost(ShadowDetail.SHARPEST, Cost.HIGH)
+                    ShadowDetail.class, ShadowDetail.PIXEL_ACCURATE).slowDefault(ShadowDetail.SHARPEST)
+            .at(Pages.SHADOWS, "quality").feature("shadows").enabledWhen(LightingPlan::drawsSunMap).cost(Cost.MEDIUM)
+            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced")
+            .choiceCost(ShadowDetail.PIXEL_ACCURATE, Cost.HIGH).choiceCost(ShadowDetail.FASTEST, Cost.LOW).choiceCost(ShadowDetail.SHARPEST, Cost.HIGH)
             .choiceCost(ShadowDetail.ULTRA, Cost.HIGH).choiceCost(ShadowDetail.CUSTOM, Cost.HIGH)
-            .choiceTag(ShadowDetail.CUSTOM, "litelights.tag.experimental").register();
+            .choiceTag(ShadowDetail.CUSTOM, "litelights.tag.experimental").detail(ShadowSizeText::automatic).register();
     /**
      * The sun map's size for Detail: Custom, typed in and rounded to a multiple of 512. Its own key,
      * so choosing another detail and coming back keeps it.
@@ -490,11 +512,13 @@ public final class LiteLightsOptions {
                     ShadowMapSizes.SMALLEST, ShadowMapSizes.LARGEST, ShadowMapSizes.STEP)
             .at(Pages.SHADOWS, "quality").feature("shadows").cost(Cost.HIGH)
             .lockedTag("litelights.tag.custom_detail_only")
-            .enabledWhen(values -> LightingPlan.anySun(values) && values.get(LiteLightsOptions.SHADOW_DETAIL) == ShadowDetail.CUSTOM)
+            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced")
+            .enabledWhen(values -> LightingPlan.drawsSunMap(values) && values.get(LiteLightsOptions.SHADOW_DETAIL) == ShadowDetail.CUSTOM)
             .typed(ShadowMapSizes::round).detail(ShadowSizeText::detail).register();
     public static final EnumOption<ShadowOffset> SHADOW_OFFSET = EnumOption.builder("shadows.offset",
                     ShadowOffset.class, ShadowOffset.BALANCED)
-            .at(Pages.SHADOWS, "quality").feature("shadows").enabledWhen(LightingPlan::anySun).cost(Cost.FREE)
+            .at(Pages.SHADOWS, "quality").feature("shadows").enabledWhen(LightingPlan::drawsSunMap).cost(Cost.FREE)
+            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced")
             .tag("litelights.tag.experimental").register();
     /** Only there in Realtime, where it has the say over what {@link #SHADOW_GLIDE} switches in the other modes. */
     public static final EnumOption<RealtimeUpdates> REALTIME_UPDATES = EnumOption.builder("shadows.realtime_updates", RealtimeUpdates.class,
@@ -507,7 +531,8 @@ public final class LiteLightsOptions {
     public static final BoolOption SHADOW_GLIDE = BoolOption.builder("shadows.glide", true)
             .at(Pages.SHADOWS, "quality").feature("shadows").cost(Cost.LOW)
             .shownWhen(() -> LightingPlan.mode(OptionValues.LIVE) != LightingMode.REALTIME)
-            .enabledWhen(values -> LightingPlan.anySun(values) && LightingPlan.mode(values) != LightingMode.REALTIME).register();
+            .enabledWhen(values -> LightingPlan.drawsSunMap(values) && LightingPlan.mode(values) != LightingMode.REALTIME)
+            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced").register();
     /** What redraws the sun map as the light moves; leaving the covered area and caster changes always do. */
     public static final EnumOption<ShadowRedraw> SHADOW_REDRAW = EnumOption.builder("shadows.redraw", ShadowRedraw.class,
                     ShadowRedraw.SUN_MOVEMENT)
@@ -563,7 +588,7 @@ public final class LiteLightsOptions {
             .enabledWhen(values -> values.get(REFLECTION_KIND) != ReflectionKind.CURRENT).register();
     /** How far rays go before the reflection is looked for on the screen instead. */
     public static final IntOption REFLECTION_REACH = IntOption.builder("water.reflection_reach", 64, 16, 80, 16)
-            .at(Pages.WATER, "reflections").feature("traced_reflections").cost(Cost.MEDIUM).format(ValueFormat.BLOCKS)
+            .at(Pages.WATER, "reflections").feature(LightOptions.TRACED_REFLECTIONS_FEATURE).cost(Cost.MEDIUM).format(ValueFormat.BLOCKS)
             .shownWhen(() -> REFLECTION_KIND.get() == ReflectionKind.RAY_TRACED)
             .enabledWhen(values -> values.get(REFLECTION_KIND) == ReflectionKind.RAY_TRACED).register();
     public static final BoolOption EDGE_FOAM = BoolOption.builder("water.edge_foam", true)
@@ -814,6 +839,29 @@ public final class LiteLightsOptions {
             .at(Pages.SHADOWS, "quality").feature("pixel_lock").enabledWhen(LightOptions::anyShadow).register();
     public static final BoolOption PIXEL_LOCK_SUNBEAMS = BoolOption.builder("general.pixel_lock.sunbeams", true)
             .at(Pages.LIGHTING, "light_rays").feature("pixel_lock").register();
+
+    // Soft shadow edges: a blur of every shadow where it is looked up, of the sun's, the lamps' and the mobs', from maps and from
+    // rays. Smooth ray traced edges, which had lamps with rays alone and cost them many more lookups, became the first of these
+    // (ConfigMigrations).
+
+    /** A blur of about a texel, the same everywhere. */
+    public static final BoolOption SOFTEN_SHADOW_EDGES = BoolOption.builder("shadows.soften_edges", true)
+            .at(Pages.SHADOWS, "quality").feature("shadows").cost(Cost.LOW).enabledWhen(LightOptions::anyShadow).register();
+    /** A blur that grows with the distance between a surface and what shades it. */
+    public static final BoolOption SOFTER_WITH_DISTANCE = BoolOption.builder("shadows.softer_with_distance", false)
+            .at(Pages.SHADOWS, "quality").feature("shadows").cost(Cost.LOW).enabledWhen(LightOptions::anyShadow).register();
+    /** Where shadows are locked to texels and blurred: whether the texels show the blur in steps, or the blur goes over them. */
+    public static final EnumOption<BlurOrder> BLUR_ORDER = EnumOption.builder("shadows.blur_order", BlurOrder.class,
+                    BlurOrder.BLUR_THEN_TEXELS)
+            .at(Pages.SHADOWS, "quality").feature("shadows")
+            .enabledWhen(values -> LightOptions.anyShadow(values) && values.on(PIXEL_LOCK_SHADOWS) && softShadowEdges(values))
+            .lockedTag("litelights.tag.needs_soft_edges")
+            .lockedTagWhen(values -> !values.on(PIXEL_LOCK_SHADOWS), "litelights.tag.needs_pixel_lock").register();
+
+    /** Whether any shadow gets a blurred edge. */
+    public static boolean softShadowEdges(OptionValues values) {
+        return values.on(SOFTEN_SHADOW_EDGES) || values.on(SOFTER_WITH_DISTANCE);
+    }
 
     // Colour controls added in 0.1.5, each at the end of its section.
 

@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  */
 public interface LightSettings {
     /** Parts of the renderer the device may not be able to run, whose state shows on their rows. */
-    enum Part { RAY_TRACING, RAY_TRACED_SUN, RAY_TRACED_MOBS, BOUNCED_LIGHT, RAY_TRACED_BOUNCED_LIGHT, SMOOTH_LIGHT, HELD_LIGHTS }
+    enum Part { RAY_TRACING, RAY_TRACED_SUN, RAY_TRACED_MOBS, BOUNCED_LIGHT, RAY_TRACED_BOUNCED_LIGHT, SMOOTH_LIGHT, HELD_LIGHTS, SHINE, RELIEF, RELIEF_EDGES }
 
     /** How a part does. Texts are translation keys or plain text. */
     sealed interface PartState {

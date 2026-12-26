@@ -3,6 +3,7 @@ package com.thenathe.vibrancyvulkanized.dynamic;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
+import com.thenathe.litelights.api.LightReport;
 import com.thenathe.vibrancyvulkanized.VanillaLightMode;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.air.SectionChange;
@@ -666,6 +667,14 @@ public final class DynamicLights {
 
     public static boolean isOwn(RaytracedLight light) {
         return light instanceof DynamicLight dynamic && dynamic.isOwn();
+    }
+
+    /** For the debug screen. */
+    public static LightReport.HeldLights report() {
+        LightReport.HeldLightSource source = levels == null ? LightReport.HeldLightSource.NOBODY
+                : isOwn ? LightReport.HeldLightSource.LIGHTWORK : LightReport.HeldLightSource.LAMB_DYNAMIC_LIGHTS;
+        boolean areCasting = levels != null && VibrancySettings.enabled && castShadows();
+        return new LightReport.HeldLights(source, isHeldBack(), areCasting, casting().size());
     }
 
     /** Those that cast shadows, with the ones that are fading out. */

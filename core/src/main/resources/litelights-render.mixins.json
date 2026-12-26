@@ -8,6 +8,7 @@
         "ClientLevelMixin",
         "ClientPacketListenerMixin",
         "DebugColumnMixin",
+        "DebugScreenEntryListMixin",
         "DebugScreenOverlayAccessor",
         "EntityRenderDispatcherMixin",
         "EntityShadowMixin",

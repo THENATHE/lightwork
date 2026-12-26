@@ -73,11 +73,44 @@ bool isKnownFromShadowMap(vec3 lightToFrag, vec3 normal, float radius, float bri
 
 #include <vibrancy:traced_penumbra.glsl>
 
-// Both are called by every pixel, one before anything looks for a shadow and one after.
-void startSharing(vec3 lightToFrag, vec3 normal, int flags) {
+// Both are called by every pixel, one before anything looks for a shadow and one after. texCoord is the pixel's place in its
+// texture, which is textureSize texels wide and high.
+void startSharing(vec3 lightToFrag, vec3 normal, vec2 texCoord, vec2 textureSize, int flags) {
     if ((flags & FLAG_SHARED) != 0) {
-        startSharing(TracedLight(u_ShadowData.zw).position + lightToFrag - normal * 0.5, normal);
+        vec2 texel = texCoord * textureSize;
+        vec3 alongU;
+        vec3 alongV;
+        texelSteps(textureSize, dFdx(texCoord), dFdy(texCoord), dFdx(lightToFrag), dFdy(lightToFrag), alongU, alongV);
+
+        // where shadows are locked to texels, the pixel asks about the centre of its own
+        vec2 toCentre = floor(texel) + 0.5 - texel;
+        vec3 asked = lite_shadows_at_texels() ? lightToFrag + alongU * toCentre.x + alongV * toCentre.y : lightToFrag;
+        startSharing(TracedLight(u_ShadowData.zw).position + asked - normal * 0.5, normal, texel, alongU, alongV,
+                lite_blurs(LITE_SOFT_EDGES | LITE_SOFT_DISTANCE), lite_blurs(LITE_BLUR_OVER_TEXELS));
     }
+}
+
+// Softer with distance for one ray: the four pixels of a square send theirs to four parts of the lamp, which is size blocks
+// in radius. What is in the way hides some of those and not others, the more so the further it is from the surface, and
+// that costs nothing. Returns the way to the pixel's part.
+//
+// clearance is how much of the way from the light is clear where a map was asked first, and 0 where none was. The map only
+// tells that a point is near an edge when that is within two of its texels, so an edge can't be softer than that or it would
+// end in a line: the lamp counts as smaller for what is close to it.
+vec3 toPartOfLamp(vec3 toLight, vec3 normal, float size, float clearance) {
+    if (clearance > 0.0) {
+        vec3 along = abs(toLight);
+        float known = 4.0 * max(along.x, max(along.y, along.z)) / SHADOW_FACE_SIZE;
+        size = min(size, known * clearance / max(1.0 - clearance, 1e-3));
+    }
+
+    vec3 tangent;
+    vec3 bitangent;
+    acrossOf(normalize(toLight), tangent, bitangent);
+    vec2 onLamp = AROUND_PLACE[numberInSquare()] * size;
+    vec3 way = toLight + tangent * onLamp.x + bitangent * onLamp.y;
+    // a part of the lamp that is behind the surface
+    return dot(way, normal) > 0.0 ? way : toLight;
 }
 
 vec3 sharedWithSquare(vec3 shadow, int flags) {
@@ -107,6 +140,11 @@ vec3 terrainShadow(vec3 lightToFrag, vec3 normal, float radius, float brightness
 
     if (distanceToLight <= SHADOW_NEAR) {
         return vec3(1.0);
+    }
+
+    if ((maps.flags & FLAG_SHARED) != 0 && lite_blurs(LITE_SOFT_DISTANCE)) {
+        toLight = toPartOfLamp(toLight, normal, light.size, clearance);
+        distanceToLight = length(toLight);
     }
 
     vec3 direction = toLight / distanceToLight;

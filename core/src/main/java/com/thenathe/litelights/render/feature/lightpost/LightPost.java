@@ -5,6 +5,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.LiteLightsClient;
+import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.api.LiteRenderEvents;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
@@ -83,6 +84,24 @@ public final class LightPost {
     /** The graphics device is about to close: lets go of what isn't a PostTexture (those close together). */
     public void closeDeviceResources() {
         shimmer.closeDeviceResources();
+    }
+
+    /** For the debug screen: whether there are sunbeams to see now. */
+    public boolean drawsSunbeams(RenderSettings settings) {
+        return rays.drawsSunbeams(settings.lighting());
+    }
+
+    /** For the debug screen: whether sunbeams and the light around lamps come from rays now. */
+    public boolean tracesSunbeams(RenderSettings settings) {
+        return rays.areRayTraced(settings.lighting());
+    }
+
+    /** For the debug screen: the anti-aliasing that runs, which isn't always the chosen one. FSR 3 does without either. */
+    public RenderSettings.AntiAliasing antiAliasing(RenderSettings settings) {
+        if (taa.wanted(settings)) {
+            return RenderSettings.AntiAliasing.TAA;
+        }
+        return fxaa.willRun(settings) ? RenderSettings.AntiAliasing.FXAA : RenderSettings.AntiAliasing.OFF;
     }
 
     /** A block changed in the client's level: the heat shimmer's sources may have too. */

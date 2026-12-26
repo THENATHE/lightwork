@@ -80,9 +80,9 @@ public final class TracedScene implements AutoCloseable {
 
     /**
      * Brings the structure up to date. Returns whether lights have to be looked at again. {@code isSunlit} is for rays to the sun
-     * or moon, which need what is around the camera.
+     * or moon, which need what is around the camera, or all that is in the open up to {@code sunReach} blocks away if that isn't 0.
      */
-    boolean update(List<RaytracedLight> lights, boolean isSunlit, LightFrame frame) {
+    boolean update(List<RaytracedLight> lights, boolean isSunlit, int sunReach, LightFrame frame) {
         Minecraft client = Minecraft.getInstance();
         ClientLevel level = client.level;
         if (level == null) {
@@ -103,7 +103,7 @@ public final class TracedScene implements AutoCloseable {
         }
 
         SectionPos cameraSection = SectionPos.of(BlockPos.containing(frame.camera.x, frame.camera.y, frame.camera.z));
-        boolean lightsChanged = terrain.select(lights, cameraSection, isSunlit);
+        boolean lightsChanged = terrain.select(lights, cameraSection, isSunlit, sunReach);
         if (!hasOrigin || origin.distManhattan(cameraSection.origin()) > MAX_ORIGIN_DISTANCE) {
             hasOrigin = true;
             origin = cameraSection.origin();

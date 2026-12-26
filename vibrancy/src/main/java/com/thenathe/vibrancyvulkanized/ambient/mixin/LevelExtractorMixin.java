@@ -2,6 +2,7 @@ package com.thenathe.vibrancyvulkanized.ambient.mixin;
 
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientLight;
+import com.thenathe.vibrancyvulkanized.surface.SurfaceShading;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -23,6 +24,7 @@ abstract class LevelExtractorMixin {
         }
 
         AmbientLight.blocksChanged(pos.getX(), pos.getY(), pos.getZ(), pos.getX(), pos.getY(), pos.getZ());
+        SurfaceShading.blocksChanged(pos.getX(), pos.getY(), pos.getZ(), pos.getX(), pos.getY(), pos.getZ());
     }
 
     @Inject(method = "setBlocksDirty", at = @At("HEAD"))
@@ -32,6 +34,7 @@ abstract class LevelExtractorMixin {
         }
 
         AmbientLight.blocksChanged(minX, minY, minZ, maxX, maxY, maxZ);
+        SurfaceShading.blocksChanged(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     @Inject(method = "setSectionRangeDirty", at = @At("HEAD"))
@@ -41,5 +44,7 @@ abstract class LevelExtractorMixin {
         }
 
         SectionPos.betweenClosedStream(minX, minY, minZ, maxX, maxY, maxZ).forEach(pos -> AmbientLight.sectionChanged(pos.x(), pos.y(), pos.z()));
+        SurfaceShading.blocksChanged(SectionPos.sectionToBlockCoord(minX), SectionPos.sectionToBlockCoord(minY), SectionPos.sectionToBlockCoord(minZ),
+                SectionPos.sectionToBlockCoord(maxX, 15), SectionPos.sectionToBlockCoord(maxY, 15), SectionPos.sectionToBlockCoord(maxZ, 15));
     }
 }

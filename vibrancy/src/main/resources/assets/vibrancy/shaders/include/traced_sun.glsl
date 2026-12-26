@@ -23,6 +23,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Tr
     uint rays;
     vec3 turn; // how far the sun goes in one step of its rays, 0 while it stands still
     float phase; // how much of a step it has gone
+    uvec2 farScene; // what only casts shadows far from the camera, 0 where it is all in scene
+    uvec2 farSections;
 };
 
 // same as in SunRecord
@@ -87,12 +89,12 @@ vec3 lightOfSun(TracedSun sun, vec3 start, vec3 direction, bool isPastTerrain, o
     }
 
     // what is further away than the scene goes is on the map
-    seen = lite_kept_sun_shadow(start + direction * (rayLength - min(rayLength * 0.5, SUN_MAP_OVERLAP)), vec3(0.0));
+    seen = lite_kept_sun_shadow(start + direction * (rayLength - min(rayLength * 0.5, SUN_MAP_OVERLAP)), vec3(0.0), false);
     if (seen <= 0.0) {
         return vec3(0.0);
     }
 
-    vec3 transmitted = lightAlongRay(sun.scene, sun.sections, MASK_TERRAIN | MASK_PLANTS, origin, direction, rayLength);
+    vec3 transmitted = lightAlongRay(sun.scene, sun.sections, sun.farScene, sun.farSections, MASK_TERRAIN | MASK_PLANTS, origin, direction, rayLength);
 
     if ((sun.flags & SUN_HAS_MOBS) != 0u && transmitted != vec3(0.0)) {
         transmitted *= lightPastMobs(sun.mobScene, sun.mobTable, MASK_SUN_ENTITIES, origin, direction, rayLength);

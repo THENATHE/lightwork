@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
+import com.thenathe.vibrancyvulkanized.SurfaceKind;
 import com.thenathe.vibrancyvulkanized.surface.SurfaceHeights.Shape;
 import java.util.HashMap;
 import java.util.Locale;
@@ -25,10 +26,15 @@ public final class SurfaceFiles implements ResourceManagerReloadListener {
     /** What a file changes, null for what it leaves out. */
     record Change(Float roughness, Float relief, Shape shape, Identifier heights) {
         SurfaceMaterial apply(SurfaceMaterial material) {
+            // whoever set how deep a surface is or what it shows has looked at the result, which has to stay as it was then
+            boolean isGiven = relief != null || shape != null;
+
             return new SurfaceMaterial(
                     roughness == null ? material.roughness() : roughness,
                     relief == null ? material.relief() : relief,
-                    shape == null ? material.shape() : shape
+                    shape == null ? material.shape() : shape,
+                    isGiven ? SurfaceKind.GIVEN : material.kind(),
+                    isGiven ? 1.0F : material.strength()
             );
         }
     }

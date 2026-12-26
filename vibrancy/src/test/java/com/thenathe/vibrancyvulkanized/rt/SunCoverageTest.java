@@ -51,4 +51,29 @@ class SunCoverageTest {
         assertTrue(SunCoverage.RADIUS * 16 >= SunCoverage.REACH + 16);
         assertTrue(SunCoverage.RADIUS_Y * 16 >= SunCoverage.REACH);
     }
+
+    @Test
+    @DisplayName("without maps the scene goes past the reach of shadows on every side")
+    void withoutMapsTheSceneGoesPastTheReach() {
+        SunCoverage box = SunCoverage.everything(CENTER, 192, -4, 19);
+
+        assertTrue((box.maxZ() - CENTER.z()) * 16 >= 192 + 16);
+        assertTrue((CENTER.z() - box.minZ()) * 16 >= 192 + 16);
+        assertTrue(box.maxX() - CENTER.x() > box.maxZ() - CENTER.z(), "the sun rises and sets to the east and west");
+        assertTrue(box.minY() < -4 && box.maxY() > 19);
+
+        SunCoverage fromAbove = SunCoverage.everything(SectionPos.of(10, 40, -7), 192, -4, 19);
+        assertTrue(fromAbove.maxY() > 40, "a camera above the world is still inside");
+    }
+
+    @Test
+    @DisplayName("without maps rays are certain of everything up to the reach, however high the camera is")
+    void withoutMapsRaysAreCertainUpToTheReach() {
+        SunCoverage box = SunCoverage.everything(CENTER, 192, -4, 19);
+
+        for (double y : new double[] {-60, 70, 310}) {
+            double farthest = Math.hypot(192, Math.max(y + 64, 320 - y));
+            assertTrue(box.reachWithoutMaps(192, y) * 0.75 >= farthest);
+        }
+    }
 }

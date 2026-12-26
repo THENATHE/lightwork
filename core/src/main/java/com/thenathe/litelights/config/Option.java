@@ -45,7 +45,7 @@ public abstract sealed class Option<T> permits BoolOption, EnumOption, IntOption
     private volatile T usualDefault;
     private final Set<RequiredMod> requiredMods;
     private final @Nullable Condition forcedWhen;
-    private final @Nullable T forcedValue;
+    private final @Nullable Supplier<T> forcedValue;
     private final @Nullable String forcedTagKey;
     private final Set<RowNote> notes;
     private final @Nullable Supplier<@Nullable Component> detail;
@@ -398,7 +398,7 @@ public abstract sealed class Option<T> permits BoolOption, EnumOption, IntOption
     }
 
     public T effective(OptionValues values) {
-        return forced(values) ? forcedValue : values.get(this);
+        return forced(values) ? forcedValue.get() : values.get(this);
     }
 
     public T get() {
@@ -543,7 +543,7 @@ public abstract sealed class Option<T> permits BoolOption, EnumOption, IntOption
         private T slowDefault;
         private final Set<RequiredMod> requiredMods = EnumSet.noneOf(RequiredMod.class);
         private Condition forcedWhen;
-        private T forcedValue;
+        private Supplier<T> forcedValue;
         private String forcedTagKey;
         private final Set<RowNote> notes = EnumSet.noneOf(RowNote.class);
         private Supplier<@Nullable Component> detail;
@@ -654,6 +654,11 @@ public abstract sealed class Option<T> permits BoolOption, EnumOption, IntOption
 
         /** While the condition holds the option counts as {@code value}, and its row says why with the tag. */
         public B forcedWhen(Condition condition, T value, String tagKey) {
+            return forcedWhen(condition, () -> value, tagKey);
+        }
+
+        /** The same for a value that follows something else, asked for each time. */
+        public B forcedWhen(Condition condition, Supplier<T> value, String tagKey) {
             this.forcedWhen = condition;
             this.forcedValue = value;
             this.forcedTagKey = tagKey;

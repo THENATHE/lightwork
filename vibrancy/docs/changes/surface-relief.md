@@ -18,6 +18,9 @@ One row of the settings, Surface relief (`surfaces.relief`), decides how the tex
 | `surfaces.relief_softness` | `rakingLightSoftness` | 100 % | 0 to 100 %. Side light only. 0 is raking light as it was before |
 | `surfaces.relief_distance` | `surfaceDepthDistance` | 22 blocks | 8 to 48. Deep only. It fades out over the last third |
 | `surfaces.relief_shadows` | `surfaceDepthShadows` | On | Deep only. As dark as Shadow darkness says |
+| `surfaces.relief_edges` | `surfaceDepthEdges` | Off | Deep only. Grooves go on around the edges of blocks, below |
+| `surfaces.relief_of.<kind>` | `reliefOfKind` | 100 % | 0 to 200 %. How deep the relief of one kind of material is, below |
+| `surfaces.roughness_of.<kind>` | `roughnessOfKind` | 100 % | 0 to 200 %. How rough it is, for Shine on Full |
 
 ## Heights
 
@@ -28,6 +31,23 @@ One row of the settings, Surface relief (`surfaces.relief`), decides how the tex
 3. **Shapes.** If neighbouring texels are alike, as in cobblestone or bark, the blurred brightness is the height, in few steps. Single texels that stand alone are removed.
 4. **Grain.** If they are not, as in dirt and sand, the texture is flat.
 
+## Materials
+
+How dark a line is drawn says nothing about how deep it is. The gaps of oak boards are 39 % darker than the boards, more than the joints of most bricks, and until 2.0.0-alpha.4.1 that made them the deepest relief of all blocks: a sixteenth of a block, where the holes in cobblestone reached half of that. Now a texture is looked at with its material in mind (`SurfaceKind`, found by `SurfaceMaterial`):
+
+| Kind | Deepest joint | Deepest shape | How it is found |
+|---|---|---|---|
+| wood | 0.3 | 0.55 | sound of wood, tags of logs and boards |
+| stone | 0.8 | 0.85, at least 0.3 | sound of stone |
+| ore | 0.6 | 0.85, at least 0.3 | blocks that drop experience, tags of ores |
+| brick | 0.8 | 0.85 | "bricks", "tiles" and the like in the name, tag of stone bricks |
+| metal | 0.5 | 0.4 | sound of metal |
+| soft | 0.45 | 0.5 | wool, sand, gravel, dirt, mud, snow |
+| plant | 0.4 | 0.5 | grass, moss, leaves |
+| other | 0.6 | 0.55 | everything else |
+
+As parts of the depth that Depth intensity sets. Sounds that no block of the game has are judged by instrument, map colour and the tool that breaks the block. Inside a shape no texel is more than half of the depth below the one next to it, so contrast alone never makes a cliff. Around the gems of an ore the rock has its own shape, as plain rock has. What a resource pack gives as heights, slopes, `relief` or `shape` isn't touched by any of this, nor by the sliders.
+
 Ores are read differently, their gems stick out. Wool, grass, leaves, paths, glazed terracotta and a few others are flat by name, see `SurfaceMaterial`. In packs with a higher resolution, sixteen by sixteen texels are looked at, so the shapes are the same.
 
 ## Depth
@@ -35,6 +55,22 @@ Ores are read differently, their gems stick out. Wool, grass, leaves, paths, gla
 `relief.glsl` treats a face as columns with flat tops, one per texel. A line of sight goes from column to column, so none is skipped and only those on the way are read: at most ten of a texture with 16 texels, 40 in any. A second line goes from there to each light. What it shows is always a texel's own colour, never a mix of two, and the texture repeats at the edge of its sprite, so nothing is read from its neighbours in the atlas.
 
 It becomes shallower with distance, at a shallow angle, and where a texel is smaller than a pixel, so it is gone before it could shimmer. Small steps get no hard sides: round shapes are made of them, and would be covered in thin dark lines.
+
+## Edges
+
+A face by itself ends in a straight line, whatever its texture shows, and a groove that reaches it stops there: on the next face it seems to begin anew. With Relief around block edges on (`RELIEF_EDGES`), a line of sight that starts close to an edge is followed in three dimensions, through cubes as large as a texel. Solid is what lies below the relief of both faces that meet there. So:
+
+- **A line of sight can leave the block again** through a groove. Nothing is drawn there, and what is behind shows: the outline has notches.
+- **It can end on the other face's relief,** which is then drawn with that face's texel. The grooves of both sides meet.
+
+For that the shader has to know two things:
+
+- **What is next to a block** (`ReliefBlocks`): 32 by 32 by 32 blocks around the camera, two bits each, in the uniform block that depth already has. A groove only opens into air or plants. Where another block is, or snow, water or land that isn't loaded, the wall is closed as before. What the camera moves towards is looked up as it comes into reach, and changes of blocks are taken over at once.
+- **What the next face looks like** (`SpriteEdges`): worked out with the atlas. If all six faces have one texture as the game lays it on plain cubes, it goes on over every edge. If only the four upright sides do, as on logs and on blocks that are turned or mirrored at random, it goes on around those. Otherwise a face only opens where its own grooves reach the edge. A texture that several blocks use counts as in the one that shares most, so the board on top of a bookshelf can have notches from boards that aren't on its sides.
+
+Only pixels close enough to an edge for its grooves to matter do any of this. The shader leaves pixels out, though, so the graphics card can't settle early what is hidden, and that is why it is a switch. In one game at 1920 by 1080 (Radeon RX 9070 XT, with other programs beside it) the main pass took 0.4 ms for a wall of boards without relief, 0.5 ms with Deep and 1.0 ms with the edges as well.
+
+What it can't do: give Side light and Bumps an outline, since they only change the light on a flat face; let a brick stick out of the block, only cut into it; and change shadows, for which blocks stay whole cubes. Stairs, slabs, fences and all other shapes keep their straight edges.
 
 ## Form
 
@@ -56,7 +92,7 @@ Depth and form are in every pass that shades terrain:
 
 Snow, fallen leaves, puddles, water and fog lie on the face of the block. Where snow or leaves cover a texel there is no depth.
 
-Not included: entities, items, far terrain, translucent blocks, and the outline of a block, which stays straight.
+Not included: entities, items, far terrain, translucent blocks, and the outline of a block, unless Relief around block edges is on.
 
 ### Samplers
 
@@ -64,7 +100,7 @@ The heights are a texture with the layout of the block atlas and four channels o
 
 ### When a shader doesn't compile
 
-`AmbientTerrain` tries the variant without depth first, then none. The log says which effect is missing.
+`AmbientTerrain` tries the variant without edges first, then without depth, then none. The log says which effect is missing.
 
 ## For resource packs
 
@@ -86,10 +122,10 @@ A map of another size than its texture is left out with a warning in the log. De
 
 - Side light and Bumps by themselves have no form: in Lite only lamps show them, and Side light needs light from the side.
 - The model reads pictures. It can be wrong for textures of resource packs that are drawn very differently; `shape` and `height` are there for those.
-- Where two blocks meet, depth ends at the edge. The joint along the edge of a brick block meets the next block's face without a corner.
+- Without Relief around block edges, depth ends where two faces meet. The joint along the edge of a brick block meets the next block's face without a corner.
 - In packs with a higher resolution a texel is smaller than a pixel sooner, so depth ends closer to the camera.
 - Ray traced shadows and shadow maps see blocks as flat, as before.
 
 ## Tested
 
-`relief`, `relief-angles`, `relief-walk`, `relief-weather` and `relief-pack` of `ReliefQa`, and `DEEP` and `ALL_DEEP` in `hook`. `qa/relief_sheet.py` puts the pictures of a run side by side. No timings yet.
+`relief`, `relief-angles`, `relief-walk`, `relief-weather` and `relief-pack` of `ReliefQa`, and `DEEP` and `ALL_DEEP` in `hook`. `materials` compares boards with stone and bricks, and `block-edges` looks at outlines, closed walls and what edges cost, both of `ReliefMaterialsQa`. `qa/relief_sheet.py` puts the pictures of a run side by side. No timings yet.

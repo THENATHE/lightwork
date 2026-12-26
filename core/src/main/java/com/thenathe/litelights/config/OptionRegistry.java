@@ -212,6 +212,12 @@ public final class OptionRegistry {
         }
     }
 
+    /** For an option whose value follows something outside the settings, which has changed. There is nothing to save. */
+    public void followedChanged(Option<?> option) {
+        changes.incrementAndGet();
+        listeners.forEach(listener -> listener.accept(option));
+    }
+
     public synchronized int changedCount() {
         int count = 0;
         for (Option<?> option : options.values()) {

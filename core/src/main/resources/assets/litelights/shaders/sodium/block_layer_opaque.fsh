@@ -184,6 +184,7 @@ void main() {
     lite_covered = lite_is_covered(uncovered, color.rgb) ? 1.0 : 0.0;
     lite_relief_covered(uncovered, color.rgb);
     #endif
+    lite_relief_leave_open();
 
     // The light the block is lit by. lite_lightCoord stays the game's own: what lies on the block and
     // the hooks after the light tell from it whether the sky is open and how dark the night is.
@@ -210,8 +211,14 @@ void main() {
     isLitFromBehind = isLitFromBehind || color.a < 1.0;
     #endif
     float facing = isLitFromBehind ? 1.0 : surface.facing;
+    #if defined(LITE_TRACED_SUN) && !defined(ALPHA_CUTOUT)
+    lite_start_square(shadowPosition, normal);
+    #endif
     surface.shadow = lite_world_pass() && shadowShows
         ? lite_solid_shadow_visibility(shadowPosition, normal, facing) : 1.0;
+    #if defined(LITE_TRACED_SUN) && !defined(ALPHA_CUTOUT)
+    surface.shadow = lite_square_visibility(surface.shadow, lite_world_pass() && shadowShows);
+    #endif
     surface.shadow *= lite_relief_shadow(normal, LiteShadowLightDirection.xyz);
     #else
     surface.shadow = 1.0;
@@ -284,6 +291,7 @@ void main() {
     #ifndef OIT_ALPHA_ONLY
     vec3 normal = faceNormal(dFdx(lite_cameraRelative), dFdy(lite_cameraRelative), lite_cameraRelative);
     lite_relief_surface(color, u_BlockTex, lite_atlasUv, lite_vertexColor, lite_cameraRelative, normal);
+    lite_relief_leave_open();
     vec2 lightCoord = lite_lightCoord;
     float blockGain = lite_ambient_coord(lightCoord, lite_cameraRelative, normal);
     vec4 light = lite_sample_lightmap(u_LightTex, lightCoord, blockGain);

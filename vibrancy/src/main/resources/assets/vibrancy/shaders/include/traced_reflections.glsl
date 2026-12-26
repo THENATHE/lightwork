@@ -133,9 +133,17 @@ vec3 lookOfBlock(Looks looks, vec3 place, uint direction, float blocksPerPixel, 
     return reflectedTexel(uv + alongU * part.x + alongV * part.y, texelsPerBlock * blocksPerPixel).rgb * unpackUnorm4x8(tintAndLight).rgb;
 }
 
+float sunOnReflected(vec3 cameraRelative, vec3 normal) {
+#ifdef LITE_SUN_RAYS_ONLY
+    return lite_single_ray_shadow(cameraRelative, normal);
+#else
+    return lite_sun_shadow(cameraRelative, normal, false);
+#endif
+}
+
 vec3 lightOnReflected(ReflectedSurface surface, vec3 cameraRelative) {
     float facing = surface.isThin ? 1.0 : lite_light_facing(surface.normal);
-    float lit = surface.lightCoord.y > 0.0 && facing > 0.0 ? lite_sun_shadow(cameraRelative, surface.normal) : 1.0;
+    float lit = surface.lightCoord.y > 0.0 && facing > 0.0 ? sunOnReflected(cameraRelative, surface.normal) : 1.0;
     vec3 light = lite_world_light(LITE_HOST_LIGHTMAP, surface.lightCoord, lit, facing).rgb;
     vec3 color = surface.albedo * light * surface.open;
     return lite_add_sun_in_first_draw(color, surface.albedo, surface.normal, surface.lightCoord.y, lit, facing, LITE_SUN_ON_LAND, 1.0);

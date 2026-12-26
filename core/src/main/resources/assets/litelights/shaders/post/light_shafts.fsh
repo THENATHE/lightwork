@@ -21,19 +21,30 @@
 // to lamps near the line of sight. Every frame looks at other points, which light_shafts_smooth.fsh
 // averages.
 //
-// The target holds the light to add (rgb) and how far the surface is that the line of sight ends at.
+// The steps can be spread over frames (SunbeamSpread): a pixel then sends rays from every Nth step only and
+// counts them N times, the pixels around it take other steps, and after N frames each has had them all.
+// How much of the line is shaded is joined over the frames right here, because the beams go by it
+// in a way that isn't a straight line: a frame's few steps alone would settle on other beams.
+//
+// The first target holds the light to add (rgb) and how far the surface is that the line of sight ends at,
+// the second the shaded share of the line and how many frames are in it.
 
 uniform sampler2D DepthSampler;
+uniform sampler2D HistorySampler;       // what light_shafts_smooth.fsh made the frame before
+uniform sampler2D ShadeHistorySampler;  // the second target of the frame before
 
 layout(push_constant) uniform LightShafts {
     uvec4 Scene;   // xy the address of the TracedSun, 0 while the scene around the camera isn't there; zw that of the ShaftLamps, 0 for none
     vec4 Slices;   // x slice count, 0 for no sunbeams, y first slice distance, z distance ratio between slices, w farthest distance
     vec4 Light;    // x strength of the sunbeams, y strength of the lamp shafts, z phase asymmetry g, w isotropic share
-    vec4 Target;   // xy one texel of this texture in texture units, z the frame's place in the noise
+    vec4 Target;   // xy one texel of this texture in texture units, z the frame's place in the noise, w 1 when the histories can be used
+    vec4 Spread;   // x frames the steps are spread over, y how much further a row of pixels is than the one below it, z the frame's turn, w the round's place in the noise
+    vec4 Joined;   // the most frames that are joined, x where the picture stands still, y where it moves
 };
 
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 shade;
 
 struct ShaftLamp {
     vec3 position; // relative to the camera
@@ -54,6 +65,7 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Sh
 };
 
 const int MAX_SLICES = 40;
+const int MAX_SPREAD = 10;
 // same as in ShaftLamps
 const int MAX_LAMPS = 64;
 const int LAMP_RAYS = 2;
@@ -109,7 +121,7 @@ vec3 sunFromAir(TracedSun sun, vec3 position) {
         return vec3(0.0);
     }
     vec3 origin = sun.cameraInScene + position;
-    vec3 light = beyond * lightAlongRay(sun.scene, sun.sections, MASK_TERRAIN | MASK_PLANTS, origin, direction, rayLength);
+    vec3 light = beyond * lightAlongRay(sun.scene, sun.sections, sun.farScene, sun.farSections, MASK_TERRAIN | MASK_PLANTS, origin, direction, rayLength);
     if ((sun.flags & SUN_HAS_MOBS) != 0u && light != vec3(0.0)) {
         light *= lightPastMobs(sun.mobScene, sun.mobTable, MASK_SUN_ENTITIES, origin, direction, rayLength);
     }
@@ -137,44 +149,91 @@ vec3 sunlightAt(vec3 position) {
     return traced > 0.0 ? mix(light, sunFromAir(TracedSun(Scene.xy), position), traced) : light;
 }
 
-vec3 sunbeams(vec3 eye, vec3 direction, float surface) {
+// A walk along the line of sight, and where it is.
+struct Walk {
+    vec3 eye;
+    vec3 direction;
+    float surface;
+    int slice;
+    float near;
+    float hidden;    // how much of the light the air up to here takes away
+    float shaded;
+    float lookedAt;
+};
+
+// One step of it: the point it looks at and the air there.
+struct Step {
+    float along;
+    float span;
+    float reach;
+    vec3 position;
+    vec2 air;
+};
+
+bool isOver(Walk walk, int count) {
+    return walk.slice >= count || walk.near >= min(min(walk.near * Slices.z, Slices.w), walk.surface);
+}
+
+Step stepOf(Walk walk) {
+    Step here;
+    here.span = min(min(walk.near * Slices.z, Slices.w), walk.surface) - walk.near;
+    here.along = walk.near + here.span * shaftNoise(gl_FragCoord.xy, Spread.w + float(walk.slice) * 3.0);
+    here.position = walk.eye + walk.direction * here.along;
+    // Fades out toward the farthest slice and the end of the shadow map, like the other qualities.
+    here.reach = (1.0 - smoothstep(Slices.w * 0.4, Slices.w, here.along))
+        * (1.0 - smoothstep(LiteShadowParams.w * 0.9, LiteShadowParams.w, length(here.position.xz)));
+    here.air = airAt(here.position, here.along);
+    return here;
+}
+
+void goOn(inout Walk walk, Step here) {
+    walk.lookedAt += here.reach * here.span;
+    walk.hidden += (here.air.x + here.air.y) * here.span;
+    walk.near *= Slices.z;
+    walk.slice++;
+}
+
+// The light of the sun in the air, before the shaded share of the line decides how much of it shows. A
+// pixel that has yet to see every step (isNew) asks the kept map about the others, for that share only.
+vec3 sunbeams(vec3 eye, vec3 direction, float surface, bool isNew, out float shadedShare) {
     int count = lite_loop_count(Slices.x, MAX_SLICES);
+    int frames = max(lite_loop_count(Spread.x, MAX_SPREAD), 1);
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    int turn = (pixel.x + pixel.y * int(Spread.y) + int(Spread.z)) % frames;
     mat2x3 axes = lite_lp_pattern_axes(false);
     vec3 light = vec3(0.0);
-    float shaded = 0.0;
-    float lookedAt = 0.0;
-    float hidden = 0.0;
-    float near = Slices.y;
-    for (int slice = 0; slice < MAX_SLICES; slice++) {
-        float next = near * Slices.z;
-        float far = min(min(next, Slices.w), surface);
-        if (slice >= count || near >= far) {
+    Walk walk = Walk(eye, direction, surface, 0, Slices.y, 0.0, 0.0, 0.0);
+    // Every pixel passes the steps that aren't its turn first, so that neighbours send their rays together.
+    for (int taken = 0; taken < MAX_SLICES; taken++) {
+        for (int passed = 0; passed < MAX_SPREAD; passed++) {
+            if (walk.slice >= turn + taken * frames || isOver(walk, count)) {
+                break;
+            }
+            Step other = stepOf(walk);
+            if (isNew) {
+                walk.shaded += (1.0 - litOnMap(other.position)) * other.reach * other.span;
+            }
+            goOn(walk, other);
+        }
+        if (isOver(walk, count)) {
             break;
         }
-        float span = far - near;
-        float along = near + span * shaftNoise(gl_FragCoord.xy, Target.z + float(slice) * 3.0);
-        vec3 position = eye + direction * along;
-        // Fades out toward the farthest slice and the end of the shadow map, like the other qualities.
-        float reach = (1.0 - smoothstep(Slices.w * 0.4, Slices.w, along))
-            * (1.0 - smoothstep(LiteShadowParams.w * 0.9, LiteShadowParams.w, length(position.xz)));
-        vec2 air = airAt(position, along);
-        float extinction = air.x + air.y;
-        vec3 sunlight = sunlightAt(position);
-        shaded += (1.0 - max(sunlight.r, max(sunlight.g, sunlight.b))) * reach * span;
-        lookedAt += reach * span;
-        if (sunlight != vec3(0.0) && reach > 0.0) {
-            vec3 world = lite_lp_pattern_position(position);
+        Step here = stepOf(walk);
+        vec3 sunlight = sunlightAt(here.position);
+        walk.shaded += (1.0 - max(sunlight.r, max(sunlight.g, sunlight.b))) * here.reach * here.span * (isNew ? 1.0 : float(frames));
+        if (sunlight != vec3(0.0) && here.reach > 0.0) {
+            vec3 world = lite_lp_pattern_position(here.position);
             float pattern = lite_lp_ray_pattern_on_plane(vec2(dot(world, axes[0]), dot(world, axes[1])), false);
+            float extinction = here.air.x + here.air.y;
             // A cloud's shade dims the beams; it isn't counted as shaded air above (light_rays.fsh).
-            light += sunlight * (reach * lite_cloud_shade(position).y * pattern * scatteringOf(air) * exp(-hidden - extinction * (along - near)) * span);
+            light += sunlight * (here.reach * lite_cloud_shade(here.position).y * pattern * scatteringOf(here.air)
+                * exp(-walk.hidden - extinction * (here.along - walk.near)) * here.span);
         }
-        hidden += extinction * span;
-        near = next;
+        goOn(walk, here);
     }
-    // Air that is lit all the way is only a haze, which is drawn already (light_rays.fsh).
-    float gate = smoothstep(0.15, 0.55, shaded / max(lookedAt, 1.0e-3));
+    shadedShare = walk.shaded / max(walk.lookedAt, 1.0e-3);
     float scatter = mix(phase(dot(direction, LiteSunDirection.xyz), Light.z), 0.08, Light.w);
-    return light * LiteSunColor.rgb * (Light.x * scatter * gate);
+    return light * LiteSunColor.rgb * (Light.x * scatter * float(frames));
 }
 
 // A lamp whose light reaches the line of sight, with what is needed to pick a point on it.
@@ -277,6 +336,21 @@ vec3 lampShafts(vec3 eye, vec3 direction, float surface) {
     return light * Light.y;
 }
 
+// The shaded share of the line of sight as the last frames had it, and how many of them count. None do
+// where the pixel was off the screen or behind another surface.
+vec2 shadeBefore(vec3 air, float distance) {
+    vec3 found = lite_rays_before(air, textureSize(HistorySampler, 0));
+    if (found.z < 0.0) {
+        return vec2(0.0);
+    }
+    bool still = found.z > 0.5;
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    vec2 before = still ? texelFetch(ShadeHistorySampler, pixel, 0).xy : texture(ShadeHistorySampler, found.xy).xy;
+    float distanceBefore = still ? texelFetch(HistorySampler, pixel, 0).a : texture(HistorySampler, found.xy).a;
+    float most = still ? Joined.x : Joined.y;
+    return vec2(before.x, min(before.y, most - 1.0) * lite_rays_same_surface(distanceBefore, distance));
+}
+
 void main() {
     // The distance the upsample compares with, as in light_rays.fsh.
     vec2 centre = (vec2(ivec2(gl_FragCoord.xy)) + 0.5) * Target.xy;
@@ -285,9 +359,22 @@ void main() {
     vec3 direction = lite_view_direction(centre);
     float surface = depth <= 0.0 ? 1.0e9 : length(lite_position_from_depth(centre, depth) - eye);
 
-    vec3 light = Slices.x > 0.0 ? sunbeams(eye, direction, surface) : vec3(0.0);
+    float distance = lite_rays_distance(centre, depth);
+    vec2 before = Target.w > 0.5 ? shadeBefore(eye + direction * min(distance, LITE_RAYS_AIR_DISTANCE), distance) : vec2(0.0);
+    float joined = before.y + 1.0;
+
+    vec3 light = vec3(0.0);
+    float shaded = 0.0;
+    if (Slices.x > 0.0) {
+        float shadedNow;
+        light = sunbeams(eye, direction, surface, joined < Spread.x, shadedNow);
+        shaded = mix(before.x, shadedNow, 1.0 / joined);
+        // Air that is lit all the way is only a haze, which is drawn already (light_rays.fsh).
+        light *= smoothstep(0.15, 0.55, shaded);
+    }
     if (Scene.zw != uvec2(0u)) {
         light += lampShafts(eye, direction, surface);
     }
-    fragColor = vec4(min(light, vec3(4.0)), lite_rays_distance(centre, depth));
+    fragColor = vec4(min(light, vec3(4.0)), distance);
+    shade = vec4(shaded, joined, 0.0, 0.0);
 }

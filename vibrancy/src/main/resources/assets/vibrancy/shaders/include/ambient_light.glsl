@@ -25,6 +25,12 @@ void showDepth(inout vec4 color, sampler2D blockTexture, vec2 texCoord, vec4 tin
     vec3 normal = faceNormal(viewDx, viewDy, v_AmbientView);
     Relief relief = findRelief(texCoord, texCoordDx, texCoordDy, v_AmbientView, viewDx, viewDy, normal);
     showRelief(color, relief, blockTexture, texCoord, texCoordDx, texCoordDy, tint, normal);
+#ifdef RELIEF_EDGES
+
+    if (relief.isOpen) {
+        discard;
+    }
+#endif
 }
 #endif
 

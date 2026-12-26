@@ -37,7 +37,7 @@ final class RayQueryProvider implements LightShadowProvider {
     private static final int FLAG_SOFT = 32;
     private static final int FLAG_SHARED = 64;
 
-    /** How large a lamp is, in blocks, for a single ray that is shared. The flame of a torch is about as wide. */
+    /** How large a lamp is, in blocks, for a single ray where shadows are softer with distance. The flame of a torch is about as wide. */
     private static final float SMALL_LAMP = 0.07F;
 
     private final TracedScene scene;
@@ -99,7 +99,7 @@ final class RayQueryProvider implements LightShadowProvider {
 
     @Override
     public void update(List<RaytracedLight> lights, List<RaytracedLight> visible, LightFrame frame) {
-        boolean haveChanged = scene.update(lights, sun.isPlaced(), frame);
+        boolean haveChanged = scene.update(lights, sun.isPlaced(), sun.farReach(), frame);
         if (scene.generation() != generation) {
             generation = scene.generation();
             lightAddresses.clear();
@@ -132,12 +132,20 @@ final class RayQueryProvider implements LightShadowProvider {
         return VibrancySettings.raysPerShadow > 1 ? VibrancySettings.shadowLightSize : SMALL_LAMP;
     }
 
+    boolean hasMobs() {
+        return mobs != null;
+    }
+
     SunRays sun() {
         return sun;
     }
 
     ShaftLamps shaftLamps() {
         return shaftLamps;
+    }
+
+    static int flags(boolean hasMobs, boolean isSoft, boolean isShared) {
+        return (hasMobs ? FLAG_MOBS : 0) | (isSoft ? FLAG_SOFT : 0) | (isShared ? FLAG_SHARED : 0);
     }
 
     private boolean hasMoved(List<RaytracedLight> lights) {
@@ -213,6 +221,17 @@ final class RayQueryProvider implements LightShadowProvider {
         }
     }
 
+    /** Null as long as there are no lamps. */
+    @Nullable LampTable lampTable() {
+        DeviceMemory.Buffer table = lightTable;
+        if (table == null || scene.structures.sceneAddress() == 0L) {
+            return null;
+        }
+        Map<RaytracedLight, Integer> numbers = new IdentityHashMap<>();
+        lightAddresses.forEach((light, address) -> numbers.put(light, (int) ((address - table.address) / LightRecord.BYTES)));
+        return new LampTable(scene.structures.sceneAddress(), table.address, numbers);
+    }
+
     private void releaseLightTable() {
         if (lightTable != null) {
             lightTable.release();
@@ -240,7 +259,7 @@ final class RayQueryProvider implements LightShadowProvider {
         if (hasEntityShadows(light)) {
             flags |= FLAG_MOBS;
         }
-        if (raysPerShadow > 1 || VibrancySettings.smoothRays) {
+        if (raysPerShadow > 1) {
             flags |= FLAG_SOFT;
         }
         if (VibrancySettings.smoothRays) {
