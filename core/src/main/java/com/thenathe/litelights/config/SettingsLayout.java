@@ -184,7 +184,7 @@ public final class SettingsLayout {
                         "general.speed_ups.clouds_in_view", "general.speed_ups.gathered_sunbeams", "headroom.client.menu_freeze",
                         "headroom.client.unfocused_fps", "headroom.client.loading_screen_cap", "headroom.client.gpu_hint")
                 .folded("terrain_and_chunks",
-                        "culling.leaves.mode", "mesh_terrain.mode", "far_terrain.threads", "far_terrain.video_memory",
+                        "culling.leaves.mode", "far_terrain.threads", "far_terrain.video_memory",
                         "headroom.terrain.long_distance", "headroom.terrain.far_pacing", "far_terrain.seed_refine_impact",
                         "far_terrain.seed_refine_pause")
                 .folded("entities",

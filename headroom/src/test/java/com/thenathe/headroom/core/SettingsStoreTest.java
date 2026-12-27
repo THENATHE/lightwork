@@ -80,6 +80,18 @@ class SettingsStoreTest {
     }
 
     @Test
+    @DisplayName("what a file has of mesh terrain, which was removed, stays in it and loses nothing else")
+    void keepsRemovedRows() throws IOException {
+        String removed = "\"mesh_terrain.mode\": \"on\", \"mesh_terrain.occlusion\": \"on\"";
+        write("{\"schema\": 1, \"settings\": {" + removed + ", \"client.half_outline\": \"on\", \"known\": true}}");
+        SettingsStore store = new SettingsStore(file);
+        assertEquals(Switch.ON, store.register(Setting.choice("client.half_outline", Switch.OFF)).get());
+        store.register(Setting.toggle("known", false)).set(false);
+        store.saveIfChanged();
+        assertEquals(JsonParser.parseString("{\"schema\": 1, \"settings\": {" + removed + ", \"client.half_outline\": \"on\", \"known\": false}}"), read());
+    }
+
+    @Test
     @DisplayName("an unreadable value is kept until another one is picked")
     void keepsTheUnreadable() throws IOException {
         write("{\"schema\": 1, \"settings\": {\"row\": \"sideways\"}}");

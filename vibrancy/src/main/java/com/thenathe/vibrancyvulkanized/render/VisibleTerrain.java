@@ -4,7 +4,6 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.IndexType;
-import com.thenathe.headroom.meshterrain.MeshTerrain;
 import java.util.Iterator;
 import java.util.List;
 import java.util.function.Consumer;
@@ -47,8 +46,7 @@ public final class VisibleTerrain {
     }
 
     /**
-     * {@code pipeline} has to be set, and Sodium's globals if it is for solid terrain. Mesh terrain draws it the same way as
-     * the terrain it lies on, if it is on. {@code setUp} is called for each region that has any draws, before its first one.
+     * {@code pipeline} has to be set, and Sodium's globals if it is for solid terrain. {@code setUp} is called for each region that has any draws, before its first one.
      */
     public static void draw(RenderPass pass, RenderPipeline pipeline, CameraTransform camera, boolean translucent, Consumer<RenderRegion> setUp) {
         draw(pass, pipeline, camera, translucent, list -> true, setUp);
@@ -119,14 +117,11 @@ public final class VisibleTerrain {
                     isSetUp = true;
                 }
 
-                if (!MeshTerrain.draw(pass, terrainPass, sections, batch, camera)) {
-                    batch.draw(drawContext);
-                }
+                batch.draw(drawContext);
                 Vibrancy.drawCallsThisFrame++;
             }
         }
 
-        MeshTerrain.finish();
         drawContext.endDraw();
     }
 }

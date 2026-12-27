@@ -16,7 +16,6 @@ import com.thenathe.headroom.core.HeadroomCore;
 import com.thenathe.headroom.culling.CullingClient;
 import com.thenathe.headroom.entity.EntityRows;
 import com.thenathe.headroom.entity.MobInstancing;
-import com.thenathe.headroom.meshterrain.MeshTerrainSupport;
 import com.thenathe.headroom.network.client.ChunkLinkClient;
 import com.thenathe.headroom.terrain.LongDistance;
 import com.thenathe.headroom.terrain.TerrainRows;
@@ -32,7 +31,6 @@ public final class HeadroomClient implements ClientModInitializer {
     public void onInitializeClient() {
         CullingClient.start();
         FastFiltering.start();
-        MeshTerrainSupport.register();
         MobInstancing.register();
         ChunkLinkClient.register();
         FramePacing.setOn(TerrainRows.FAR_PACING.isActive());

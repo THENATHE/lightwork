@@ -84,14 +84,6 @@
             "environment": "client"
         },
         {
-            "config": "headroom-meshterrain.mixins.json",
-            "environment": "client"
-        },
-        {
-            "config": "headroom-debugscreen.mixins.json",
-            "environment": "client"
-        },
-        {
             "config": "vibrancy.mixins.json",
             "environment": "client"
         },
@@ -135,11 +127,9 @@
         "immediatelyfast": "*",
         "immersive-storms": "*",
         "krypton": "*",
-        "meshelium": "*",
         "modernfix": "*",
         "moonrise": "*",
         "moreculling": "*",
-        "nvidium": "*",
         "particlerain": "*",
         "polydium": "*",
         "polymer-core": "*",

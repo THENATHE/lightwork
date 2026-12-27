@@ -75,8 +75,6 @@ public final class Credits {
             new Project("afterburner", "Afterburner", "HamdanProfessional", "https://modrinth.com/mod/afterburner", "Modrinth"),
             new Project("crankshaft", "CrankShaft", "movblock", "https://modrinth.com/mod/crankshaft", "Modrinth"),
             new Project("flywheel", "Flywheel", "Jozufozu", "https://github.com/Engine-Room/Flywheel", "GitHub"),
-            new Project("meshelium", "Meshelium", "ded811", "https://modrinth.com/mod/meshelium", "Modrinth"),
-            new Project("nvidium", "Nvidium", "MCRcortex", "https://modrinth.com/mod/nvidium", "Modrinth"),
             new Project("async_locator", "Async Locator", "bright_spark", "https://modrinth.com/mod/async-locator", "Modrinth"),
             new Project("bellows", "Bellows", "Smithed-MC", "https://modrinth.com/mod/smithed-bellows", "Modrinth"),
             new Project("continuity", "Continuity", "Pepper_Bell", "https://modrinth.com/mod/continuity", "Modrinth"),

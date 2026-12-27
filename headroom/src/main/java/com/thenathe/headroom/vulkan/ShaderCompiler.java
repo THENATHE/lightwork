@@ -33,7 +33,7 @@ public final class ShaderCompiler {
         }
     }
 
-    /** {@code kind} is one of Shaderc's, such as {@link Shaderc#shaderc_mesh_shader}. The caller destroys the module. */
+    /** {@code kind} is one of Shaderc's, such as {@link Shaderc#shaderc_compute_shader}. The caller destroys the module. */
     public static long createModule(VulkanDevice device, String name, int kind, String source) {
         return createModule(device, name, kind, source, true);
     }

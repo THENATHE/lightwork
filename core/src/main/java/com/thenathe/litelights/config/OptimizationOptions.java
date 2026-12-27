@@ -25,9 +25,6 @@ public final class OptimizationOptions {
     public static final EnumOption<LeafCulling> LEAF_CULLING = EnumOption.builder("culling.leaves.mode", LeafCulling.class, LeafCulling.SOLID)
             .at(Pages.VEGETATION, "leaves").needsMod(RequiredMod.SODIUM).note(RowNote.CHANGES_LOOK)
             .notBuilt().register();
-    public static final EnumOption<Automatic> MESH_TERRAIN = EnumOption.builder("mesh_terrain.mode", Automatic.class, Automatic.AUTOMATIC)
-            .at(Pages.OPTIMIZATIONS, "terrain_and_chunks").needsMod(RequiredMod.SODIUM).note(RowNote.WAITS_FOR_TIMING)
-            .notBuilt().register();
 
     public static final EnumOption<DensityCulling> DENSITY_CULLING = EnumOption.builder("culling.density.mode",
                     DensityCulling.class, DensityCulling.OFF)

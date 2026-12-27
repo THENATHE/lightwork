@@ -17,8 +17,8 @@ got from a study of six performance mods are further down.
 No entry asks for an exact version. A mod that isn't in the list is one that nothing is known against, not one that was
 tested.
 
-A row with Automatic, On and Off leaves its work to the other mod on Automatic. On has ours do it as well, except for mesh
-shader terrain. A row that is a plain switch or a look can't be changed while the other mod is there, and what was chosen
+A row with Automatic, On and Off leaves its work to the other mod on Automatic. On has ours do it as well, except where
+the table says "also with On". A row that is a plain switch or a look can't be changed while the other mod is there, and what was chosen
 is kept for when it is gone.
 
 "Stand-in" below is a jar with nothing but a `fabric.mod.json`, with the id, version and `provides` of the released jar
@@ -63,7 +63,6 @@ here said "Handled by" (or why they can't be used, for CrankShaft, Polymer and A
 | ImmediatelyFast (`immediatelyfast`) | Faster menus and HUD, Faster sign letters | |
 | Immersive Storms (`immersive-storms`) | Sandstorms, their dust and fog, drifting sand, sand drifts, Storm atmosphere | 2.0.0 is `immersive_storms` and still provides the old id |
 | Krypton (`krypton`) | Faster compression, also with On | It puts a compressor of its own in the place of the game's. Share chunk packets and Share mob packets go on, as it does neither, and use its compressor once for all players who get the same |
-| Meshelium (`meshelium`), Nvidium (`nvidium`) | Mesh shader terrain, also with On | Both replace Sodium's terrain drawing. Meshelium has no 26.4 build yet, and Nvidium needs an NVIDIA card |
 | ModernFix (`modernfix`) | Load models later | The version of the stand-in is made up |
 | Moonrise (`moonrise`) | Share chunk packets, Plain random numbers, Faster entity tracking; also with On: Quieter chunk tickets, Limit early saves, Repair damaged world files, Render distance up to 64 | It has methods of its own where the last four would patch the game's, which ended the game as soon as a world was opened. They say "Unavailable" with that as the reason |
 | More Culling (`moreculling`) | Leaf culling | It has no Automatic, so it can't be taken back with More Culling installed |
@@ -88,7 +87,7 @@ All of these ran with Lightwork on 26.4, unless it says otherwise.
 
 | Mod (id) | Version | What is different with it |
 |---|---|---|
-| Sodium (`sodium`) | 0.9.4+mc26.4 | Needed for Realtime and Ray Traced light, leaf culling and mesh shader terrain; those rows say so without it |
+| Sodium (`sodium`) | 0.9.4+mc26.4 | Needed for Realtime and Ray Traced light and leaf culling; those rows say so without it |
 | Lithium (`lithium`) | 0.27.1+mc26.4 | It has the ambient particles of biomes, and explosions that look each block up once |
 | ScalableLux (`scalablelux`) | 0.3.0-alpha.0.11+26.4.1 | It has the limit on light updates and Leave out light that is the same, two rows that start off |
 | FerriteCore (`ferritecore`) | 9.0.0 | Nothing |
@@ -130,7 +129,6 @@ above.
 | Moonrise | 1.3.0+359e7c2 | Runs since this round. Before, opening a world ended the game (the three rows above), and a world never finished closing, as far terrain went on asking for saved chunks |
 | Polymer (bundled) | 0.19.1+26.4.1 | Runs. Its five rows are unavailable |
 | Structure Layout Optimizer, with Resourceful Config 7.0.0 | 1.1.8+26.4.1 | Runs. Faster structures steps aside |
-| Nvidium | 0.4.5-beta1 | Starts on an AMD card, where it does nothing. Mesh shader terrain steps aside. Not seen on an NVIDIA card |
 
 Not run: the other mods behind the stand-ins; Voxy and the others without a 26.4 build.
 

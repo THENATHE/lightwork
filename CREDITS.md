@@ -77,7 +77,6 @@ These projects had the idea first. Lightwork's version of each is its own. If yo
 - **The sidebar, player list, friends list and boat checks remembered instead of worked out every frame:** ideas by Cheter0410 (Blindspot). Written from its public description only; no code used. When Blindspot is installed, Lightwork leaves these to it. Thank you.
 - **Quicker starting and loading, less memory, and small savings on the screen** (remembered text, shaders built when they are used, smaller texture sizes made on every thread, a packed fallback font, a limit for texture sizes, idle shader compilers let go, quicker screen layers and explosions, half size outline and menu blur, frame limits, more servers asked at once): ideas by HamdanProfessional (Afterburner). Written from the names and descriptions of its settings; no code used. Thank you.
 - **Mobs built on the graphics card all at once, and slower animation far away:** ideas by movblock (CrankShaft) and Jozufozu (Flywheel). Written from the ideas only, in another way (a compute shader that fills the game's own vertex buffer, and the last pose of a far mob used again); no code used. When CrankShaft is installed, Lightwork leaves mobs to it. Thank you.
-- **Mesh shader terrain** (Sodium's terrain drawn in small groups of faces by the graphics card's mesh shaders): idea by the authors of Meshelium (ded811) and Nvidium (MCRcortex). Written from the idea and from what Sodium's own meshes hold; no code used. When one of them is installed, Lightwork leaves terrain to it. Thank you.
 
 ### World and server
 
@@ -194,8 +193,6 @@ Code likeness audits compare the mod with the projects it took ideas from: names
 | Afterburner | HamdanProfessional | Ideas (faster start and loading, less memory, small savings on the screen, structure search, unchanged player files left alone, resting items, network, world generation and saving) | MIT | https://modrinth.com/mod/afterburner |
 | CrankShaft | movblock | Ideas (mobs built on the graphics card, slower animation far away) | MIT, one module LGPL-3.0 | https://modrinth.com/mod/crankshaft |
 | Flywheel | Jozufozu | Idea (mobs built on the graphics card) | MIT | https://github.com/Engine-Room/Flywheel |
-| Meshelium | ded811 | Idea (mesh shader terrain) | LGPL-3.0-only | https://modrinth.com/mod/meshelium |
-| Nvidium | MCRcortex | Idea (mesh shader terrain) | LGPL-3.0-only | https://modrinth.com/mod/nvidium |
 | VoxelSprout UI | L4stIdi0t | Menu styling, loosely followed with written permission | All Rights Reserved | |
 | Async Locator | bright_spark | Idea (structure search that doesn't stop the world) | MIT | https://modrinth.com/mod/async-locator |
 | Bellows | Smithed-MC | Idea (reading only the data asked for) | MIT | https://modrinth.com/mod/smithed-bellows |

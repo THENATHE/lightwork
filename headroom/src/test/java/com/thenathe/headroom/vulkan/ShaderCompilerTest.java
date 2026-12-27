@@ -21,6 +21,6 @@ class ShaderCompilerTest {
         var problem = assertThrows(IllegalStateException.class,
                 () -> ShaderCompiler.compile("broken", Shaderc.shaderc_fragment_shader, "#version 460\nvoid main() { nothing(); }", true));
         assertTrue(problem.getMessage().contains("nothing"), problem.getMessage());
-        assertThrows(IllegalStateException.class, () -> ShaderCompiler.read("meshterrain/gone.frag"));
+        assertThrows(IllegalStateException.class, () -> ShaderCompiler.read("entity/gone.frag"));
     }
 }

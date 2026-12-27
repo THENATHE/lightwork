@@ -199,8 +199,8 @@ class OptimizationTest {
     @DisplayName("a row can become unavailable and come back")
     void unavailable() {
         Optimization row = start(Optimization.onOff("row", true));
-        row.setUnavailable("no mesh shaders");
-        assertStatus(false, new RowStatus.Unavailable("no mesh shaders"), row);
+        row.setUnavailable("no compute shaders");
+        assertStatus(false, new RowStatus.Unavailable("no compute shaders"), row);
         row.setUnavailable(null);
         assertStatus(true, new RowStatus.On(), row);
     }
@@ -239,7 +239,7 @@ class OptimizationTest {
         new HeadroomCore(mods, true, Set.of("client.one", "network.*")).register(one, two, three);
         assertFalse(one.isActive() || two.isActive() || three.isActive());
         assertEquals("unavailable, turned off with headroom.off", one.status().describe());
-        one.setUnavailable("no mesh shaders");
+        one.setUnavailable("no compute shaders");
         one.setUnavailable(null);
         assertFalse(one.isActive());
         assertEquals("unavailable, turned off with headroom.off", one.status().describe());

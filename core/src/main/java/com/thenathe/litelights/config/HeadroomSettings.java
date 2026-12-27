@@ -25,7 +25,7 @@ import org.jspecify.annotations.Nullable;
 public final class HeadroomSettings implements OutsideSettings {
     private static final String PREFIX = "headroom.";
     /** Settings of Headroom whose ids are the same in the one list. */
-    private static final List<String> UNPREFIXED = List.of("culling.", "mesh_terrain.");
+    private static final List<String> UNPREFIXED = List.of("culling.");
 
     private final SettingsStore store;
     private final Function<String, @Nullable RowStatus> statuses;

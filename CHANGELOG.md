@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-beta.1+26.4
+
+The first beta with one repair and one removal, 2026-12-26.
+
+- Fixed: leaving a world with the debug screen (F3) open crashed the game in 2.1.0-beta when Sodium was installed and Mesh shader terrain was Off or Automatic. The line "Lightwork mesh terrain" asked Sodium for its visible chunks after Sodium had let go of the world. The line is gone with the feature, so nothing asks that any more.
+- **Mesh shader terrain is gone.** On the one card it was measured on (Radeon RX 9070 XT) it was 1 to 7 % ahead of Sodium at a render distance of 24 and 3 to 11 % ahead from 64 on while standing or turning, level with it while flying, and Automatic never switched it on. Its row, its line on the debug screen (F3) and the mesh shader feature it asked the graphics card for at start are gone with it. Lightwork no longer steps aside for Meshelium and Nvidium, which were named only because of this row, and their two credits for the idea are gone from the About page and CREDITS.md. A settings file that still has `mesh_terrain.mode` loads as before with nothing else lost, and the value stays in the file unread.
+
 ## 2.1.0-beta+26.4
 
 The first beta, 2026-12-26: the fourth alpha with what was built after it. Timed piece by piece on one computer (Ryzen 7 5800X3D, Radeon RX 9070 XT, 1080p), not as a whole.

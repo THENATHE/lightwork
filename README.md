@@ -4,7 +4,7 @@
 
 Lightwork is a Fabric mod for Minecraft 26.4 that adds shadows, coloured light, better water, sky, weather and far terrain while keeping the look of vanilla, together with a large set of optimizations. Every effect has its own setting, so you can use all of it or only the parts you like. It replaces two older mods, LiteLights and Vibrancy: Vulkanized, and includes a third, Headroom, that was never released on its own.
 
-**This is a test build:** the first beta, `2.1.0-beta+26.4`. It is the fourth alpha with what was built after it: flying no longer stalls with ray traced bounced light, shadow edges can be softened in every mode, relief goes by what a block is made of, shadows can reach as far as the land, and the debug screen says how each effect is really drawn. It works, but some parts are new, some are marked Experimental, and it has only been tried on one graphics card so far. Back up worlds you care about, and see [Known faults and limits](#known-faults-and-limits) before you install it.
+**This is a test build:** the first beta with one repair, `2.1.0-beta.1+26.4`. Leaving a world with the debug screen (F3) open no longer crashes beside Sodium, and mesh shader terrain is removed (it was 1 to 11 % ahead of Sodium on the one card it was measured on, and Automatic never switched it on). The beta itself is the fourth alpha with what was built after it: flying no longer stalls with ray traced bounced light, shadow edges can be softened in every mode, relief goes by what a block is made of, shadows can reach as far as the land, and the debug screen says how each effect is really drawn. It works, but some parts are new, some are marked Experimental, and it has only been tried on one graphics card so far. Back up worlds you care about, and see [Known faults and limits](#known-faults-and-limits) before you install it.
 
 ## Contents
 
@@ -31,7 +31,7 @@ Lightwork is a Fabric mod for Minecraft 26.4 that adds shadows, coloured light, 
 | Fabric API | 0.169.2 or newer, for 26.4 |
 | Java | 25 or newer |
 | Graphics API | Vulkan. Set Video Settings > Graphics API to Prefer Vulkan |
-| [Sodium](https://modrinth.com/mod/sodium) | Optional, but recommended. Torch shadows, Realtime and Ray Traced light, bounced light, shiny surfaces, relief, leaf culling and mesh shader terrain need Sodium 0.9.4 or newer |
+| [Sodium](https://modrinth.com/mod/sodium) | Optional, but recommended. Torch shadows, Realtime and Ray Traced light, bounced light, shiny surfaces, relief and leaf culling need Sodium 0.9.4 or newer |
 | Ray tracing | Optional. The Ray Traced choices need a graphics card and driver with Vulkan ray queries |
 
 On OpenGL Lightwork switches itself off for that session and tells you so once. The game then looks as it does without the mod, and your settings are kept.
@@ -290,7 +290,7 @@ The three modes with shadows have the same colours. On the test computer a frame
 
 This is the Headroom part of the mod. Each optimization has its own switch, and most look and play exactly as before. Ones that change how the game looks, sounds or plays say so in the settings and start off, apart from Leaf culling and "Skip tiny armour and held items".
 
-Many of these rows are set to Automatic. That means on, unless another mod you have already does the same thing or your computer wouldn't gain from it. **What was measured.** Everything was timed on one computer (Ryzen 7 5800X3D, Radeon RX 9070 XT, 1080p, render distance 12), so take the numbers as a guide. In open land a frame takes 0.27 ms with Sodium alone and about 1.3 ms with Lightwork as it installs; with every effect switched off Lightwork adds 0.09 ms. The optimizations that paid most: lighting everything in one go together with leaving out hidden lamps (since the second alpha a frame is 50 to 63 % shorter in a cave full of lamps, 29 to 41 % among 81 torches and 16 to 32 % in a crowd by lamplight), dropped items at rest (2.2 instead of 9.2 ms a tick with 3,000 stacks), lit TNT (1.3 instead of 6.3 ms a tick with 1,500 waiting, and half the tick with 25 going off every second), sharing the models of mobs (a frame among 300 mobs is 21 to 31 % longer without it), and upscaling. With 40 players and 400 mobs the server rows together make a tick 25 % shorter. Mesh terrain is level with Sodium in Lite too, and 3 to 7 % ahead while turning at render distance 20. The fourth alpha was timed after its release, and those numbers are in this README and in [docs/TIMINGS-ALPHA-4.md](docs/TIMINGS-ALPHA-4.md). They also show two things that got slower: lamps cost more than in the second alpha (a frame before 81 torches takes 1.5 ms where it took 0.9), and Lite is 5 to 7 % slower in open land than it was in the middle of the pass, and more in a village. Both are the price of features added since, lamp shadows in the game's own light most of all. The beta was not timed as a whole; what it measured is that flying with ray traced bounced light no longer stalls (in a 20 second flight at render distance 16, the frames in which Lightwork held the game up for longer than 1/60 s went from 135 to 0), that redrawing the sun's shadow map in Lite costs the processor about a third of what it did, and that lamp shadows are 0.01 to 0.13 ms cheaper with the same picture. Most of the small rows made no difference that could be measured on this computer, and do no harm either.
+Many of these rows are set to Automatic. That means on, unless another mod you have already does the same thing or your computer wouldn't gain from it. **What was measured.** Everything was timed on one computer (Ryzen 7 5800X3D, Radeon RX 9070 XT, 1080p, render distance 12), so take the numbers as a guide. In open land a frame takes 0.27 ms with Sodium alone and about 1.3 ms with Lightwork as it installs; with every effect switched off Lightwork adds 0.09 ms. The optimizations that paid most: lighting everything in one go together with leaving out hidden lamps (since the second alpha a frame is 50 to 63 % shorter in a cave full of lamps, 29 to 41 % among 81 torches and 16 to 32 % in a crowd by lamplight), dropped items at rest (2.2 instead of 9.2 ms a tick with 3,000 stacks), lit TNT (1.3 instead of 6.3 ms a tick with 1,500 waiting, and half the tick with 25 going off every second), sharing the models of mobs (a frame among 300 mobs is 21 to 31 % longer without it), and upscaling. With 40 players and 400 mobs the server rows together make a tick 25 % shorter. The fourth alpha was timed after its release, and those numbers are in this README and in [docs/TIMINGS-ALPHA-4.md](docs/TIMINGS-ALPHA-4.md). They also show two things that got slower: lamps cost more than in the second alpha (a frame before 81 torches takes 1.5 ms where it took 0.9), and Lite is 5 to 7 % slower in open land than it was in the middle of the pass, and more in a village. Both are the price of features added since, lamp shadows in the game's own light most of all. The beta was not timed as a whole; what it measured is that flying with ray traced bounced light no longer stalls (in a 20 second flight at render distance 16, the frames in which Lightwork held the game up for longer than 1/60 s went from 135 to 0), that redrawing the sun's shadow map in Lite costs the processor about a third of what it did, and that lamp shadows are 0.01 to 0.13 ms cheaper with the same picture. Most of the small rows made no difference that could be measured on this computer, and do no harm either.
 
 "No gain measured" in the tables means that it is built and works, but made no measurable difference on that computer, so it stays off.
 
@@ -311,7 +311,6 @@ Many of these rows are set to Automatic. That means on, unless another mod you h
 | Far terrain keeps to a share of the frame | Spreads far terrain's work over more frames while land fills in | On |
 | Faster block entity lookup | Remembers how chests, signs and banners are drawn | Automatic |
 | Skip empty sign lines | Doesn't prepare the empty lines of signs | Automatic |
-| Mesh shader terrain | Another way to draw terrain with Sodium's data, for cards with mesh shaders. The debug screen (F3) says whether it is drawing, below Sodium's own line | Automatic leaves terrain to Sodium. On the AMD card both are equally fast since the third alpha; switching no longer rebuilds the world |
 | Draw mobs of a kind together | Works out the corners of mobs on the graphics card | Off, gain too small to tell |
 | Draw moving chests together | The same for chests, bells and the like | Off, gain too small to tell |
 | One texture for mobs | With "Draw mobs of a kind together": copies mob textures onto one sheet, so different kinds are drawn in one go as well | Off |
@@ -466,7 +465,6 @@ The game starts with any of these. The log has one line about each.
 | ImmediatelyFast | Faster menus and HUD |
 | Immersive Storms | Sandstorms, drifting sand and storm atmosphere |
 | Krypton | Compression |
-| Meshelium, Nvidium | Mesh shader terrain |
 | Moonrise | Shared chunk packets, random numbers, entity tracking, quieter chunk tickets, the limit for early saves and the repair of damaged world files |
 | More Culling | Leaf culling |
 | Particle Rain | Rain and snow, sandstorms, wall streaks |
@@ -480,7 +478,7 @@ The game starts with any of these. The log has one line about each.
 | Tempestra | Branching lightning |
 | Wakes | Wakes |
 
-**Tried with the real mod on 26.4:** ImmediatelyFast 1.18.0, More Culling 1.10.0-beta.1, Krypton 0.3.3, Distant Horizons 3.4.1, BadOptimizations 3.0.2, Moonrise 1.3.0, Polymer 0.19.1 and Structure Layout Optimizer 1.1.8. With each of them a world was opened, drawn and closed again, once. Nvidium 0.4.5-beta1 starts too, but only on an AMD card, where it does nothing.
+**Tried with the real mod on 26.4:** ImmediatelyFast 1.18.0, More Culling 1.10.0-beta.1, Krypton 0.3.3, Distant Horizons 3.4.1, BadOptimizations 3.0.2, Moonrise 1.3.0, Polymer 0.19.1 and Structure Layout Optimizer 1.1.8. With each of them a world was opened, drawn and closed again, once.
 
 The others were checked with a stand-in that only has the mod's name and version. That shows that Lightwork steps aside, not that the two get along in play. Some of them have no 26.4 build yet.
 
@@ -623,8 +621,6 @@ These mods had the idea first, and Lightwork has its own version of each. **For 
 | Far terrain | [Distant Horizons](https://modrinth.com/mod/distanthorizons) | the Distant Horizons team | LGPL-3.0 |
 | Far land from the seed | [Voxy SeedGen](https://www.curseforge.com/minecraft/mc-mods/voxy-seedgen), [Distant Horizons SeedGen](https://modrinth.com/mod/distant-horizons-seedgen) | Möbius | All Rights Reserved |
 | Far land from the seed | [Turbo for Distant Horizons](https://modrinth.com/mod/turbo-for-distant-horizons) | Pocky-l | MIT |
-| Mesh shader terrain | [Meshelium](https://modrinth.com/mod/meshelium) | ded811 | LGPL-3.0 |
-| Mesh shader terrain | [Nvidium](https://modrinth.com/mod/nvidium) | MCRcortex | LGPL-3.0 |
 | Mobs built on the graphics card, slower far animation | [CrankShaft](https://modrinth.com/mod/crankshaft) | movblock | MIT, one module LGPL-3.0 |
 | Mobs built on the graphics card | [Flywheel](https://github.com/Engine-Room/Flywheel) | Jozufozu | MIT |
 | Loading, memory, network, world and many small savings | [Afterburner](https://modrinth.com/mod/afterburner) | HamdanProfessional | MIT |

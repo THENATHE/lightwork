@@ -116,7 +116,7 @@ class SettingsLayoutTest {
         assertEquals(List.of("shadows_and_light", "rendering", "terrain_and_chunks", "entities", "small_work", "memory_and_loading",
                 "world_and_server", "network", "measuring"), groups.stream().map(Section::id).toList());
         List<Row> rows = groups.stream().flatMap(group -> group.rows().stream()).toList();
-        assertEquals(121, rows.size());
+        assertEquals(120, rows.size());
         assertEquals(31, rows.stream().filter(Row::mirror).count());
         assertTrue(groups.stream().allMatch(Section::startsFolded), "every group is closed until it is opened or has a changed row");
     }

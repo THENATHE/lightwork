@@ -54,8 +54,7 @@ class ClientRowsTest {
             Map.entry("client.fast_filtering", List.of("afterburner")),
             Map.entry("client.gpu_idle_memory", List.of("afterburner")),
             Map.entry("culling.leaves.mode", List.of("sodium_leaf_culling", "moreculling", "afterburner")),
-            Map.entry("culling.density.mode", List.of("sodium_density_culling")),
-            Map.entry("mesh_terrain.mode", List.of("meshelium", "nvidium")));
+            Map.entry("culling.density.mode", List.of("sodium_density_culling")));
     /** Rows that have nothing to do beside a mod, whatever the player picks. */
     private static final Map<String, List<String>> ALWAYS_LEFT_TO = Map.of("krypton", List.of("network.compression"));
     /** Rows that can't work beside a mod, whatever the player picks. */

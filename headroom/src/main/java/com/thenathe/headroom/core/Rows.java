@@ -4,7 +4,6 @@ import com.thenathe.headroom.client.ClientRows;
 import com.thenathe.headroom.client.StartupRows;
 import com.thenathe.headroom.culling.CullingRows;
 import com.thenathe.headroom.entity.EntityRows;
-import com.thenathe.headroom.meshterrain.MeshTerrainRows;
 import com.thenathe.headroom.network.NetworkRows;
 import com.thenathe.headroom.profiler.ProfilerRows;
 import com.thenathe.headroom.server.ServerRows;
@@ -25,7 +24,6 @@ final class Rows {
         CullingRows.register(core);
         StartupRows.register(core);
         EntityRows.register(core);
-        MeshTerrainRows.register(core);
         TerrainRows.register(core);
         ServerRows.register(core);
         NetworkRows.register(core);

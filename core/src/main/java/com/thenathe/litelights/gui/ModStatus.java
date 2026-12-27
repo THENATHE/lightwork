@@ -73,7 +73,6 @@ public final class ModStatus {
             new Mod("blindspot", "Blindspot", "blindspot", Group.SAME_JOB, "blindspot"),
             new Mod("immediately_fast", "ImmediatelyFast", "immediatelyfast", Group.SAME_JOB, "immediatelyfast"),
             new Mod("more_culling", "More Culling", "moreculling", Group.SAME_JOB, "moreculling"),
-            new Mod("nvidium", "Nvidium", "nvidium", Group.SAME_JOB, "nvidium"),
             new Mod("polydium", "Polydium", "polydium", Group.SAME_JOB, "polydium"),
             new Mod("falling_leaves", "Falling Leaves", "fallingleaves", Group.SAME_JOB, "fallingleaves"),
             new Mod("snow", "Snow", "snow", Group.SAME_JOB, "snow"),

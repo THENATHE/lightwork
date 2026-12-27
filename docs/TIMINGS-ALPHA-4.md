@@ -181,7 +181,7 @@ In the crowd: **Far mobs move in steps** on 2.285, off 2.157 (within the noise, 
 
 ### Mesh terrain
 
-Sodium and mesh terrain in turns within one game.
+Sodium and mesh terrain in turns within one game. (Mesh shader terrain was removed after this release, on 2026-12-26.)
 
 | Place | Lite, distance 12 | Lite, distance 20 | Vanilla light, distance 12 | Vanilla light, distance 20 |
 | --- | --- | --- | --- | --- |

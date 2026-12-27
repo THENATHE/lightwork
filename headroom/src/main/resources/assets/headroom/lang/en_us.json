@@ -120,8 +120,6 @@
     "headroom.setting.client.server_list.description": "Asks 24 servers of your list at a time instead of 5, so a few that don't answer no longer hold up the rest.",
     "headroom.setting.client.gpu_hint": "Graphics card hint",
     "headroom.setting.client.gpu_hint.description": "Notes in the log when the game runs on the processor's own graphics although your computer has a faster graphics card. Needs a restart.",
-    "headroom.setting.mesh_terrain.mode": "Mesh shader terrain",
-    "headroom.setting.mesh_terrain.mode.description": "Another way for the graphics card to draw solid terrain, plants and leaves. It looks the same, and was as fast as Sodium where it was measured. Automatic leaves terrain to Sodium. On needs Sodium, a graphics card with mesh shaders and a restart, and anything it can't draw goes back to Sodium by itself.",
     "headroom.setting.server.structure_search": "Structure search without a freeze",
     "headroom.setting.server.structure_search.description": "Looking for a structure can stop the whole world for seconds. This looks in the background, for /locate, eyes of ender, dolphins and maps. It finds the same structures. Only the answer may come a moment later. Automatic leaves it to Async Locator if that is installed.",
     "headroom.setting.server.player_saves": "Save players in the background",

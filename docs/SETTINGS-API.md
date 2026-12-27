@@ -180,7 +180,7 @@ Defaults that differ on slow graphics cards are `.slowDefault(value)`; `.follows
 
 ### A part with a file of its own
 
-Headroom keeps its settings itself, since a server needs them without this config. `HeadroomSettings` in core implements `OutsideSettings` over its store and connects it at client start (`LiteLightsConfig.registry().connect(part)`), under its id with `headroom.` before it (`culling.` and `mesh_terrain.` ids stay as they are). An optimization needs no row here: `addMissingRows` makes one for each that has none, in the section of its `OptimizationGroup`, with its details under it, and puts any other setting under Measuring. Rows in `OptimizationOptions` are for a control or text of their own. Those are registered as not built; from then on they read, write and reset through it, show its state, and are never written to `lightwork.json`.
+Headroom keeps its settings itself, since a server needs them without this config. `HeadroomSettings` in core implements `OutsideSettings` over its store and connects it at client start (`LiteLightsConfig.registry().connect(part)`), under its id with `headroom.` before it (`culling.` ids stay as they are). An optimization needs no row here: `addMissingRows` makes one for each that has none, in the section of its `OptimizationGroup`, with its details under it, and puts any other setting under Measuring. Rows in `OptimizationOptions` are for a control or text of their own. Those are registered as not built; from then on they read, write and reset through it, show its state, and are never written to `lightwork.json`.
 
 ## The shadows setup
 
