@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.weather;
 
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.config.PreviewWeather;
 import com.thenathe.litelights.render.LiteMath;
 import com.thenathe.litelights.render.RenderSettings;
@@ -58,7 +59,7 @@ public final class SnowyLeaves {
 
     /** Called once from the client entrypoint. */
     public void register() {
-        LiteRenderEvents.FRAME_UPDATE.register(this::frameUpdate);
+        LiteRenderEvents.FRAME_UPDATE.register((frame, settings) -> WorkNames.run("snowy leaves", () -> frameUpdate(frame, settings)));
     }
 
     /** Whether the row is on where there is weather, so the water stream keeps the snow cover region up to date. */

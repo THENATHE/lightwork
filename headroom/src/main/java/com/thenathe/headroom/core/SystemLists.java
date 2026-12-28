@@ -5,12 +5,18 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /** System properties that hold a list with commas. */
-final class SystemLists {
+public final class SystemLists {
     private SystemLists() {
     }
 
-    static Set<String> read(String property) {
+    public static Set<String> read(String property) {
         return Arrays.stream(System.getProperty(property, "").split(","))
                 .map(String::trim).filter(entry -> !entry.isEmpty()).collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** Whether one of the entries is the id, or its beginning with a star, such as {@code network.*}. */
+    public static boolean names(Set<String> entries, String id) {
+        return entries.stream().anyMatch(entry -> entry.equals(id)
+                || entry.endsWith("*") && id.startsWith(entry.substring(0, entry.length() - 1)));
     }
 }

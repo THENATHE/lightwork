@@ -30,11 +30,23 @@ float lite_ambient_coord(inout vec2 lightCoord, vec3 cameraRelative, vec3 normal
 #endif
 }
 
+#if defined(LITE_AMBIENT_HOOK) && defined(BOUNCED_LIGHT) && !defined(OIT_ALPHA_ONLY)
+vec3 lite_keptBounce;
+#endif
+
+// Before the shadows: reads the bounced light that lite_ambient_bounce adds after them. That is three numbers to keep
+// through the sun's ray, where all it takes to look them up is eight.
+void lite_read_ambient_bounce(vec3 cameraRelative, vec3 normal) {
+#if defined(LITE_AMBIENT_HOOK) && defined(BOUNCED_LIGHT) && !defined(OIT_ALPHA_ONLY)
+    lite_keptBounce = bouncedLight(normal, cameraRelative);
+#endif
+}
+
 // After the shadows have taken their part: adds bounced light, more of it the darker the place is, so
 // it fills shadows and leaves what is lit. facing is lite_light_facing: sides turned away from the light get theirs as well.
-vec3 lite_ambient_bounce(vec3 light, vec3 cameraRelative, vec3 normal, float facing) {
+vec3 lite_ambient_bounce(vec3 light, vec3 normal, float facing) {
 #if defined(LITE_AMBIENT_HOOK) && defined(BOUNCED_LIGHT) && !defined(OIT_ALPHA_ONLY)
-    return addBouncedLight(light, normal, cameraRelative, facing);
+    return addBouncedLight(light, lite_keptBounce, normal, facing);
 #else
     return light;
 #endif

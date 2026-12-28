@@ -1,5 +1,6 @@
 package com.thenathe.vibrancyvulkanized.rt;
 
+import com.thenathe.litelights.api.ModelGrowths;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -19,6 +20,9 @@ final class SurfaceCollector {
         return (state, x, y, z, corners, uvs, tint) -> {
             BlockLightType.Subtle.Info glow = glows.get(state);
             surfaces.add(x, y, z, corners, uvs, tint, glow == null ? 0 : glow.color());
+            if (ModelGrowths.canGrowFrom(state)) {
+                surfaces.addGrowth(x, y, z, corners);
+            }
         };
     }
 
@@ -53,6 +57,9 @@ final class SurfaceCollector {
         boolean hasChanged = false;
         surfaces.hasSky = false;
         for (SectionSurfaces.Surface surface : surfaces.surfaces) {
+            if (!surface.isLit()) {
+                continue;
+            }
             pos.set(origin.getX() + (surface.cell & 15), origin.getY() + (surface.cell >> 8), origin.getZ() + (surface.cell >> 4 & 15));
             // what lies inside of a block gets the light of that block
             if (!surface.isInside()) {

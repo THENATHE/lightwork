@@ -209,6 +209,18 @@ public final class PageIcons {
                     ".pdp..p....",
                     "pdp........",
                     "pp........."}),
+            Map.entry("shapes", new String[] {
+                    "....www....",
+                    "..wwwwwww..",
+                    "wwwwwwwwwww",
+                    "pwwwwwwwwwd",
+                    "pppwwwwwddd",
+                    "pppppwddddd",
+                    "pppppdddddd",
+                    "pppppdddddd",
+                    ".ppppddddd.",
+                    "...ppddd...",
+                    ".....d....."}),
             Map.entry("dimensions", new String[] {
                     "kkkkkkkkkkk",
                     "kPPPPPPPPPk",

@@ -30,6 +30,7 @@ import net.minecraft.client.model.Model;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.UvMapping;
@@ -95,6 +96,8 @@ public final class OutlineMarkers {
         .build(), GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
     /** The mask's depth where nothing was drawn: the far end of {@link #MASK}'s depth. */
     static final float MASK_CLEAR_DEPTH = 0.0f;
+    /** The colour of a marker that only covers what is under it. Without alpha it adds nothing to the mask's colours either. */
+    private static final int COVER = 0;
 
     private final LightPostFrame lightPost;
     private final Map<Identifier, RenderType> renderTypes = new ConcurrentHashMap<>();
@@ -111,6 +114,8 @@ public final class OutlineMarkers {
     /** The item being submitted gets an outline if it is enchanted; it is in the level (or in the hand). */
     private boolean itemOutlined;
     private boolean itemInLevel;
+    /** The item being submitted is for the hotbar or a screen, where {@link MenuOutlines} gives it an outline in place of its shimmer. */
+    private boolean itemWithoutShimmer;
 
     /** The first-person hand's items are being submitted, by vanilla or by a mod drawing them in its place. */
     private boolean submittingHand;
@@ -119,6 +124,10 @@ public final class OutlineMarkers {
     private boolean armourOutlined;
     private int armourColour;
     private @Nullable Identifier armourTexture;
+    /** The piece being submitted has no outline of its own and lies on one that does. */
+    private boolean armourCovers;
+    /** The render state of the mob that an outlined piece was last submitted for in this frame. */
+    private @Nullable Object outlinedWearer;
 
     OutlineMarkers(LightPostFrame lightPost) {
         this.lightPost = lightPost;
@@ -129,6 +138,7 @@ public final class OutlineMarkers {
     /** The level's submissions start. */
     public void beginLevel() {
         levelMarkers = 0;
+        outlinedWearer = null;
     }
 
     /** The first-person hand's submissions start. */
@@ -161,13 +171,16 @@ public final class OutlineMarkers {
      * An item stack is about to be submitted. In the level, an item in someone's hand within reach
      * gets an outline; outside the level, an item in the first-person hand does. Dropped items, item
      * frames and heads don't.
+     *
+     * @param withoutShimmer {@link MenuOutlines} draws an outline in place of its shimmer, should this be its picture for the GUI
      */
-    public void beginItem(ItemDisplayContext context, PoseStack poseStack) {
+    public void beginItem(ItemDisplayContext context, PoseStack poseStack, boolean withoutShimmer) {
         itemInLevel = RenderSystem.isRenderingLevel;
         boolean inHand = itemInLevel
             ? isThirdPersonHand(context) && withinReach(poseStack)
             : heldInFirstPerson(context, submittingHand);
         itemOutlined = inHand && outlinesOn(RenderSettingsAccess.current().outlines());
+        itemWithoutShimmer = withoutShimmer && !itemInLevel;
     }
 
     /**
@@ -189,11 +202,17 @@ public final class OutlineMarkers {
 
     public void endItem() {
         itemOutlined = false;
+        itemWithoutShimmer = false;
     }
 
     /** Whether a layer of the current item, enchanted or not, gets an outline. */
     public boolean outlinesItem(boolean enchanted) {
         return itemOutlined && enchanted;
+    }
+
+    /** Whether the current item is one of the GUI that shows its outline alone. It needs no marker: its picture is the mask. */
+    public boolean hidesShimmerInMenu() {
+        return itemWithoutShimmer;
     }
 
     /** Whether outlined items and armour are drawn without vanilla's shimmer. */
@@ -252,19 +271,39 @@ public final class OutlineMarkers {
     /**
      * A piece of equipment is about to be submitted. Enchanted pieces worn within reach in the level
      * get an outline, in the trim's colour if they are trimmed and trim colours are on.
+     *
+     * <p>A plain piece on top of one gets a marker as well, which has no glow. A saddle over horse armour or boots over leggings lie so
+     * close on them that the depth alone tells them apart from close by and not from far away, and where it was near that limit the
+     * glow came and went on them in patches.
      */
-    public void beginArmour(ItemStack stack, EquipmentClientInfo.LayerType layerType, PoseStack poseStack) {
+    public void beginArmour(ItemStack stack, EquipmentClientInfo.LayerType layerType, Object wearer, PoseStack poseStack) {
         armourTexture = null;
         RenderSettings.Outlines outlines = RenderSettingsAccess.current().outlines();
-        armourOutlined = RenderSystem.isRenderingLevel && stack.hasFoil() && outlines.wornArmour() && outlinesOn(outlines)
-            && withinReach(poseStack);
+        boolean mayHaveOutlines = RenderSystem.isRenderingLevel && outlines.wornArmour() && outlinesOn(outlines) && withinReach(poseStack);
+        armourOutlined = mayHaveOutlines && stack.hasFoil();
         if (armourOutlined) {
             armourColour = armourColour(stack, layerType, outlines);
+            outlinedWearer = wearer;
         }
+        armourCovers = mayHaveOutlines && !armourOutlined && liesOnOutlined(layerType, wearer);
+    }
+
+    /**
+     * A saddle lies on the armour of its mob, which is submitted before it. A chestplate and boots lie on the leggings, which come
+     * between the two, so what the person wears is asked.
+     */
+    private boolean liesOnOutlined(EquipmentClientInfo.LayerType layerType, Object wearer) {
+        return switch (layerType) {
+            case HUMANOID -> wearer instanceof HumanoidRenderState person && person.legsEquipment.hasFoil();
+            case HORSE_SADDLE, NAUTILUS_SADDLE, PIG_SADDLE, STRIDER_SADDLE, CAMEL_SADDLE, CAMEL_HUSK_SADDLE, DONKEY_SADDLE, MULE_SADDLE,
+                 ZOMBIE_HORSE_SADDLE, SKELETON_HORSE_SADDLE -> wearer == outlinedWearer;
+            default -> false;
+        };
     }
 
     public void endArmour() {
         armourOutlined = false;
+        armourCovers = false;
         armourTexture = null;
     }
 
@@ -281,17 +320,23 @@ public final class OutlineMarkers {
     @SuppressWarnings({"unchecked", "rawtypes"})
     public void submitArmourMarker(OrderedSubmitNodeCollector collector, Model model, Object state, PoseStack poseStack,
                                    int lightCoords, int overlayCoords) {
-        if (!armourOutlined || armourTexture == null) {
+        if (!armourOutlined && !armourCovers || armourTexture == null) {
             return;
         }
-        collector.submitModel(model, state, poseStack, renderType(armourTexture), lightCoords, overlayCoords, armourColour, null, 0);
+        int markerColour = armourCovers ? COVER : armourColour;
+        collector.submitModel(model, state, poseStack, renderType(armourTexture), lightCoords, overlayCoords, markerColour, null, 0);
         countMarker(true);
     }
 
     private int armourColour(ItemStack stack, EquipmentClientInfo.LayerType layerType, RenderSettings.Outlines outlines) {
         // Vanilla draws no trim on the baby layer, so there is no trim colour to show either.
+        return layerType == EquipmentClientInfo.LayerType.HUMANOID_BABY ? userColour() : glowColour(stack, outlines);
+    }
+
+    /** What an enchanted stack glows in where its trim shows: the trim's colour, or the glow colour. */
+    int glowColour(ItemStack stack, RenderSettings.Outlines outlines) {
         ArmorTrim trim = stack.get(DataComponents.TRIM);
-        if (outlines.trimColours() && trim != null && layerType != EquipmentClientInfo.LayerType.HUMANOID_BABY) {
+        if (outlines.trimColours() && trim != null) {
             TrimMaterial material = trim.material().value();
             TextColor nameColour = material.description().getStyle().getColor();
             Integer nameRgb = nameColour != null ? nameColour.getValue() : null;

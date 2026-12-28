@@ -6,8 +6,10 @@
     "client": [
         "FrontendGpuDeviceAccessor",
         "MinecraftFramesMixin",
+        "VulkanBackendMixin",
         "VulkanDeviceAccessor",
-        "VulkanFeatureSetsMixin"
+        "VulkanFeatureSetsMixin",
+        "VulkanRenderPipelineMixin"
     ],
     "injectors": {
         "defaultRequire": 1

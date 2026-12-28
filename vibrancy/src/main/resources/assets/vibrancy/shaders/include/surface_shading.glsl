@@ -41,18 +41,24 @@ vec3 normalizeOrZero(vec3 v) {
     return size > 1e-12 ? v / size : vec3(0.0);
 }
 
+const uint LEVEL_TEXEL = 0x80008080u; // what u_SurfaceTex has for a texel that neither leans nor is high or low, packed
+
+// texel is what u_SurfaceTex has. alongU and alongV are the directions of u and v on the face.
+Surface surfaceOf(vec4 texel, vec3 alongU, vec3 alongV) {
+    vec3 signedTexel = (texel.xyw * 255.0 - 128.0) / 127.0;
+    // away from where it rises
+    return Surface(-alongU * signedTexel.x - alongV * signedTexel.y, texel.z, signedTexel.z);
+}
+
 // The derivatives are the caller's, so that this can be used after an early return
 Surface readSurface(vec2 texCoord, vec2 texCoordDx, vec2 texCoordDy, vec3 posDx, vec3 posDy) {
-    vec4 texel = textureGrad(u_SurfaceTex, texCoord, texCoordDx, texCoordDy) * 255.0;
-    vec3 signedTexel = (texel.xyw - 128.0) / 127.0;
+    vec4 texel = textureGrad(u_SurfaceTex, texCoord, texCoordDx, texCoordDy);
 
     // the directions of u and v on the face, whichever way the texture is turned or mirrored
     float side = texCoordDx.x * texCoordDy.y - texCoordDx.y * texCoordDy.x < 0.0 ? -1.0 : 1.0;
     vec3 alongU = normalizeOrZero(posDx * texCoordDy.y - posDy * texCoordDx.y) * side;
     vec3 alongV = normalizeOrZero(posDy * texCoordDx.x - posDx * texCoordDy.x) * side;
-
-    // away from where it rises
-    return Surface(-alongU * signedTexel.x - alongV * signedTexel.y, texel.z / 255.0, signedTexel.z);
+    return surfaceOf(texel, alongU, alongV);
 }
 #endif
 
@@ -108,7 +114,9 @@ float applyRelief(Surface surface, vec3 normal, vec3 toLight, inout float diffus
 
 #ifdef SURFACE_DEPTH
 // The same where there is depth. Joints have their own sides and shadows, so raking light only shades the tops there.
-float applyRelief(Surface surface, Relief depth, vec3 normal, vec3 toLight, inout float diffuse) {
+// reached is how much of the light the relief lets through (reliefShadow), and 1 where the terrain has these shadows already:
+// what is added goes by them like by all others then.
+float applyRelief(Surface surface, Relief depth, vec3 normal, vec3 toLight, float reached, inout float diffuse) {
     float relief = 0.0;
 
     if (depth.isSide) {
@@ -119,14 +127,8 @@ float applyRelief(Surface surface, Relief depth, vec3 normal, vec3 toLight, inou
         relief = applyRelief(surface, normal, toLight, diffuse);
     }
 
-#ifdef SHARED_SUN
-    // the terrain has the shadows inside its relief already, and what is added goes by them like by all others
-    return min(relief, 1.0);
-#else
-    float reached = reliefShadow(depth, normal, toLight);
     diffuse *= reached;
     return min(relief, 1.0) - (1.0 - reached) * DEPTH_SHADE;
-#endif
 }
 #endif
 #endif

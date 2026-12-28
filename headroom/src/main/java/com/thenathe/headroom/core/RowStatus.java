@@ -1,8 +1,32 @@
 package com.thenathe.headroom.core;
 
+import java.util.List;
+import java.util.stream.Collectors;
+
 /** What a row shows beside its switch. A settings screen makes the texts, {@link #describe} is for the log. */
 public sealed interface RowStatus {
     String describe();
+
+    /** What one row shows for several optimizations that go by its switch. The first is the row's own. */
+    static RowStatus together(List<RowStatus> all) {
+        RowStatus own = all.getFirst();
+        if (all.size() == 1 || own instanceof Off || own instanceof AwaitingNumber || all.stream().distinct().count() == 1) {
+            return own;
+        }
+        for (RowStatus status : all) {
+            if (status instanceof WaitingForRestart) {
+                return status;
+            }
+        }
+        List<RowStatus> notRunning = all.stream().filter(status -> !(status instanceof On || status instanceof Partly)).distinct().toList();
+        if (notRunning.isEmpty()) {
+            return all.stream().filter(Partly.class::isInstance).findFirst().orElse(own);
+        }
+        if (all.stream().noneMatch(status -> status instanceof On || status instanceof Partly)) {
+            return own;
+        }
+        return new Partly(notRunning.stream().map(status -> "some of it is " + status.describe()).collect(Collectors.joining("; ")));
+    }
 
     record On() implements RowStatus {
         @Override

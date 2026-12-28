@@ -1,6 +1,7 @@
 package com.thenathe.vibrancyvulkanized;
 
 import com.thenathe.vibrancyvulkanized.config.VibrancyOptions;
+import com.thenathe.vibrancyvulkanized.resources.ShadowGroup;
 import java.util.EnumMap;
 import java.util.Map;
 
@@ -55,19 +56,23 @@ public final class VibrancySettings {
     public static final Map<SurfaceKind, Float> reliefOfKind = usualForAll();
     public static final Map<SurfaceKind, Float> roughnessOfKind = usualForAll();
 
+    /** Which of the lights that have a row for it cast shadows. */
+    public static final Map<ShadowGroup, Boolean> castingGroups = ShadowGroup.defaults();
+
     public static boolean raytracedLightsEnabled = true;
     /** The nearest lights on screen are drawn, up to this many. */
     public static int maxRaytracedLights = 400;
     public static float raytracedLightBrightness = 1.0F;
-    /** Leaves out lamps with no way to the camera, and sunlight where the sky can't be seen. */
+    /**
+     * Leaves out lamps with no way to the camera, and sunlight where the sky can't be seen. Always on for players, whose
+     * row "Skip hidden light" is gone; tests switch it off to compare.
+     */
     public static boolean skipHiddenLight = true;
     /** Shadow maps redrawn per frame because blocks changed or a light is new. */
     public static int shadowMapUpdatesPerFrame = 8;
     /** Shadow maps redrawn per frame because of animated textures such as water. Each light is redrawn at most once per tick. */
     public static int animatedShadowMapUpdatesPerFrame = 8;
     /** Highlights of block lights on blocks and items that have a material texture. */
-    /** Draws all lamps with shadow maps in one go instead of one after the other. The picture is the same but for the last digit of some colours. */
-    public static boolean lampsTogether = true;
     public static boolean specularEnabled = true;
     public static float specularStrength = 1.0F;
     /** Higher values make highlights smaller and sharper. */
@@ -117,14 +122,13 @@ public final class VibrancySettings {
     public static boolean sunRaysOnlyAtShadowEdges = false;
     /** Rays to the sun and moon as far as shadows reach, and for every lamp, without any shadow maps beside them. */
     public static boolean sunTracedEverywhere = false;
+    /** Grid rays find every shadow, and hardware rays are left to whatever else asks for them. */
+    public static boolean gridRaysOnly = false;
     /** Only a wish as well. The shadows of mobs, and of everything else that isn't terrain, from block lights. */
     public static EntityShadowMethod entityShadowMethod = EntityShadowMethod.SHADOW_MAPS;
-    /** 1 gives shadows sharp edges unless pixels {@link #smoothRays share their rays}, more make them as soft as {@link #shadowLightSize} says. */
+    /** 1 gives shadows sharp edges unless they are {@link #smoothRays smoothed}, more make them as soft as {@link #shadowLightSize} says. */
     public static int raysPerShadow = 1;
-    /**
-     * Whether the four pixels of a 2x2 square share the rays they send to a lamp: on with Soften shadow edges or Softer with
-     * distance, which are Lightwork's. How they blur with that is in {@code shared_rays.glsl}.
-     */
+    /** Whether neighbouring pixels share the rays they send to a lamp. */
     public static boolean smoothRays = true;
     /** Radius of a lamp in blocks. */
     public static float shadowLightSize = 0.15F;

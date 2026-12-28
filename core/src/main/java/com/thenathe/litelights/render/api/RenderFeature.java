@@ -33,6 +33,8 @@ public enum RenderFeature {
     FXAA("fxaa"),
     TAA("taa"),
     ENCHANTMENT_OUTLINES("outlines"),
+    /** The outline around items in the hotbar and on screens. */
+    MENU_OUTLINES("menu_outlines"),
     WATER("water.palette"),
     /** The Screen-space and Ray Traced kinds of reflections. Current stands in while they can't be drawn. */
     SCREEN_REFLECTIONS("screen_space_reflections"),

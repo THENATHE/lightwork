@@ -1,6 +1,7 @@
 package com.thenathe.headroom.mixin.entity;
 
 import com.thenathe.headroom.entity.MobInstancing;
+import com.thenathe.litelights.api.ModelShapes;
 import com.thenathe.litelights.api.VulkanOnly;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import org.jspecify.annotations.Nullable;
@@ -15,15 +16,25 @@ abstract class PosedSubmitMixin implements MobInstancing.Submit {
     @Unique
     private MobInstancing.@Nullable Mob headroom$mob;
 
+    @Unique
+    private ModelShapes.@Nullable Thick headroom$shape;
+
     @Inject(method = "<init>", at = @At("RETURN"))
     private void headroom$rememberMob(CallbackInfo callback) {
         if (!VulkanOnly.switchedOff()) {
-            headroom$mob = MobInstancing.onSubmit((ModelFeatureRenderer.Submit<?>) (Object) this);
+            ModelFeatureRenderer.Submit<?> submit = (ModelFeatureRenderer.Submit<?>) (Object) this;
+            headroom$shape = ModelShapes.submitted(submit.renderType());
+            headroom$mob = MobInstancing.onSubmit(submit, headroom$shape);
         }
     }
 
     @Override
     public MobInstancing.@Nullable Mob headroom$mob() {
         return headroom$mob;
+    }
+
+    @Override
+    public ModelShapes.@Nullable Thick headroom$shape() {
+        return headroom$shape;
     }
 }

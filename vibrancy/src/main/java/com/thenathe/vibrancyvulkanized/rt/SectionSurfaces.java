@@ -1,7 +1,10 @@
 package com.thenathe.vibrancyvulkanized.rt;
 
+import it.unimi.dsi.fastutil.ints.Int2IntMap;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -20,6 +23,12 @@ final class SectionSurfaces {
     static final int BYTES_PER_SURFACE = 20;
     /** Of a surface that has no room in the textures. */
     static final int NO_PAGE = -1;
+    /**
+     * Under this side a block has the surface that something small in it grows out of, such as a branch in the air beside a trunk.
+     * The shaders know it by a sky light that no surface has.
+     */
+    static final int GROWN_FROM = INSIDE;
+    private static final int GROWTH_SKY = 0xFF;
 
     /** A surface this close to the end of its block counts as being there. The shaders have the same number. */
     private static final float OUTSIDE_DEPTH = 1.0F / 64.0F;
@@ -45,6 +54,8 @@ final class SectionSurfaces {
         int page = NO_PAGE;
 
         private final float area;
+        /** Null for a surface of its own. Otherwise the one whose light this place has, which may turn out not to be there. */
+        private @Nullable Surface grownFrom;
 
         Surface(int cell, int side, int depth, int uvMin, int uvMax, int tint, int glow, float area) {
             this.cell = cell;
@@ -70,9 +81,15 @@ final class SectionSurfaces {
             return cell * SIDES + side;
         }
 
+        /** Whether it gets light of its own, and a page to keep that in. */
+        boolean isLit() {
+            return grownFrom == null;
+        }
+
         boolean looksLike(Surface other) {
             return key() == other.key() && depth == other.depth && uvMin == other.uvMin && uvMax == other.uvMax
-                    && tint == other.tint && glow == other.glow;
+                    && tint == other.tint && glow == other.glow
+                    && (isLit() ? other.isLit() : !other.isLit() && grownFrom.key() == other.grownFrom.key());
         }
     }
 
@@ -134,11 +151,12 @@ final class SectionSurfaces {
             entry |= 1 << surface.side;
 
             long record = target + (long) CELLS * Integer.BYTES + (long) i * BYTES_PER_SURFACE;
-            MemoryUtil.memPutInt(record, surface.page);
+            boolean isLit = surface.isLit();
+            MemoryUtil.memPutInt(record, isLit ? surface.page : surface.grownFrom.page);
             MemoryUtil.memPutInt(record + 4, surface.uvMin);
             MemoryUtil.memPutInt(record + 8, surface.uvMax);
             MemoryUtil.memPutInt(record + 12, surface.tint & 0xFFFFFF | surface.depth << 24);
-            MemoryUtil.memPutInt(record + 16, surface.glow & 0xFFFFFF | surface.sky << 24);
+            MemoryUtil.memPutInt(record + 16, surface.glow & 0xFFFFFF | (isLit ? surface.sky : GROWTH_SKY) << 24);
         }
         if (cell >= 0) {
             MemoryUtil.memPutInt(target + (long) cell * Integer.BYTES, entry);
@@ -174,6 +192,8 @@ final class SectionSurfaces {
     static final class Builder {
         private final Surface[][] cells = new Surface[CELLS][];
         private final List<Lamp> lamps = new ArrayList<>();
+        /** The key of the surface that each block with something small in it has its light from. */
+        private final Int2IntOpenHashMap growths = new Int2IntOpenHashMap();
         private int count;
 
         void addLamp(Lamp lamp) {
@@ -221,7 +241,51 @@ final class SectionSurfaces {
             sides[side] = new Surface(cell, side, isOutside ? 0 : Math.round(depth * 255), pack(uvs, false), pack(uvs, true), tint & 0xFFFFFF, glow & 0xFFFFFF, area);
         }
 
+        /**
+         * For a quad of something that grows out of a block, whose middle is outside of that block. It has the light of the side it
+         * grows out of, so that it looks like the rest of the block, and because light on something this small would take as many
+         * rays as on a whole side. In the next section already it is at the block itself, where the shader looks then.
+         */
+        void addGrowth(int x, int y, int z, float[] corners) {
+            if ((x | y | z) >>> 4 != 0) {
+                return;
+            }
+            int[] block = {x, y, z};
+            int[] place = {x, y, z};
+            int direction = -1;
+            for (int axis = 0; axis < 3; axis++) {
+                float middle = (corners[axis] + corners[3 + axis] + corners[6 + axis] + corners[9 + axis]) / 4 - block[axis];
+                if (middle < 0 || middle > 1) {
+                    direction = (axis == 0 ? 4 : axis == 1 ? 0 : 2) + (middle > 1 ? 1 : 0);
+                    place[axis] = Math.clamp(block[axis] + (middle > 1 ? 1 : -1), 0, 15);
+                }
+            }
+            if (direction >= 0) {
+                growths.putIfAbsent(place[1] << 8 | place[2] << 4 | place[0], (y << 8 | z << 4 | x) * SIDES + direction);
+            }
+        }
+
+        private void addGrowths() {
+            for (Int2IntMap.Entry growth : growths.int2IntEntrySet()) {
+                int cell = growth.getIntKey();
+                int direction = growth.getIntValue() % SIDES;
+                Surface[] host = cells[growth.getIntValue() / SIDES];
+                Surface[] sides = cells[cell];
+                if (host == null || host[direction] == null || sides != null && sides[GROWN_FROM] != null) {
+                    continue;
+                }
+                if (sides == null) {
+                    sides = cells[cell] = new Surface[SIDES];
+                }
+                int axis = direction >= 4 ? 0 : direction < 2 ? 1 : 2;
+                sides[GROWN_FROM] = new Surface(cell, GROWN_FROM, 0, 0, 0, 0, axis, 0);
+                sides[GROWN_FROM].grownFrom = host[direction];
+                count++;
+            }
+        }
+
         SectionSurfaces build() {
+            addGrowths();
             if (count == 0 && lamps.isEmpty()) {
                 return EMPTY;
             }

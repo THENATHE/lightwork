@@ -26,6 +26,8 @@ layout(location = 0) out vec4 fragColor;
 // same as in Glow and LightFloor
 const float FALLOFF = 15.0 / 7.75;
 const float FLOOR_SIZE = 20.0;
+// added to the level in u_Glow.w, which is 15 at most
+const float HIDES_CARRIER = 16.0;
 const float FLOOR_LEVELS = 255.0 / 16.0;
 
 vec2 sampleFloorLayer(vec2 texel, float layer) {
@@ -62,6 +64,15 @@ Shadow findShadow() {
     vec3 viewPositionDx = dFdx(v_ViewPosition);
     vec3 viewPositionDy = dFdy(v_ViewPosition);
     float radius = u_Origin.w;
+#ifdef TERRAIN
+    // Sodium's block of the camera isn't the one LiteLights counts from where a coordinate is negative
+    g_LightInGrid = lite_block_local(u_Origin.xyz + u_LightPosition.xyz - u_CameraOffset);
+#else
+    g_LightInGrid = lite_block_local(u_LightPosition.xyz);
+#endif
+    // every light here is carried
+    bool hidesCarrier = u_Glow.w >= HIDES_CARRIER;
+    g_LightCarried = hidesCarrier ? 2.0 : 1.0;
 
     if (dot(v_Position, v_Position) > radius * radius || isCovered(u_BlockTex, v_TexCoord, texCoordDx, texCoordDy)) {
         return found;
@@ -91,7 +102,7 @@ Shadow findShadow() {
 #endif
 
     // the part behind the comma is how much of the light goes around things
-    float luminance = floor(u_Glow.w);
+    float luminance = floor(u_Glow.w) - (hidesCarrier ? HIDES_CARRIER : 0.0);
     float level = max(luminance - distance(lightPosition, u_Glow.xyz) * FALLOFF, 0.0);
     vec2 surrounding = sampleFloor(lightPosition);
     float left = surrounding.x;
@@ -115,7 +126,7 @@ Shadow findShadow() {
     if (towardsLight > 0.0) {
         // far enough in front for the pixels of a shadow map, which are long where light grazes a surface
         vec3 position = v_Position + litNormal * 0.05;
-        vec3 shadowPosition = lite_shadows_at_texels()
+        vec3 shadowPosition = lite_locked(LITE_LOCK_SHADOWS)
                 ? alignPixel(vec2(textureSize(u_BlockTex, 0)), v_TexCoord, position, texCoordDx, texCoordDy, positionDx, positionDy)
                 : position;
         shadow = blockLightShadow(shadowPosition, litNormal, radius, 1.0, readLightMaps(int(u_LightPosition.w), int(u_Surface.w)));
@@ -131,14 +142,7 @@ Shadow findShadow() {
 }
 
 void main() {
-#ifdef RAY_QUERY
-    vec3 normal = stillNormal(dFdx(v_Position), dFdy(v_Position), dFdx(v_ViewPosition), dFdy(v_ViewPosition), v_ViewPosition);
-    startSharing(v_Position, normal, v_TexCoord, vec2(textureSize(u_BlockTex, 0)), int(u_LightPosition.w));
-#endif
     Shadow shadow = findShadow();
-#ifdef RAY_QUERY
-    shadow.light = sharedWithSquare(shadow.light, int(u_LightPosition.w));
-#endif
     vec3 factor = mix(vec3(1.0), mix(shadow.left, vec3(1.0), shadow.light), LiteShadowParams.x);
 
     // two methods can share a light, and what both leave is multiplied

@@ -2,7 +2,7 @@ package com.thenathe.litelights.render.feature.farterrain.land;
 
 /**
  * One far terrain quad: four 32-bit words, one RGBA32_UINT texel of the quad buffer, which the
- * vertex shader turns into six vertices (shaders/farterrain/far_land.vsh mirrors this layout).
+ * vertex shader turns into four vertices (shaders/farterrain/far_land.vsh mirrors this layout).
  *
  * <pre>
  * word 0  x (5 bits) | z (5) << 5 | y (10) << 10 | face (3) << 20 | block light (4) << 23 | sky light (4) << 27 | detail (1) << 31

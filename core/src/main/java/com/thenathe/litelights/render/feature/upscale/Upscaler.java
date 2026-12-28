@@ -120,7 +120,7 @@ public final class Upscaler implements PostPass {
         GpuTextureView depth = Objects.requireNonNull(from.getDepthTextureView(), "render-size target has no depth");
         // Water's copy of the opaque scene, when it took one this frame (it is let go after the world stage).
         GpuTextureView opaque = WaterRenderer.get().opaqueSceneColor();
-        Fsr3Upscaler.Inputs inputs = new Fsr3Upscaler.Inputs(colour(from), depth, opaque, null);
+        Fsr3Upscaler.Inputs inputs = new Fsr3Upscaler.Inputs(colour(from), depth, opaque);
         fsr3.draw(context, inputs, from.width, from.height, colour(to), to.width, to.height, followsOn(context),
             sharpness > 0.0f ? sharpness : -1.0f);
         Fsr3Frame frame = fsr3.frame();

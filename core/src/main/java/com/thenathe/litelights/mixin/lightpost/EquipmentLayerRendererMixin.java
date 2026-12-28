@@ -45,7 +45,7 @@ abstract class EquipmentLayerRendererMixin {
         if (VulkanOnly.switchedOff()) {
             return;
         }
-        LightPost.get().markers().beginArmour(itemStack, layerType, poseStack);
+        LightPost.get().markers().beginArmour(itemStack, layerType, state, poseStack);
     }
 
     @Inject(method = RENDER_LAYERS, at = @At("RETURN"))

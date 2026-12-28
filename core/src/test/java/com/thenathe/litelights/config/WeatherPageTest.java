@@ -43,12 +43,12 @@ class WeatherPageTest {
     @Test
     void theSectionsComeInTheApprovedOrder() {
         Map<String, List<String>> sections = rowsBySection(Pages.WEATHER, true);
-        assertEquals(List.of("rain_snow", "storms", "storm_fog", "details", "glass", "events"), List.copyOf(sections.keySet()));
+        assertEquals(List.of("rain_snow", "storms", "storm_fog", "details", "events"), List.copyOf(sections.keySet()));
         assertEquals(List.of("storm_fog"), SettingsLayout.sections(Pages.WEATHER, LiteLightsConfig.registry()).stream()
             .filter(SettingsLayout.Section::startsFolded).map(section -> Pages.parentSection(section.id())).distinct().toList());
         // Mist distance and Mist layers went to the Fog page's Mist section in 1.3.7 (see below).
-        assertEquals(List.of("weather.precipitation", "weather.density", "weather.grouped_drops", "weather.distance",
-            "weather.distance_fill", "weather.rain_mist"),
+        assertEquals(List.of("weather.precipitation", "weather.density", "weather.distance", "weather.distance_fill",
+            "weather.rain_mist"),
             sections.get("rain_snow"));
         assertEquals(List.of("weather.storm_atmosphere", "weather.cloud_lightning", "weather.branching_lightning", "weather.sandstorms"),
             sections.get("storms"));
@@ -59,8 +59,8 @@ class WeatherPageTest {
         }
         assertEquals(storms, sections.get("storm_fog"));
         // Snowy leaves and ground became the Visual Snow page's Snowy leaves choice in visual-snow-120.
-        assertEquals(List.of("weather.rain_drips", "weather.wall_streaks", "weather.puddles", "weather.drifting_sand",
-            "weather.sand_drifts"),
+        assertEquals(List.of("weather.rain_drips", "weather.wall_streaks", "weather.glass", "weather.puddles",
+            "weather.drifting_sand", "weather.sand_drifts"),
             sections.get("details"));
         Map<String, List<String>> visualSnow = rowsBySection(Pages.VISUAL_SNOW, false);
         assertEquals(Map.of("visual_snow", List.of("weather.visual_snow", "weather.visual_snow.more_flakes"),
@@ -72,7 +72,6 @@ class WeatherPageTest {
         // Snowy leaves doesn't need the Visual snow switch, so it has its own section after the switch's (1.3.7).
         assertEquals(List.of("visual_snow", "visual_snow/on_blocks", "visual_snow/sheltered", "visual_snow/plants", "snowy_leaves"),
             List.copyOf(visualSnow.keySet()));
-        assertTrue(sections.get("glass").contains("weather.glass"));
         assertEquals(List.of("weather.polar_lights", "weather.meteor_nights", "weather.rainbows", "weather.far_fireworks"), sections.get("events"));
     }
 
@@ -97,7 +96,7 @@ class WeatherPageTest {
     @Test
     void theMistFieldsRowsSitWithTheMistBanks() {
         List<String> mist = rowsBySection(Pages.FOG, false).get("mist");
-        assertEquals(List.of("fog.mist_banks", "weather.mist_distance", "weather.mist_layers", "fog.mist_wisps"), mist);
+        assertEquals(List.of("fog.mist_banks", "weather.mist_distance", "weather.mist_layers", "fog.mist_wisps", "fog.mist_resolution"), mist);
     }
 
     @Test

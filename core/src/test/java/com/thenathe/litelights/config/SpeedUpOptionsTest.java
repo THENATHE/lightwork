@@ -2,7 +2,7 @@ package com.thenathe.litelights.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -15,13 +15,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/**
- * The game speed-ups on General (optim-134): on by default and for every settings file saved before
- * them, together in one section, and each saved by its own id without touching anything else.
- */
+/** The game speed-ups that had rows until 2.2.0 and are always on since: what a file says about them stays in it. */
 class SpeedUpOptionsTest {
-    private static final List<Option<?>> SPEED_UPS = List.of(
-        LiteLightsOptions.AMBIENT_PARTICLE_CACHE, LiteLightsOptions.STILL_SOUND_LISTENER, LiteLightsOptions.RENDERER_LOOKUP);
+    private static final List<String> WITHOUT_ROW = List.of("general.speed_ups.ambient_particle_cache", "general.speed_ups.still_sound_listener",
+        "general.speed_ups.renderer_lookup", "general.speed_ups.clouds_in_view", "general.speed_ups.early_pipelines");
 
     @TempDir
     static Path configFolder;
@@ -43,54 +40,33 @@ class SpeedUpOptionsTest {
     }
 
     @Test
-    void onByDefaultAndTogetherOnGeneral() {
-        for (Option<?> option : SPEED_UPS) {
-            assertTrue(isOn(option.defaultValue()), option.id());
-            assertEquals(Pages.GENERAL, option.page(), option.id());
-            assertEquals("speed_ups", option.section(), option.id());
-        }
-    }
-
-    /** Automatic is on unless another mod does the same. */
-    private static boolean isOn(Object value) {
-        return value.equals(true) || value == LiteLightsOptions.Automatic.AUTOMATIC;
+    void noneHasARow() {
+        WITHOUT_ROW.forEach(id -> assertNull(LiteLightsConfig.registry().get(id), id));
     }
 
     @Test
-    void automaticGivesWayToAnotherMod() {
-        assertTrue(SpeedUpChoice.runs(LiteLightsOptions.Automatic.AUTOMATIC, false));
-        assertFalse(SpeedUpChoice.runs(LiteLightsOptions.Automatic.AUTOMATIC, true));
-        assertTrue(SpeedUpChoice.runs(LiteLightsOptions.Automatic.ON, true));
-        assertFalse(SpeedUpChoice.runs(LiteLightsOptions.Automatic.OFF, false));
-    }
-
-    @Test
-    void aFileFrom133LoadsThemOnAndKeepsEverythingElse() throws IOException {
-        Path path = folder.resolve("litelights.json");
+    void theirValuesStayInTheFile() throws IOException {
+        Path path = folder.resolve("lightwork.json");
         Files.writeString(path, """
                 {
-                  "schema": 6,
+                  "schema": 9,
                   "options": {
                     "fog.density": 1.25,
-                    "general.shader_loop_caps": false
+                    "general.speed_ups.ambient_particle_cache": "off",
+                    "general.speed_ups.still_sound_listener": false,
+                    "general.speed_ups.renderer_lookup": "on",
+                    "general.speed_ups.clouds_in_view": false,
+                    "general.speed_ups.early_pipelines": false
                   }
                 }""");
+        JsonObject before = JsonParser.parseString(Files.readString(path)).getAsJsonObject().getAsJsonObject("options");
         ConfigFile file = new ConfigFile(path, LiteLightsConfig.registry(), ConfigMigrations.standard());
         file.load();
-        for (Option<?> option : SPEED_UPS) {
-            assertTrue(isOn(option.get()), option.id());
-        }
         assertEquals(1.25f, LiteLightsOptions.FOG_DENSITY.value(), 1.0e-6f);
-        assertFalse(LiteLightsOptions.SHADER_LOOP_CAPS.on());
-
-        LiteLightsOptions.STILL_SOUND_LISTENER.set(false);
+        LiteLightsOptions.LAVA_CRUST.set(false);
         file.save();
-        JsonObject options = JsonParser.parseString(Files.readString(path)).getAsJsonObject().getAsJsonObject("options");
-        assertFalse(options.get("general.speed_ups.still_sound_listener").getAsBoolean());
-        LiteLightsConfig.registry().resetAll();
-        file.load();
-        assertFalse(LiteLightsOptions.STILL_SOUND_LISTENER.on());
-        assertEquals(LiteLightsOptions.Automatic.AUTOMATIC, LiteLightsOptions.AMBIENT_PARTICLE_CACHE.get());
-        assertEquals(LiteLightsOptions.Automatic.AUTOMATIC, LiteLightsOptions.RENDERER_LOOKUP.get());
+        JsonObject after = JsonParser.parseString(Files.readString(path)).getAsJsonObject().getAsJsonObject("options");
+        WITHOUT_ROW.forEach(id -> assertEquals(before.get(id), after.get(id), id));
+        assertFalse(after.get("water.lava_crust").getAsBoolean());
     }
 }

@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.lightning;
 
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.config.DimensionOptions.Aspect;
 import com.thenathe.litelights.render.LiteMath;
 import com.thenathe.litelights.render.RenderSettings;
@@ -84,7 +85,7 @@ public final class CloudLightning {
 
     /** Hooks into LiteLights' frame updates; called by the sky and fog feature as it registers. */
     public static void register() {
-        LiteRenderEvents.FRAME_UPDATE.register(INSTANCE::onFrameUpdate);
+        LiteRenderEvents.FRAME_UPDATE.register((frame, settings) -> WorkNames.run("lightning", () -> INSTANCE.onFrameUpdate(frame, settings)));
     }
 
     /** The world was left: forget its bolts and its level. */

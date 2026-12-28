@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
+import com.thenathe.litelights.api.FrameWork;
 import com.thenathe.litelights.api.LightReport;
 import com.thenathe.vibrancyvulkanized.GlobalIllumination;
 import com.thenathe.vibrancyvulkanized.VanillaLightMode;
@@ -60,12 +61,11 @@ public final class AmbientLight {
      */
     private static final float SUN_GAIN = 4.0F;
 
-    private static final long SNAPSHOT_NANOSECONDS = 700_000L;
+    private static final long SNAPSHOT_NANOSECONDS = 400_000L;
     /** How often chunks that haven't arrived yet are looked for. */
     private static final long SEARCH_NANOSECONDS = 50_000_000L;
     private static final int UPLOADS_PER_FRAME = 24;
     private static final int MAX_BROUGHT_BACK = 128;
-    private static final float FADE_IN_SECONDS = 0.3F;
 
     /** The sun has to turn by this much, or change its brightness by {@link #SUN_CHANGE}, before its light is worked out again. */
     private static final float SUN_ANGLE_COSINE = 0.9962F; // 5 degrees
@@ -80,7 +80,7 @@ public final class AmbientLight {
         boolean isKnown;
         boolean isWanted;
         int tile = -1;
-        float strength;
+        final SectionFade fade = new SectionFade();
         byte[] levels;
         byte[] bounce;
         /** There was no tile for it. Its light has to be worked out again once there is. */
@@ -181,7 +181,7 @@ public final class AmbientLight {
         }
 
         for (Section section : SECTIONS.values()) {
-            if (section.tile >= 0 && section.strength < 1.0F) {
+            if (section.tile >= 0 && !section.fade.isDone()) {
                 return false;
             }
         }
@@ -630,6 +630,7 @@ public final class AmbientLight {
         Unpacker unpacker = AmbientLight.unpacker;
         SectionSnapshot snapshot = SectionSnapshot.take(level, section.pos, unpacker.colors);
         section.isKnown = true;
+        FrameWork.count(FrameWork.Kind.LIGHT_SNAPSHOTS, 1);
         worker.submit(solver -> unpacker.unpack(solver, key, snapshot));
         return true;
     }
@@ -679,7 +680,7 @@ public final class AmbientLight {
         }
 
         section.tile = allocateTile(section);
-        section.strength = 0.0F;
+        section.fade.restart();
         section.isLeftOut = section.tile < 0;
 
         if (section.isLeftOut) {
@@ -700,6 +701,7 @@ public final class AmbientLight {
         }
 
         uploads++;
+        FrameWork.count(FrameWork.Kind.LIGHT_TILES_SENT, 1);
     }
 
     /** Takes the tile of a section further away if all are in use. Returns -1 if there is none. */
@@ -731,20 +733,19 @@ public final class AmbientLight {
             atlas.free(section.tile);
             atlas.setEntry(AmbientAtlas.tableIndex(section.pos.x(), section.pos.y(), section.pos.z()), -1, 0.0F);
             section.tile = -1;
-            section.strength = 0.0F;
+            section.fade.restart();
         }
     }
 
     /** New sections fade in instead of popping up. Changes to them show at once. */
     private static void fadeIn() {
         long now = System.nanoTime();
-        float step = Math.min((now - lastFrame) / 1e9F, 0.1F) / FADE_IN_SECONDS;
+        float seconds = Math.min((now - lastFrame) / 1e9F, 0.1F);
         lastFrame = now;
 
         for (Section section : SECTIONS.values()) {
-            if (section.tile >= 0 && section.strength < 1.0F) {
-                section.strength = Math.min(section.strength + step, 1.0F);
-                atlas.setEntry(AmbientAtlas.tableIndex(section.pos.x(), section.pos.y(), section.pos.z()), section.tile, section.strength);
+            if (section.tile >= 0 && section.fade.advance(seconds)) {
+                atlas.setEntry(AmbientAtlas.tableIndex(section.pos.x(), section.pos.y(), section.pos.z()), section.tile, section.fade.strength());
             }
         }
     }
@@ -810,15 +811,15 @@ public final class AmbientLight {
 
             if (weight > 0.05F) {
                 float moving = Math.min(held.levelAt(x, y, z) * 16.0F, block);
-                block += (AmbientSampler.shapeBlockLevel(SAMPLED[0]) * 240.0F - block) * section.strength;
+                block += (AmbientSampler.shapeBlockLevel(SAMPLED[0]) * 240.0F - block) * section.fade.strength();
                 block = Math.max(block, moving);
-                sky += (SAMPLED[1] * 240.0F - sky) * section.strength;
+                sky += (SAMPLED[1] * 240.0F - sky) * section.fade.strength();
             }
         }
 
         if (hasBounce && section.bounce != null && AmbientSampler.sampleNearSurface(section.bounce, localX, localY, localZ, SAMPLED)) {
             float brightness = (SAMPLED[0] * 0.3F + SAMPLED[1] * 0.59F + SAMPLED[2] * 0.11F)
-                    * options.quality().brightest() * VOLUME_GAIN * BOUNCE_GAIN * VibrancySettings.globalIlluminationStrength * section.strength * bounceShare;
+                    * options.quality().brightest() * VOLUME_GAIN * BOUNCE_GAIN * VibrancySettings.globalIlluminationStrength * section.fade.strength() * bounceShare;
             block = AmbientSampler.addBounce(block / 240.0F, brightness) * 240.0F;
         }
 

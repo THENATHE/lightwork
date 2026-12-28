@@ -4,6 +4,7 @@ import com.mojang.blaze3d.pipeline.ShaderSource;
 import com.mojang.renderpearl.api.device.DeviceInfo;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.thenathe.headroom.core.Counter;
+import com.thenathe.headroom.vulkan.SafeStart;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.Map;
@@ -43,7 +44,7 @@ public final class KeptShaders {
     /** The translation in memory of its own, as the game's compiler returns it. */
     public static ByteBuffer translate(String name, String source, ShaderType type, ShaderDefines defines, ShaderSource sources, DeviceInfo device,
                                        Translator translator) {
-        if (!StartupRows.KEPT_SHADERS.isActive()) {
+        if (!StartupRows.KEPT_SHADERS.isActive() || SafeStart.isOn()) {
             return translator.translate(sources);
         }
         ShaderFiles kept = files(device);

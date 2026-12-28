@@ -40,7 +40,7 @@ final class RayPace {
     private static final int FRAMES = 9;
 
     enum Effort {
-        /** For light that changes slowly by itself, which goes on for as long as the sun moves. */
+        /** For light that changes slowly by itself, which goes on for as long as the sun moves, and for land that comes into reach. */
         CALM(0.07F, 1.2F),
         NORMAL(0.12F, 2.0F),
         /** For what the player has just changed, which is soon done. */

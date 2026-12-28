@@ -29,32 +29,31 @@ public final class EntityRows {
             .build();
 
     /** The graphics card works out where the corners of mobs are, those of all mobs in one go. */
-    public static final Optimization INSTANCING = Optimization.onOff("entities.instancing", false)
+    public static final Optimization INSTANCING = Optimization.onOff("entities.instancing", true)
             .in(OptimizationGroup.ENTITIES)
             .givesWay(CRANKSHAFT)
-            .mixins("entity.PosedBufferAccessor", "entity.PosedDrawMixin", "entity.PosedEntitiesMixin", "entity.PosedGroupMixin", "entity.PosedModelMixin",
+            .mixins("entity.PosedBufferAccessor", "entity.PosedCopyMixin", "entity.PosedDrawMixin", "entity.PosedEntitiesMixin", "entity.PosedGroupMixin", "entity.PosedModelMixin",
                     "entity.PosedPartMixin", "entity.PosedSubmitMixin", "entity.PosedUploadMixin")
-            .awaitingNumber()
             .build();
 
     /** The same for chests, bells and the like. Better Block Entities keeps those that stand still out of this by itself. */
-    public static final Optimization BLOCK_ENTITY_INSTANCING = Optimization.onOff("entities.block_entity_instancing", false)
+    public static final Optimization BLOCK_ENTITY_INSTANCING = Optimization.onOff("entities.block_entity_instancing", true)
             .in(OptimizationGroup.ENTITIES)
             .givesWay(CRANKSHAFT)
             .mixins("entity.PosedBlockEntitiesMixin")
-            .awaitingNumber()
+            .partOf(INSTANCING)
             .build();
 
     /**
      * Copies the textures of mobs next to each other, so that those of several kinds are drawn together. Only for mobs that
-     * are drawn together at all, and off, as that is.
+     * are drawn together at all.
      */
-    public static final Optimization TEXTURE_ATLAS = Optimization.onOff("entities.texture_atlas", false)
+    public static final Optimization TEXTURE_ATLAS = Optimization.onOff("entities.texture_atlas", true)
             .in(OptimizationGroup.ENTITIES)
             .givesWay(CRANKSHAFT)
             .mixins("entity.CopyableTextureMixin", "entity.SheetedRenderSetupAccessor", "entity.SheetedRenderTypeAccessor",
                     "entity.SheetedTextureAccessor", "entity.TextureFromFileMixin")
-            .awaitingNumber()
+            .partOf(INSTANCING)
             .build();
 
     /** Rows that change what is drawn, which this mod does on Vulkan only. */

@@ -39,9 +39,9 @@ public final class ShadowReach {
         return followsLand(values) ? renderDistance * 16 : values.get(LiteLightsOptions.SHADOW_REACH);
     }
 
-    /** How far there has to be something in the shadow map, or in the scene for rays where these replace it. */
-    public static int ofMap(OptionValues values) {
-        return followsLand(values) ? landEdge(renderDistance) : chosen(values);
+    /** How far there is land that can cast them, for whoever builds something to send rays through. */
+    public static int ofLand(OptionValues values) {
+        return followsLand(values) ? landEdge(renderDistance) : Math.min(chosen(values), landEdge(renderDistance));
     }
 
     /** Where shadows have faded out and Far shadows are all there is. */
@@ -49,10 +49,8 @@ public final class ShadowReach {
         return followsLand(values) ? fadedOutFor(renderDistance) : chosen(values);
     }
 
-    /** A map goes as far as the row says. Rays only find land that is drawn, and Far shadows take over from there. */
     private static int chosen(OptionValues values) {
-        int reach = values.get(LiteLightsOptions.SHADOW_REACH);
-        return LightingPlan.tracesEverything(values) ? Math.min(reach, renderDistance * 16) : reach;
+        return values.get(LiteLightsOptions.SHADOW_REACH);
     }
 
     static int landEdge(int chunks) {

@@ -7,7 +7,6 @@ import com.thenathe.litelights.config.Option;
 import com.thenathe.litelights.render.frame.FrameClock;
 import com.thenathe.litelights.render.post.GpuTimer;
 import com.thenathe.litelights.render.post.PostTimings;
-import com.thenathe.litelights.render.shadow.RedrawTimings;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
@@ -37,10 +36,7 @@ import org.jspecify.annotations.Nullable;
  * graphics card doesn't hide),
  * {@code gpu.frame} (GPU time from the frame's start to the end of the final post stage),
  * {@code gpu.level} (the level alone), every post slot ({@code post.<SLOT>}, from
- * {@link PostTimings}), sun shadow redraws ({@code redraw.cpu}, {@code redraw.gpu}, from
- * {@link RedrawTimings}), and the frame times again for redraw frames only ({@code frame.redraw},
- * {@code gpu.frame.redraw}), so shadow options compare redraw frames with redraw frames. Other code
- * can add its own metrics with {@link #addCpu} and {@link #addGpu}.
+ * {@link PostTimings}). Other code can add its own metrics with {@link #addCpu} and {@link #addGpu}.
  *
  * <p>Render thread only.
  */
@@ -59,7 +55,6 @@ public final class AbTiming {
     private static final GpuTimer GPU = new GpuTimer(2);
     private static final GpuTimer.Results ADD_GPU_SECTION = AbTiming::addGpuSection;
     private static final AbStatistics STATISTICS = new AbStatistics();
-    private static final boolean[] REDRAW_FRAMES = new boolean[RECENT_FRAMES];
 
     private static AbSchedule schedule = new AbSchedule(8, 2, Long.MAX_VALUE);
     private static AbSchedule.Side side = AbSchedule.Side.A;
@@ -73,7 +68,6 @@ public final class AbTiming {
     private static double stopAfterSeconds;
     private static double reportEverySeconds;
     private static boolean postTimingsWereOn;
-    private static boolean redrawTimingsWereOn;
 
     private AbTiming() {
     }
@@ -114,9 +108,7 @@ public final class AbTiming {
         STATISTICS.clear();
         currentFrame = -1L;
         postTimingsWereOn = PostTimings.enabled();
-        redrawTimingsWereOn = RedrawTimings.enabled();
         PostTimings.setEnabled(true);
-        RedrawTimings.setEnabled(true);
         startedNanos = System.nanoTime();
         lastReportNanos = startedNanos;
         running = true;
@@ -135,7 +127,6 @@ public final class AbTiming {
             optionFlip.restore();
         }
         PostTimings.setEnabled(postTimingsWereOn);
-        RedrawTimings.setEnabled(redrawTimingsWereOn);
         Map<String, Object> summary = report();
         logReport("A/B timing stopped");
         return summary;
@@ -170,12 +161,8 @@ public final class AbTiming {
             if (cpuNow >= 0L && frameStartCpuNanos >= 0L) {
                 add("frame.cpu", currentFrame, (cpuNow - frameStartCpuNanos) / 1.0e6);
             }
-            if (REDRAW_FRAMES[slot(currentFrame)]) {
-                add("frame.redraw", currentFrame, millis);
-            }
         }
         GPU.nextFrame(ADD_GPU_SECTION);
-        REDRAW_FRAMES[slot(frame)] = false;
         if (schedule.flipsAt(frame)) {
             side = schedule.sideOf(frame);
             if (optionFlip != null) {
@@ -221,13 +208,6 @@ public final class AbTiming {
     public static void addGpu(String metric, long frame, double millis) {
         if (running) {
             add(metric, frame, millis);
-        }
-    }
-
-    /** The current frame draws part of a sun shadow map redraw. */
-    public static void markRedrawFrame() {
-        if (running && currentFrame >= 0L) {
-            REDRAW_FRAMES[slot(currentFrame)] = true;
         }
     }
 
@@ -284,9 +264,6 @@ public final class AbTiming {
     private static void addGpuSection(int section, double millis, long frame) {
         String metric = section == SECTION_FRAME ? "gpu.frame" : "gpu.level";
         add(metric, frame, millis);
-        if (section == SECTION_FRAME && REDRAW_FRAMES[slot(frame)]) {
-            add("gpu.frame.redraw", frame, millis);
-        }
     }
 
     private static int slot(long frame) {

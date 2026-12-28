@@ -153,7 +153,36 @@ vec4 lite_sample_atlas(sampler2D atlas, vec2 uv, vec2 texelSize, bool supersampl
     return mix(color, average, supersampleWeight);
 }
 
-#ifdef LITE_TERRAIN_LITELIGHTS
+#ifdef LITE_CUTOUT_DEPTH_KNOWN
+// Another shader has left out the holes of the texture by then (LITE_CUTOUT_DEPTH_FIRST). They are only left out here where
+// something else lies in the very same place, and with a little room so that no rounding takes away what is known to be there.
+#define LITE_LEAST_ALPHA (ALPHA_CUTOUT - 0.01)
+#elif defined(ALPHA_CUTOUT)
+#define LITE_LEAST_ALPHA ALPHA_CUTOUT
+#endif
+
+#ifdef LITE_CUTOUT_DEPTH_FIRST
+
+// Only for the depth of what has holes (Vibrancy's CutoutDepth): the same as in the shaders below up to where they know
+// whether there is one. Relief isn't among it, as textures with holes have none.
+void main() {
+    vec4 color = lite_sample_atlas(u_BlockTex, lite_atlasUv, u_TexelSize, u_UseRGSS) * lite_vertexColor;
+    #if defined(LITE_TERRAIN_LITELIGHTS) && defined(LITE_TERRAIN_GLASS)
+    // frost, snow and sand fill the holes of a window
+    vec2 atlasTexels = 1.0 / u_TexelSize;
+    vec3 normal = lite_still_normal(lite_stillPosition, lite_cameraRelative);
+    lite_find_texel(lite_atlasUv * atlasTexels, dFdx(lite_atlasUv) * atlasTexels, dFdy(lite_atlasUv) * atlasTexels,
+        dFdx(lite_stillPosition), dFdy(lite_stillPosition));
+    if (lite_glass_active()) {
+        lite_glass_surface(color, lite_stillPosition, normal, lite_atlasUv, lite_lightCoord, lite_material(lite_atlasUv));
+    }
+    #endif
+    if (color.a < ALPHA_CUTOUT) {
+        discard;
+    }
+}
+
+#elif defined(LITE_TERRAIN_LITELIGHTS)
 
 void main() {
     vec4 faceColor = lite_ease_corner_shade(lite_vertexColor);
@@ -161,19 +190,19 @@ void main() {
     vec2 atlasTexels = 1.0 / u_TexelSize;
     vec3 normal = lite_still_normal(lite_stillPosition, lite_cameraRelative);
     lite_relief_surface(color, u_BlockTex, lite_atlasUv, faceColor, lite_stillPosition, normal);
+    lite_relief_to_light(normal, LiteShadowLightDirection.xyz);
     #ifdef LITE_TERRAIN_SHADOWS
-    vec3 shadowPosition = lite_shadow_position(lite_stillPosition, normal, lite_atlasUv, atlasTexels);
-    #else
+    lite_read_sun_surface(lite_atlasUv, lite_stillPosition, normal);
+    #endif
     lite_find_texel(lite_atlasUv * atlasTexels, dFdx(lite_atlasUv) * atlasTexels, dFdy(lite_atlasUv) * atlasTexels,
         dFdx(lite_stillPosition), dFdy(lite_stillPosition));
-    #endif
     int material = lite_material(lite_atlasUv);
     #ifdef LITE_TERRAIN_GLASS
     lite_glass_surface(color, lite_stillPosition, normal, lite_atlasUv, lite_lightCoord, material);
     #endif
 
 #ifdef ALPHA_CUTOUT
-    if (color.a < ALPHA_CUTOUT) {
+    if (color.a < LITE_LEAST_ALPHA) {
         discard;
     }
 #endif
@@ -190,6 +219,7 @@ void main() {
     // the hooks after the light tell from it whether the sky is open and how dark the night is.
     vec2 lightCoord = lite_lightCoord;
     float blockGain = lite_ambient_coord(lightCoord, lite_stillPosition, normal);
+    lite_read_ambient_bounce(lite_stillPosition, normal);
 
     LiteSurface surface;
     surface.position = lite_stillPosition;
@@ -199,7 +229,7 @@ void main() {
     surface.lightCoord = lite_lightCoord;
     surface.material = material;
     surface.kind = LITE_SURFACE_TERRAIN;
-    surface.facing = lite_material_is_foliage(surface.material) ? 1.0 : lite_light_facing(lite_relief_normal(normal));
+    surface.facing = lite_material_is_foliage(surface.material) ? 1.0 : lite_light_facing(dot(normal, LiteShadowLightDirection.xyz) + lite_relief_lean());
     #ifdef LITE_TERRAIN_SHADOWS
     // With no sky light a shadow takes nothing from the light, and glint, caustics and the sunbeams'
     // landing draw nothing there; only the mirrors of water and ice still read it.
@@ -211,15 +241,12 @@ void main() {
     isLitFromBehind = isLitFromBehind || color.a < 1.0;
     #endif
     float facing = isLitFromBehind ? 1.0 : surface.facing;
-    #if defined(LITE_TRACED_SUN) && !defined(ALPHA_CUTOUT)
-    lite_start_square(shadowPosition, normal);
+    #ifdef LITE_TERRAIN_SWAY
+    lite_drawnShift = lite_cameraRelative - lite_stillPosition;
     #endif
     surface.shadow = lite_world_pass() && shadowShows
-        ? lite_solid_shadow_visibility(shadowPosition, normal, facing) : 1.0;
-    #if defined(LITE_TRACED_SUN) && !defined(ALPHA_CUTOUT)
-    surface.shadow = lite_square_visibility(surface.shadow, lite_world_pass() && shadowShows);
-    #endif
-    surface.shadow *= lite_relief_shadow(normal, LiteShadowLightDirection.xyz);
+        ? lite_solid_shadow_visibility(lite_locked_position(lite_stillPosition), normal, facing) : 1.0;
+    surface.shadow *= lite_relief_shadow();
     #else
     surface.shadow = 1.0;
     #endif
@@ -231,7 +258,7 @@ void main() {
     vec4 light = lite_sample_lightmap(u_LightTex, lightCoord, blockGain);
     #endif
     if (!lite_material_is_emissive(material)) {
-        light.rgb = lite_ambient_bounce(light.rgb, lite_stillPosition, normal, surface.facing);
+        light.rgb = lite_ambient_bounce(light.rgb, normal, surface.facing);
     }
     lite_given_light = light.rgb;
     vec3 albedo = color.rgb;
@@ -250,7 +277,7 @@ void main() {
     }
     // Last, as light that is drawn on top of the land would be.
     #ifdef LITE_TERRAIN_SHADOWS
-    vec3 sunTint = lite_seen_sun_tint(lite_sun_tint(shadowPosition));
+    vec3 sunTint = lite_seen_sun_tint(lite_sun_tint(lite_locked_position(lite_stillPosition)));
     #ifdef LITE_SUN_SURFACE
     color.rgb = lite_add_sun_on_texture(color.rgb, albedo, surface, lightCoord.y, sunTint);
     #else
@@ -295,12 +322,13 @@ void main() {
     vec2 lightCoord = lite_lightCoord;
     float blockGain = lite_ambient_coord(lightCoord, lite_cameraRelative, normal);
     vec4 light = lite_sample_lightmap(u_LightTex, lightCoord, blockGain);
-    light.rgb = lite_ambient_bounce(light.rgb, lite_cameraRelative, normal, 1.0);
+    lite_read_ambient_bounce(lite_cameraRelative, normal);
+    light.rgb = lite_ambient_bounce(light.rgb, normal, 1.0);
     color *= light;
     #endif
 
 #ifdef ALPHA_CUTOUT
-    if (color.a < ALPHA_CUTOUT) {
+    if (color.a < LITE_LEAST_ALPHA) {
         discard;
     }
 #endif

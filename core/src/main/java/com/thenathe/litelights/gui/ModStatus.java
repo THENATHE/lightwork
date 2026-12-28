@@ -78,6 +78,7 @@ public final class ModStatus {
             new Mod("snow", "Snow", "snow", Group.SAME_JOB, "snow"),
             new Mod("snow_real_magic", "Snow! Real Magic", "snowrealmagic", Group.SAME_JOB, "snow-real-magic"),
             new Mod("squall", "Squall", "squall", Group.SAME_JOB, "squall"),
+            new Mod("skin_layers_3d", "3D Skin Layers", "skinlayers3d", Group.SAME_JOB, "3dskinlayers"),
             new Mod("swinging_lanterns", "Swinging Lanterns", "swinginglanterns", Group.SAME_JOB, "swinging-lanterns"),
             new Mod("iris", "Iris", "iris", Group.NOT_COMPATIBLE, null),
             new Mod("opal", "Opal Shaders", "opal", Group.NOT_COMPATIBLE, null),

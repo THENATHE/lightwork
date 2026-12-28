@@ -277,4 +277,115 @@ class OptimizationTest {
         off.setLimitation(null);
         assertStatus(false, new RowStatus.Off(), off);
     }
+
+    @Test
+    @DisplayName("a part goes by the switch of its row, and gives way to another mod by itself")
+    void partFollowsItsRow() {
+        mods.with("polydium", 1);
+        Optimization row = Optimization.automatic("row").build();
+        Optimization plain = Optimization.onOff("plain", true).partOf(row).build();
+        Optimization text = Optimization.automatic("text").givesWay(StandDown.to("polydium", "Polydium")).partOf(row).build();
+        HeadroomCore core = new HeadroomCore(mods, true, Set.of());
+        core.register(row, plain, text);
+        assertStatus(true, new RowStatus.On(), plain);
+        assertStatus(false, new RowStatus.HandledBy("Polydium"), text);
+        assertEquals(new RowStatus.Partly("some of it is handled by Polydium"), row.statusOfRow());
+
+        pick(row, Switch.OFF);
+        assertFalse(row.isActive() || plain.isActive() || text.isActive());
+        assertEquals(new RowStatus.Off(), row.statusOfRow());
+        pick(row, Switch.ON);
+        assertTrue(plain.isActive() && text.isActive());
+        assertEquals(new RowStatus.On(), row.statusOfRow());
+
+        assertEquals(List.of(plain, text), row.parts());
+        assertFalse(plain.hasRow());
+        assertEquals(1, core.store().all().size());
+    }
+
+    @Test
+    @DisplayName("On for a row without Automatic doesn't put its parts ahead of another mod")
+    void partOfAPlainRowStillGivesWay() {
+        mods.with("scalablelux", 1);
+        Optimization row = Optimization.onOff("row", false).build();
+        Optimization part = Optimization.automaticButOff("part").givesWay(StandDown.to("scalablelux", "ScalableLux")).partOf(row).build();
+        new HeadroomCore(mods, true, Set.of()).register(row, part);
+        assertStatus(false, new RowStatus.Off(), part);
+        pick(row, Switch.ON);
+        assertStatus(false, new RowStatus.HandledBy("ScalableLux"), part);
+    }
+
+    @Test
+    @DisplayName("a part can be turned off alone with headroom.off")
+    void partHasItsOwnWayOut() {
+        Optimization row = Optimization.automatic("row").build();
+        Optimization part = Optimization.automatic("part").partOf(row).build();
+        new HeadroomCore(mods, true, Set.of("part")).register(row, part);
+        assertTrue(row.isActive());
+        assertFalse(part.isActive());
+        assertEquals(new RowStatus.Partly("some of it is unavailable, turned off with headroom.off"), row.statusOfRow());
+    }
+
+    @Test
+    @DisplayName("what is always on runs whatever the file says, keeps that value and can be turned off with headroom.off")
+    void alwaysOn() throws IOException {
+        String text = "{\"schema\": 1, \"settings\": {\"row\": \"off\"}}";
+        Files.writeString(folder.resolve("headroom.json"), text);
+        Optimization row = Optimization.automatic("row").alwaysOn().build();
+        HeadroomCore core = new HeadroomCore(mods, true, Set.of());
+        core.register(row);
+        assertTrue(row.isActive());
+        assertFalse(row.hasRow());
+        core.store().save();
+        assertTrue(Files.readString(folder.resolve("headroom.json")).contains("\"row\": \"off\""));
+
+        Optimization stopped = Optimization.automatic("row").alwaysOn().build();
+        new HeadroomCore(mods, true, Set.of("row")).register(stopped);
+        assertFalse(stopped.isActive());
+    }
+
+    @Test
+    @DisplayName("only what is exact and on can do without a switch")
+    void alwaysOnHasConditions() {
+        assertThrows(IllegalArgumentException.class, () -> Optimization.onOff("row", false).alwaysOn().build());
+        assertThrows(IllegalArgumentException.class, () -> Optimization.automaticButOff("row").alwaysOn().build());
+        assertThrows(IllegalArgumentException.class, () -> Optimization.onOff("row", true).kind(Optimization.Kind.VISUAL).alwaysOn().build());
+        Optimization part = Optimization.onOff("part", true).partOf(Optimization.onOff("row", true).build()).build();
+        assertThrows(IllegalArgumentException.class, () -> Optimization.onOff("part_of_a_part", true).partOf(part).build());
+    }
+
+    private Optimization startWithParts(String settings, Switch usual) throws IOException {
+        Files.writeString(folder.resolve("headroom.json"), "{\"schema\": 1, \"settings\": {" + settings + "}}");
+        return startWithParts(usual);
+    }
+
+    private Optimization startWithParts(Switch usual) {
+        Optimization row = Optimization.onOff("row", usual == Switch.ON).build();
+        Optimization part = Optimization.onOff("part", usual == Switch.ON).partOf(row).build();
+        HeadroomCore core = new HeadroomCore(mods, true, Set.of());
+        core.register(row, part);
+        core.store().saveIfChanged();
+        return row;
+    }
+
+    @Test
+    @DisplayName("what was chosen for a part when it had a row goes to its row, once and without being lost")
+    void takesOverTheChoiceForAPart() throws IOException {
+        Optimization row = startWithParts("\"part\": \"off\"", Switch.ON);
+        assertEquals(Switch.OFF, row.setting().get());
+        assertTrue(Files.readString(folder.resolve("headroom.json")).contains("\"part\": \"off\""));
+
+        row.setting().reset();
+        Files.writeString(folder.resolve("headroom.json"), Files.readString(folder.resolve("headroom.json")).replace("\"row\": \"off\"", "\"row\": \"on\""));
+        assertEquals(Switch.ON, startWithParts(Switch.ON).setting().get(), "the player's later choice counts");
+    }
+
+    @Test
+    @DisplayName("a part that was off by default and switched on turns its row on, but never against a choice for the row")
+    void takesOverOnlyWhatWasChanged() throws IOException {
+        assertEquals(Switch.ON, startWithParts("\"part\": \"on\"", Switch.OFF).setting().get());
+        assertEquals(Switch.OFF, startWithParts("\"part\": \"off\"", Switch.OFF).setting().get());
+        assertEquals(Switch.ON, startWithParts("\"part\": \"on\"", Switch.ON).setting().get());
+        assertEquals(Switch.ON, startWithParts("\"part\": \"off\", \"row\": \"on\"", Switch.ON).setting().get());
+    }
 }

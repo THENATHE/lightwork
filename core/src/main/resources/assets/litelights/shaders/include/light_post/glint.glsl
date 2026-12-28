@@ -107,9 +107,11 @@ int lite_lp_cell_doublings(float texelsPerPixel) {
 
 LiteGlintCell lite_lp_block_cell(LiteSurface surface, vec3 axis) {
     int doublings = lite_lp_cell_doublings(lite_texelsPerPixel);
-    ivec2 cell = lite_texel >> doublings;
-    vec2 toCentre = (vec2(cell) + 0.5) * float(1 << doublings) - (vec2(lite_texel) + 0.5);
-    vec3 texelCentre = surface.position + lite_toTexelCentre;
+    ivec2 cell = lite_texel() >> doublings;
+    // Counted in whole texels first. With each middle as a number of its own, the texel is kept through the sun's ray
+    // twice, once as whole numbers and once not.
+    vec2 toCentre = vec2((cell << doublings) - lite_texel()) + 0.5 * float(1 << doublings) - 0.5;
+    vec3 texelCentre = surface.position + lite_to_texel_centre();
     LiteGlintCell glint;
     glint.centre = texelCentre + lite_texelU * toCentre.x + lite_texelV * toCentre.y;
     glint.place = LiteCameraBlock.xyz + ivec3(floor(lite_block_local(texelCentre) - axis * (1.0 / 256.0)));

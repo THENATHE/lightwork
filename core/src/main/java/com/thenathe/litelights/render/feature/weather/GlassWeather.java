@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.weather;
 
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.config.Feature;
 import com.thenathe.litelights.config.PreviewWeather;
 import com.thenathe.litelights.render.PackResolution;
@@ -65,7 +66,7 @@ public final class GlassWeather {
 
     /** Called once from the client entrypoint. */
     public void register() {
-        LiteRenderEvents.FRAME_UPDATE.register(this::frameUpdate);
+        LiteRenderEvents.FRAME_UPDATE.register((frame, settings) -> WorkNames.run("rain on glass", () -> frameUpdate(frame, settings)));
         if (WeatherCompat.glassHandledElsewhere()) {
             Feature.of("glass_weather").markHandledBy(WeatherCompat.WEATHER_GLASS);
         }

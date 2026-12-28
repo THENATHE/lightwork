@@ -5,6 +5,7 @@ import com.mojang.blaze3d.buffers.Std140SizeCalculator;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.thenathe.litelights.render.feature.vegetation.HangingSwing;
+import com.thenathe.litelights.render.gridrays.BlockGrid;
 import java.nio.ByteBuffer;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
@@ -43,6 +44,10 @@ public final class FrameUniforms implements AutoCloseable {
         .putVec4().putVec4().putVec4().putVec4()
         // The steps around a spot that beams land on.
         .putVec4().putVec4()
+        // The block grid.
+        .putIVec4().putIVec4().putIVec4().putVec4().putVec4()
+        // How far aside the level is drawn.
+        .putVec4()
         .get();
     private static final int USAGE = GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST;
 
@@ -144,16 +149,36 @@ public final class FrameUniforms implements AutoCloseable {
             }
             builder.putVec4(state.mipBias, state.hdrGlow, state.smoothingStep, state.sunAndMoonSize);
             builder.putVec4(state.addedSun);
-            builder.putIVec4((int) state.tracedSun, (int) (state.tracedSun >>> 32), 0, 0);
+            builder.putIVec4((int) state.tracedSun, (int) (state.tracedSun >>> 32), (int) state.gridRays, (int) (state.gridRays >>> 32));
             for (Vector4f value : state.shine) {
                 builder.putVec4(value);
             }
             for (Vector4f step : state.rayLanding) {
                 builder.putVec4(step);
             }
+            putGrid(builder, state);
+            builder.putVec4(state.jitter);
             ByteBuffer data = builder.get();
             RenderSystem.getDevice().createCommandEncoder().writeToBuffer(target.slice(), data);
         }
+    }
+
+    /** Where the block grid is, relative to the camera's block like every place a ray is at. */
+    private static void putGrid(Std140Builder builder, FrameState state) {
+        BlockGrid.Frame grid = state.gridRays == 0L ? null : state.grid;
+        if (grid == null) {
+            builder.putIVec4(0, 0, 0, 0).putIVec4(0, 0, 0, 0).putIVec4(0, 0, 0, 0).putVec4(0.0f, 0.0f, 0.0f, 0.0f).putVec4(0.0f, 0.0f, 0.0f, 0.0f);
+            return;
+        }
+        int[] low = grid.low();
+        int[] high = grid.high();
+        float[] across = grid.across();
+        float[] along = grid.along();
+        builder.putIVec4(low[0] - state.cameraBlockX, low[1] - state.cameraBlockY, low[2] - state.cameraBlockZ, grid.tableBits() | grid.sectionsInHeight() << 8)
+            .putIVec4(high[0] - state.cameraBlockX, high[1] - state.cameraBlockY, high[2] - state.cameraBlockZ, grid.lowestSection())
+            .putIVec4((int) grid.table(), (int) (grid.table() >>> 32), grid.moverGroups(), grid.moverLights())
+            .putVec4(across[0], across[1], across[2], across[3])
+            .putVec4(along[0], along[1], along[2], along[3]);
     }
 
     @Override

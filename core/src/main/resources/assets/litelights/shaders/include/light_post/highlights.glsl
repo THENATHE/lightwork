@@ -48,9 +48,9 @@ vec3 lite_mirrored_sun(LiteSurface surface) {
         reflectance = lite_water_mirror(position, realistic, LiteTime.y, vec2(0.0), direction);
         clouds = lite_cloud_shade(surface.position).y;
     } else if (lite_mirrors_as_ice(surface)) {
-        reflectance = lite_ice_mirror(surface.position + lite_toTexelCentre, surface.normal, direction);
+        reflectance = lite_ice_mirror(surface.position + lite_to_texel_centre(), surface.normal, direction);
     } else if (lite_puddled > 0.0) {
-        reflectance = lite_puddle_mirror(surface.position + lite_toTexelCentre, lite_puddled, direction);
+        reflectance = lite_puddle_mirror(surface.position + lite_to_texel_centre(), lite_puddled, direction);
     } else {
         return vec3(0.0);
     }
@@ -62,7 +62,9 @@ vec3 lite_mirrored_sun(LiteSurface surface) {
 vec3 lite_shown_sun(LiteSurface surface, float alpha) {
     vec3 shown = lite_mirrored_sun(surface);
     vec3 glint = vec3(0.0);
-#ifdef LITE_TERRAIN_LIGHT
+#ifdef LITE_KEEPS_GLINT
+    glint = lite_keptGlint;
+#elif defined(LITE_TERRAIN_LIGHT)
     if (!lite_material_is_emissive(surface.material)) {
         if (lite_feature(LITE_FEATURE_TERRAIN_GLINT) || lite_feature(LITE_FEATURE_UNDERWATER_GLINT)) {
             glint += lite_glint(surface);

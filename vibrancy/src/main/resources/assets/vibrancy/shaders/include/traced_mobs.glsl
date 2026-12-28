@@ -31,8 +31,13 @@ vec4 sampleMobQuad(MobQuad quad, uint primitive, vec2 barycentrics) {
     return unpackUnorm4x8(MobTexels(quad.texels).at[texel.y * size.x + texel.x]) * unpackUnorm4x8(quad.color);
 }
 
+// How far the last ray went before a mob stopped it, 0 for one that wasn't stopped
+float mobRayReached = 0.0;
+
 // What is left of the light after all mobs on the way, with the same rules as lightAlongRay. Mobs with nothing of the mask are not there.
 vec3 lightPastMobs(uvec2 scene, uvec2 table, uint mask, vec3 origin, vec3 direction, float rayLength) {
+    mobRayReached = 0.0;
+
     if (rayLength <= MOB_RAY_START) {
         return vec3(1.0);
     }
@@ -56,5 +61,10 @@ vec3 lightPastMobs(uvec2 scene, uvec2 table, uint mask, vec3 origin, vec3 direct
         }
     }
 
-    return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? transmitted : vec3(0.0);
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+        return transmitted;
+    }
+
+    mobRayReached = rayQueryGetIntersectionTEXT(query, true);
+    return vec3(0.0);
 }

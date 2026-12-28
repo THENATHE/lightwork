@@ -1,12 +1,13 @@
 package com.thenathe.litelights.render.feature.vegetation;
 
+import com.thenathe.litelights.config.AlwaysOn;
 import com.thenathe.litelights.config.Feature;
 import com.thenathe.litelights.config.LiteLightsOptions;
 import java.util.Arrays;
 import net.minecraft.client.Minecraft;
 
 /**
- * "Natural foliage colours": softens the biome grass and foliage tints where they come from, the
+ * The greens of "World colours": softens the biome grass and foliage tints where they come from, the
  * biome's own colour methods (see {@code mixin.vegetation.BiomeMixin}). Vanilla's and Sodium's
  * chunk builders both get their tints there, so resource-pack colour maps, colour overrides of
  * modded biomes and biome blending all pass through, and the cost is paid only while chunks are
@@ -53,9 +54,9 @@ public final class NaturalFoliageColors {
     }
 
     static void initialize() {
-        enabled = LiteLightsOptions.NATURAL_FOLIAGE.on();
-        LiteLightsOptions.NATURAL_FOLIAGE.addListener((oldValue, newValue) -> {
-            enabled = newValue;
+        enabled = LiteLightsOptions.WORLD_COLOURS.on() && AlwaysOn.NATURAL_FOLIAGE.isOn();
+        LiteLightsOptions.WORLD_COLOURS.addListener((oldValue, newValue) -> {
+            enabled = newValue && AlwaysOn.NATURAL_FOLIAGE.isOn();
             // Chunks keep the tints they were built with: build them again, with fresh tint caches.
             Minecraft minecraft = Minecraft.getInstance();
             minecraft.execute(() -> minecraft.levelExtractor.allChanged());

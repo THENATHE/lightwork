@@ -61,7 +61,7 @@ vec3 ambientLight() {
 #endif
 
 #ifdef BOUNCED_LIGHT
-    light = addBouncedLight(light, normal, v_AmbientView, 1.0);
+    light = addBouncedLight(light, bouncedLight(normal, v_AmbientView), normal, 1.0);
 #endif
 
     return light;

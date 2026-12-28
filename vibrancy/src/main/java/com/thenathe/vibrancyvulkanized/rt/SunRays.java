@@ -1,6 +1,7 @@
 package com.thenathe.vibrancyvulkanized.rt;
 
 import com.thenathe.headroom.vulkan.DeviceMemory;
+import com.thenathe.litelights.api.GridRays;
 import com.thenathe.litelights.api.SunGlide;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.render.LightFrame;
@@ -35,6 +36,8 @@ final class SunRays implements AutoCloseable {
     private final SunGlide movement = new SunGlide(1.0F);
     private DeviceMemory.@Nullable Buffer record;
     private boolean isPlaced;
+    /** Whether somebody sends rays from the air in this frame, which no grid ray goes before. */
+    private boolean isForAir;
     /** How far shadows reach where rays have to find all of them, 0 where they only do so close by. */
     private int farReach;
 
@@ -51,9 +54,11 @@ final class SunRays implements AutoCloseable {
 
     /**
      * Before the level is drawn, in every frame whose sun is to be ray traced. Returns the address of its record, which is the
-     * same one for all who ask in a frame. {@code shadowReach} only matters where there are no maps.
+     * same one for all who ask in a frame. {@code shadowReach} only matters where there are no maps. {@code forAir} is for the
+     * light shafts, whose rays find the blocks in their way themselves.
      */
-    long place(double shadowReach) {
+    long place(double shadowReach, boolean forAir) {
+        isForAir |= forAir;
         if (isPlaced && record != null) {
             return record.address;
         }
@@ -75,6 +80,14 @@ final class SunRays implements AutoCloseable {
         return farReach;
     }
 
+    /**
+     * Whether a ray of the frame that is being prepared can meet a block, which then has to be in the scene. One that follows a
+     * grid ray never does: that one knows every block, and only the mob whose box it met is left to ask about.
+     */
+    boolean meetsBlocks() {
+        return isPlaced && (isForAir || farReach > 0 || !VibrancySettings.sunRaysOnlyAtShadowEdges || !GridRays.inUse());
+    }
+
     /** The record once it is filled in, 0 in a frame that has nothing to send rays through. */
     long filledAddress() {
         return record == null || coverage == null ? 0L : record.address;
@@ -87,14 +100,20 @@ final class SunRays implements AutoCloseable {
             return;
         }
         isPlaced = false;
+        isForAir = false;
 
         TracedTerrain terrain = scene.terrain();
-        if (terrain == null || scene.structures.sceneAddress() == 0L) {
+        if (terrain == null && !scene.isWithoutTerrain() || scene.structures.sceneAddress() == 0L) {
             coverage = null;
             return;
         }
         SectionPos center = SectionPos.of(BlockPos.containing(frame.camera.x, frame.camera.y, frame.camera.z));
-        if (farReach > 0) {
+        if (terrain == null) {
+            // mobs are in a scene of their own that is all there, so rays go as far as they ever do
+            coverage = SunCoverage.withoutTerrain(center);
+            coveredTerrain = null;
+            coveredCenter = center;
+        } else if (farReach > 0) {
             // there is nobody else to ask about what isn't in the scene yet, so none of it is left out
             coverage = SunCoverage.everything(center, farReach, terrain.minSectionY(), terrain.maxSectionY());
             coveredCenter = null;
@@ -161,8 +180,8 @@ final class SunRays implements AutoCloseable {
         if (coverage == null) {
             return "";
         }
-        return " sun=%dx%dx%d sections%s".formatted(coverage.maxX() - coverage.minX() + 1, coverage.maxY() - coverage.minY() + 1,
-                coverage.maxZ() - coverage.minZ() + 1, hasMobs ? " with mobs" : "");
+        return " sun=%dx%dx%d sections%s%s".formatted(coverage.maxX() - coverage.minX() + 1, coverage.maxY() - coverage.minY() + 1,
+                coverage.maxZ() - coverage.minZ() + 1, scene.isWithoutTerrain() ? " without terrain" : "", hasMobs ? " with mobs" : "");
     }
 
     private void release() {
@@ -177,5 +196,6 @@ final class SunRays implements AutoCloseable {
         release();
         coverage = null;
         isPlaced = false;
+        isForAir = false;
     }
 }

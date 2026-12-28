@@ -26,8 +26,9 @@ import static org.junit.jupiter.api.Assertions.fail;
  * (Vulkan 1.2, uniforms bound automatically, as {@code GlslCompiler} sets it up), then SPIR-V back
  * to GLSL 3.30 with SPIRV-Cross, as the OpenGL backend's {@code GlPipelineRecompiler} does before
  * handing the driver its code. A shader that needs anything beyond GLSL 3.30 there comes out with
- * an {@code #extension} line, which fails the test: the port is meant to need nothing a fragment
- * pass on OpenGL 3.3 lacks (no image stores, atomics or gathers).
+ * an {@code #extension} line, which fails the test: the port is meant to need nothing a plain fragment
+ * pass lacks (no image stores or atomics). Gathers are the one exception, as Lightwork runs on Vulkan
+ * alone.
  */
 class FsrShadersCompileTest {
     private static final Path SHADERS = Path.of("src/main/resources/assets/litelights/shaders");
@@ -54,7 +55,7 @@ class FsrShadersCompileTest {
         new Variant("post/upscale/fsr3_accumulate.fsh", List.of("FSR3_SHARPEN")));
 
     @Test
-    void everyFsrShaderCompilesForVulkanAndCrossCompilesToGlsl330WithoutExtensions() throws IOException {
+    void everyFsrShaderCompilesForVulkanAndCrossCompilesToGlsl330WithNoMoreThanGathers() throws IOException {
         List<String> failures = new ArrayList<>();
         for (Variant variant : VARIANTS) {
             String source = expand(SHADERS.resolve(variant.shader()), new HashSet<>());
@@ -67,7 +68,7 @@ class FsrShadersCompileTest {
                 try {
                     String glsl = crossCompile(compile(source, defines, label), label);
                     for (String line : glsl.lines().toList()) {
-                        if (line.startsWith("#extension") && !line.contains("GL_ARB_separate_shader_objects")) {
+                        if (line.startsWith("#extension") && !line.contains("GL_ARB_separate_shader_objects") && !line.contains("GL_ARB_texture_gather")) {
                             failures.add(label + " needs " + line);
                         }
                     }

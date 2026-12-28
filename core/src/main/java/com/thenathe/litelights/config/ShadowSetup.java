@@ -19,7 +19,10 @@ import org.jspecify.annotations.Nullable;
  * changes the look. A new kind of effect gets a {@link Group} of its own. ShadowSetupTest checks every line.
  */
 public final class ShadowSetup {
-    /** The types on offer, by the names of the choices of {@link LiteLightsOptions#LIGHTING_MODE}. */
+    /**
+     * The types on offer, by the names {@link LightingPlan#mode} has for what is drawn: Grid, Grid with the sun's and
+     * the moon's own light, and Ray Traced.
+     */
     public enum Type { LITE, REALTIME, RAY_TRACED }
 
     public enum Quality { LOW, MEDIUM, HIGH, ULTRA }
@@ -28,7 +31,7 @@ public final class ShadowSetup {
 
     /**
      * In blocks. The rows for mobs and for ray traced lamps are a third and a quarter of the shadow distance, as they
-     * are by default. Mobs' shadows from the sun go that far up to 64 blocks, and those from lamps half as far.
+     * are by default.
      */
     public enum Distance {
         NEAR(96, 32, 24), NORMAL(192, 64, 48), FAR(320, 104, 80), VERY_FAR(512, 168, 128);
@@ -47,12 +50,8 @@ public final class ShadowSetup {
             return shadows;
         }
 
-        public int mobBlocksInSun() {
-            return Math.min(mobs, LightingPlan.LONGEST_SUN_MOB_DISTANCE);
-        }
-
-        public int mobBlocksByLamps() {
-            return LightingPlan.halfDistance(mobs);
+        public int mobBlocks() {
+            return mobs;
         }
 
         public int tracedLampBlocks() {
@@ -83,6 +82,7 @@ public final class ShadowSetup {
     }
 
     private static final String MODE = "lighting.mode";
+    private static final String GRID_SUNLIGHT = "lighting.grid_sunlight";
     private static final Object DEFAULT = null;
 
     /** For every answer: without this switch neither lamps, nor bounced light, nor Realtime and Ray Traced are drawn. */
@@ -91,17 +91,10 @@ public final class ShadowSetup {
     private static final Map<Type, List<Row>> QUALITY = Map.of(
             //                                                               Low               Medium         High           Ultra
             Type.LITE, List.of(
-                    // Medium is what Lightwork comes with: Automatic, or Sharpest on an integrated graphics card.
-                    quality(Group.SHADOWS, "shadows.detail",                 "fast",           DEFAULT,       "pixel_accurate", "ultra"),
-                    quality(Group.SHADOWS, "shadows.glide",                  true,             true,          true,          true),
                     quality(Group.SHADOWS, "shadows.far",                    "screen_space",   "advanced",    "advanced",    "advanced"),
                     quality(Group.SHADOWS, "shadows.mobs",                   "sun_and_moon",   "all",         "all",         "all"),
-                    quality(Group.SHADOWS, "shadows.chests",                 false,            true,          true,          true),
                     quality(Group.LAMPS, "lights.torch_shadows",             false,            true,          true,          true),
                     quality(Group.LAMPS, "lights.most",                      100,              400,           400,           800),
-                    quality(Group.LAMPS, "lights.redraws",                   4,                8,             8,             16),
-                    quality(Group.LAMPS, "lights.moving_redraws",            2,                8,             8,             8),
-                    quality(Group.LAMPS, "shadows.mob_torches",              8,                24,            24,            48),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounce",          "off",            "off",         "on",          "on"),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounce_rays",     1.0,              1.0,           1.0,           2.0),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounces",         "automatic",      "automatic",   "automatic",   4),
@@ -110,18 +103,10 @@ public final class ShadowSetup {
                     quality(Group.REFLECTIONS, "water.reflection_kind",      "current",        "current",     "screen_space", "screen_space"),
                     quality(Group.REFLECTIONS, "water.mirror_detail",        "balanced",       "balanced",    "balanced",    "fine")),
             Type.REALTIME, List.of(
-                    // Medium is what Lightwork comes with: Automatic, or Sharpest on an integrated graphics card.
-                    quality(Group.SHADOWS, "shadows.detail",                 "fast",           DEFAULT,       "pixel_accurate", "ultra"),
-                    // Gliding costs the least and moves the most evenly; drawing the map more often only makes edges jump by a texel.
-                    quality(Group.SHADOWS, "shadows.realtime_updates",       "gliding",        "gliding",     "gliding",     "gliding"),
                     quality(Group.SHADOWS, "shadows.far",                    "screen_space",   "advanced",    "advanced",    "advanced"),
                     quality(Group.SHADOWS, "shadows.mobs",                   "sun_and_moon",   "all",         "all",         "all"),
-                    quality(Group.SHADOWS, "shadows.chests",                 false,            true,          true,          true),
                     quality(Group.LAMPS, "lights.torch_shadows",             true,             true,          true,          true),
                     quality(Group.LAMPS, "lights.most",                      100,              400,           400,           800),
-                    quality(Group.LAMPS, "lights.redraws",                   4,                8,             8,             16),
-                    quality(Group.LAMPS, "lights.moving_redraws",            2,                8,             8,             8),
-                    quality(Group.LAMPS, "shadows.mob_torches",              8,                24,            24,            48),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounce",          "off",            "off",         "on",          "on"),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounce_rays",     1.0,              1.0,           1.0,           2.0),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounces",         "automatic",      "automatic",   "automatic",   4),
@@ -132,20 +117,14 @@ public final class ShadowSetup {
             // Low is what players are pointed to: one ray, everything else as it comes.
             Type.RAY_TRACED, List.of(
                     quality(Group.SHADOWS, "lighting.traced_sun",            "ray_traced",     "ray_traced",  "ray_traced",  "ray_traced"),
-                    quality(Group.SHADOWS, "shadows.rays",                   "rays_1",         "rays_1",      "rays_4",      "rays_8"),
-                    quality(Group.SHADOWS, "shadows.mobs_traced",            "shadow_maps",    "ray_traced",  "ray_traced",  "ray_traced"),
-                    quality(Group.SHADOWS, "shadows.sun_rays_at_edges",      false,            false,         false,         false),
-                    quality(Group.SHADOWS, "shadows.detail",                 "sharpest",       "sharpest",    "sharpest",    "ultra"),
-                    quality(Group.SHADOWS, "shadows.glide",                  true,             true,          true,          true),
+                    // Hardware rays for the shapes of mobs only, and at Ultra for everything near the camera, which shows coloured glass.
+                    quality(Group.SHADOWS, "shadows.grid_only",              false,            false,         false,         false),
+                    quality(Group.SHADOWS, "shadows.grid_first",             true,             true,          true,          false),
+                    quality(Group.SHADOWS, "shadows.grid_beyond_rays",       true,             true,          true,          true),
                     quality(Group.SHADOWS, "shadows.far",                    "advanced",       "advanced",    "advanced",    "advanced"),
                     quality(Group.SHADOWS, "shadows.mobs",                   "all",            "all",         "all",         "all"),
-                    quality(Group.SHADOWS, "shadows.chests",                 true,             true,          true,          true),
                     quality(Group.LAMPS, "shadows.traced_most",              32,               32,            64,            128),
-                    quality(Group.LAMPS, "shadows.rays_at_edges",            true,             true,          true,          true),
                     quality(Group.LAMPS, "lights.most",                      400,              400,           400,           800),
-                    quality(Group.LAMPS, "lights.redraws",                   8,                8,             8,             16),
-                    quality(Group.LAMPS, "lights.moving_redraws",            8,                8,             8,             8),
-                    quality(Group.LAMPS, "shadows.mob_torches",              24,               24,            24,            48),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounce",          "off",            "ray_traced",  "ray_traced",  "ray_traced"),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounce_rays",     1.0,              1.0,           1.0,           2.0),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounces",         "automatic",      "automatic",   "automatic",   4),
@@ -170,9 +149,9 @@ public final class ShadowSetup {
             Type.RAY_TRACED, withSunlight());
 
     private static final Map<Type, List<Row>> DISTANCE = Map.of(
-            Type.LITE, forMaps(),
-            Type.REALTIME, forMaps(),
-            Type.RAY_TRACED, forRays());
+            Type.LITE, forGridRays(),
+            Type.REALTIME, forGridRays(),
+            Type.RAY_TRACED, forHardwareRays());
 
     private ShadowSetup() {
     }
@@ -190,17 +169,16 @@ public final class ShadowSetup {
                 intensity(Group.REFLECTIONS, "water.mirror_strength",            0.7,      DEFAULT,   1.0));
     }
 
-    private static List<Row> forMaps() {
+    private static List<Row> forGridRays() {
         return List.of(
                 row(Group.SHADOWS, "shadows.reach", Arrays.stream(Distance.values()).map(distance -> distance.shadows).toArray()),
                 // A distance that was asked for is the one there is.
                 same(Group.SHADOWS, "shadows.reach_render_distance", false),
-                row(Group.SHADOWS, "shadows.mob_distance", Arrays.stream(Distance.values()).map(distance -> distance.mobs).toArray()),
-                same(Group.LAMPS, "shadows.mob_distance_torches", "follow"));
+                row(Group.SHADOWS, "shadows.mob_distance", Arrays.stream(Distance.values()).map(distance -> distance.mobs).toArray()));
     }
 
-    private static List<Row> forRays() {
-        List<Row> rows = new ArrayList<>(forMaps());
+    private static List<Row> forHardwareRays() {
+        List<Row> rows = new ArrayList<>(forGridRays());
         rows.add(row(Group.LAMPS, "shadows.traced_distance", Arrays.stream(Distance.values()).map(distance -> distance.tracedLamps).toArray()));
         rows.add(row(Group.REFLECTIONS, "water.reflection_reach", 32, 64, 80, 80));
         return rows;
@@ -246,7 +224,7 @@ public final class ShadowSetup {
 
     /** The type that is set now, or null while it is one the setup doesn't offer (Vanilla). */
     public static @Nullable Type currentType() {
-        String mode = EnumOption.storedName(LiteLightsOptions.LIGHTING_MODE.get());
+        String mode = EnumOption.storedName(LightingPlan.mode(OptionValues.LIVE));
         return Arrays.stream(Type.values()).filter(type -> EnumOption.storedName(type).equals(mode)).findFirst().orElse(null);
     }
 
@@ -327,7 +305,10 @@ public final class ShadowSetup {
     /** The type first, as it decides about Torch shadows for as long as it is Ray Traced. */
     private static List<Change> planned(Answers answers) {
         List<Change> planned = new ArrayList<>();
-        add(planned, List.of(same(Group.SHADOWS, MODE, EnumOption.storedName(answers.type())), ADDED_LIGHTS), answers.type());
+        add(planned, List.of(modeOf(answers.type()), ADDED_LIGHTS), answers.type());
+        if (answers.type() != Type.RAY_TRACED) {
+            add(planned, List.of(same(Group.SHADOWS, GRID_SUNLIGHT, answers.type() == Type.REALTIME)), answers.type());
+        }
         if (answers.quality() != null) {
             add(planned, qualityRows(answers.type()), answers.quality());
         }
@@ -338,6 +319,11 @@ public final class ShadowSetup {
             add(planned, distanceRows(answers.type()), answers.distance());
         }
         return planned;
+    }
+
+    /** Grid with the sun's own light is the mode Grid, which is stored as Lite, with a row of its own switched on. */
+    private static Row modeOf(Type type) {
+        return same(Group.SHADOWS, MODE, EnumOption.storedName(type == Type.REALTIME ? Type.LITE : type));
     }
 
     private static void add(List<Change> planned, List<Row> rows, Enum<?> step) {

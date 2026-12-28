@@ -48,12 +48,6 @@ final class LightDetails {
                 && LightOptions.BOUNCE.choiceState(BouncedLight.RAY_TRACED) instanceof RowState.Ready;
     }
 
-    static @Nullable Component mobDistance() {
-        int inSun = LightingPlan.sunMobDistance(OptionValues.LIVE);
-        boolean isShorter = LightingPlan.mobsInSun(OptionValues.LIVE) && LightingPlan.anySun(OptionValues.LIVE) && inSun < LightOptions.MOB_DISTANCE.get();
-        return isShorter ? Component.translatable("litelights.detail.mob_distance.sun", inSun) : null;
-    }
-
     static @Nullable Component sunbeamQuality() {
         boolean lacksRays = LiteLightsOptions.SUNBEAM_QUALITY.get() == SunbeamQuality.RAY_TRACED
                 && LiteLightsOptions.LIGHTING_MODE.get() != LightingMode.RAY_TRACED;

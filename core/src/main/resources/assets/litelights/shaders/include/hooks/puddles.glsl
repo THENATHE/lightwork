@@ -10,6 +10,7 @@
 // pixel lock and the material texture by now) have the real version; it reads the rain tops through
 // the water stream's LiteFluidData, so it adds no texture unit (docs/ARCHITECTURE.md, "Texture units").
 #if defined(LITELIGHTS_PIXEL_LOCK_GLSL) && defined(LITELIGHTS_MATERIAL_GLSL) && defined(LITE_HOST_BLOCK_ATLAS)
+#include <litelights:late_derivatives.glsl>
 #include <litelights:weather/puddles.glsl>
 
 void lite_puddles(inout vec4 color, LiteSurface surface) {
@@ -17,8 +18,8 @@ void lite_puddles(inout vec4 color, LiteSurface surface) {
         return;
     }
     // Derivatives first, while every invocation is still running the same code.
-    vec3 dpdx = dFdx(surface.position);
-    vec3 dpdy = dFdy(surface.position);
+    vec3 dpdx = lite_late_dx(surface.position, 4.0);
+    vec3 dpdy = lite_late_dy(surface.position, 4.0);
     lite_puddle_surface(color, surface, dpdx, dpdy);
 }
 

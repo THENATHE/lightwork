@@ -129,11 +129,11 @@ class FoamRulesTest {
     }
 
     @Test
-    void lavaKeepsItsCrustEdgeWhateverTheRows() {
+    void lavaHasNoShoreHere() {
         FluidColumnGrid grid = walledGround();
         grid.set(0, 0, FluidColumnGrid.column(FLOOR_TOP + SOURCE, MIN_Y, FLOOR_TOP, true, false, false, false));
-        grid.setFoamMinBlocks(16);
-        assertNotEquals(0, shore(grid, 0, 0));
+        grid.setFoamMinBlocks(0);
+        assertEquals(0, shore(grid, 0, 0), "its crust's edge comes from the lava surfaces");
     }
 
     /** A channel three wide walled by blocks, its water stepping down one amount a block from a source at x 0. */

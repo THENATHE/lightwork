@@ -41,7 +41,8 @@ class ClientRowsTest {
             Map.entry("bellows", List.of("server.selective_data")),
             Map.entry("moonrise", List.of("network.shared_chunks", "world.plain_random", "world.fast_tracking")),
             Map.entry("c2me", List.of("network.chunk_order", "world.quiet_tickets", "world.region_deflate")),
-            Map.entry("lithium", List.of("world.blast_blocks")),
+            Map.entry("lithium", List.of("world.blast_blocks", "client.ambient_particle_cache")),
+            Map.entry("badoptimizations", List.of("client.renderer_lookup")),
             Map.entry("structure_layout_optimizer", List.of("world.structures")));
     /** Rows that start off, have no Automatic or have modes of their own, with what a player would pick to have them work. */
     private static final Map<String, List<String>> LEFT_TO_WHEN_PICKED = Map.ofEntries(
@@ -53,6 +54,7 @@ class ClientRowsTest {
             Map.entry("client.texture_cap", List.of("afterburner")),
             Map.entry("client.fast_filtering", List.of("afterburner")),
             Map.entry("client.gpu_idle_memory", List.of("afterburner")),
+            Map.entry("profiler.lighter_charts", List.of("betterf3")),
             Map.entry("culling.leaves.mode", List.of("sodium_leaf_culling", "moreculling", "afterburner")),
             Map.entry("culling.density.mode", List.of("sodium_density_culling")));
     /** Rows that have nothing to do beside a mod, whatever the player picks. */
@@ -94,7 +96,7 @@ class ClientRowsTest {
             Object picked = switch (id) {
                 case "culling.leaves.mode" -> LeafMode.SOLID;
                 case "culling.density.mode" -> DensityMode.LOW;
-                case "terrain.long_distance", "client.fast_filtering", "client.gpu_idle_memory" -> Switch.ON;
+                case "terrain.long_distance", "client.fast_filtering", "client.gpu_idle_memory", "profiler.lighter_charts" -> Switch.ON;
                 default -> Switch.AUTOMATIC;
             };
             setting.set(picked);
@@ -176,10 +178,42 @@ class ClientRowsTest {
                 "client.single_clear", "client.sprite_pixels_freed", "client.texture_cap")) {
             assertFalse(core.row(id).isActive(), id);
         }
-        for (String id : List.of("entities.tiny_layers", "client.explosion_particles", "client.unfocused_fps", "client.lazy_shaders", "client.late_models", "client.mipmaps",
+        for (String id : List.of("entities.tiny_layers", "entities.instancing", "entities.block_entity_instancing", "entities.texture_atlas", "client.explosion_particles", "client.unfocused_fps", "client.lazy_shaders", "client.late_models", "client.mipmaps",
                 "client.packed_unifont", "client.memory_trim", "client.loading_screen_cap", "client.worker_priority", "client.server_list",
-                "client.gpu_hint", "client.gpu_idle_memory")) {
+                "client.gpu_hint", "client.gpu_idle_memory", "client.early_shaders", "client.still_sound_listener", "client.clouds_in_view")) {
             assertTrue(core.row(id).isActive(), id);
+        }
+    }
+
+    @Test
+    @DisplayName("mobs of a kind are drawn together, but not for somebody who had chosen Off while that was the default")
+    void mobsOfAKindKeepAChoice(@TempDir Path folder) throws IOException {
+        List<String> rows = List.of("entities.instancing", "entities.block_entity_instancing", "entities.texture_atlas");
+        Path file = folder.resolve("headroom.json");
+
+        Files.writeString(file, "{\"schema\": 1, \"settings\": {\"client.half_outline\": \"on\"}}");
+        HeadroomCore untouched = StartedRows.withMods(folder);
+        rows.forEach(id -> assertTrue(untouched.row(id).isActive(), id + " without a choice"));
+        untouched.store().save();
+        assertFalse(Files.readString(file).contains("entities.instancing"), "a default is not saved as a choice");
+
+        for (String chosen : List.of("off", "on")) {
+            Files.writeString(file, "{\"schema\": 1, \"settings\": {\"entities.instancing\": \"" + chosen + "\"}}");
+            HeadroomCore core = StartedRows.withMods(folder);
+            rows.forEach(id -> assertEquals(chosen.equals("on"), core.row(id).isActive(), id + " with " + chosen));
+            core.store().save();
+            assertEquals(chosen, JsonParser.parseString(Files.readString(file)).getAsJsonObject().getAsJsonObject("settings").get("entities.instancing").getAsString());
+        }
+    }
+
+    @Test
+    @DisplayName("what is always on can still be turned off by its id")
+    void alwaysOnHasAWayOut(@TempDir Path folder) {
+        List<Optimization> alwaysOn = StartedRows.withMods(folder).rows().stream().filter(Optimization::isAlwaysOn).toList();
+        assertEquals(17, alwaysOn.size());
+        for (Optimization row : alwaysOn) {
+            assertTrue(row.isActive(), row.id());
+            assertFalse(StartedRows.withSwitchedOff(folder, row.id()).row(row.id()).isActive(), row.id());
         }
     }
 }

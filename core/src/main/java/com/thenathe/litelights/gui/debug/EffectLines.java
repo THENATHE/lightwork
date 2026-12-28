@@ -1,9 +1,9 @@
 package com.thenathe.litelights.gui.debug;
 
+import com.thenathe.headroom.vulkan.SafeStart;
 import com.thenathe.litelights.api.LightReport;
 import com.thenathe.litelights.config.LightOptions;
 import com.thenathe.litelights.config.LightOptions.BouncedLight;
-import com.thenathe.litelights.config.LightOptions.MobShadowMethod;
 import com.thenathe.litelights.config.LightOptions.Relief;
 import com.thenathe.litelights.config.LightOptions.Shine;
 import com.thenathe.litelights.config.LightOptions.TracedSun;
@@ -58,7 +58,6 @@ final class EffectLines {
         all.add(line(LightOptions.TORCH_SHADOWS, lines.torchShadows()));
         all.add(line(LiteLightsOptions.MOB_SHADOWS, lines.mobShadows()));
         all.add(line(LightOptions.DYNAMIC_SHADOWS, lines.heldLights()));
-        all.add(new Line(text("shadow_edges"), lines.shadowEdges()));
         all.add(line(LightOptions.BOUNCE, lines.bouncedLight()));
         all.add(line(LiteLightsOptions.REFLECTION_KIND, lines.reflections()));
         all.add(line(LiteLightsOptions.SUNBEAMS, lines.sunbeams()));
@@ -77,11 +76,16 @@ final class EffectLines {
     }
 
     private boolean wantsTracedSun() {
-        return wantsRays() && chosen.get(LightOptions.TRACED_SUN) == TracedSun.RAY_TRACED;
+        return wantsShadowRays() && chosen.get(LightOptions.TRACED_SUN) == TracedSun.RAY_TRACED;
+    }
+
+    /** Hardware rays for shadows, which "Grid rays for all shadows" takes away from Ray Traced. */
+    private boolean wantsShadowRays() {
+        return LightOptions.tracesShadows(chosen);
     }
 
     private boolean wantsTracedMobs() {
-        return wantsRays() && LightOptions.MOBS_TRACED.effective(chosen) == MobShadowMethod.RAY_TRACED;
+        return wantsShadowRays();
     }
 
     private boolean hasRays() {
@@ -101,25 +105,31 @@ final class EffectLines {
         return switch (light.rays().scene()) {
             case UNAVAILABLE -> "no_rays";
             case FAILED -> "rays_failed";
-            case NONE, BUILDING, COMPLETE -> "starting";
+            case NONE, BUILDING, COMPLETE, MOBS_ONLY -> "starting";
         };
     }
 
     // ---- The lines -----------------------------------------------------------------------------
 
     private Component mode() {
-        LightingMode wanted = chosen.get(LiteLightsOptions.LIGHTING_MODE);
+        LightingMode wanted = LightingPlan.chosenMode(chosen);
         LightingMode shown = LightingPlan.mode(chosen);
         if (shown == LightingMode.RAY_TRACED && !hasRays()) {
             shown = LightingPlan.realtimeSun(chosen) ? LightingMode.REALTIME
                 : LightingPlan.liteSun(chosen) ? LightingMode.LITE : LightingMode.VANILLA;
         }
-        MutableComponent value = LiteLightsOptions.LIGHTING_MODE.choiceLabel(shown).copy();
+        MutableComponent value = modeName(shown).copy();
         if (shown == wanted) {
             return value;
         }
-        return value.append(set(LiteLightsOptions.LIGHTING_MODE.choiceLabel(wanted),
-            wanted == LightingMode.RAY_TRACED ? rayObstacle() : "needs_sodium"));
+        String obstacle = SafeStart.isOn() ? "safe_start" : wanted == LightingMode.RAY_TRACED ? rayObstacle() : "needs_sodium";
+        return value.append(set(modeName(wanted), obstacle));
+    }
+
+    /** Grid is one mode in the settings, and here it says which of its two suns is drawn. */
+    private static Component modeName(LightingMode mode) {
+        return mode == LightingMode.REALTIME ? Component.translatable("litelights.shadow_setup.type.realtime")
+            : LiteLightsOptions.LIGHTING_MODE.choiceLabel(mode);
     }
 
     private Component rayTracing() {
@@ -132,6 +142,7 @@ final class EffectLines {
             case FAILED -> offBecause("rays_failed");
             case BUILDING -> on(rayUsers(), text("ray_tracing.building"));
             case COMPLETE -> on(rayUsers());
+            case MOBS_ONLY -> on(rayUsers(), text("ray_tracing.mobs_only"));
         };
     }
 
@@ -167,16 +178,18 @@ final class EffectLines {
         Component wanted = mode == LightingMode.RAY_TRACED ? LightOptions.TRACED_SUN.choiceLabel(chosen.get(LightOptions.TRACED_SUN))
             : LiteLightsOptions.LIGHTING_MODE.choiceLabel(mode);
         boolean hasOwnMap = light != null && light.ownSkyLight();
-        if (!sun.map() && !hasTracedSun()) {
+        if (!sun.grid() && !hasTracedSun()) {
             // an End flash is all that is left of the sky's light then
             return hasOwnMap ? on(text("sun.end_flash")) : off(set(wanted, sunObstacle()));
         }
 
         List<Component> details = new ArrayList<>();
         details.add(sunMethod());
-        if (sun.map()) {
-            details.add(text("texels", sun.mapSize()));
-            details.add(blocks(sun.reach()));
+        if (sun.grid()) {
+            details.add(text("sun.no_maps"));
+            if (sun.softened()) {
+                details.add(text("sun.softened"));
+            }
         }
         if (hasOwnMap) {
             details.add(text("sun.own_map"));
@@ -188,17 +201,15 @@ final class EffectLines {
         return mode != LightingMode.LITE && !drawn.hasSodium() ? value.append(set(wanted, "needs_sodium")) : value;
     }
 
-    /** Rays, the shadow map, or rays with the map behind them for what is further away. */
+    /** Grid rays, hardware rays, or both: hardware rays near the camera and grid rays for the rest. */
     private Component sunMethod() {
         DrawnEffects.Sun sun = drawn.sun();
         List<Component> methods = new ArrayList<>();
         if (hasTracedSun()) {
-            methods.add(text("sun.rays", light.rays().sunReach()));
+            methods.add(text(LightingPlan.gridFirst(chosen) ? "sun.rays_after_grid" : "sun.rays", light.rays().sunReach()));
         }
-        if (sun.map()) {
-            Component updates = !sun.keepsPace() ? text("sun.kept") : sun.glides() ? text("sun.gliding")
-                : sun.perSecond() == 0 ? text("sun.every_frame") : text("sun.per_second", sun.perSecond());
-            methods.add(text("sun.map", updates));
+        if (sun.grid()) {
+            methods.add(text("sun.grid", Math.min(sun.reach(), sun.gridReach())));
         }
         return together(methods);
     }
@@ -223,36 +234,10 @@ final class EffectLines {
             return off();
         }
         List<Component> details = new ArrayList<>();
-        details.add(method(lamps.byRays(), !lamps.byRays() || lamps.mapped() > 0));
-        if (lamps.byRays()) {
-            details.add(lamps.raysPerShadow() == 1 ? text("torches.one_ray") : text("torches.rays", lamps.raysPerShadow()));
-            details.add(text("torches.lit_and_traced", lamps.lit(), lamps.traced(), lamps.mapped()));
-        } else {
-            details.add(text("torches.lit", lamps.lit(), lamps.mapped()));
-        }
+        details.add(method(lamps.byRays(), !lamps.byRays() || LightingPlan.gridFirst(chosen)));
+        details.add(lamps.byRays() ? text("torches.lit_and_traced", lamps.lit(), lamps.traced()) : text("torches.lit", lamps.lit()));
         MutableComponent value = on(details);
-        return wantsRays() && !lamps.byRays() ? value.append(set(rayTraced(), rayObstacle())) : value;
-    }
-
-    /** Which of the two blurs the edges of shadows have, and what that does to texels where shadows are locked to them. */
-    private Component shadowEdges() {
-        if (!LightingPlan.anySun(chosen) && !LightingPlan.anyLamp(chosen)) {
-            return off();
-        }
-        List<Component> blurs = new ArrayList<>();
-        if (chosen.on(LiteLightsOptions.SOFTEN_SHADOW_EDGES)) {
-            blurs.add(text("shadow_edges.softened"));
-        }
-        if (chosen.on(LiteLightsOptions.SOFTER_WITH_DISTANCE)) {
-            blurs.add(text("shadow_edges.softer_with_distance"));
-        }
-        if (blurs.isEmpty()) {
-            return text("shadow_edges.hard");
-        }
-        if (chosen.on(LiteLightsOptions.PIXEL_LOCK_SHADOWS)) {
-            blurs.add(LiteLightsOptions.BLUR_ORDER.choiceLabel(chosen.get(LiteLightsOptions.BLUR_ORDER)));
-        }
-        return join(blurs);
+        return wantsShadowRays() && !lamps.byRays() ? value.append(set(rayTraced(), rayObstacle())) : value;
     }
 
     private Component mobShadows() {
@@ -260,7 +245,7 @@ final class EffectLines {
         if (wanted == MobShadows.OFF) {
             return off();
         }
-        boolean isSunOn = drawn.mobMap() || light != null && light.mobsInSunByRays() && hasTracedSun();
+        boolean isSunOn = drawn.mobBoxes() && LightingPlan.mobsInSun(chosen) && drawn.sun().grid() || light != null && light.mobsInSunByRays() && hasTracedSun();
         boolean areLampsOn = light != null && light.mobsByLamps().castShadows();
         String obstacle = mobObstacle(isSunOn, areLampsOn);
         if (!isSunOn && !areLampsOn) {
@@ -270,14 +255,14 @@ final class EffectLines {
         boolean isSunByRays = isSunOn && light != null && light.mobsInSunByRays() && hasTracedSun();
         boolean areLampsByRays = areLampsOn && light.mobsByLamps().byRays();
         MutableComponent value = on(
-            isSunOn ? text("mobs.sun", method(isSunByRays, drawn.mobMap()), blocks(drawn.mobReach())) : text("mobs.sun_off"),
-            areLampsOn ? text("mobs.torches", method(areLampsByRays, !areLampsByRays || light.mobsByLamps().mapped() > 0),
+            isSunOn ? text("mobs.sun", mobMethod(isSunByRays), blocks(drawn.mobReach())) : text("mobs.sun_off"),
+            areLampsOn ? text("mobs.torches", mobMethod(areLampsByRays),
                 blocks(light.mobsByLamps().distance())) : text("mobs.torches_off"));
 
         boolean lacksRays = wantsTracedMobs() && (areLampsOn && !areLampsByRays || isSunOn && hasTracedSun() && !isSunByRays);
         if (lacksRays) {
             boolean haveFailed = light != null && light.rays().mobsFailed();
-            return value.append(set(LightOptions.MOBS_TRACED.choiceLabel(MobShadowMethod.RAY_TRACED), haveFailed ? "rays_failed" : rayObstacle()));
+            return value.append(set(rayTraced(), haveFailed ? "rays_failed" : rayObstacle()));
         }
         return obstacle == null ? value : value.append(set(LiteLightsOptions.MOB_SHADOWS.choiceLabel(wanted), obstacle));
     }
@@ -288,7 +273,7 @@ final class EffectLines {
             return light == null ? "needs_sodium" : "no_torch_shadows";
         }
         if (LightingPlan.mobsInSun(chosen) && !isSunOn) {
-            return !LightingPlan.anySun(chosen) ? "no_sun_shadows" : drawn.sun().map() ? "failed" : sunObstacle();
+            return !LightingPlan.anySun(chosen) ? "no_sun_shadows" : drawn.sun().grid() ? "failed" : sunObstacle();
         }
         return null;
     }
@@ -490,16 +475,21 @@ final class EffectLines {
         return LiteLightsOptions.LIGHTING_MODE.choiceLabel(LightingMode.RAY_TRACED);
     }
 
-    /** What finds out where torches and mobs have shadows. */
-    private static Component method(boolean byRays, boolean byMaps) {
+    /** What finds out where torches have shadows. */
+    private static Component method(boolean byRays, boolean byGrid) {
         List<Component> methods = new ArrayList<>();
         if (byRays) {
             methods.add(text("rays"));
         }
-        if (byMaps) {
-            methods.add(text("maps"));
+        if (byGrid) {
+            methods.add(text("grid_rays"));
         }
         return together(methods);
+    }
+
+    /** Hardware rays meet the mob as it is drawn; grid rays meet the box around it. */
+    private static Component mobMethod(boolean byRays) {
+        return text(byRays ? "rays" : "mobs.boxes");
     }
 
     private static MutableComponent on(Component... details) {

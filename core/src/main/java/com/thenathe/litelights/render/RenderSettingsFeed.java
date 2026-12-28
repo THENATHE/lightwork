@@ -1,5 +1,8 @@
 package com.thenathe.litelights.render;
 
+import com.thenathe.litelights.config.AlwaysOn;
+import com.thenathe.litelights.config.BoolOption;
+import com.thenathe.litelights.config.FloatOption;
 import com.thenathe.litelights.config.LiteLightsConfig;
 import com.thenathe.litelights.config.LiteLightsOptions.ColourGrade;
 import com.thenathe.litelights.config.LiteLightsOptions.GradeTime;
@@ -34,17 +37,20 @@ public final class RenderSettingsFeed {
         RenderSettingsAccess.publish(build());
     }
 
+    /** QA only: after a change that isn't one of an option ({@link AlwaysOn#setForQa}). */
+    public static void rebuildForQa() {
+        builtFromChangeCount = Long.MIN_VALUE;
+    }
+
     static RenderSettings build() {
         return new RenderSettings(
             new RenderSettings.General(
                 RenderSettings.AntiAliasing.valueOf(LiteLightsOptions.ANTI_ALIASING.get().name()),
-                LiteLightsOptions.MODDED_BIOME_FOG.on(),
+                LiteLightsOptions.WORLD_COLOURS.on() && AlwaysOn.MODDED_BIOME_FOG.isOn(),
                 RenderSettings.Upscaling.valueOf(LiteLightsOptions.UPSCALING.get().name()),
                 LiteLightsOptions.RENDER_SCALE.value(),
                 LiteLightsOptions.UPSCALE_SHARPNESS.value()),
-            new RenderSettings.PixelLock(LiteLightsOptions.PIXEL_LOCK_SHADOWS.on(), LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.on(),
-                LiteLightsOptions.SOFTEN_SHADOW_EDGES.on(), LiteLightsOptions.SOFTER_WITH_DISTANCE.on(),
-                LiteLightsOptions.BLUR_ORDER.get() == LiteLightsOptions.BlurOrder.TEXELS_THEN_BLUR),
+            new RenderSettings.PixelLock(LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.on()),
             new RenderSettings.Sky(
                 RenderSettings.SkyPalette.valueOf(LiteLightsOptions.SKY_PALETTE.get().name()),
                 LiteLightsOptions.FALLING_STARS.on(),
@@ -66,7 +72,7 @@ public final class RenderSettingsFeed {
                 LiteLightsOptions.SUNBEAMS.on(),
                 LiteLightsOptions.SUNBEAM_STRENGTH.value(),
                 LiteLightsOptions.UNDERWATER_SUNBEAMS.on(),
-                LiteLightsOptions.UNDERWATER_SUNBEAM_STRENGTH.value(),
+                LiteLightsOptions.SUNBEAM_STRENGTH.value() * LiteLightsOptions.UNDERWATER_SUNBEAM_SHARE,
                 RenderSettings.SunbeamQuality.valueOf(LiteLightsOptions.SUNBEAM_QUALITY.effective().name()),
                 LiteLightsOptions.GLINT_WATER.on(),
                 RenderSettings.WaterSparkle.valueOf(LiteLightsOptions.WATER_SPARKLE.get().name()),
@@ -83,7 +89,8 @@ public final class RenderSettingsFeed {
                 LiteLightsOptions.HEAT_SHIMMER.on(),
                 RenderSettings.OreSparkle.valueOf(LiteLightsOptions.ORE_SPARKLE.get().name()),
                 LiteLightsOptions.SUNBEAM_QUICK_EDGES.on(),
-                LiteLightsOptions.SUNBEAM_QUICK_SHADOWS.on(),
+                // Quick sunbeam shadows read one texel of the shadow map instead of four, and there is no map now.
+                false,
                 LiteLightsOptions.LAMP_SHAFTS.on(),
                 LiteLightsOptions.SUNBEAM_LANDING.on(),
                 LiteLightsOptions.SUNBEAM_FRAMES.value()),
@@ -102,19 +109,12 @@ public final class RenderSettingsFeed {
                 LiteLightsOptions.SUN_BRIGHTNESS.value(),
                 LiteLightsOptions.SUNLIGHT_COLOUR.value(),
                 ShadowReach.fadedOut(OptionValues.LIVE),
-                ShadowReach.ofMap(OptionValues.LIVE),
-                shadowDetail(),
+                ShadowReach.ofLand(OptionValues.LIVE),
                 LightingPlan.mobsInSun(OptionValues.LIVE),
-                LightingPlan.sunMobDistance(OptionValues.LIVE),
-                LightingPlan.shadowsGlide(OptionValues.LIVE),
+                LightingPlan.mobsByTorches(OptionValues.LIVE),
+                LightingPlan.mobDistance(OptionValues.LIVE),
                 LiteLightsOptions.SHADOWS_IN_WATER.on(),
                 RenderSettings.FarShadows.valueOf(LiteLightsOptions.FAR_SHADOWS.get().name()),
-                RenderSettings.ShadowOffset.valueOf(LiteLightsOptions.SHADOW_OFFSET.get().name()),
-                customMapSize(),
-                shadowRedraw(),
-                LiteLightsOptions.SHADOW_REDRAW_ANGLE.value(),
-                LiteLightsOptions.SHADOW_REDRAW_SECONDS.value(),
-                LightingPlan.sunMapUpdates(OptionValues.LIVE).perSecond(),
                 LightingPlan.sunMethod(OptionValues.LIVE)),
             new RenderSettings.Water(
                 RenderSettings.WaterPalette.valueOf(LiteLightsOptions.WATER_PALETTE.get().name()),
@@ -131,12 +131,13 @@ public final class RenderSettingsFeed {
                 LiteLightsOptions.FOAM_MIN_BLOCKS.value(),
                 RenderSettings.FoamMotion.valueOf(LiteLightsOptions.FOAM_MOTION.get().name()),
                 LiteLightsOptions.LAVA_CRUST.on(),
+                LiteLightsOptions.LAVA_CRUST_UNDERGROUND.on(),
+                LiteLightsOptions.NETHER_LAVA_CRUST.on(),
                 LiteLightsOptions.FLOATING_LEAVES.on(),
                 LiteLightsOptions.CAUSTICS.on(),
                 LiteLightsOptions.UNDERWATER_BLUR.on(),
                 LiteLightsOptions.LARGE_WATER_TEXTURES.on(),
-                LiteLightsOptions.LARGE_WATER_SCALE.value(),
-                LiteLightsOptions.LARGE_LAVA_SCALE.value(),
+                LiteLightsOptions.LARGE_TEXTURE_SCALE.value(),
                 RenderSettings.JumpSplash.valueOf(LiteLightsOptions.JUMP_SPLASH.get().name()),
                 LiteLightsOptions.OCEAN_WAVES.on(),
                 LiteLightsOptions.SHORE_RUN_UP.value(),
@@ -182,8 +183,8 @@ public final class RenderSettingsFeed {
                 LiteLightsOptions.WALL_STREAKS.on(),
                 new RenderSettings.Glass(
                     LiteLightsOptions.GLASS_WEATHER.on(),
-                    LiteLightsOptions.GLASS_FROST.on(),
-                    LiteLightsOptions.GLASS_DUST.on()),
+                    AlwaysOn.GLASS_FROST.isOn(),
+                    AlwaysOn.GLASS_DUST.isOn()),
                 new RenderSettings.Storms(
                     new RenderSettings.Lightning(MatchingMods.isOurs(LiteLightsOptions.CLOUD_LIGHTNING), MatchingMods.isOurs(LiteLightsOptions.BRANCHING_LIGHTNING)),
                     storm(LiteLightsOptions.StormType.RAIN),
@@ -205,7 +206,7 @@ public final class RenderSettingsFeed {
                         ? RenderSettings.SnowyLeavesLook.TOPS : RenderSettings.SnowyLeavesLook.WHOLE,
                     LiteLightsOptions.SNOWY_GRASS.on(),
                     LiteLightsOptions.MORE_SNOWFLAKES.on()),
-                LiteLightsOptions.GROUPED_DROPS.on()),
+                AlwaysOn.GROUPED_DROPS.isOn()),
             new RenderSettings.Outlines(
                 LiteLightsOptions.OUTLINES.on(),
                 RenderSettings.GlowColour.valueOf(LiteLightsOptions.OUTLINE_COLOUR.get().name()),
@@ -215,7 +216,23 @@ public final class RenderSettingsFeed {
                 LiteLightsOptions.OUTLINE_DIFFUSION.value(),
                 LiteLightsOptions.OUTLINE_WORN_ARMOUR.on(),
                 LiteLightsOptions.OUTLINE_HIDE_SHIMMER.on(),
-                LiteLightsOptions.OUTLINE_TRIM_COLOURS.on()),
+                LiteLightsOptions.OUTLINE_TRIM_COLOURS.on(),
+                LiteLightsOptions.OUTLINES_IN_MENUS.on(),
+                LiteLightsOptions.OUTLINE_MENU_SIZE.value()),
+            new RenderSettings.Shapes(
+                LiteLightsOptions.SHAPED_WORN_ARMOUR.on(),
+                LiteLightsOptions.SHAPED_ANIMAL_GEAR.on(),
+                LiteLightsOptions.SHAPED_CLOTHING.on(),
+                MatchingMods.isOurs(LiteLightsOptions.SHAPED_PLAYER_SKINS),
+                LiteLightsOptions.SHAPED_LAYER_THICKNESS.value(),
+                LiteLightsOptions.SHAPED_LAYER_DISTANCE.value(),
+                LiteLightsOptions.SHAPED_MACE.on(),
+                LiteLightsOptions.SHAPED_LADDERS.on(),
+                LiteLightsOptions.SHAPED_RAILS.on(),
+                LiteLightsOptions.SHAPED_SUGAR_CANE.on(),
+                LiteLightsOptions.SHAPED_FLAT_BLOCKS.on(),
+                LiteLightsOptions.SHAPED_BLOCK_THICKNESS.value(),
+                extras()),
             new RenderSettings.Dimensions(
                 LiteLightsOptions.NETHER_ASH_HAZE.on(),
                 LiteLightsOptions.END_HAZE.on(),
@@ -233,23 +250,6 @@ public final class RenderSettingsFeed {
             rows.clouds().get() == LiteLightsOptions.StormClouds.FOLLOW_DENSITY);
     }
 
-    /** To the renderer Automatic is a size like one that was typed in. */
-    private static RenderSettings.ShadowDetail shadowDetail() {
-        LiteLightsOptions.ShadowDetail detail = LiteLightsOptions.SHADOW_DETAIL.get();
-        return detail == LiteLightsOptions.ShadowDetail.PIXEL_ACCURATE ? RenderSettings.ShadowDetail.CUSTOM
-            : RenderSettings.ShadowDetail.valueOf(detail.name());
-    }
-
-    private static int customMapSize() {
-        return LiteLightsOptions.SHADOW_DETAIL.get() == LiteLightsOptions.ShadowDetail.PIXEL_ACCURATE
-            ? LightingPlan.sunMapSize(OptionValues.LIVE) : LiteLightsOptions.SHADOW_CUSTOM_SIZE.value();
-    }
-
-    private static RenderSettings.ShadowRedraw shadowRedraw() {
-        return LightingPlan.redrawsEveryFrame(OptionValues.LIVE) ? RenderSettings.ShadowRedraw.EVERY_FRAME
-            : RenderSettings.ShadowRedraw.valueOf(LiteLightsOptions.SHADOW_REDRAW.get().name());
-    }
-
     private static RenderSettings.GradeSchedule gradeSchedule() {
         return switch (LiteLightsOptions.GRADE_SCHEDULE.get()) {
             case OFF -> RenderSettings.GradeSchedule.OFF;
@@ -265,5 +265,24 @@ public final class RenderSettingsFeed {
             grade.highlights().value(), grade.saturation().value(), grade.vibrance().value(), grade.hueShift().value(),
             grade.temperature().value(), grade.tint().value(), grade.redStrength().value(), grade.greenStrength().value(),
             grade.blueStrength().value(), grade.redHue().value(), grade.greenHue().value(), grade.blueHue().value());
+    }
+
+    private static RenderSettings.Extras extras() {
+        return new RenderSettings.Extras(
+            scattered(LiteLightsOptions.CACTUS_ARMS, LiteLightsOptions.CACTUS_ARMS_AMOUNT),
+            scattered(LiteLightsOptions.TREE_BRANCHES, LiteLightsOptions.TREE_BRANCHES_AMOUNT),
+            scattered(LiteLightsOptions.TREE_ROOTS, LiteLightsOptions.TREE_ROOTS_AMOUNT),
+            scattered(LiteLightsOptions.TREE_KNOTS, LiteLightsOptions.TREE_KNOTS_AMOUNT),
+            scattered(LiteLightsOptions.TREE_FUNGI, LiteLightsOptions.TREE_FUNGI_AMOUNT),
+            scattered(LiteLightsOptions.TREE_TWIGS, LiteLightsOptions.TREE_TWIGS_AMOUNT),
+            scattered(LiteLightsOptions.PEBBLES, LiteLightsOptions.PEBBLES_AMOUNT),
+            scattered(LiteLightsOptions.HANGING_THREADS, LiteLightsOptions.HANGING_THREADS_AMOUNT),
+            scattered(LiteLightsOptions.COBWEB_CORNERS, LiteLightsOptions.COBWEB_CORNERS_AMOUNT),
+            scattered(LiteLightsOptions.SMALL_ICICLES, LiteLightsOptions.SMALL_ICICLES_AMOUNT),
+            scattered(LiteLightsOptions.SEA_LIFE, LiteLightsOptions.SEA_LIFE_AMOUNT));
+    }
+
+    private static RenderSettings.Scattered scattered(BoolOption row, FloatOption amount) {
+        return new RenderSettings.Scattered(row.on(), amount.value());
     }
 }

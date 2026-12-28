@@ -228,6 +228,8 @@ public final class EntityGeometry {
 
     private static boolean isBuilt;
     private static boolean hasVertices;
+    /** Whether anything built here, and not by the game, has vertices to upload. */
+    private static boolean hasOwnVertices;
     private static boolean isUploaded;
     /** The game's own models of this frame, and what they are in on the graphics card, which the game forgets once it has drawn them. */
     private static @Nullable StagedVertexBuffer gameBuffer;
@@ -531,8 +533,12 @@ public final class EntityGeometry {
             return;
         }
 
-        vertices().upload();
-        isUploaded = true;
+        // the game's buffer can't upload draws that are all empty
+        if (hasOwnVertices) {
+            vertices().upload();
+            isUploaded = true;
+        }
+
         finishBatches();
     }
 
@@ -553,6 +559,7 @@ public final class EntityGeometry {
         }
 
         hasVertices = true;
+        hasOwnVertices = false;
 
         Minecraft minecraft = Minecraft.getInstance();
         FeatureFrameContext context = new FeatureFrameContext(
@@ -583,6 +590,10 @@ public final class EntityGeometry {
                     compareWithOwn(context, poseStack, entry, drawn);
                 }
             } else if (buildModels(context, poseStack, entry, (renderType, draw) -> own.add(new DrawnModels.Part(renderType, draw, 0, EntityBatch.WHOLE_DRAW)))) {
+                // a model can come out with nothing in it, such as a mob that is wholly hidden
+                vertices().finishLastVertexBuilder();
+                own.removeIf(part -> part.draw().isEmpty());
+                hasOwnVertices |= !own.isEmpty();
                 addParts(entry, own, false);
                 own.clear();
                 MODELS_BUILT.add();

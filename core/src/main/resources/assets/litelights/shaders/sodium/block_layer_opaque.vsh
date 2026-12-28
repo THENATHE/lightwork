@@ -58,6 +58,10 @@ vec3 lite_section_offset(uint drawId) {
     return vec3(x, y, z) * 16.0;
 }
 
+// The lamps' light is drawn over the terrain where it has the very same depth, by a shader of its own that puts the
+// vertices there in the same steps (Vibrancy's terrain_position.glsl).
+invariant gl_Position;
+
 void main() {
     _vert_init();
 

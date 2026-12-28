@@ -1,0 +1,30 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.thenathe.headroom.mixin.charts",
+    "plugin": "com.thenathe.headroom.core.RowMixinPlugin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "ChartBarsMixin",
+        "ChartHelpMixin",
+        "ChartMouseMixin",
+        "ChartTimesMixin",
+        "DebugPictureMixin",
+        "FrameStampsMixin",
+        "FreeCursorMixin",
+        "GpuChartKeyMixin",
+        "GpuChartMixin",
+        "GroupStampsMixin",
+        "LevelStampsMixin",
+        "PassStampsMixin",
+        "PictureFrameMixin",
+        "PictureTargetMixin",
+        "ProfilerPathsMixin",
+        "ScreenStampsMixin",
+        "SteeredPieMixin",
+        "TickBarsMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

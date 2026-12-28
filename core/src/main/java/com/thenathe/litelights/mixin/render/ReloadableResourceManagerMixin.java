@@ -3,6 +3,7 @@ package com.thenathe.litelights.mixin.render;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
 import com.thenathe.litelights.render.feature.lightpost.LightPost;
+import com.thenathe.litelights.render.feature.shapes.LayerShapes;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -31,5 +32,7 @@ abstract class ReloadableResourceManagerMixin {
         }
         RenderFeatureStatus.clearCompileFailures();
         LightPost.get().markers().forgetPalettes();
+        LayerShapes.forget();
+        LightPost.get().menuOutlines().forgetGlows();
     }
 }

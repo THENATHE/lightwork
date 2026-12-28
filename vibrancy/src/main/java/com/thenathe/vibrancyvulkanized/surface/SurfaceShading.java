@@ -134,6 +134,11 @@ public final class SurfaceShading {
         return VibrancySettings.surfaceDepth == SurfaceDepth.PARALLAX && !isDepthBroken && !AmbientTerrain.isUnavailable();
     }
 
+    /** Whether a texture that can be looked through has depth. */
+    public static boolean hasReliefInHoles() {
+        return atlas != null && atlas.hasReliefInHoles();
+    }
+
     /** Whether textures have depth in this frame. */
     public static boolean hasDepth() {
         return atlas != null && atlas.depthView() != null && wantsDepth();
@@ -324,7 +329,7 @@ public final class SurfaceShading {
     public static void giveUpTerrain() {
         if (!isTerrainBroken) {
             isTerrainBroken = true;
-            LOGGER.error("(Vibrancy) Textures can't have side light and highlights of the sun in Realtime on {}", RenderSystem.getDevice().getDeviceInfo().name());
+            LOGGER.error("(Vibrancy) Textures can't have side light and highlights of the sun in Grid with sunlight on {}", RenderSystem.getDevice().getDeviceInfo().name());
         }
     }
 

@@ -1,7 +1,9 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
+#extension GL_ARB_texture_gather : require
 
 #include <litelights:upscale/fsr3_depth.glsl>
+#include <litelights:upscale/fsr_gather.glsl>
 
 // FSR 3's first pass, at the render size: the dilated depth and motion, and the frame's luma
 // (docs/FSR-DESIGN.md). Each pixel takes the nearest depth of its 3x3 and that pixel's motion, so a
@@ -38,12 +40,13 @@ void main() {
     // kept, so ties go to the same pixel.
     const ivec2 offsets[9] = ivec2[9](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(0, -1), ivec2(-1, 0),
                                       ivec2(-1, 1), ivec2(1, 1), ivec2(-1, -1), ivec2(1, -1));
-    float nearest = texelFetch(DepthSampler, pixel, 0).r;
+    float depths[9] = fsr_gather_3x3(DepthSampler, pixel);
+    float nearest = depths[4];
     ivec2 nearestPixel = pixel;
     for (int index = 1; index < 9; index++) {
         ivec2 neighbour = pixel + offsets[index];
         if (fsr_is_on_screen(neighbour, renderSize)) {
-            float depth = texelFetch(DepthSampler, neighbour, 0).r;
+            float depth = depths[4 + offsets[index].x + 3 * offsets[index].y];
             if (depth > nearest) {
                 nearest = depth;
                 nearestPixel = neighbour;

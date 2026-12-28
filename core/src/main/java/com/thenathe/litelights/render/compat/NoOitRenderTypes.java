@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.compat;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.RenderPass;
@@ -12,11 +13,14 @@ import java.util.HashSet;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollection;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.feature.FeatureFrameContext;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.oit.OitStage;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -47,6 +51,18 @@ public final class NoOitRenderTypes {
         return broken;
     }
 
+    /**
+     * Whether a render type has a pipeline for a stage of Improved Transparency. Some give none back, and vanilla's own that are
+     * opaque, such as the core of a beacon's beam, throw when they are asked.
+     */
+    public static boolean hasPipeline(Function<@Nullable OitStage, @Nullable RenderPipeline> pipelines, OitStage stage) {
+        try {
+            return pipelines.apply(stage) != null;
+        } catch (IllegalArgumentException noSuchPipeline) {
+            return false;
+        }
+    }
+
     /** Called instead of an OIT stage's draw of a render type without OIT pipelines. */
     public static void skippedOitDraw(String renderType) {
         skippedThisFrame = true;
@@ -57,14 +73,16 @@ public final class NoOitRenderTypes {
 
     /**
      * Whether a render type's ordinary draw should be left out: during the replay after the
-     * composite, everything that already went through the OIT stages is.
+     * composite, everything that already went through the OIT stages is. Every ordinary draw of the
+     * game comes through here, so the render type is only asked during the replay.
      */
-    public static boolean skipOrdinaryDraw(boolean hasOitPipelines) {
+    public static boolean skipOrdinaryDraw(BooleanSupplier hasOitPipelines) {
         if (!replaying) {
             return false;
         }
-        drawingOne = !hasOitPipelines;
-        return hasOitPipelines;
+        boolean isDrawn = hasOitPipelines.getAsBoolean();
+        drawingOne = !isDrawn;
+        return isDrawn;
     }
 
     public static void ordinaryDrawDone() {

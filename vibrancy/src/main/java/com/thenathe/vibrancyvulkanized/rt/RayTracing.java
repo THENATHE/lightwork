@@ -10,12 +10,12 @@ import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientTerrain;
 import com.thenathe.vibrancyvulkanized.render.LightFrame;
 import com.thenathe.vibrancyvulkanized.render.LightShadowProvider;
-import com.thenathe.vibrancyvulkanized.render.ShadowMapProvider;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.phys.Vec3;
 import net.typho.vibrancy.storage.RaytracedLight;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -115,14 +115,14 @@ public final class RayTracing {
     /**
      * Has the sun or moon ray traced in the frame that comes next, with shadows up to {@code shadowReach} blocks away if there are
      * no maps for that. Returns the address of what shaders need for that, see {@code traced_sun.glsl}, or 0 while there is
-     * nothing to send rays through.
+     * nothing to send rays through. {@code forAir} is for rays that start in the air and have no grid ray before them.
      */
-    public static long placeSun(double shadowReach) {
+    private static long placeSun(double shadowReach, boolean forAir) {
         if (active == null || sunFailure != null) {
             return 0L;
         }
         try {
-            return active.sun().place(shadowReach);
+            return active.sun().place(shadowReach, forAir);
         } catch (Throwable problem) {
             failSun(problem);
             return 0L;
@@ -135,9 +135,14 @@ public final class RayTracing {
         return farReach > 0 ? farReach : SUN_REACH;
     }
 
-    /** The same for someone who only needs it close by. */
-    public static long placeSun() {
-        return placeSun(0.0);
+    /** The same for what the sun shines on, which a grid ray can answer for first. */
+    public static long placeSun(double shadowReach) {
+        return placeSun(shadowReach, false);
+    }
+
+    /** The same for the light shafts, which only need it close by. Their rays find the blocks in their way themselves. */
+    public static long placeSunForShafts() {
+        return placeSun(0.0, true);
     }
 
     /** Where that is once the frame is prepared, or 0 while there is nothing to send rays through. */
@@ -195,8 +200,18 @@ public final class RayTracing {
     }
 
     /** What {@code ray_query_term.glsl} calls flags, for a lamp in {@link #lampTable}. */
-    public static int lampFlags(boolean hasMobs, boolean isSoft, boolean isShared) {
-        return RayQueryProvider.flags(hasMobs, isSoft, isShared);
+    public static int lampFlags(boolean hasMobs) {
+        return RayQueryProvider.flags(hasMobs);
+    }
+
+    /** The same for one that only has shadows and no light. */
+    public static int lampFlagsCastingOnly(boolean hasMobs) {
+        return RayQueryProvider.flagsCastingOnly(hasMobs);
+    }
+
+    /** For a lamp that no ray is sent to: the block grid answers for it, with mobs as their boxes. */
+    public static int lampFlagsWithoutRays() {
+        return RayQueryProvider.FLAG_ONLY_EDGES;
     }
 
     /** The {@code ShaftLamps} of this frame, or 0 if there are none. */
@@ -264,11 +279,8 @@ public final class RayTracing {
         });
     }
 
-    /**
-     * Follows the settings. Null when shadow maps should be used. {@code maps} can answer for a ray where they leave no
-     * doubt.
-     */
-    public static @Nullable LightShadowProvider provider(ShadowMapProvider maps) {
+    /** Follows the settings. Null when shadow maps should be used. */
+    public static @Nullable LightShadowProvider provider() {
         boolean wantsShadows = VibrancySettings.hardwareRayTracing;
         boolean wantsIllumination = VibrancySettings.globalIllumination == GlobalIllumination.RAY_TRACED && !AmbientTerrain.isUnavailable();
         if (wantsShadows && !wantedShadows || wantsIllumination && !wantedIllumination || wantsReflections && !wantedReflections) {
@@ -284,12 +296,12 @@ public final class RayTracing {
             failure = null;
             close();
         } else if (failure == null) {
-            start(maps, wantsShadows, wantsIllumination);
+            start(wantsShadows, wantsIllumination);
         }
         return active;
     }
 
-    private static void start(ShadowMapProvider maps, boolean wantsShadows, boolean wantsIllumination) {
+    private static void start(boolean wantsShadows, boolean wantsIllumination) {
         boolean hasScene = scene != null && scene.hasSurfaces() == wantsIllumination && scene.hasLooks() == wantsReflections;
         if (hasScene && isActive() == wantsShadows) {
             return;
@@ -314,7 +326,7 @@ public final class RayTracing {
             if (active != null) {
                 active.close();
             }
-            active = wantsShadows ? new RayQueryProvider(scene, maps) : null;
+            active = wantsShadows ? new RayQueryProvider(scene) : null;
         } catch (Throwable problem) {
             fail(problem);
         }
@@ -343,7 +355,7 @@ public final class RayTracing {
             if (active != null) {
                 active.update(lights, visible, frame);
             } else if (scene != null) {
-                scene.update(List.of(), false, 0, frame);
+                scene.update(List.of(), false, false, 0, frame);
             }
             if (reflected != null) {
                 reflected.update(frame);
@@ -378,6 +390,15 @@ public final class RayTracing {
         }
     }
 
+    /**
+     * How many sections within {@code radius} of the one a place is in the scene doesn't show yet although their chunks are
+     * there with all around them, for tests. 0 where no terrain is wanted in the scene.
+     */
+    public static int missingAround(Vec3 place, int radius) {
+        TracedTerrain terrain = scene == null ? null : scene.terrain();
+        return terrain == null ? 0 : terrain.missingAround(SectionPos.of(BlockPos.containing(place)), radius);
+    }
+
     public static boolean isSettled() {
         return scene != null && scene.isSettled();
     }
@@ -392,6 +413,9 @@ public final class RayTracing {
         }
         if (scene == null) {
             return LightReport.Scene.NONE;
+        }
+        if (scene.isWithoutTerrain()) {
+            return LightReport.Scene.MOBS_ONLY;
         }
         return scene.isSettled() ? LightReport.Scene.COMPLETE : LightReport.Scene.BUILDING;
     }

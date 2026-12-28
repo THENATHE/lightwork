@@ -1,6 +1,7 @@
 package net.typho.vibrancy;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.logging.LogUtils;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -8,6 +9,7 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.headroom.culling.FaceCulling;
+import com.thenathe.litelights.api.GpuSections;
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.RoundShadows;
 import com.thenathe.litelights.api.LightReport;
@@ -16,6 +18,7 @@ import com.thenathe.litelights.api.ReflectionRays;
 import com.thenathe.litelights.api.ShadowsInView;
 import com.thenathe.litelights.api.SunLight;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.api.WorldPipelines;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.air.HiddenLight;
@@ -91,16 +94,20 @@ import net.typho.vibrancy.ext.RenderRegionExt;
 import net.typho.vibrancy.ext.SpriteContentsExt;
 import net.typho.vibrancy.mixin.atlas.AnimatedTextureAccessor;
 import net.typho.vibrancy.mixin.atlas.SpriteContentsAccessor;
+import net.typho.vibrancy.mixin.collection.RenderRegionAccessor;
 import net.typho.vibrancy.mixin.collection.SodiumWorldRendererAccessor;
 import net.typho.vibrancy.mixin.render.RenderSectionManagerAccessor;
 import net.typho.vibrancy.storage.BlockLightStorage;
 import net.typho.vibrancy.storage.RaytracedLight;
 import net.typho.vibrancy.storage.SubtleLightStorage;
+import net.typho.vibrancy.util.ShadowMap;
 import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
 
 public final class Vibrancy implements ClientModInitializer {
     public static final String MOD_ID = "vibrancy";
+    private static final Logger LOGGER = LogUtils.getLogger();
 
     public static final Identifier transmissionAtlasLocation = id("textures/atlas/blocks/transmission.png");
     public static final Identifier transmissionAtlasId = id("blocks/transmission");
@@ -130,6 +137,8 @@ public final class Vibrancy implements ClientModInitializer {
     private static final double SUN_SHADOW_LENGTH = 256.0;
     /** What the translucent half of this frame is drawn with, see {@link #beginTranslucent}. */
     private static @Nullable RenderPass translucentPass;
+    /** Whether solid terrain got its light in this frame, where that waits for the lamps' shadow rays. */
+    private static boolean terrainWasLit;
 
     public static Identifier id(String path) {
         return Identifier.fromNamespaceAndPath(MOD_ID, path);
@@ -249,6 +258,24 @@ public final class Vibrancy implements ClientModInitializer {
         return storages;
     }
 
+    /** Looks through all sections that are there for lights again. */
+    public static void updateLightsEverywhere() {
+        var sectionManager = getSectionManager();
+
+        if (sectionManager == null) {
+            return;
+        }
+
+        for (RenderRegion region : sectionManager.regions.getLoadedRegions()) {
+            for (RenderSection section : ((RenderRegionAccessor) region).vibrancy$sections()) {
+                // the others are looked through when they have their mesh
+                if (section != null && section.isBuilt()) {
+                    blockLightStorage(region).updateLights(section);
+                }
+            }
+        }
+    }
+
     public static void onSectionAdded(RenderSection section) {
         sectionsChangedThisFrame++;
         HiddenLight.onSectionAdded(section);
@@ -329,7 +356,7 @@ public final class Vibrancy implements ClientModInitializer {
         view.look(from.getViewRotationProjectionMatrix(new Matrix4f()), camera);
 
         int skyDistance = SkyLight.isRendered() || RayTracing.hasMobsInSun() ? VibrancySettings.skyLightEntityShadowDistance : 0;
-        int blockLightDistance = BlockLightRenderer.getVisible().isEmpty() ? 0 : VibrancySettings.entityShadowDistance + RaytracedLight.MAX_LIGHT_RADIUS;
+        int blockLightDistance = BlockLightRenderer.shines() ? VibrancySettings.entityShadowDistance + RaytracedLight.MAX_LIGHT_RADIUS : 0;
         int litDistance = EntityIllumination.isActive() ? EntityIllumination.DISTANCE : 0;
 
         EntityGeometry.extract(
@@ -367,19 +394,21 @@ public final class Vibrancy implements ClientModInitializer {
 
         LightFrame prepared = createFrame(state);
 
-        EntityGeometry.build();
-        EntityLayers.prepare(prepared);
-        DynamicLights.update(prepared);
-        BlockLightRenderer.prepare(prepared);
+        // Stands in for any shadow map a light doesn't have, and can't be made once the frame's render pass is open.
+        ShadowMap.getEmpty();
+        WorkNames.run("mob shapes", EntityGeometry::build);
+        WorkNames.run("mob layers", () -> EntityLayers.prepare(prepared));
+        WorkNames.run("moving lights", () -> DynamicLights.update(prepared));
+        WorkNames.run("lamps", () -> BlockLightRenderer.prepare(prepared));
 
         if (VibrancySettings.subtleLightsEnabled) {
-            SubtleLightRenderer.prepare(prepared, sectionManager);
+            WorkNames.run("subtle lights", () -> SubtleLightRenderer.prepare(prepared, sectionManager));
         }
 
-        SkyLight.prepare(prepared);
-        SurfaceShading.prepare();
+        WorkNames.run("sun", () -> SkyLight.prepare(prepared));
+        WorkNames.run("surface shading", SurfaceShading::prepare);
         CoveredSprite.prepare();
-        AmbientLight.prepare(prepared, sectionManager);
+        WorkNames.run("smooth and bounced light", () -> AmbientLight.prepare(prepared, sectionManager));
         QuadIndices.upload();
         // only once all of it worked
         frame = prepared;
@@ -392,6 +421,15 @@ public final class Vibrancy implements ClientModInitializer {
         pass.setUniform("u_SectionTimeInfo", uniforms.getSectionTimeInfo());
     }
 
+    /** Under a name of its own in the game's profiler chart, as the next one is. */
+    private static void lightTerrain(RenderPass pass, boolean translucent) {
+        WorkNames.run("Lightwork light", () -> renderTerrain(pass, translucent));
+    }
+
+    private static void lightEntities(RenderPass pass, boolean translucent) {
+        WorkNames.run("Lightwork light", () -> renderEntities(pass, translucent));
+    }
+
     /** Lights the terrain that was just drawn. */
     private static void renderTerrain(RenderPass pass, boolean translucent) {
         if (frame == null || translucent && !VibrancySettings.translucentLightEnabled) {
@@ -399,13 +437,56 @@ public final class Vibrancy implements ClientModInitializer {
         }
 
         bindSodiumUniforms(pass);
+        GpuSections.push(translucent ? "light of lamps on water and glass" : "light of lamps on land");
         BlockLightRenderer.render(pass, frame, translucent);
 
         if (VibrancySettings.subtleLightsEnabled) {
             SubtleLightRenderer.render(pass, frame, translucent);
         }
 
+        GpuSections.pop();
+        GpuSections.push("light of the sun by itself");
         SkyLight.render(pass, frame, translucent);
+        GpuSections.pop();
+    }
+
+    /**
+     * Whether solid terrain is lit in a pass of its own once the whole solid world is drawn, and not right after the
+     * terrain: the shadow rays of the lamps are sent from the depth of the world first, which no render pass may be
+     * open for.
+     */
+    private static boolean waitsForLampRays() {
+        return frame != null && !terrainWasLit && BlockLightRenderer.waitsForLampRays();
+    }
+
+    /**
+     * What {@link #renderTerrain} does right after the solid terrain otherwise. By now mobs and block entities are
+     * drawn too, which changes nothing for the terrain: light only goes where the terrain itself is still seen.
+     */
+    private static void renderTerrainAfterLampRays(RenderTarget target) {
+        terrainWasLit = true;
+
+        try {
+            BlockLightRenderer.sendLampRays(target, frame);
+
+            try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                    () -> "Light on solid terrain",
+                    RenderPassLayouts.COLOR_DEPTH,
+                    target.getColorTextureView(),
+                    Optional.empty(),
+                    target.getDepthTextureView(),
+                    OptionalDouble.empty()
+            )) {
+                RenderSystem.bindDefaultUniforms(pass);
+                renderTerrain(pass, false);
+
+                if (BlockLightRenderer.mobsWaitForLampRays()) {
+                    renderEntities(pass, false);
+                }
+            }
+        } catch (RuntimeException problem) {
+            LOGGER.error("(Vibrancy) Solid terrain could not be lit after the lamps' shadow rays", problem);
+        }
     }
 
     private static void renderEntities(RenderPass pass, boolean translucent) {
@@ -414,9 +495,15 @@ public final class Vibrancy implements ClientModInitializer {
         }
 
         bindSodiumUniforms(pass);
+        GpuSections.push("light of lamps on mobs");
         BlockLightRenderer.renderEntities(pass, frame, translucent);
+        GpuSections.pop();
+        GpuSections.push("light of the sun by itself");
         SkyLight.renderEntities(pass, frame, translucent);
+        GpuSections.pop();
+        GpuSections.push("bounced light on mobs");
         EntityIllumination.render(pass, translucent);
+        GpuSections.pop();
     }
 
     /**
@@ -425,7 +512,7 @@ public final class Vibrancy implements ClientModInitializer {
      */
     public static void renderAfterImprovedTransparency(RenderTarget target, GpuTextureView waterMask) {
         if (frame != null) {
-            try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+            try (var ignored = WorkNames.zone("Lightwork light"); var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                     () -> "Light on translucent surfaces",
                     RenderPassLayouts.COLOR_DEPTH,
                     target.getColorTextureView(),
@@ -458,8 +545,15 @@ public final class Vibrancy implements ClientModInitializer {
     }
 
     private static void endFrame() {
+        if (waitsForLampRays()) {
+            // nobody split the frame before its translucent half, so the terrain is still dark
+            LOGGER.error("(Vibrancy) Solid terrain never got its turn after the lamps' shadow rays, the lamps' own shaders send them from now on");
+            BlockLightRenderer.giveUpLampRays();
+        }
+
         EntityGeometry.endFrame();
         frame = null;
+        terrainWasLit = false;
         translucentPass = null;
     }
 
@@ -489,6 +583,7 @@ public final class Vibrancy implements ClientModInitializer {
                 stop();
             } else {
                 DynamicLights.tick(minecraft);
+                BlockLightInfoLoader.followShadowRows();
             }
         });
 
@@ -520,7 +615,7 @@ public final class Vibrancy implements ClientModInitializer {
     private static void registerRenderEvents() {
         LevelRenderEvents.END_EXTRACTION.register(context -> {
             if (!VulkanOnly.switchedOff()) {
-                extractEntities(context.camera());
+                WorkNames.run("Lightwork mob shapes", () -> extractEntities(context.camera()));
             }
         });
         LevelRenderEvents.BEFORE_RENDER_PASS.register(context -> {
@@ -529,18 +624,39 @@ public final class Vibrancy implements ClientModInitializer {
             }
 
             drawCallsThisFrame = 0;
-            prepare(context.levelState());
+            WorkNames.run("Lightwork light", () -> prepare(context.levelState()));
         });
-        LevelRenderEvents.AFTER_OPAQUE_TERRAIN.register(context -> renderTerrain(context.renderPass(), false));
-        LevelRenderEvents.AFTER_SOLID_FEATURES.register(context -> renderEntities(context.renderPass(), false));
+        LevelRenderEvents.AFTER_OPAQUE_TERRAIN.register(context -> {
+            if (!waitsForLampRays()) {
+                lightTerrain(context.renderPass(), false);
+            }
+        });
+        ModuleEvents.BEFORE_TRANSLUCENTS.register(new ModuleEvents.BeforeTranslucents() {
+            @Override
+            public boolean wantsPassBeforeTranslucents() {
+                return waitsForLampRays();
+            }
+
+            @Override
+            public void beforeTranslucents(RenderTarget mainTarget) {
+                if (waitsForLampRays()) {
+                    WorkNames.run("Lightwork light", () -> renderTerrainAfterLampRays(mainTarget));
+                }
+            }
+        });
+        LevelRenderEvents.AFTER_SOLID_FEATURES.register(context -> {
+            if (!waitsForLampRays() || !BlockLightRenderer.mobsWaitForLampRays()) {
+                lightEntities(context.renderPass(), false);
+            }
+        });
         LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register(context -> {
             if (context.oitStage() == null) {
-                renderEntities(translucentPassOr(context.renderPass()), true);
+                lightEntities(translucentPassOr(context.renderPass()), true);
             }
         });
         LevelRenderEvents.AFTER_TRANSLUCENT_TERRAIN.register(context -> {
             if (context.oitStage() == null) {
-                renderTerrain(translucentPassOr(context.renderPass()), true);
+                lightTerrain(translucentPassOr(context.renderPass()), true);
             }
         });
         LevelRenderEvents.AFTER_RENDER_PASS.register(context -> {

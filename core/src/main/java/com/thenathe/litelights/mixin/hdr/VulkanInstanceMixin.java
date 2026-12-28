@@ -2,6 +2,7 @@ package com.thenathe.litelights.mixin.hdr;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.mojang.renderpearl.backend.vulkan.VulkanInstance;
+import com.thenathe.headroom.vulkan.SafeStart;
 import java.util.Set;
 import org.lwjgl.vulkan.EXTSwapchainColorspace;
 import org.spongepowered.asm.mixin.Final;
@@ -21,7 +22,7 @@ abstract class VulkanInstanceMixin {
 
     @ModifyReturnValue(method = "getSupportedInstanceExtensions", at = @At("RETURN"))
     private Set<String> litelights$listHdrFormats(Set<String> available) {
-        if (available.contains(EXTSwapchainColorspace.VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME)) {
+        if (!SafeStart.isOn() && available.contains(EXTSwapchainColorspace.VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME)) {
             enabledExtensions.add(EXTSwapchainColorspace.VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
         }
         return available;

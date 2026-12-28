@@ -15,6 +15,12 @@ smooth_gradients.glsl
 # The light model and shadows
 lighting.glsl
 shadow.glsl
+# Grid rays: lamps ask lite_grid_lamp, everything else goes through shadow.glsl
+grid_rays.glsl
+# For a pass over the screen that sends rays: the surface behind a pixel from the depth picture, and the picture of
+# answers that is kept from frame to frame
+depth_surface.glsl
+shadow_mask.glsl
 sun_fisheye.glsl
 light_post/surface_light.glsl
 # What a surface shows of the sun and the sky already, and what a shiny one reflects of them

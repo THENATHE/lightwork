@@ -47,34 +47,40 @@ and one line in the chat say which jars can go.
 Each was started once with a stand-in on 26.4. The game started, Loader's line was in the log, and exactly the rows named
 here said "Handled by" (or why they can't be used, for CrankShaft, Polymer and AntiXray). They step aside because Lightwork has the same thing, in most cases built from that mod's idea.
 
+Since 2.2.0 a row can stand for several things, and some have no row and are always on ("The settings are tidied" in
+DECISIONS.md). They still step aside one by one. A row of which only a part is left to the mod says "On: partly" and which
+mod has it, and Copy all lists the ones without a row by their ids.
+
 | Mod (id) | Rows that step aside | Notes |
 |---|---|---|
-| Afterburner (`afterburner`) | Leaf culling, Structure search without a freeze, and 16 rows of the Optimizations page: empty sign lines, explosion particles, Faster menus and HUD, frame limit in the background, and the twelve for starting and memory | Only what it does without being asked. Quicker texture filtering, which starts off here, goes to it too once it is on. What is off in both until somebody picks it stays free |
-| AntiXray (`antixray`) | Compact chunks, Remember chunks and Share chunk packets, also with On | On servers. It changes chunks as they are sent, so these rows say "Unavailable" with that as the reason. The version of the stand-in is made up |
+| Afterburner (`afterburner`) | Leaf culling, Structure search without a freeze, and 16 things of the Optimizations page, most of them without a row: empty sign lines, explosion particles, menus and the HUD, the frame limit in the background, and the twelve for starting and memory | Only what it does without being asked. Quicker texture filtering, which starts off here, goes to it too once it is on. What is off in both until somebody picks it stays free |
+| AntiXray (`antixray`) | Compact chunks and Share chunk packets, also with On | On servers. It changes chunks as they are sent, so these rows say "Unavailable" with that as the reason. The version of the stand-in is made up |
 | Async Locator (`asynclocator`) | Structure search without a freeze | No 26.4 build yet |
-| BadOptimizations (`badoptimizations`) | Faster block entity lookup | |
+| BadOptimizations (`badoptimizations`) | The block entity lookup (no row) | |
 | Bellows (`bellows`) | Read only the data asked for | |
+| BetterF3 (`betterf3`) | Lighter debug screen | It draws a debug screen of its own. Not run together |
 | Big Water (`bigwater`) | Large water textures and their two sizes | |
-| Blindspot (`blindspot`) | The four that remember the friends list, the sidebar, the tab list and the blocks under a boat | |
-| CrankShaft (`crankshaft`) | Build mobs once for all shadows, Slower animation far away, Draw mobs of a kind together, Draw moving chests together and One texture for mobs, also with On | It draws mobs in its own way. These rows say "Unavailable" with that as the reason, not "Handled by" |
+| Blindspot (`blindspot`) | The friends list, the sidebar and the tab list of Remember menus and text, and the blocks under a boat (no row) | |
+| CrankShaft (`crankshaft`) | Build mobs once for all shadows, Slower animation far away, Draw mobs of a kind together, also with On | It draws mobs in its own way. These rows say "Unavailable" with that as the reason, not "Handled by" |
 | Distant Horizons (`distanthorizons`), Voxy (`voxy`) | No row; the Far Terrain page says why it is off | Far terrain and Far shadows stay off. Voxy has no 26.4 build yet |
 | Dynamic Overlays (`dynamic_overlays`) | No row; the Overlays page says why it is off | The overlays module is the same mod |
 | Falling Leaves (`fallingleaves`) | Falling leaves | |
-| ImmediatelyFast (`immediatelyfast`) | Faster menus and HUD, Faster sign letters | |
+| ImmediatelyFast (`immediatelyfast`) | The menus and HUD of Remember menus and text, and the sign letters (no row) | |
 | Immersive Storms (`immersive-storms`) | Sandstorms, their dust and fog, drifting sand, sand drifts, Storm atmosphere | 2.0.0 is `immersive_storms` and still provides the old id |
 | Krypton (`krypton`) | Faster compression, also with On | It puts a compressor of its own in the place of the game's. Share chunk packets and Share mob packets go on, as it does neither, and use its compressor once for all players who get the same |
 | ModernFix (`modernfix`) | Load models later | The version of the stand-in is made up |
-| Moonrise (`moonrise`) | Share chunk packets, Plain random numbers, Faster entity tracking; also with On: Quieter chunk tickets, Limit early saves, Repair damaged world files, Render distance up to 64 | It has methods of its own where the last four would patch the game's, which ended the game as soon as a world was opened. They say "Unavailable" with that as the reason |
+| Moonrise (`moonrise`) | Share chunk packets, the entity tracking of Less work for many players, the plain random numbers (no row); also with On: Quieter chunk tickets, Limit early saves, Repair damaged world files, Render distance up to 64 | It has methods of its own where the last four would patch the game's, which ended the game as soon as a world was opened. They say "Unavailable" with that as the reason |
 | More Culling (`moreculling`) | Leaf culling | It has no Automatic, so it can't be taken back with More Culling installed |
 | Particle Rain (`particlerain`) | Rain and snow, sandstorms and their dust, wall streaks, snow and sand sprites | |
-| Polydium (`polydium`) | Text cache | |
-| Polymer (`polymer-core`) | Remember registries, Compact chunks, Remember chunks, Share chunk packets and Share mob packets, also with On | On servers. It sends each player something else, so these rows say "Unavailable" with that as the reason. The version of the stand-in is made up |
+| Polydium (`polydium`) | The text of Remember menus and text | |
+| Polymer (`polymer-core`) | Remember registries, Compact chunks, Share chunk packets and Share mob packets, also with On | On servers. It sends each player something else, so these rows say "Unavailable" with that as the reason. The version of the stand-in is made up |
 | Snow (`snow`) | Snowy leaves | |
 | Snow! Real Magic (`snowrealmagic`) | Snow on blocks, Snow over edges | Real snow in the same places |
 | Squall (`squall`) | Lightning in the clouds | |
 | Streams Reflowing (`streamsreflowing`) | No row | Our mist and foam at waterfalls step aside while its spray is on. No 26.4 build yet |
-| Structure Layout Optimizer (`structure_layout_optimizer`) | Faster structures | The version of the stand-in is made up |
+| Structure Layout Optimizer (`structure_layout_optimizer`) | The structures of Faster structures and new land | The version of the stand-in is made up |
 | Swinging Lanterns (`swinginglanterns`) | Swaying lanterns | |
+| 3D Skin Layers (`skinlayers3d`) | Players' second skin layer | Our other 3D details stay on |
 | Tempestra (`tempestra`) | Branching lightning | No 26.4 build yet |
 | Wakes (`wakes`) | Wakes, their strength and foam | No 26.4 build yet |
 
@@ -88,10 +94,10 @@ All of these ran with Lightwork on 26.4, unless it says otherwise.
 | Mod (id) | Version | What is different with it |
 |---|---|---|
 | Sodium (`sodium`) | 0.9.4+mc26.4 | Needed for Realtime and Ray Traced light and leaf culling; those rows say so without it |
-| Lithium (`lithium`) | 0.27.1+mc26.4 | It has the ambient particles of biomes, and explosions that look each block up once |
-| ScalableLux (`scalablelux`) | 0.3.0-alpha.0.11+26.4.1 | It has the limit on light updates and Leave out light that is the same, two rows that start off |
+| Lithium (`lithium`) | 0.27.1+mc26.4 | It has the ambient particles of biomes (no row), and the explosions of Resting items and quicker explosions |
+| ScalableLux (`scalablelux`) | 0.3.0-alpha.0.11+26.4.1 | It has the limit on light updates, both halves of a row that starts off |
 | FerriteCore (`ferritecore`) | 9.0.0 | Nothing |
-| C2ME (`c2me`) | 0.4.2-alpha.0.172+26.4.1 | Far terrain builds its structures on several threads. It has Chunk order, Quieter chunk tickets, Lighter chunk packing, Limit early saves and Render distance up to 64 |
+| C2ME (`c2me`) | 0.4.2-alpha.0.172+26.4.1 | Far terrain builds its structures on several threads. It has the order of Pace slow connections, Quieter chunk tickets, Lighter chunk packing, Limit early saves and Render distance up to 64 |
 | Better Block Entities (`betterblockentities`) | 1.5.0+mc26.4 | Its chests, signs and beds get Lightwork's shading and shadows |
 | Joinery (`joinery`) | 0.8.0+26.4 | Every block of a shared space casts its shadow |
 | Vanilla+ Features (`vanilla_plus_features`) | 1.3.1+26.4 | Nothing |

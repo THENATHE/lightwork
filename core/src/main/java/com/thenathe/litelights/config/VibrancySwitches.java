@@ -4,13 +4,11 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.thenathe.litelights.api.LightSettings;
-import com.thenathe.litelights.config.LightOptions.RaysPerShadow;
 import com.thenathe.litelights.config.LightOptions.Relief;
 import com.thenathe.litelights.config.LightOptions.RoundShadows;
 import com.thenathe.litelights.config.LightOptions.Shine;
 import com.thenathe.litelights.config.LightOptions.TracedSun;
 import com.thenathe.litelights.config.LiteLightsOptions.LightingMode;
-import com.thenathe.litelights.config.LiteLightsOptions.ShadowDetail;
 import com.thenathe.litelights.gui.SettingsScreen;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -42,9 +40,6 @@ public final class VibrancySwitches implements LightSettings {
     private static final Map<Option<?>, List<String>> READY_WITH = Map.of(
             LightOptions.BOUNCE_RAYS, List.of("lighting.bounce_rays"),
             LightOptions.BOUNCES, List.of("lighting.bounces"),
-            LightOptions.MOBS_TRACED, List.of("rayTracing.entityShadowMethod"),
-            LightOptions.RAYS, List.of("shadows.rays"),
-            LightOptions.LIGHT_SIZE, List.of("shadows.light_size"),
             LightOptions.DYNAMIC_SHADOWS, List.of("lights.dynamic_shadows"),
             LightOptions.DRAW_HELD_LIGHTS, List.of("lights.draw_held"),
             LightOptions.HIDE_OWN_SHADOW, List.of("lights.hide_own_shadow"));
@@ -57,22 +52,18 @@ public final class VibrancySwitches implements LightSettings {
     public VibrancySwitches() {
         LiteLightsConfig.init();
         registry = LiteLightsConfig.registry();
-        SettingsMerge.COPIED.forEach((oldId, id) -> copied(oldId, registry.get(id)));
+        SettingsMerge.COPIED.forEach((oldId, id) -> {
+            if (!SettingsMerge.RETIRED.contains(id)) {
+                copied(oldId, registry.get(id));
+            }
+        });
         copied("general.modEnabled", LightOptions.ADDED_LIGHTS);
-        copied("lights.together", LightOptions.TOGETHER);
         lightingMode();
         mobs();
         surfaces();
         bouncedLight();
-        softShadows();
-        heldLights();
-        copied("lights.skip_hidden", LightOptions.SKIP_HIDDEN);
-        copied("shadows.sun_rays_at_edges", LightOptions.SUN_RAYS_AT_EDGES);
-        entry("shadows.sun_traced_everywhere", values -> onOff(LightingPlan.tracesEverything(values)), VibrancySwitches::traceEverything);
-        // The four pixels of a square share their rays for either of the two blurs. Vibrancy still calls that what the row was called
-        // that had it alone, and whoever switches it there switches the first of them.
-        entries.put("shadows.smooth_rays", new Entry(values -> onOff(LiteLightsOptions.softShadowEdges(values)),
-                value -> registry.chooseStored(LiteLightsOptions.SOFTEN_SHADOW_EDGES, value)));
+        hardwareRays();
+        lampsAndHeldLights();
         followers();
         registry.addListener(option -> changed());
     }
@@ -92,7 +83,7 @@ public final class VibrancySwitches implements LightSettings {
     @Override
     public SharedShadows sharedShadows() {
         return new SharedShadows(LiteLightsOptions.SHADOW_DARKNESS.get(), LiteLightsOptions.SUN_BRIGHTNESS.get(),
-                ShadowReach.ofMap(OptionValues.LIVE), LiteLightsOptions.SUNLIGHT_COLOUR.get(),
+                ShadowReach.ofLand(OptionValues.LIVE), LiteLightsOptions.SUNLIGHT_COLOUR.get(),
                 LightingPlan.mobsInSun(OptionValues.LIVE), LightingPlan.mobsByTorches(OptionValues.LIVE));
     }
 
@@ -198,17 +189,6 @@ public final class VibrancySwitches implements LightSettings {
         }));
         entries.put("blockLights.raytraced.enabled", new Entry(values -> onOff(LightingPlan.torchShadows(values)),
                 value -> registry.chooseStored(LightOptions.TORCH_SHADOWS, value)));
-        entries.put("skyLights.resolution", new Entry(values -> new JsonPrimitive(LightingPlan.sunMapSize(values)), value -> {
-            if (value == null) {
-                LiteLightsOptions.SHADOW_DETAIL.reset();
-                return;
-            }
-            ShadowDetail detail = LightingPlan.detailFor(value.getAsInt());
-            if (detail == ShadowDetail.CUSTOM) {
-                LiteLightsOptions.SHADOW_CUSTOM_SIZE.set(value.getAsInt());
-            }
-            LiteLightsOptions.SHADOW_DETAIL.set(detail);
-        }));
         entries.put("appearance.vanillaLight", new Entry(
                 values -> new JsonPrimitive(values.on(LightOptions.SMOOTH_LIGHT) ? "smooth" : "unchanged"),
                 value -> registry.chooseStored(LightOptions.SMOOTH_LIGHT, value == null ? null : onOff(value.getAsString().equals("smooth")))));
@@ -222,6 +202,7 @@ public final class VibrancySwitches implements LightSettings {
         LightOptions.TRACED_SUN.reset();
         if (!LightingPlan.realtimeSun(OptionValues.LIVE)) {
             LiteLightsOptions.LIGHTING_MODE.reset();
+            LiteLightsOptions.GRID_SUNLIGHT.reset();
         }
     }
 
@@ -231,7 +212,10 @@ public final class VibrancySwitches implements LightSettings {
 
     private void light(boolean liteSun, boolean realtimeSun, boolean rayTracing) {
         LightingPlan.Choices choices = LightingPlan.choicesFor(liteSun, realtimeSun, rayTracing);
-        LiteLightsOptions.LIGHTING_MODE.set(choices.mode());
+        LiteLightsOptions.LIGHTING_MODE.set(choices.storedMode());
+        if (!rayTracing) {
+            LiteLightsOptions.GRID_SUNLIGHT.set(choices.gridSunlight());
+        }
         // Rays are a Realtime sun to these switches, which have nothing to say about how it gets its shadows.
         boolean keepsRays = choices.tracedSun() == TracedSun.REALTIME && LightOptions.TRACED_SUN.get() == TracedSun.RAY_TRACED;
         if (rayTracing && !keepsRays) {
@@ -321,38 +305,43 @@ public final class VibrancySwitches implements LightSettings {
         }, value -> registry.chooseStored(LightOptions.BOUNCES, value == null || value.getAsInt() == 0 ? null : value)));
     }
 
-    /** Only means something to a ray traced sun, so this turns that on as well. */
+    /**
+     * What hardware rays do for shadows, as Vibrancy's switches from the time of shadow maps: a grid ray is asked first
+     * where a map was, and with hardware rays everywhere there is nothing beyond them. One hard ray for each shadow, never
+     * more and never shared between pixels.
+     */
+    private void hardwareRays() {
+        entry("shadows.grid_only", values -> onOff(values.on(LightOptions.GRID_ONLY)),
+                isOn -> LightOptions.GRID_ONLY.set(isOn));
+        entry("rayTracing.onlyShadowEdges", values -> onOff(values.on(LightOptions.GRID_FIRST)), isOn -> LightOptions.GRID_FIRST.set(isOn));
+        entry("shadows.sun_rays_at_edges", values -> onOff(values.on(LightOptions.GRID_FIRST)), isOn -> LightOptions.GRID_FIRST.set(isOn));
+        entry("shadows.sun_traced_everywhere", values -> onOff(LightingPlan.tracesEverything(values)), VibrancySwitches::traceEverything);
+        fixed("rayTracing.entityShadowMethod", values -> new JsonPrimitive(LightOptions.tracesShadows(values) ? "ray_traced" : "shadow_maps"));
+        fixed("shadows.rays", values -> new JsonPrimitive(1));
+        fixed("shadows.smooth_rays", values -> onOff(false));
+    }
+
+    /** Only means something to a sun with hardware rays, so this turns those on as well. */
     private static void traceEverything(boolean isOn) {
         if (isOn) {
             LiteLightsOptions.LIGHTING_MODE.set(LightingMode.RAY_TRACED);
             LightOptions.TRACED_SUN.set(LightOptions.TracedSun.RAY_TRACED);
+            LightOptions.GRID_ONLY.set(false);
+            LightOptions.GRID_FIRST.set(false);
         }
-        LightOptions.SUN_TRACED_EVERYWHERE.set(isOn);
+        LightOptions.GRID_BEYOND_RAYS.set(!isOn);
     }
 
-    /** Vibrancy counts rays, where the row has a choice for each number. */
-    private void softShadows() {
-        entries.put("shadows.rays", new Entry(values -> new JsonPrimitive(values.get(LightOptions.RAYS).count()), value -> {
-            if (value == null) {
-                LightOptions.RAYS.reset();
-            } else {
-                registry.choose(LightOptions.RAYS, RaysPerShadow.closestTo(value.getAsInt()));
-            }
-        }));
-        copied("shadows.light_size", LightOptions.LIGHT_SIZE);
-    }
-
-    private void heldLights() {
+    private void lampsAndHeldLights() {
         copied("lights.dynamic_shadows", LightOptions.DYNAMIC_SHADOWS);
         copied("lights.draw_held", LightOptions.DRAW_HELD_LIGHTS);
         copied("lights.hide_own_shadow", LightOptions.HIDE_OWN_SHADOW);
+        LightOptions.CASTING_LIGHTS.forEach(option -> copied(option.id(), option));
     }
 
     /** Rows that take another one's value. Setting them to the same value has them follow it again. */
     private void followers() {
-        entries.put("entityShadows.distance", new Entry(values -> new JsonPrimitive(LightingPlan.torchMobDistance(values)),
-                value -> follow(LightOptions.MOB_DISTANCE_TORCHES, value,
-                        value != null && value.getAsInt() == LightingPlan.halfDistance(LightOptions.MOB_DISTANCE.get()))));
+        fixed("entityShadows.distance", values -> new JsonPrimitive(LightingPlan.torchMobDistance(values)));
         entries.put("blockLights.subtle.brightness", new Entry(values -> new JsonPrimitive(LightingPlan.smallLightBrightness(values)),
                 value -> follow(LightOptions.SMALL_BRIGHTNESS, value,
                         value != null && value.getAsFloat() == LightOptions.BRIGHTNESS.get())));
@@ -363,6 +352,11 @@ public final class VibrancySwitches implements LightSettings {
 
     private void follow(Option<?> option, @Nullable JsonPrimitive value, boolean isSame) {
         registry.chooseStored(option, isSame ? new JsonPrimitive("follow") : value);
+    }
+
+    /** What follows from other rows and has none of its own, so that changing it does nothing. */
+    private void fixed(String id, Function<OptionValues, JsonPrimitive> read) {
+        entries.put(id, new Entry(read, value -> { }));
     }
 
     private void copied(String oldId, Option<?> option) {

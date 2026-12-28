@@ -4,6 +4,8 @@ import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.thenathe.headroom.vulkan.DeviceMemory;
 import com.thenathe.headroom.vulkan.ShaderCompiler;
+import com.thenathe.headroom.vulkan.SlowBuilds;
+import com.thenathe.litelights.api.GpuSections;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.List;
@@ -54,7 +56,10 @@ final class PosePass {
             var info = VkComputePipelineCreateInfo.calloc(1, stack).sType$Default().layout(layout)
                     .stage(VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
                             .stage(VK10.VK_SHADER_STAGE_COMPUTE_BIT).module(shader).pName(stack.UTF8("main")));
-            int result = VK10.vkCreateComputePipelines(device.vkDevice(), VK10.VK_NULL_HANDLE, info, null, handle);
+            int result;
+            try (SlowBuilds.Build _ = SlowBuilds.start("headroom:pose.comp")) {
+                result = VK10.vkCreateComputePipelines(device.vkDevice(), VK10.VK_NULL_HANDLE, info, null, handle);
+            }
             if (result != VK10.VK_SUCCESS) {
                 VK10.vkDestroyPipelineLayout(device.vkDevice(), layout, null);
                 throw new IllegalStateException("Could not make the pipeline for models: Vulkan error " + result);
@@ -100,7 +105,9 @@ final class PosePass {
             VulkanCommandEncoder.memoryBarrier(commands, stack);
         }
         DeviceMemory.check(VK12.vkEndCommandBuffer(commands), "end the commands for models");
+        GpuSections.push("models posed on the card");
         encoder.execute(commands);
+        GpuSections.pop();
     }
 
     private void uploadCorners(VkCommandBuffer commands, MemoryStack stack, ModelMeshes meshes) {

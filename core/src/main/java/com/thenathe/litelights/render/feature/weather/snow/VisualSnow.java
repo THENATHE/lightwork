@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.overlays.pack.BetterGrass;
 import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.RenderSettings;
@@ -12,6 +13,7 @@ import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
 import com.thenathe.litelights.render.feature.climate.AlmanacVersion;
 import com.thenathe.litelights.render.feature.climate.LocalClimate;
+import com.thenathe.litelights.render.feature.shapes.ThickBlocks;
 import com.thenathe.litelights.render.frame.DimensionGate;
 import java.io.Reader;
 import java.util.HashSet;
@@ -23,6 +25,7 @@ import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.fabricmc.fabric.api.client.model.loading.v1.PreparableModelLoadingPlugin;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -83,17 +86,19 @@ public final class VisualSnow {
             SnowLedges.forget();
             SignBoards.forget();
             RailSnow.forget();
-            context.modifyBlockModelAfterBake().register(ModelModifier.WRAP_LAST_PHASE, (model, bake) -> {
+            context.modifyBlockModelAfterBake().register(ModelModifier.WRAP_LAST_PHASE, (shown, bake) -> {
+                // Snow is laid on the picture of a rail or ladder, whatever its thickness (3D Details).
+                BlockStateModel model = ThickBlocks.flat(shown);
                 SnowHosts.Host host = SnowHosts.cached(bake.state());
                 // Every state's drawn shape is kept, as the block under a ledge is read too; only
                 // those standing on a wider block are wrapped for it.
                 boolean ledge = SnowLedges.standsNarrow(bake.state(), SnowLedges.remember(bake.state(), model));
                 SignBoards.remember(bake.state(), model);
                 boolean rail = RailSnow.remember(bake.state(), model);
-                return (host.any() || ledge || rail) && wrapModels ? new VisualSnowModel(model, host, ledge) : model;
+                return (host.any() || ledge || rail) && wrapModels ? new VisualSnowModel(shown, host, ledge) : shown;
             });
         });
-        ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
+        ClientTickEvents.END_CLIENT_TICK.register(client -> WorkNames.run("Lightwork snow", VisualSnow::tick));
     }
 
     /** How many times what the visual snow draws has changed, so the column map notes plants in snow again. */

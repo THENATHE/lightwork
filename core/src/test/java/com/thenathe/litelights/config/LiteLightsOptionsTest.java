@@ -37,7 +37,6 @@ class LiteLightsOptionsTest {
 
     @Test
     void defaultsMatchThePlan() {
-        assertTrue(LiteLightsOptions.PIXEL_LOCK_SHADOWS.on());
         assertTrue(LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.on());
         assertEquals(LiteLightsOptions.AntiAliasing.OFF, LiteLightsOptions.ANTI_ALIASING.get());
         assertEquals(LiteLightsOptions.Clouds.LAYERED, LiteLightsOptions.CLOUDS.get(), "Layered since 1.3.1 (defaults131)");
@@ -45,7 +44,6 @@ class LiteLightsOptionsTest {
         assertEquals(LiteLightsOptions.SkyPalette.COMPUTED, LiteLightsOptions.SKY_PALETTE.get());
         assertEquals(LiteLightsOptions.FogLook.HAZE, LiteLightsOptions.FOG_LOOK.get());
         assertEquals(2.0F, LiteLightsOptions.SUNBEAM_STRENGTH.value());
-        assertEquals(1.5F, LiteLightsOptions.UNDERWATER_SUNBEAM_STRENGTH.value());
         assertEquals(LiteLightsOptions.SunbeamQuality.MEDIUM, LiteLightsOptions.SUNBEAM_QUALITY.get());
         assertTrue(LiteLightsOptions.GLINT_WATER.on());
         assertEquals(LiteLightsOptions.WaterSparkle.GENTLE, LiteLightsOptions.WATER_SPARKLE.get());
@@ -60,10 +58,9 @@ class LiteLightsOptionsTest {
         assertEquals(0.5F, LiteLightsOptions.GLINT_GROUND_INTENSITY.value());
         assertEquals(LiteLightsOptions.GradeSchedule.BY_TIME_OF_DAY, LiteLightsOptions.GRADE_SCHEDULE.get());
         assertEquals(192, LiteLightsOptions.SHADOW_REACH.value());
-        assertEquals(LiteLightsOptions.ShadowDetail.PIXEL_ACCURATE, LiteLightsOptions.SHADOW_DETAIL.get());
-        assertEquals(LiteLightsOptions.ShadowOffset.BALANCED, LiteLightsOptions.SHADOW_OFFSET.get());
+        assertTrue(LiteLightsOptions.SHADOWS_TO_LAND_EDGE.on());
         assertFalse(LiteLightsOptions.UNDERWATER_BLUR.on());
-        assertEquals(4, LiteLightsOptions.LARGE_WATER_SCALE.value());
+        assertEquals(4, LiteLightsOptions.LARGE_TEXTURE_SCALE.value());
         assertTrue(LiteLightsOptions.SWAY_GRASS.on());
         assertTrue(LiteLightsOptions.SWAY_PLANTS.on());
         assertTrue(LiteLightsOptions.SWAY_LEAVES.on());
@@ -71,8 +68,6 @@ class LiteLightsOptionsTest {
         assertEquals(LiteLightsOptions.PrecipitationLook.LITELIGHTS, LiteLightsOptions.PRECIPITATION.get());
         assertTrue(LiteLightsOptions.STORM_ATMOSPHERE.on());
         assertTrue(LiteLightsOptions.GLASS_WEATHER.on());
-        assertTrue(LiteLightsOptions.GLASS_FROST.on());
-        assertTrue(LiteLightsOptions.GLASS_DUST.on());
         assertEquals(LiteLightsOptions.FoamMotion.DRIFTING, LiteLightsOptions.FOAM_MOTION.get());
         assertTrue(LiteLightsOptions.OCEAN_WAVES.on());
         assertTrue(LiteLightsOptions.RAIN_DRIPS.on());
@@ -175,7 +170,6 @@ class LiteLightsOptionsTest {
     void glassWeatherAndRainDetailsDontDependOnTheRainMode() {
         LiteLightsOptions.PRECIPITATION.set(LiteLightsOptions.PrecipitationLook.VANILLA);
         assertTrue(LiteLightsOptions.GLASS_WEATHER.active());
-        assertTrue(LiteLightsOptions.GLASS_FROST.active());
         assertTrue(LiteLightsOptions.RAIN_DRIPS.active());
         assertTrue(LiteLightsOptions.WALL_STREAKS.active());
         LiteLightsOptions.PARTICLE_DENSITY.set(LiteLightsOptions.ParticleDensity.OFF);
@@ -241,11 +235,11 @@ class LiteLightsOptionsTest {
 
     @Test
     void subSwitchesFollowTheirMasterSwitch() {
-        assertTrue(LiteLightsOptions.GLASS_FROST.active());
-        LiteLightsOptions.GLASS_WEATHER.set(false);
-        assertFalse(LiteLightsOptions.GLASS_FROST.active());
-        assertTrue(LiteLightsOptions.GLASS_FROST.on(), "greying out never changes the value");
-        LiteLightsOptions.GLASS_WEATHER.reset();
+        assertTrue(LiteLightsOptions.LARGE_TEXTURE_SCALE.active());
+        LiteLightsOptions.LARGE_WATER_TEXTURES.set(false);
+        assertFalse(LiteLightsOptions.LARGE_TEXTURE_SCALE.active());
+        assertEquals(4, LiteLightsOptions.LARGE_TEXTURE_SCALE.value(), "greying out never changes the value");
+        LiteLightsOptions.LARGE_WATER_TEXTURES.reset();
     }
 
     @Test

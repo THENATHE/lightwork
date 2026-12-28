@@ -1,6 +1,7 @@
 package com.thenathe.litelights.render.feature.skyfog;
 
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.config.DimensionOptions.Aspect;
 import com.thenathe.litelights.render.LiteMath;
 import com.thenathe.litelights.render.RenderSettings;
@@ -18,6 +19,7 @@ import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.ARGB;
+import net.minecraft.util.profiling.Zone;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -110,7 +112,9 @@ public final class LiteClouds {
     public void prepare(int color, CloudStatus status, float bottomY, int rangeChunks, Vec3 camera, long gameTime, float partialTicks) {
         if (layered) {
             pendingStatus = null;
-            LayeredClouds.get().prepare(color, bottomY, camera, gameTime, partialTicks);
+            try (Zone ignored = WorkNames.zone("Lightwork clouds")) {
+                LayeredClouds.get().prepare(color, bottomY, camera, gameTime, partialTicks);
+            }
             if (!readyMarked) {
                 readyMarked = true;
                 RenderFeatureStatus.markReady("clouds");

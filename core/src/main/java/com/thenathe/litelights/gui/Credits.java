@@ -49,6 +49,7 @@ public final class Credits {
             new Project("you_must_have_the_rain", "You Must Have The Rain", "AppleNButter",
                     "https://modrinth.com/mod/you-must-have-the-rain", "Modrinth"),
             new Project("snow", "Snow", "IMB11", "https://modrinth.com/mod/snow", "Modrinth"),
+            new Project("skin_layers_3d", "3D Skin Layers", "tr7zw", "https://modrinth.com/mod/3dskinlayers", "Modrinth"),
             new Project("swinging_lanterns", "Swinging Lanterns", "Rilith", "https://modrinth.com/mod/swinging-lanterns", "Modrinth"),
             new Project("lava_particles_more", "Lava Particles | More", "stepqq",
                     "https://www.curseforge.com/minecraft/mc-mods/lava-particles-more", "CurseForge"),

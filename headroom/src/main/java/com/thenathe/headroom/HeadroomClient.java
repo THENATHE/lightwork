@@ -1,5 +1,9 @@
 package com.thenathe.headroom;
 
+import com.thenathe.headroom.charts.ChartControls;
+import com.thenathe.headroom.charts.ChartRows;
+import com.thenathe.headroom.charts.DebugPicture;
+import com.thenathe.headroom.charts.GpuStamps;
 import com.thenathe.headroom.client.ClientRows;
 import com.thenathe.headroom.client.FastFiltering;
 import com.thenathe.headroom.client.HalfPostEffects;
@@ -19,8 +23,11 @@ import com.thenathe.headroom.entity.MobInstancing;
 import com.thenathe.headroom.network.client.ChunkLinkClient;
 import com.thenathe.headroom.terrain.LongDistance;
 import com.thenathe.headroom.terrain.TerrainRows;
+import com.thenathe.headroom.vulkan.CoarseShading;
+import com.thenathe.headroom.vulkan.SafeStart;
 import com.thenathe.litelights.api.FramePacing;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -29,20 +36,26 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 public final class HeadroomClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        SafeStart.begin();
         CullingClient.start();
         FastFiltering.start();
         MobInstancing.register();
+        CoarseShading.register();
         ChunkLinkClient.register();
+        ChartControls.register();
         FramePacing.setOn(TerrainRows.FAR_PACING.isActive());
         TerrainRows.FAR_PACING.onActiveChange(() -> FramePacing.setOn(TerrainRows.FAR_PACING.isActive()));
         WorkerThreads.setOn(StartupRows.WORKER_PRIORITY.isActive());
         StartupRows.WORKER_PRIORITY.onActiveChange(() -> WorkerThreads.setOn(StartupRows.WORKER_PRIORITY.isActive()));
         ServerPings.setOn(StartupRows.SERVER_LIST.isActive());
         StartupRows.SERVER_LIST.onActiveChange(() -> ServerPings.setOn(StartupRows.SERVER_LIST.isActive()));
+        WorkNames.setOn(ChartRows.WORK_NAMES.isActive());
+        ChartRows.WORK_NAMES.onActiveChange(() -> WorkNames.setOn(ChartRows.WORK_NAMES.isActive()));
         MemoryTrim memoryTrim = new MemoryTrim();
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
             ClientRows.useBackend(!VulkanOnly.switchedOff());
             EntityRows.useBackend(!VulkanOnly.switchedOff());
+            ChartRows.useBackend(!VulkanOnly.switchedOff());
             LongDistance.explain();
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -64,5 +77,7 @@ public final class HeadroomClient implements ClientModInitializer {
     public static void deviceClosing() {
         HalfPostEffects.closeAll();
         MobInstancing.release();
+        GpuStamps.release();
+        DebugPicture.release();
     }
 }

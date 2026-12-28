@@ -45,35 +45,42 @@ struct Relief {
     vec3 formSlope; // and how much more of a light by its direction
     bool isOpen; // whether it is a groove that is looked through, past the edge of the block
 
+    vec3 alongU; // texels for each block, along u and along v on the face. Known also where there is no relief.
+    vec3 alongV;
+
     // for the way to a light
     vec2 place; // in texels from the sprite's corner
-    vec2 origin;
-    vec2 size;
-    vec3 alongU; // blocks for each texel
-    vec3 alongV;
+    ivec2 origin;
+    ivec2 last; // texel of the sprite, which is one less than a power of two
     bool hasEdges; // whether it is known what is next to the block
-    vec3 centre; // of the block, as u_ReliefCamera
+    uint block; // which of u_ReliefBlocks this is, and above that which ways along u and v lead among them
 };
 
-uvec4 reliefTexelAt(Relief relief, vec2 cell) {
-    return texelFetch(u_ReliefTex, ivec2(relief.origin + mod(cell, relief.size)), 0);
+// How far below the face the top of a column is, in 255ths of the deepest there is. The sprite goes on past its edges.
+uint reliefDrop(Relief relief, ivec2 cell) {
+    return 255u - (texelFetch(u_ReliefTex, relief.origin + (cell & relief.last), 0).r & 255u);
 }
 
-float reliefDepthOf(Relief relief, uvec4 texel) {
-    return (1.0 - float(texel.r & 255u) / 255.0) * u_ReliefShape.x * relief.strength;
+float reliefDeepest(Relief relief) {
+    return u_ReliefShape.x * relief.strength;
+}
+
+float reliefDepthOf(Relief relief, uint drop) {
+    return float(drop) / 255.0 * reliefDeepest(relief);
 }
 
 int reliefSteps(Relief relief) {
-    return min(int(max(relief.size.x, 16.0) * 0.625), RELIEF_MOST_STEPS);
+    return min((max(relief.last.x, 15) + 1) * 5 / 8, RELIEF_MOST_STEPS);
 }
 
 // How far a direction goes in texels along u and v, and below the face, for each block
 vec3 reliefRate(Relief relief, vec3 direction, vec3 normal) {
-    return vec3(
-        dot(direction, relief.alongU) / dot(relief.alongU, relief.alongU),
-        dot(direction, relief.alongV) / dot(relief.alongV, relief.alongV),
-        -dot(direction, normal)
-    );
+    return vec3(dot(direction, relief.alongU), dot(direction, relief.alongV), -dot(direction, normal));
+}
+
+// The way in blocks that so many texels are along u and v
+vec3 reliefWay(Relief relief, vec2 texels) {
+    return relief.alongU * (texels.x / dot(relief.alongU, relief.alongU)) + relief.alongV * (texels.y / dot(relief.alongV, relief.alongV));
 }
 
 // The way in blocks to the next column along u and along v
@@ -93,194 +100,216 @@ const uint RELIEF_UPRIGHT_EDGES = 4u;
 const uint RELIEF_ALL_EDGES = 8u;
 const int RELIEF_EDGE_STEPS = 32;
 
-uint reliefBlock(vec3 place) {
-    uvec3 cell = uvec3(ivec3(floor(place)) & 31);
-    uint index = cell.y << 10 | cell.z << 5 | cell.x;
-    return u_ReliefBlocks[index >> 6][index >> 4 & 3u] >> (index & 15u) * 2u & 3u;
+uint reliefBlockAt(ivec3 cell) {
+    cell &= 31;
+    return uint(cell.y << 10 | cell.z << 5 | cell.x);
 }
 
-vec3 reliefAxis(vec3 along) {
-    return round(normalize(along));
+// The ways that the texture's u and v go, five bits each: where the axis is among the bits of a block, and whether it is backwards.
+const uint RELIEF_WAY_U = 15u;
+const uint RELIEF_WAY_V = 20u;
+
+uint reliefWays(vec3 u, vec3 v) {
+    uvec2 at = uvec2(dot(abs(u.yz), vec2(10.0, 5.0)), dot(abs(v.yz), vec2(10.0, 5.0)));
+    return (at.x | (u.x + u.y + u.z < 0.0 ? 16u : 0u)) << RELIEF_WAY_U | (at.y | (v.x + v.y + v.z < 0.0 ? 16u : 0u)) << RELIEF_WAY_V;
+}
+
+uint reliefBlockBeside(uint block, bool isAlongU, bool isForward) {
+    uint way = block >> (isAlongU ? RELIEF_WAY_U : RELIEF_WAY_V);
+    uint at = way & 15u;
+    uint next = block + (isForward == ((way & 16u) == 0u) ? 1u << at : 31u << at);
+    return block & ~(31u << at) | next & 31u << at;
+}
+
+uint reliefContent(uint block) {
+    return u_ReliefBlocks[block >> 6 & 511u][block >> 4 & 3u] >> (block & 15u) * 2u & 3u;
+}
+
+// alongU or alongV as an axis. Only for a sprite on the whole face of a block, where there are as many texels to a block as it has.
+vec3 reliefAxis(Relief relief, vec3 along) {
+    return round(along / float(relief.last.x + 1));
 }
 
 // After a step to another column: whether that is beyond the edge of the block and there is nothing. Otherwise the wall goes on.
-bool stepsIntoTheOpen(inout Relief relief, vec2 cell, bool isAcross, vec2 rate) {
-    float inSprite = isAcross ? mod(cell.x, relief.size.x) : mod(cell.y, relief.size.y);
-    float direction = sign(isAcross ? rate.x : rate.y);
+bool stepsIntoTheOpen(inout Relief relief, ivec2 cell, bool isAcross, vec2 rate) {
+    int inSprite = isAcross ? cell.x & relief.last.x : cell.y & relief.last.y;
+    bool isForward = (isAcross ? rate.x : rate.y) > 0.0;
 
-    if (inSprite != (direction > 0.0 ? 0.0 : (isAcross ? relief.size.x : relief.size.y) - 1.0)) {
+    if (inSprite != (isForward ? 0 : isAcross ? relief.last.x : relief.last.y)) {
         return false;
     }
 
-    relief.centre += reliefAxis(isAcross ? relief.alongU : relief.alongV) * direction;
-    uint block = reliefBlock(relief.centre);
-    relief.hasEdges = block == RELIEF_WHOLE_BLOCK;
-    return block == RELIEF_NOTHING;
+    relief.block = reliefBlockBeside(relief.block, isAcross, isForward);
+    uint content = reliefContent(relief.block);
+    relief.hasEdges = content == RELIEF_WHOLE_BLOCK;
+    return content == RELIEF_NOTHING;
 }
 
-// Another face of the block that this one ends at
-struct ReliefSide {
-    bool isThere;
-    vec3 normal;
-    bool isAtEnd; // of u or v
-    float below; // how far the start of the line of sight is behind that face, in blocks, and how fast that grows
-    float rate;
-};
+// The faces of the block that this one ends at along u and along v, one of each, as bits: three to tell how the texture lies
+// there, and whether the face is at the end of u or v, and is one whose relief can be seen from here.
+const int RELIEF_SIDE_TURNED = 1; // what goes along the edge goes along v there
+const int RELIEF_SIDE_BACKWARDS = 2; // it goes the other way
+const int RELIEF_SIDE_FROM_END = 4; // the edge is at the end of the texture there
+const int RELIEF_SIDE_AT_END = 8;
+const int RELIEF_SIDE_IS_THERE = 16;
 
-// isShared is whether the texture goes on there. Only then is it known what that face looks like. reach is how far the line of
-// sight gets along u or v before it is as deep as this face's relief.
-ReliefSide findSide(Relief relief, float place, float size, vec3 along, vec3 direction, float deepest, float reach, bool isShared) {
-    ReliefSide side;
-    side.isAtEnd = place > size * 0.5;
-    side.normal = reliefAxis(along) * (side.isAtEnd ? 1.0 : -1.0);
-    side.below = (side.isAtEnd ? size - place : place) / size;
-    side.rate = -dot(direction, side.normal);
-    side.isThere = isShared && side.below < deepest + (side.rate < 0.0 ? reach / size : 0.0)
-            && reliefBlock(relief.centre + side.normal) == RELIEF_NOTHING;
-    return side;
+// How the texture lies on the face with a normal, next to the edge it has with the one with the normal here. alongEdge is the
+// direction of the edge. Plain cubes have their textures the way SpriteEdges knows them.
+int reliefSideTurn(vec3 there, vec3 here, vec3 alongEdge) {
+    vec3 u = there.y != 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(there.z, 0.0, -there.x);
+    vec3 v = there.y != 0.0 ? vec3(0.0, 0.0, there.y) : vec3(0.0, -1.0, 0.0);
+    bool isTurned = abs(dot(v, alongEdge)) > 0.5;
+    return (isTurned ? RELIEF_SIDE_TURNED : 0)
+            | (dot(isTurned ? v : u, alongEdge) < 0.0 ? RELIEF_SIDE_BACKWARDS : 0)
+            | (dot(isTurned ? u : v, here) > 0.0 ? RELIEF_SIDE_FROM_END : 0);
 }
 
-// Where in the sprite a place in the block, from 0 to 1 along each axis, is on another face of it
-vec2 reliefCellOn(Relief relief, ReliefSide side, vec3 inBlock, vec3 normal, bool isStandard, vec2 cell) {
-    if (!isStandard) {
-        // the sprite of an upright side goes on with its other end on the next one
-        float below = floor((0.5 - dot(inBlock - 0.5, normal)) * relief.size.x);
-        return vec2(side.isAtEnd ? below : relief.size.x - 1.0 - below, cell.y);
+vec3 reliefSideNormal(Relief relief, vec3 along, int side) {
+    return reliefAxis(relief, along) * ((side & RELIEF_SIDE_AT_END) != 0 ? 1.0 : -1.0);
+}
+
+bool isReliefSideOpen(uint block, bool isAlongU, int side) {
+    return reliefContent(reliefBlockBeside(block, isAlongU, (side & RELIEF_SIDE_AT_END) != 0)) == RELIEF_NOTHING;
+}
+
+// place and size are in texels, rate in texels for each block of the line of sight, and reach how many of those it gets
+// before it is as deep as this face's relief. isStandard and isUpright are what SpriteEdges says of the sprite: only with one
+// of them is it known what that face looks like.
+int findSide(Relief relief, float place, float rate, vec3 along, vec3 alongEdge, vec3 normal, float reach, bool isAlongU, bool isStandard, bool isUpright) {
+    float size = float(relief.last.x + 1);
+    bool isAtEnd = place > size * 0.5;
+    int side = isAtEnd ? RELIEF_SIDE_AT_END : 0;
+    float inwards = isAtEnd ? size - place : place;
+    bool isOutwards = isAtEnd ? rate > 0.0 : rate < 0.0;
+
+    if (!(isStandard || isUpright) || inwards >= reliefDeepest(relief) * size + (isOutwards ? reach : 0.0) || !isReliefSideOpen(relief.block, isAlongU, side)) {
+        return side;
     }
 
-    vec2 uv;
+    // the sprite of an upright side goes on with its other end on the next one
+    int turn = isStandard ? reliefSideTurn(reliefSideNormal(relief, along, side), normal, alongEdge)
+            : RELIEF_SIDE_TURNED | (isAtEnd ? 0 : RELIEF_SIDE_FROM_END);
+    return side | turn | RELIEF_SIDE_IS_THERE;
+}
 
-    if (side.normal.y != 0.0) {
-        uv = vec2(inBlock.x, side.normal.y > 0.0 ? inBlock.z : 1.0 - inBlock.z);
-    } else if (side.normal.x != 0.0) {
-        uv = vec2(side.normal.x > 0.0 ? 1.0 - inBlock.z : inBlock.z, 1.0 - inBlock.y);
-    } else {
-        uv = vec2(side.normal.z > 0.0 ? inBlock.x : 1.0 - inBlock.x, 1.0 - inBlock.y);
-    }
-
-    return floor(uv * relief.size);
+// The column of that face which a cube of the block is in, by how far along the edge and how far below this face it is
+ivec2 reliefCellOn(Relief relief, int side, int alongEdge, int below) {
+    alongEdge ^= (side & RELIEF_SIDE_BACKWARDS) != 0 ? relief.last.x : 0;
+    below ^= (side & RELIEF_SIDE_FROM_END) != 0 ? relief.last.x : 0;
+    return (side & RELIEF_SIDE_TURNED) != 0 ? ivec2(below, alongEdge) : ivec2(alongEdge, below);
 }
 
 // followSight for what is close to an edge. The block is cut into cubes as large as a texel, and in each of them it is solid from
-// where the line of sight is below the relief of all faces that meet here.
-void followEdge(inout Relief relief, inout uvec4 texel, vec2 atlas, vec3 direction, vec3 rate, vec3 normal, ReliefSide[2] sides, bool isStandard) {
-    float grid = relief.size.x;
-    float deepest = u_ReliefShape.x * relief.strength;
-    vec3 axisU = reliefAxis(relief.alongU);
-    vec3 axisV = reliefAxis(relief.alongV);
+// where the line of sight is below the relief of all faces that meet here. Everything is counted in texels along u, along v and
+// below the face, and little is kept from cube to cube: whatever is, every pixel of the land has registers for.
+ivec2 followEdge(inout Relief relief, vec3 rate, vec3 normal, ivec2 sides) {
     vec2 start = relief.place;
-    vec3 place = (0.5 + axisU * (start.x / grid - 0.5) + axisV * (start.y / grid - 0.5) + normal * 0.5) * grid;
-    vec3 cube = clamp(floor(place - normal * 0.5), vec3(0.0), vec3(grid - 1.0));
-    vec3 speed = max(abs(direction) * grid, vec3(1e-5));
-    vec3 next = mix(place - cube, cube + 1.0 - place, step(0.0, direction)) / speed;
+    float size = float(relief.last.x + 1);
+    vec3 speed = vec3(rate.xy, rate.z * size);
+    // the way for each texel, and to the far end of the first one along each axis
+    vec3 between = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(speed, vec3(0.0))) / max(abs(speed), vec3(1e-5));
+    ivec3 cube = ivec3(floor(start), 0);
+    vec3 next = (step(vec3(0.0), between) - vec3(start - floor(start), 0.0)) * between;
+    ivec2 seen = cube.xy;
     float way = 0.0;
-    vec3 crossed = vec3(0.0); // the side of the last cube that was gone through
-    vec3 before = vec3(0.0);
-    vec2 cell = floor(start);
-    vec2 seen = cell;
+    uint before = 0u; // how deep the three faces' columns were in the last cube, a byte each, and along which axis it was left, from 1 on
 
     for (int i = 0; i < RELIEF_EDGE_STEPS; i++) {
-        vec3 middle = (cube + 0.5) / grid;
-        cell = floor((vec2(dot(middle - 0.5, axisU), dot(middle - 0.5, axisV)) + 0.5) * grid);
-        seen = cell;
-        texel = reliefTexelAt(relief, cell);
-
-        vec3 tops = vec3(reliefDepthOf(relief, texel), 0.0, 0.0);
-        float from = max(way, tops.x / rate.z);
-        float until = min(next.x, min(next.y, next.z));
-        bool isAtSide = false;
-        vec3 sideNormal = normal;
+        uint drops = reliefDrop(relief, cube.xy);
+        float end = min(next.x, min(next.y, next.z));
+        float from = max(way, reliefDepthOf(relief, drops) / rate.z);
+        float until = end;
+        int hit = 0;
+        seen = cube.xy;
 
         for (int n = 0; n < 2; n++) {
-            if (!sides[n].isThere) {
+            int side = sides[n];
+
+            if ((side & RELIEF_SIDE_IS_THERE) == 0) {
                 continue;
             }
 
-            vec2 there = reliefCellOn(relief, sides[n], middle, normal, isStandard, cell);
-            float top = reliefDepthOf(relief, reliefTexelAt(relief, there));
-            tops[n + 1] = top;
+            ivec2 there = reliefCellOn(relief, side, cube[1 - n], cube.z);
+            uint drop = reliefDrop(relief, there);
+            drops |= drop << (8 + 8 * n);
+            // when the line of sight is as far behind that face as the column's top is
+            float top = reliefDepthOf(relief, drop) * size;
+            float arrives = (((side & RELIEF_SIDE_AT_END) != 0 ? size - top : top) - start[n]) * between[n];
+            bool isOutwards = (side & RELIEF_SIDE_AT_END) != 0 ? between[n] > 0.0 : between[n] < 0.0;
 
-            if (abs(sides[n].rate) < 1e-5) {
-                until = sides[n].below < top ? -1.0 : until;
-            } else if (sides[n].rate < 0.0) {
-                until = min(until, (top - sides[n].below) / sides[n].rate);
-            } else if ((top - sides[n].below) / sides[n].rate > from) {
-                from = (top - sides[n].below) / sides[n].rate;
-                isAtSide = true;
-                sideNormal = sides[n].normal;
+            if (isOutwards) {
+                until = min(until, arrives);
+            } else if (arrives > from) {
+                from = arrives;
+                hit = n + 1;
                 seen = there;
             }
         }
 
         if (from <= until) {
-            if (isAtSide) {
+            if (hit != 0) {
                 relief.isSide = true;
-                relief.normal = sideNormal;
+                relief.normal = reliefSideNormal(relief, hit == 1 ? relief.alongU : relief.alongV, sides[hit - 1]);
             } else if (from <= way && i > 0) {
-                vec3 higher = before - tops;
-                float edge = max(higher.x, max(higher.y, higher.z)) / deepest;
+                ivec3 higher = ivec3(uvec3(before, before >> 8, before >> 16) & 255u) - ivec3(uvec3(drops, drops >> 8, drops >> 16) & 255u);
+                float edge = float(max(higher.x, max(higher.y, higher.z))) / 255.0;
+                int crossed = int(before >> 24);
+                vec3 wall = crossed == 3 ? normal : reliefAxis(relief, crossed == 1 ? relief.alongU : relief.alongV) * -sign(between[crossed - 1]);
                 relief.isSide = true;
-                relief.normal = normalize(mix(normal, -crossed, smoothstep(0.1, 0.5, edge)));
+                relief.normal = normalize(mix(normal, wall, smoothstep(0.1, 0.5, edge)));
             }
 
             way = from;
             break;
         }
 
-        before = tops;
-        way = min(next.x, min(next.y, next.z));
-        crossed = (way == next.x ? vec3(1.0, 0.0, 0.0) : way == next.y ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0)) * sign(direction);
-        next += abs(crossed) / speed;
-        cube += crossed;
-
-        vec3 inBlock = mod(cube, grid);
-        vec3 first = mix(vec3(0.0), vec3(grid - 1.0), lessThan(crossed, vec3(0.0)));
+        way = end;
+        int crossed = end == next.x ? 1 : end == next.y ? 2 : 3;
+        before = drops | uint(crossed) << 24;
+        int ahead = between[crossed - 1] > 0.0 ? 1 : -1;
+        cube[crossed - 1] += ahead;
+        next[crossed - 1] += abs(between[crossed - 1]);
 
         // into the next block, whose texture is taken to go on like this one's
-        if (dot(abs(crossed), abs(inBlock - first)) < 0.5) {
-            relief.centre += crossed;
-            uint block = reliefBlock(relief.centre);
+        if (crossed != 3 && (cube[crossed - 1] & relief.last.x) == (ahead > 0 ? 0 : relief.last.x)) {
+            relief.block = reliefBlockBeside(relief.block, crossed == 1, ahead > 0);
+            uint content = reliefContent(relief.block);
 
-            if (block != RELIEF_WHOLE_BLOCK) {
-                relief.isOpen = block == RELIEF_NOTHING;
+            if (content != RELIEF_WHOLE_BLOCK) {
+                relief.isOpen = content == RELIEF_NOTHING;
                 break;
             }
 
-            sides[0].isThere = sides[0].isThere && reliefBlock(relief.centre + sides[0].normal) == RELIEF_NOTHING;
-            sides[1].isThere = sides[1].isThere && reliefBlock(relief.centre + sides[1].normal) == RELIEF_NOTHING;
+            sides.x &= isReliefSideOpen(relief.block, true, sides.x) ? ~0 : ~RELIEF_SIDE_IS_THERE;
+            sides.y &= isReliefSideOpen(relief.block, false, sides.y) ? ~0 : ~RELIEF_SIDE_IS_THERE;
         }
     }
 
     relief.depth = rate.z * way;
-    relief.place = clamp(start + rate.xy * way, cell + 1e-3, cell + 0.999);
-    relief.shift = relief.alongU * (cell.x + 0.5 - start.x) + relief.alongV * (cell.y + 0.5 - start.y);
-
-    if (seen != floor(start)) {
-        relief.texCoord = (relief.origin + mod(seen, relief.size) + 0.5) / atlas;
-    }
+    relief.place = clamp(start + rate.xy * way, vec2(cube.xy) + 1e-3, vec2(cube.xy) + 0.999);
+    relief.shift = reliefWay(relief, vec2(cube.xy) + 0.5 - start);
+    return seen;
 }
 #endif
 
-// Goes along the line of sight to the column it ends at. texel is that of the column it starts in, and then of that one.
-void followSight(inout Relief relief, inout uvec4 texel, vec2 texCoord, vec2 atlas, vec3 rate, vec3 normal) {
+// Goes along the line of sight to the column it ends at, and returns that. drop is that of the column it starts in.
+ivec2 followSight(inout Relief relief, uint drop, vec3 rate, vec3 normal) {
     vec2 next;
     vec2 between;
     reliefGrid(relief.place, rate.xy, next, between);
 
     vec2 start = relief.place;
-    vec2 cell = floor(start);
+    ivec2 cell = ivec2(floor(start));
     float way = 0.0;
     bool isAcross = false; // whether the last step was along u
     int steps = reliefSteps(relief);
-    float before = 0.0;
-    float edge = 0.0; // how high the side is, in parts of the depth
+    uint before = 0u;
 
     for (int i = 0; i < RELIEF_MOST_STEPS; i++) {
-        float top = reliefDepthOf(relief, texel);
+        float top = reliefDepthOf(relief, drop);
 
         if (top < rate.z * way - 1e-6) {
             relief.isSide = true;
-            edge = (before - top) / (u_ReliefShape.x * relief.strength);
             break;
         }
 
@@ -291,17 +320,17 @@ void followSight(inout Relief relief, inout uvec4 texel, vec2 texCoord, vec2 atl
             break;
         }
 
-        before = top;
+        before = drop;
         isAcross = next.x < next.y;
 
         if (isAcross) {
             way = next.x;
             next.x += between.x;
-            cell.x += sign(rate.x);
+            cell.x += rate.x < 0.0 ? -1 : 1;
         } else {
             way = next.y;
             next.y += between.y;
-            cell.y += sign(rate.y);
+            cell.y += rate.y < 0.0 ? -1 : 1;
         }
 
 #ifdef RELIEF_EDGES
@@ -311,64 +340,63 @@ void followSight(inout Relief relief, inout uvec4 texel, vec2 texCoord, vec2 atl
         }
 #endif
 
-        texel = reliefTexelAt(relief, cell);
+        drop = reliefDrop(relief, cell);
     }
 
     relief.depth = rate.z * way;
     // stays in the column, on whichever side of its edge rounding would put it
-    relief.place = clamp(start + rate.xy * way, cell + 1e-3, cell + 0.999);
+    relief.place = clamp(start + rate.xy * way, vec2(cell) + 1e-3, vec2(cell) + 0.999);
 
     if (relief.isSide) {
         vec3 side = isAcross ? -normalize(relief.alongU) * sign(rate.x) : -normalize(relief.alongV) * sign(rate.y);
-        // small steps are how round shapes are made, and as hard edges they would be thin dark lines all over them
+        // how high the side is, in parts of the depth: small steps are how round shapes are made, and as hard edges they would
+        // be thin dark lines all over them
+        float edge = float(int(before) - int(drop)) / 255.0;
         relief.normal = normalize(mix(normal, side, smoothstep(0.1, 0.5, edge)));
     }
 
-    relief.shift = relief.alongU * (cell.x + 0.5 - start.x) + relief.alongV * (cell.y + 0.5 - start.y);
-
-    // the middle of the texel, so that nothing next to it is mixed in
-    if (cell != floor(start)) {
-        relief.texCoord = (relief.origin + mod(cell, relief.size) + 0.5) / atlas;
-    }
+    relief.shift = reliefWay(relief, vec2(cell) + 0.5 - start);
+    return cell;
 }
 
 #ifdef RELIEF_EDGES
 bool knowsEdges(Relief relief, uint sprite, vec3 view) {
-    return (sprite & RELIEF_WHOLE_FACE) != 0u && relief.size.x == relief.size.y
-            && dot(view, view) < u_ReliefCamera.w * u_ReliefCamera.w && reliefBlock(relief.centre) == RELIEF_WHOLE_BLOCK;
+    return (sprite & RELIEF_WHOLE_FACE) != 0u && relief.last.x == relief.last.y
+            && dot(view, view) < u_ReliefCamera.w * u_ReliefCamera.w && reliefContent(relief.block) == RELIEF_WHOLE_BLOCK;
 }
 
-void followSightAndEdges(inout Relief relief, inout uvec4 texel, vec2 texCoord, vec2 atlas, vec3 view, vec3 direction, vec3 rate, vec3 normal) {
-    uint sprite = texel.a >> 8;
-    relief.centre = u_ReliefCamera.xyz + view + relief.alongU * (relief.size.x * 0.5 - relief.place.x)
-            + relief.alongV * (relief.size.y * 0.5 - relief.place.y) - normal * 0.5;
+ivec2 followSightAndEdges(inout Relief relief, uint drop, uint sprite, vec3 view, vec3 rate, vec3 normal) {
+    vec2 size = vec2(relief.last + 1);
+    vec3 centre = u_ReliefCamera.xyz + view + reliefWay(relief, size * 0.5 - relief.place) - normal * 0.5;
+    relief.block = reliefBlockAt(ivec3(floor(centre))) | reliefWays(reliefAxis(relief, relief.alongU), reliefAxis(relief, relief.alongV));
 
     // most of a face is too far from its edges for them to matter, except to the light
-    float deepest = u_ReliefShape.x * relief.strength;
+    float deepest = reliefDeepest(relief);
     vec2 reach = abs(rate.xy) / rate.z * deepest;
-    vec2 margin = relief.size * deepest + reach;
-    bool isInside = all(greaterThan(relief.place, margin)) && all(lessThan(relief.place, relief.size - margin));
+    vec2 margin = size * deepest + reach;
+    bool isInside = all(greaterThan(relief.place, margin)) && all(lessThan(relief.place, size - margin));
+    relief.hasEdges = !isInside && knowsEdges(relief, sprite, view);
 
-    if (isInside || !knowsEdges(relief, sprite, view)) {
-        followSight(relief, texel, texCoord, atlas, rate, normal);
-        relief.hasEdges = isInside && relief.depth > 1e-5 && u_ReliefShape.w > 0.0 && knowsEdges(relief, sprite, view);
-        return;
+    if (relief.hasEdges) {
+        bool isStandard = (sprite & RELIEF_ALL_EDGES) != 0u;
+        bool isUpright = (sprite & RELIEF_UPRIGHT_EDGES) != 0u && abs(normal.y) < 0.5 && abs(relief.alongV.y) > size.y * 0.5;
+        ivec2 sides = ivec2(
+            findSide(relief, relief.place.x, rate.x, relief.alongU, relief.alongV, normal, reach.x, true, isStandard, isUpright),
+            findSide(relief, relief.place.y, rate.y, relief.alongV, relief.alongU, normal, reach.y, false, isStandard, false)
+        );
+
+        if (((sides.x | sides.y) & RELIEF_SIDE_IS_THERE) != 0) {
+            return followEdge(relief, rate, normal, sides);
+        }
     }
 
-    relief.hasEdges = true;
-    bool isStandard = (sprite & RELIEF_ALL_EDGES) != 0u;
-    bool isUpright = (sprite & RELIEF_UPRIGHT_EDGES) != 0u && abs(normal.y) < 0.5 && abs(reliefAxis(relief.alongV).y) > 0.5;
-    bvec2 isShared = bvec2(isStandard || isUpright, isStandard);
-    ReliefSide[2] sides;
-    sides[0] = findSide(relief, relief.place.x, relief.size.x, relief.alongU, direction, deepest, reach.x, isShared.x);
-    sides[1] = findSide(relief, relief.place.y, relief.size.y, relief.alongV, direction, deepest, reach.y, isShared.y);
+    ivec2 seen = followSight(relief, drop, rate, normal);
 
-    if (sides[0].isThere || sides[1].isThere) {
-        followEdge(relief, texel, atlas, direction, rate, round(normal), sides, isStandard);
-        return;
+    if (isInside) {
+        relief.hasEdges = relief.depth > 1e-5 && u_ReliefShape.w > 0.0 && knowsEdges(relief, sprite, view);
     }
 
-    followSight(relief, texel, texCoord, atlas, rate, normal);
+    return seen;
 }
 #endif
 
@@ -387,6 +415,18 @@ Relief findRelief(vec2 texCoord, vec2 texCoordDx, vec2 texCoordDy, vec3 view, ve
     relief.formSlope = vec3(0.0);
     relief.isOpen = false;
     relief.hasEdges = false;
+    relief.block = 0u;
+    relief.place = vec2(0.0);
+    relief.origin = ivec2(0);
+    relief.last = ivec2(0);
+
+    // across and along the texture, and then as long as there are texels to a block
+    float det = texCoordDx.x * texCoordDy.y - texCoordDx.y * texCoordDy.x;
+    bool isEdgeOn = abs(det) < 1e-16;
+    relief.alongU = isEdgeOn ? vec3(0.0) : (viewDx * texCoordDy.y - viewDy * texCoordDx.y) / (det * atlas.x);
+    relief.alongV = isEdgeOn ? vec3(0.0) : (viewDy * texCoordDx.x - viewDx * texCoordDy.x) / (det * atlas.y);
+    relief.alongU /= max(dot(relief.alongU, relief.alongU), 1e-12);
+    relief.alongV /= max(dot(relief.alongV, relief.alongV), 1e-12);
 
     uvec4 texel = texelFetch(u_ReliefTex, ivec2(inAtlas), 0);
     float distanceToCamera = length(view);
@@ -400,31 +440,35 @@ Relief findRelief(vec2 texCoord, vec2 texCoordDx, vec2 texCoordDy, vec3 view, ve
     float cosine = -dot(view, normal) / distanceToCamera;
     float shown = (1.0 - smoothstep(u_ReliefShape.y, u_ReliefShape.z, distanceToCamera))
             * (1.0 - smoothstep(0.5, 1.0, max(perPixel.x, perPixel.y)));
-    float det = texCoordDx.x * texCoordDy.y - texCoordDx.y * texCoordDy.x;
 
-    if (shown < 0.02 || abs(det) < 1e-16) {
+    if (shown < 0.02 || isEdgeOn) {
         return relief;
     }
-
-    relief.alongU = (viewDx * texCoordDy.y - viewDy * texCoordDx.y) / (det * atlas.x);
-    relief.alongV = (viewDy * texCoordDx.x - viewDx * texCoordDy.x) / (det * atlas.y);
 
     uint size = texel.a & 255u;
     // at a shallow angle a wall would show nothing but sides
     float strength = shown * smoothstep(0.04, 0.3, cosine);
 
     if (size != 0u && strength >= 0.02) {
+        ivec2 start = ivec2(texel.gb & 255u);
         relief.strength = strength;
-        relief.origin = floor(inAtlas) - vec2(texel.gb & 255u);
-        relief.size = vec2(1u << (size >> 4), 1u << (size & 15u));
-        relief.place = inAtlas - relief.origin;
-        vec3 direction = view / distanceToCamera;
-        vec3 rate = reliefRate(relief, direction, normal);
+        relief.origin = ivec2(floor(inAtlas)) - start;
+        relief.last = ivec2(1 << (size >> 4), 1 << (size & 15u)) - 1;
+        relief.place = inAtlas - vec2(relief.origin);
+        vec3 rate = reliefRate(relief, view / distanceToCamera, normal);
+        uint drop = 255u - (texel.r & 255u);
 #ifdef RELIEF_EDGES
-        followSightAndEdges(relief, texel, texCoord, atlas, view, direction, rate, normal);
+        ivec2 seen = followSightAndEdges(relief, drop, texel.a >> 8, view, rate, normal);
 #else
-        followSight(relief, texel, texCoord, atlas, rate, normal);
+        ivec2 seen = followSight(relief, drop, rate, normal);
 #endif
+
+        if (seen != start) {
+            seen = relief.origin + (seen & relief.last);
+            texel = texelFetch(u_ReliefTex, seen, 0);
+            // the middle of the texel, so that nothing next to it is mixed in
+            relief.texCoord = (vec2(seen) + 0.5) / atlas;
+        }
     }
 
     // a side of a column has a shade of its own
@@ -451,7 +495,7 @@ float reliefShadow(Relief relief, vec3 normal, vec3 toLight) {
     vec2 between;
     reliefGrid(relief.place, rate.xy, next, between);
 
-    vec2 cell = floor(relief.place);
+    ivec2 cell = ivec2(floor(relief.place));
     float depth = relief.depth - 1e-4;
     // a light that only just grazes the face leaves every joint in the dark, which is right but makes for black lines
     float darkness = u_ReliefShape.w * mix(0.6, 1.0, smoothstep(0.0, 0.4, cosine));
@@ -464,11 +508,11 @@ float reliefShadow(Relief relief, vec3 normal, vec3 toLight) {
         if (isAcross) {
             way = next.x;
             next.x += between.x;
-            cell.x += sign(rate.x);
+            cell.x += rate.x < 0.0 ? -1 : 1;
         } else {
             way = next.y;
             next.y += between.y;
-            cell.y += sign(rate.y);
+            cell.y += rate.y < 0.0 ? -1 : 1;
         }
 
         float above = depth + rate.z * way;
@@ -484,7 +528,7 @@ float reliefShadow(Relief relief, vec3 normal, vec3 toLight) {
         }
 #endif
 
-        if (above > reliefDepthOf(relief, reliefTexelAt(relief, cell)) + 1e-5) {
+        if (above > reliefDepthOf(relief, reliefDrop(relief, cell)) + 1e-5) {
             // shallow parts, and those that are fading, have paler shadows
             float shallow = smoothstep(0.0, 0.6, relief.depth / u_ReliefShape.x);
             return 1.0 - darkness * mix(0.3, 1.0, shallow) * min(relief.strength * 2.0, 1.0);

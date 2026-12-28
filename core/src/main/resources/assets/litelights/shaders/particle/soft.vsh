@@ -1,8 +1,8 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
 
-// Soft particles (snow, sand grains, burn marks): the same inputs as vanilla's particle shader, so
-// they ride in vanilla's particle batches and sorting.
+// Soft particles (snow, sand grains, burn marks) and plain ones (rain, splashes, smoke, leaves): the
+// same inputs as vanilla's particle shader, so they ride in vanilla's particle batches and sorting.
 
 #include <minecraft:fog.glsl>
 #include <minecraft:dynamictransforms.glsl>

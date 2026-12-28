@@ -1,4 +1,4 @@
-#version 330
+#version 460
 #extension GL_ARB_separate_shader_objects : require
 
 #include <litelights:frame.glsl>
@@ -16,6 +16,11 @@
 // level's surface. A small per-pixel dither of each slice's sample point hides the steps between
 // slices.
 //
+// The slices share out the way from the first to the surface, or to the farthest where that is nearer.
+// Until 2.2.0 they stood at the same distances in every picture, each half as far again as the one before,
+// so five of the thirteen were spent on the first five blocks and one had to do for twenty or more further
+// off, where a beam's edge came out as a flight of stairs.
+//
 // The slices were once camera-facing billboards, one instance each, blended into this texture one
 // after another (perf-sunbeams-120). Walking them in one pass keeps every sample where it was and
 // the sums in registers, so the texture is written once instead of read and written per slice.
@@ -30,8 +35,8 @@
 uniform sampler2D DepthSampler;
 
 layout(push_constant) uniform LightRays {
-    vec4 Slices;   // x slice count, y first slice distance, z distance ratio between slices, w farthest distance
-    vec4 Light;    // x strength of the scattered light, y 1 for quick shadows (one shadow-map texel a sample), w phase asymmetry g
+    vec4 Slices;   // x most slices, y first slice distance, z how short they may get, w farthest distance
+    vec4 Light;    // x strength of the scattered light, y texels along a side of the square the dither fills (3 or 5), w phase asymmetry g
     vec4 Medium;   // x density per block, y absorption per block (under water), z underwater (0 or 1), w isotropic share
     vec4 Target;   // xy one texel of this texture in texture units, z 1 to interleave the slices (Ultra), w the frame's parity
 };
@@ -39,9 +44,8 @@ layout(push_constant) uniform LightRays {
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-// More than any quality sends (Ultra: 26 in air, 20 under water); the count itself comes from Slices.x.
+// More than any quality sends (Ultra: 20 in air, 16 under water); the count itself comes from Slices.x.
 const int LITE_RAYS_MAX_SLICES = 40;
-const int LITE_RAYS_MAX_PAIRS = LITE_RAYS_MAX_SLICES / 2;
 
 float phase(float cosine, float g) {
     float g2 = g * g;
@@ -56,73 +60,41 @@ float dither3(ivec2 pixel) {
     return (pattern[pixel.x % 3 + pixel.y % 3 * 3] + 0.5) / 9.0;
 }
 
-// Quick sunbeam shadows (an option, off by default; sunbeams-high-121): the one texel under the
-// point instead of four compared and blended, so beam edges step from texel to texel and are a
-// little grainier.
-float lite_rays_lit_quick(vec3 ndc) {
-    vec2 uv = ndc.xy * 0.5 + 0.5;
-    vec2 edgeDistance = min(uv, 1.0 - uv);
-    float coverage = smoothstep(0.0, 0.02, min(edgeDistance.x, edgeDistance.y));
-    if (coverage <= 0.0) {
-        return 1.0;
-    }
-    float depth = min(lite_shadow_depth_from_ndc(ndc.z), 1.0);
-    float mapSize = LiteShadowMapInfo.x;
-    ivec2 texel = clamp(ivec2(floor(uv * mapSize)), ivec2(0), ivec2(mapSize) - 1);
-    return mix(1.0, step(depth, texelFetch(LiteSunShadow, texel, 0).r), coverage);
+// The same with 25 steps in 5 x 5 texels, for every quality but Ultra: light_rays_settle.fsh averages over such
+// a square. Every row and every column of any of them has a step from each fifth.
+float dither5(ivec2 pixel) {
+    return (float((pixel.x + 2 * pixel.y) % 5 * 5 + (2 * pixel.x + pixel.y) % 5) + 0.5) / 25.0;
 }
 
-// The sun map's lookup (shadow.glsl's lite_shadow_lookup, four depth comparisons blended
-// bilinearly, everything outside the map lit) from a point already in the map's space. The map's
-// matrix is linear, so along a line of sight that point moves in a straight line and the march
-// steps it instead of multiplying every sample by the matrix.
-float lite_rays_lit(vec3 ndc) {
-    vec2 uv = ndc.xy * 0.5 + 0.5;
-    vec2 edgeDistance = min(uv, 1.0 - uv);
-    float coverage = smoothstep(0.0, 0.02, min(edgeDistance.x, edgeDistance.y));
-    if (coverage <= 0.0) {
-        return 1.0;
-    }
-    float depth = min(lite_shadow_depth_from_ndc(ndc.z), 1.0);
-    float mapSize = LiteShadowMapInfo.x;
-    vec2 texel = uv * mapSize - 0.5;
-    ivec2 base = ivec2(floor(texel));
-    vec2 blend = texel - vec2(base);
-    ivec2 lastTexel = ivec2(mapSize) - 1;
-    float lit00 = step(depth, texelFetch(LiteSunShadow, clamp(base, ivec2(0), lastTexel), 0).r);
-    float lit10 = step(depth, texelFetch(LiteSunShadow, clamp(base + ivec2(1, 0), ivec2(0), lastTexel), 0).r);
-    float lit01 = step(depth, texelFetch(LiteSunShadow, clamp(base + ivec2(0, 1), ivec2(0), lastTexel), 0).r);
-    float lit11 = step(depth, texelFetch(LiteSunShadow, clamp(base + ivec2(1, 1), ivec2(0), lastTexel), 0).r);
-    float lit = mix(mix(lit00, lit10, blend.x), mix(lit01, lit11, blend.x), blend.y);
-    return mix(1.0, lit, coverage);
+// Where a slice begins, as a share of the way: they get longer with the distance, but slowly.
+float lite_rays_slice_at(int slice, int count) {
+    float share = float(slice) / float(count);
+    return share * sqrt(share);
 }
 
-// A texel's line of sight, worked out once: where the eye is and how far a block along the line
-// moves a point, in the world, in the sun map's space and on the pattern's plane.
+// A texel's line of sight, worked out once: where the eye is, in the world and on the pattern's plane, and which way
+// the line goes. What differs from texel to texel stays in registers while a grid ray is on its way, so what little work
+// the plane and a slice's own point are is done again for each slice.
 struct LiteRayLine {
     vec3 eye;
     vec3 direction;
-    vec3 shadowAtEye;
-    vec3 shadowStep;
     vec2 planeAtEye;
-    vec2 planeStep;
+    mat2x3 planeAxes;
     float dither;
-    float surface;
     bool underwater;
 };
 
-// What one slice from near to far (cut at the surface) adds to the three sums, weighted.
+// What one slice from near to far adds to the three sums, weighted.
 vec3 lite_rays_slice(LiteRayLine line, float near, float far, float weight) {
-    float end = min(far, line.surface);
-    float span = end - near;
+    float span = far - near;
     float share = span * weight;
     float sampleDistance = near + span * line.dither;
-    vec3 position = line.eye + line.direction * sampleDistance;
 
-    vec3 shadowPoint = line.shadowAtEye + line.shadowStep * sampleDistance;
-    float lit = Light.y > 0.5 ? lite_rays_lit_quick(shadowPoint) : lite_rays_lit(shadowPoint);
+    // a grid ray from the point in the air says whether the sun gets there
+    float lit = lite_has_grid() ? lite_grid_sun_hard(lite_block_local(line.eye) + line.direction * sampleDistance) : 1.0;
+    vec3 position = line.eye + line.direction * sampleDistance;
     // The beams fade out gently over the far 60 % of the slices' reach (fog098), so walking toward a
-    // beam it grows nearer instead of a wall of light sliding along ahead. Past the shadow map's reach
+    // beam it grows nearer instead of a wall of light sliding along ahead. Past the shadows' reach
     // every point would count as lit; the farthest slice stops short of it, and this makes sure.
     float reach = (1.0 - smoothstep(Slices.w * 0.4, Slices.w, sampleDistance))
         * (1.0 - smoothstep(LiteShadowParams.w * 0.9, LiteShadowParams.w, length(position.xz)));
@@ -130,7 +102,7 @@ vec3 lite_rays_slice(LiteRayLine line, float near, float far, float weight) {
     // Shaded air scatters nothing, so only lit air needs the pattern, the absorption and the clouds. A
     // cloud's shade dims the beams without counting as shaded air, which would draw beams on open ground.
     if (lit * reach > 0.0) {
-        float pattern = lite_lp_ray_pattern_on_plane(line.planeAtEye + line.planeStep * sampleDistance, line.underwater);
+        float pattern = lite_lp_ray_pattern_on_plane(line.planeAtEye + line.direction * line.planeAxes * sampleDistance, line.underwater);
         float transmittance = exp(-Medium.y * sampleDistance);
         added.x = lit * reach * pattern * transmittance * share * lite_cloud_shade(position).y;
     }
@@ -148,66 +120,39 @@ void main() {
     vec3 direction = lite_view_direction(texCoord);
 
     LiteRayLine line;
-    line.surface = depth <= 0.0 ? 1.0e9 : length(lite_position_from_depth(texCoord, depth) - eye);
+    float surface = depth <= 0.0 ? 1.0e9 : length(lite_position_from_depth(texCoord, depth) - eye);
     line.underwater = Medium.z > 0.5;
-    vec3 travel = lite_lp_ray_direction(line.underwater);
-    float scatter = mix(phase(dot(direction, -travel), Light.w), 0.08, Medium.w);
-    line.dither = dither3(ivec2(gl_FragCoord.xy));
+    float surfaceFromCamera = lite_rays_distance(centre, depth);
+    line.dither = Light.y > 4.0 ? dither5(ivec2(gl_FragCoord.xy)) : dither3(ivec2(gl_FragCoord.xy));
     line.eye = eye;
     line.direction = direction;
-    // The sun map's space and the pattern's plane both follow the line of sight linearly.
-    line.shadowAtEye = (LiteSunShadowMatrix * vec4(eye, 1.0)).xyz;
-    line.shadowStep = (LiteSunShadowMatrix * vec4(direction, 0.0)).xyz;
-    mat2x3 axes = lite_lp_pattern_axes(line.underwater);
+    // The pattern's plane follows the line of sight linearly.
+    line.planeAxes = lite_lp_pattern_axes(line.underwater);
     vec3 patternEye = lite_lp_pattern_position(eye);
-    line.planeAtEye = vec2(dot(patternEye, axes[0]), dot(patternEye, axes[1]));
-    line.planeStep = vec2(dot(direction, axes[0]), dot(direction, axes[1]));
+    line.planeAtEye = vec2(dot(patternEye, line.planeAxes[0]), dot(patternEye, line.planeAxes[1]));
 
-    int count = lite_loop_count(Slices.x, LITE_RAYS_MAX_SLICES);
-    float near = Slices.y;
+    float way = min(surface, Slices.w) - Slices.y;
     vec3 sums = vec3(0.0);
-    if (Target.z > 0.5) {
+    if (way > 0.0) {
+        // Close surfaces need fewer.
+        int count = min(lite_loop_count(Slices.x, LITE_RAYS_MAX_SLICES), int(way / Slices.z) + 1);
+        bool interleaved = Target.z > 0.5;
         // Interleaved, for light_rays_gather.fsh to put together: of each pair of slices this pixel takes the
         // even or the odd one at twice its weight, the pixels beside it and the next frame the other, so
-        // two frames' sums together are the full walk's. Every pixel walks the pairs in step, so
-        // neighbours taking different halves still run the same instructions.
-        int taken = (int(gl_FragCoord.x) + int(gl_FragCoord.y) + int(Target.w)) & 1;
-        int pairs = count / 2;
-        bool stopped = false;
-        for (int pair = 0; pair < LITE_RAYS_MAX_PAIRS; pair++) {
-            if (pair >= pairs) {
+        // two frames' sums together are the full walk's.
+        int apart = interleaved ? 2 : 1;
+        count += interleaved ? count & 1 : 0;
+        int first = interleaved ? (int(gl_FragCoord.x) + int(gl_FragCoord.y) + int(Target.w)) & 1 : 0;
+        for (int taken = 0; taken < LITE_RAYS_MAX_SLICES; taken++) {
+            int slice = first + taken * apart;
+            if (slice >= count) {
                 break;
             }
-            float odd = near * Slices.z;
-            float after = odd * Slices.z;
-            float sliceNear = taken == 1 ? odd : near;
-            float sliceFar = min(taken == 1 ? after : odd, Slices.w);
-            if (sliceNear >= line.surface || sliceNear >= sliceFar) {
-                stopped = true;
-                break;
-            }
-            sums += lite_rays_slice(line, sliceNear, sliceFar, 2.0);
-            near = after;
-        }
-        // An odd count (High's 13) leaves the farthest slice without a partner: every pixel takes
-        // it at its own weight, as the full walk does.
-        if ((count & 1) == 1 && !stopped && near < line.surface) {
-            float far = min(near * Slices.z, Slices.w);
-            if (near < far) {
-                sums += lite_rays_slice(line, near, far, 1.0);
-            }
-        }
-    } else {
-        for (int slice = 0; slice < LITE_RAYS_MAX_SLICES; slice++) {
-            float next = near * Slices.z;
-            float far = min(next, Slices.w);
-            // Slices grow farther out, so once one starts behind the surface every later one does.
-            if (slice >= count || near >= line.surface || near >= far) {
-                break;
-            }
-            sums += lite_rays_slice(line, near, far, 1.0);
-            near = next;
+            sums += lite_rays_slice(line, Slices.y + way * lite_rays_slice_at(slice, count),
+                Slices.y + way * lite_rays_slice_at(slice + 1, count), float(apart));
         }
     }
-    fragColor = vec4(Light.x * scatter * Medium.x * sums.x, sums.y, sums.z, lite_rays_distance(centre, depth));
+    vec3 travel = lite_lp_ray_direction(line.underwater);
+    float scatter = mix(phase(dot(direction, -travel), Light.w), 0.08, Medium.w);
+    fragColor = vec4(Light.x * scatter * Medium.x * sums.x, sums.y, sums.z, surfaceFromCamera);
 }

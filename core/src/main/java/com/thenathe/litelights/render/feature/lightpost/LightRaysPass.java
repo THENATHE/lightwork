@@ -25,7 +25,7 @@ import org.lwjgl.system.MemoryStack;
 
 /**
  * Sunbeams: each pixel of a texture at a quarter, half or the full screen resolution (Sunbeam
- * quality; Ultra also doubles the slices) walks its line of sight through slices at growing
+ * quality; Ultra also has many more slices) walks its line of sight through slices at growing
  * distances, adding the sunlight the air scatters toward the camera where the sun shadow map lets
  * sunlight through. Under water the slices are closer together, the light is tinted and absorbed
  * with distance, and a moving wave pattern cuts it into shafts. The result is screen blended onto
@@ -40,23 +40,36 @@ final class LightRaysPass implements PostPass {
     private static final RenderPipeline COMPOSITE = PostPipelines.fullScreen("light_rays_composite", "light_rays_composite",
         PostPipelines.samplers("RaysSampler", "DepthSampler"), PostPipelines.MAIN_TARGET_SCREEN, 32).build();
 
+    private static final RenderPipeline SETTLE = PostPipelines.fullScreen("light_rays_settle", "light_rays_settle",
+        PostPipelines.samplers("RaysSampler"), PostPipelines.HALF_FLOAT, 0).build();
     private static final RenderPipeline GATHER = PostPipelines.fullScreen("light_rays_gather", "light_rays_gather",
         PostPipelines.samplers("RaysSampler", "HistorySampler"), PostPipelines.HALF_FLOAT, 16).build();
     /** Weight of the new frame among those gathered. */
     private static final float NEW_FRAME_WEIGHT = 0.1f;
 
+    /** The filters of light_post/rays_composite.glsl, in its order. The quick one is a setting. */
+    private static final float FULL_FILTER = 0.0f;
+    private static final float QUICK_FILTER = 1.0f;
+    private static final float SETTLED_FILTER = 2.0f;
+
     /**
-     * In air the slices reach as far as the sun shadow map does (fog098; they stopped at 72 blocks),
-     * thirteen of them, so near beams keep the spacing ten had over 72 blocks at the default reach.
+     * The most slices of a view line. In air they reach as far as the sun's shadows do. They are few because the 25 steps
+     * of the dither, which are averaged afterwards (light_rays_settle.fsh), look at many places in each.
      */
-    static final int AIR_SLICES = 13;
+    static final int AIR_SLICES = 6;
+    /** The same at Ultra, whose dither has only nine steps, so that hardly any sharpness is lost to averaging them. */
+    static final int FINE_AIR_SLICES = 20;
     private static final float AIR_FIRST_SLICE = 1.5f;
     /** The share of the shadow map's reach the farthest slice goes to: the map is reliable to there. */
     private static final float AIR_REACH_SHARE = 0.95f;
     /** How much of the light air scatters goes on forwards, and the share that goes evenly everywhere. */
     static final float AIR_ASYMMETRY = 0.65f;
     static final float AIR_ISOTROPIC = 0.05f;
-    static final int WATER_SLICES = 10;
+    static final int WATER_SLICES = 6;
+    static final int FINE_WATER_SLICES = 16;
+    /** How short slices may get, in blocks, before a view line that ends nearby takes fewer. */
+    private static final float SHORTEST_SLICE = 1.75f;
+    private static final float SHORTEST_FINE_SLICE = 1.0f;
     private static final float WATER_FIRST_SLICE = 0.75f;
     private static final float WATER_FARTHEST = 28.0f;
     /**
@@ -72,20 +85,21 @@ final class LightRaysPass implements PostPass {
     /** Made again only when the quality's resolution changes. */
     private PostTexture rays = new PostTexture("light rays", GpuFormat.RGBA16_FLOAT, RenderSettings.SunbeamQuality.MEDIUM.divisor());
     private int raysDivisor = RenderSettings.SunbeamQuality.MEDIUM.divisor();
+    private PostTexture settled = new PostTexture("light rays settled", GpuFormat.RGBA16_FLOAT, raysDivisor);
     private final PostTexture[] histories = {
         new PostTexture("light rays history A", GpuFormat.RGBA16_FLOAT, 1),
         new PostTexture("light rays history B", GpuFormat.RGBA16_FLOAT, 1)
     };
     private int currentHistory;
     private final FrameTrail trail = new FrameTrail();
-    /** The walk itself, or what was gathered from it. */
+    /** The walk itself, or what was gathered from it or came out of settling it. */
     private GpuTextureView shown;
     private final Vector4f slices = new Vector4f();
     private final Vector4f light = new Vector4f();
     private final Vector4f lightColour = new Vector4f();
     private final Vector4f medium = new Vector4f();
     private boolean drawnThisFrame;
-    private boolean quickEdges;
+    private float filter;
 
     LightRaysPass(LightPostFrame lightPost, FxaaPass fxaa) {
         this.lightPost = lightPost;
@@ -110,13 +124,11 @@ final class LightRaysPass implements PostPass {
         }
         try {
             RenderSettings.SunbeamQuality quality = context.settings().lighting().sunbeamQuality();
-            setUp(context.frame(), underwater, intensity * lightPost.sunPower(), context.settings().shadows().reach(), quality.sliceFactor());
+            setUp(context.frame(), underwater, intensity * lightPost.sunPower(), context.settings().shadows().reach(), quality);
             if (brightestPossible(slices, light, medium, lightColour, underwater) < LEAST_VISIBLE) {
                 return;
             }
-            // The two quick settings (sunbeams-high-121), both off by default: off is the usual look.
-            light.y = context.settings().lighting().sunbeamQuickShadows() ? 1.0f : 0.0f;
-            quickEdges = context.settings().lighting().sunbeamQuickEdges();
+            filter = context.settings().lighting().sunbeamQuickEdges() ? QUICK_FILTER : quality.isFine() ? FULL_FILTER : SETTLED_FILTER;
             boolean gathers = gathers(quality);
             if (!gathers) {
                 // Two textures of the screen's size that nothing reads now.
@@ -142,7 +154,7 @@ final class LightRaysPass implements PostPass {
                 pass.pushConstants(push);
                 pass.draw(3, 1, 0, 0);
             }
-            shown = gathers ? gather(context) : target;
+            shown = gathers ? gather(context) : quality.isFine() ? target : settle(context);
             drawnThisFrame = true;
             if (!fxaa.willRun(context.settings())) {
                 composite(context);
@@ -170,10 +182,20 @@ final class LightRaysPass implements PostPass {
 
     /**
      * Whether Ultra walks every second slice of a view line this frame and the others the next, and
-     * gathers the two (post/light_rays_gather.fsh). High has too few slices to win anything by it.
+     * gathers the two (post/light_rays_gather.fsh). The others have too few slices to win anything by it.
      */
     private static boolean gathers(RenderSettings.SunbeamQuality quality) {
         return quality == RenderSettings.SunbeamQuality.ULTRA && LiteLightsOptions.GATHERED_SUNBEAMS.get() != AbTiming.flipped("sunbeams.gather");
+    }
+
+    /** Takes the dither out of the walk just drawn, before the composite, which then has little left to filter. */
+    private GpuTextureView settle(PostContext context) {
+        GpuTextureView target = settled.ensure(context.width(), context.height());
+        try (RenderPass pass = context.openFullScreen(() -> "LiteLights light rays settling", SETTLE, target)) {
+            pass.setUniform("RaysSampler", rays.view(), PostContext.nearestSampler());
+            pass.draw(3, 1, 0, 0);
+        }
+        return target;
     }
 
     /** Takes the walk just drawn into the history. Returns what the beams are drawn from. */
@@ -199,7 +221,9 @@ final class LightRaysPass implements PostPass {
     private PostTexture texture(int divisor) {
         if (divisor != raysDivisor) {
             rays.close();
+            settled.close();
             rays = new PostTexture("light rays", GpuFormat.RGBA16_FLOAT, divisor);
+            settled = new PostTexture("light rays settled", GpuFormat.RGBA16_FLOAT, divisor);
             raysDivisor = divisor;
         }
         return rays;
@@ -217,25 +241,26 @@ final class LightRaysPass implements PostPass {
      * forward, strongest near dawn and dusk when the sun is low; under water they are denser, blue
      * green, fade with distance and scatter more evenly.
      */
-    private void setUp(FrameState frame, boolean underwater, float strength, int shadowDistance, int sliceFactor) {
+    private void setUp(FrameState frame, boolean underwater, float strength, int shadowDistance, RenderSettings.SunbeamQuality quality) {
         // More slices split the same air more finely: each adds its own stretch, so the sum keeps
         // its brightness.
+        boolean isFine = quality.isFine();
+        float shortest = isFine ? SHORTEST_FINE_SLICE : SHORTEST_SLICE;
+        float ditherSide = isFine ? 3.0f : 5.0f;
         if (underwater) {
-            int count = WATER_SLICES * sliceFactor;
-            float ratio = (float) Math.pow(WATER_FARTHEST / WATER_FIRST_SLICE, 1.0 / count);
-            slices.set(count, WATER_FIRST_SLICE, ratio, WATER_FARTHEST);
-            light.set(0.015f * strength, 0.0f, 0.0f, 0.45f);
+            slices.set(isFine ? FINE_WATER_SLICES : WATER_SLICES, WATER_FIRST_SLICE, shortest, WATER_FARTHEST);
+            light.set(0.015f * strength, ditherSide, 0.0f, 0.45f);
             lightColour.set(frame.sunColor.x * 0.55f, frame.sunColor.y * 0.9f, frame.sunColor.z, 0.0f);
             medium.set(1.0f, 0.07f, 1.0f, 0.35f);
             return;
         }
-        spreadSlices(slices, AIR_SLICES * sliceFactor, shadowDistance * AIR_REACH_SHARE);
-        light.set(airStrength(frame, strength), 0.0f, 0.0f, AIR_ASYMMETRY);
+        slices.set(isFine ? FINE_AIR_SLICES : AIR_SLICES, AIR_FIRST_SLICE, shortest, shadowDistance * AIR_REACH_SHARE);
+        light.set(airStrength(frame, strength), ditherSide, 0.0f, AIR_ASYMMETRY);
         lightColour.set(frame.sunColor.x, frame.sunColor.y, frame.sunColor.z, 0.0f);
         medium.set(1.0f, 0.0f, 0.0f, AIR_ISOTROPIC);
     }
 
-    /** Slices at growing distances up to the farthest, as the marches in air read them. */
+    /** Slices at growing distances up to the farthest, as the ray traced walk reads them (light_shafts.fsh). */
     static void spreadSlices(Vector4f slices, int count, float farthest) {
         float ratio = (float) Math.pow(farthest / AIR_FIRST_SLICE, 1.0 / count);
         slices.set(count, AIR_FIRST_SLICE, ratio, farthest);
@@ -271,7 +296,7 @@ final class LightRaysPass implements PostPass {
             push.putFloat(0, 1.0f / rays.width());
             push.putFloat(4, 1.0f / rays.height());
             push.putFloat(8, shadeGate() ? 1.0f : 0.0f);
-            push.putFloat(12, quickEdges ? 1.0f : 0.0f);
+            push.putFloat(12, filter);
             lightColour.get(16, push);
             pass.pushConstants(push);
             pass.draw(3, 1, 0, 0);
@@ -289,9 +314,9 @@ final class LightRaysPass implements PostPass {
         return !lightPost.underwater();
     }
 
-    /** Quick sunbeam edges: blend the rays in with the plain filter (light_post/rays_composite.glsl). */
-    boolean quickEdges() {
-        return quickEdges;
+    /** How the rays are blended in: LITE_RAYS_* in light_post/rays_composite.glsl. */
+    float filter() {
+        return filter;
     }
 
     /** Light rays were drawn this frame and still need adding to the level (by FXAA). */
@@ -317,6 +342,6 @@ final class LightRaysPass implements PostPass {
     }
 
     static RenderPipeline[] pipelines() {
-        return new RenderPipeline[] {MARCH, GATHER, COMPOSITE};
+        return new RenderPipeline[] {MARCH, SETTLE, GATHER, COMPOSITE};
     }
 }

@@ -3,6 +3,7 @@ package com.thenathe.litelights.render.feature.clouds;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.thenathe.headroom.client.ClientRows;
 import com.thenathe.layeredclouds.FairClouds;
 import com.thenathe.layeredclouds.LayeredBuild;
 import com.thenathe.layeredclouds.LayeredBuilder;
@@ -12,6 +13,7 @@ import com.thenathe.layeredclouds.LayeredInside;
 import com.thenathe.layeredclouds.LayeredLevels;
 import com.thenathe.layeredclouds.LayeredWeather;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.clouds.field.CloudDrift;
 import com.thenathe.litelights.clouds.field.CloudSky;
 import com.thenathe.litelights.clouds.field.CloudWeather;
@@ -260,8 +262,8 @@ public final class LayeredClouds {
     public static void register() {
         PipelineOwners.claim(RenderFeature.LAYERED_CLOUDS, LayeredDraw.DEPTH, LayeredDraw.DEPTH_BOTH_SIDES, LayeredDraw.COLOUR,
             LayeredDraw.COLOUR_BOTH_SIDES, LayeredDraw.SHADOWS, LayeredDraw.SHADE_MAP, LayeredDraw.RAIN);
-        ClientTickEvents.END_CLIENT_TICK.register(INSTANCE::onClientTick);
-        LiteRenderEvents.FRAME_UPDATE.register(INSTANCE::onFrameUpdate);
+        ClientTickEvents.END_CLIENT_TICK.register(client -> WorkNames.run("Lightwork clouds", () -> INSTANCE.onClientTick(client)));
+        LiteRenderEvents.FRAME_UPDATE.register((frame, settings) -> WorkNames.run("clouds", () -> INSTANCE.onFrameUpdate(frame, settings)));
     }
 
     /** Whether the Clouds row has the Layered clouds chosen (whether or not they can draw here). */
@@ -792,7 +794,7 @@ public final class LayeredClouds {
             rain.update(regional && !WeatherPreview.active() ? storms.storms() : List.of(), skyTick, cameraX, cameraY, cameraZ,
                 (float) (floor - cameraY), shownReach);
             float waterOverEye = CameraWaterBody.get().waterOverEye(Minecraft.getInstance().gameRenderer.mainCamera());
-            Matrix4fc view = LiteLightsOptions.CLOUDS_IN_VIEW.get() ? LiteLightsRenderer.get().frame().viewProjection : null;
+            Matrix4fc view = ClientRows.CLOUDS_IN_VIEW.isActive() ? LiteLightsRenderer.get().frame().viewProjection : null;
             if (!draw.prepare(mainTarget, build, frame, old, leavingFrame, shadows, view, waterOverEye)) {
                 return;
             }

@@ -1,12 +1,6 @@
 package com.thenathe.headroom.vulkan;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonParseException;
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,13 +38,13 @@ public final class StartGuard {
     private static final int MOST_FAILED_STARTS = 2;
 
     private final String user;
-    private final Path file;
+    private final NoteFile<Note> file;
     private @Nullable State state;
 
     /** {@code user} is what needs the features, for the log. */
     public StartGuard(String user, Path file) {
         this.user = user;
-        this.file = file;
+        this.file = new NoteFile<>(file, Note.class);
     }
 
     /**
@@ -65,12 +59,12 @@ public final class StartGuard {
     }
 
     private State decide(String device) {
-        Note note = read();
+        Note note = file.read();
         int failedStarts = note != null && device.equals(note.device) ? note.failedStarts : 0;
         boolean hasJustFailed = note != null && device.equals(note.device) && note.isStarting;
         if (hasJustFailed) {
             failedStarts++;
-            write(new Note(device, failedStarts, false));
+            file.write(new Note(device, failedStarts, false));
         }
 
         if (failedStarts >= MOST_FAILED_STARTS) {
@@ -82,14 +76,14 @@ public final class StartGuard {
             LOGGER.warn("Off in this session: {}. The last start of the game with it ended before the first picture. The next start tries again", user);
             return State.LEFT_OUT_ONCE;
         }
-        write(new Note(device, failedStarts, true));
+        file.write(new Note(device, failedStarts, true));
         return State.TRIED;
     }
 
     /** Once the first frames were shown. */
     public synchronized void started() {
         if (state == State.TRIED) {
-            remove();
+            file.remove();
         }
     }
 
@@ -97,44 +91,12 @@ public final class StartGuard {
     public synchronized void tryAgain() {
         if (state == State.GIVEN_UP || state == State.LEFT_OUT_ONCE) {
             state = State.ASKED_AGAIN;
-            remove();
+            file.remove();
         }
     }
 
     /** Null as long as nobody asked {@link #mayStart}, which is so where the device doesn't have the features. */
     public synchronized @Nullable State state() {
         return state;
-    }
-
-    private @Nullable Note read() {
-        try {
-            Note note = Files.exists(file) ? new Gson().fromJson(Files.readString(file), Note.class) : null;
-            return note == null || note.device == null ? null : note;
-        } catch (IOException | JsonParseException problem) {
-            LOGGER.warn("Could not read {}, going on without it", file, problem);
-            return null;
-        }
-    }
-
-    /** On the disk when this returns, as the whole computer can go down with the driver. */
-    private void write(Note note) {
-        Path fresh = file.resolveSibling(file.getFileName() + ".tmp");
-        try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(fresh, new Gson().toJson(note), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
-                    StandardOpenOption.WRITE, StandardOpenOption.SYNC);
-            Files.move(fresh, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException problem) {
-            // with a folder that can't be written to there is no protection, but everything else works
-            LOGGER.warn("Could not write {}", file, problem);
-        }
-    }
-
-    private void remove() {
-        try {
-            Files.deleteIfExists(file);
-        } catch (IOException problem) {
-            LOGGER.warn("Could not remove {}, so the next start may leave out {}", file, user, problem);
-        }
     }
 }

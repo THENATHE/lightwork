@@ -3,6 +3,7 @@ package com.thenathe.litelights.render.startup;
 import com.mojang.renderpearl.api.device.DeviceInfo;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.thenathe.headroom.vulkan.SlowBuilds;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.render.pipeline.EarlyPipelines;
 import com.thenathe.litelights.render.pipeline.ShaderLoopCaps;
@@ -59,16 +60,9 @@ public final class StartupTrace {
     private static long firstFrameDoneNanos;
     private static long frameSetUpStartNanos;
     private static long levelStartNanos;
-    private static long mobMapStartNanos;
-    private static boolean mobMapShown;
     private static long postChainStartNanos;
     private static boolean postChainShown;
-    private static boolean sunMapShown;
     private static boolean postPipelinesShown;
-    private static boolean redrawShown;
-    private static long redrawStartNanos;
-    private static int redrawFrames;
-    private static int redrawSections;
 
     // Pipeline compiles, from the reload's executor and the render thread.
     private static final CompileTally RELOAD_COMPILES = new CompileTally();
@@ -152,7 +146,10 @@ public final class StartupTrace {
         @Override
         public @Nullable CompiledRenderPipeline finishCompile() {
             long started = System.nanoTime();
-            CompiledRenderPipeline compiled = pending.finishCompile();
+            CompiledRenderPipeline compiled;
+            try (SlowBuilds.Build _ = SlowBuilds.start(pipeline.getLocation() + " (the driver's part)")) {
+                compiled = pending.finishCompile();
+            }
             long done = System.nanoTime();
             compiledOne(pipeline, done - started, done - requestedNanos);
             return compiled;
@@ -287,26 +284,7 @@ public final class StartupTrace {
         if (inFirstWorldFrame() && frameSetUpStartNanos != 0 && levelStartNanos == 0) {
             levelStartNanos = System.nanoTime();
             LOG.info("Lightwork: first world frame: Lightwork's set-up done in {} ms", millis(levelStartNanos - frameSetUpStartNanos));
-            step = "first world frame: drawing the level, before the mob shadow map";
-        }
-    }
-
-    /**
-     * The mob shadow map is drawn by replaying the frame's entity draws with depth-only variants of
-     * their pipelines, which are compiled on first use (LiteLightsRenderer.onFeaturesPrepared).
-     */
-    public static void mobShadowMapStarting() {
-        if (inFirstWorldFrame() && mobMapStartNanos == 0) {
-            mobMapStartNanos = System.nanoTime();
-            step = "first world frame: drawing the mob shadow map";
-        }
-    }
-
-    public static void mobShadowMapDrawn() {
-        if (inFirstWorldFrame() && mobMapStartNanos != 0 && !mobMapShown) {
-            mobMapShown = true;
-            LOG.info("Lightwork: first world frame: mob shadow map drawn in {} ms", millis(System.nanoTime() - mobMapStartNanos));
-            step = "first world frame: drawing the level, after the mob shadow map";
+            step = "first world frame: drawing the level";
         }
     }
 
@@ -345,48 +323,12 @@ public final class StartupTrace {
 
     // --- Things made on first use ---
 
-    public static void sunShadowMapMade(int size, long tookNanos) {
-        if (sunMapShown) {
-            return;
-        }
-        sunMapShown = true;
-        long mebibytes = (long) size * size * Float.BYTES >> 20;
-        LOG.info("Lightwork: sun shadow map made: {}x{}, two depth textures of {} MiB, in {} ms", size, size, mebibytes, millis(tookNanos));
-    }
-
     public static void postPipelinesReady(int count, long tookNanos) {
         if (postPipelinesShown) {
             return;
         }
         postPipelinesShown = true;
         LOG.info("Lightwork: post pipelines ready: {} compiled in {} ms", count, millis(tookNanos));
-    }
-
-    /** One frame's share of a sun shadow redraw was drawn. */
-    public static void shadowSectionsDrawn(int sections) {
-        if (redrawShown) {
-            return;
-        }
-        if (redrawStartNanos == 0) {
-            redrawStartNanos = System.nanoTime();
-        }
-        redrawFrames++;
-        redrawSections += sections;
-    }
-
-    public static void shadowRedrawFinished() {
-        if (redrawShown || redrawStartNanos == 0) {
-            return;
-        }
-        if (redrawSections == 0) {
-            // Drawn before any casters were built (the usual first redraw): wait for one that draws some.
-            redrawStartNanos = 0;
-            redrawFrames = 0;
-            return;
-        }
-        redrawShown = true;
-        LOG.info("Lightwork: first sun shadow redraw done: {} sections over {} frames, {} ms",
-            redrawSections, redrawFrames, millis(System.nanoTime() - redrawStartNanos));
     }
 
     // --- The watch ---

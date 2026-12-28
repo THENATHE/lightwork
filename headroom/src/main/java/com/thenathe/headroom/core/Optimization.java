@@ -13,6 +13,9 @@ import org.slf4j.LoggerFactory;
  * An optimization with its switch: one row of the Optimizations page. Declare it as a constant, register it in
  * {@link Rows}, and ask {@link #isActive} wherever it does its work.
  *
+ * <p>Not every one has a row of its own. One that is {@link Builder#partOf part of another} goes by that one's switch, and one
+ * that is {@link Builder#alwaysOn always on} has no switch at all. {@code -Dheadroom.off} turns off either kind by its id.
+ *
  * <p>Rows are declared and registered while mixins are being prepared, which is before any class of the game may be loaded.
  * The class that holds the constants must not name one in a field, a method or a static initializer.
  */
@@ -66,6 +69,10 @@ public final class Optimization {
     private final boolean isAwaitingNumber;
     private final boolean isFixedAtStart;
     private final boolean isReadyWhileOff;
+    private final boolean isAlwaysOn;
+    private final @Nullable Optimization row;
+    /** What goes by this one's switch as well. */
+    private final List<Optimization> parts = new CopyOnWriteArrayList<>();
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
     private List<String> mixins = List.of();
@@ -99,6 +106,11 @@ public final class Optimization {
         this.isAwaitingNumber = builder.isAwaitingNumber;
         this.isFixedAtStart = builder.isFixedAtStart;
         this.isReadyWhileOff = builder.isReadyWhileOff;
+        this.isAlwaysOn = builder.isAlwaysOn;
+        this.row = builder.row;
+        if (row != null) {
+            row.parts.add(this);
+        }
     }
 
     /** A row with On and Off, for what no mod of the usual set overlaps. */
@@ -143,6 +155,24 @@ public final class Optimization {
         isRegistered = true;
         refresh();
         setting.onChange(this::refresh);
+        if (row != null) {
+            row.setting.onChange(this::refresh);
+        }
+    }
+
+    /**
+     * What is asked of it. A part goes by the switch of its row, but never ahead of a mod that does the same because of a
+     * row that only knows On and Off. Its own switch is in no file, and only tests set it.
+     */
+    private Switch wanted() {
+        if (row == null || setting.isChosen()) {
+            return wish.apply(setting.get());
+        }
+        Switch ofRow = row.wish.apply(row.setting.get());
+        if (ofRow == Switch.OFF) {
+            return Switch.OFF;
+        }
+        return !hasAutomatic ? Switch.ON : row.hasAutomatic ? ofRow : Switch.AUTOMATIC;
     }
 
     /** What the switch and the installed mods come to, before asking if that needs a restart. */
@@ -159,9 +189,9 @@ public final class Optimization {
         if (unavailableReason != null) {
             return new RowStatus.Unavailable(unavailableReason);
         }
-        Switch wanted = wish.apply(setting.get());
+        Switch wanted = wanted();
         if (wanted == Switch.OFF) {
-            return isAwaitingNumber && !setting.isChosen() ? new RowStatus.AwaitingNumber() : new RowStatus.Off();
+            return isAwaitingNumber && !(row == null ? setting : row.setting).isChosen() ? new RowStatus.AwaitingNumber() : new RowStatus.Off();
         }
         for (StandDown rule : applying) {
             if (rule.isAlways() || wanted == Switch.AUTOMATIC || !hasAutomatic) {
@@ -211,6 +241,31 @@ public final class Optimization {
 
     public RowStatus status() {
         return status;
+    }
+
+    /** What its row shows, which is about all of its parts. */
+    public RowStatus statusOfRow() {
+        List<RowStatus> all = new ArrayList<>(List.of(status));
+        parts.stream().filter(part -> part.isRegistered).forEach(part -> all.add(part.status));
+        return RowStatus.together(all);
+    }
+
+    /** Whether it has a switch of its own to show. */
+    public boolean hasRow() {
+        return row == null && !isAlwaysOn;
+    }
+
+    public boolean isAlwaysOn() {
+        return isAlwaysOn;
+    }
+
+    /** The one whose switch it goes by, or null if it doesn't. */
+    public @Nullable Optimization row() {
+        return row;
+    }
+
+    public List<Optimization> parts() {
+        return List.copyOf(parts);
     }
 
     public Setting<?> setting() {
@@ -322,6 +377,8 @@ public final class Optimization {
         private boolean isAwaitingNumber;
         private boolean isFixedAtStart;
         private boolean isReadyWhileOff;
+        private boolean isAlwaysOn;
+        private @Nullable Optimization row;
 
         @SuppressWarnings("unchecked")
         private Builder(Setting<?> setting, Function<?, Switch> wish, boolean hasAutomatic) {
@@ -409,8 +466,35 @@ public final class Optimization {
             return this;
         }
 
+        /**
+         * Without a row: for what changes nothing that can be seen, has no fault on record and knows by itself which mods to
+         * give way to. A value from when it had a row stays in the file and nothing reads it.
+         */
+        public Builder alwaysOn() {
+            isAlwaysOn = true;
+            return this;
+        }
+
+        /**
+         * Goes by the switch of another row, whose text has to cover both. What somebody chose for it while it had a row of
+         * its own is taken over by that row, see {@link SettingsStore#takeOver}.
+         */
+        public Builder partOf(Optimization row) {
+            this.row = row;
+            return this;
+        }
+
         public Optimization build() {
             boolean isOnByDefault = wish.apply(setting.defaultValue()) == Switch.ON;
+            if (isAlwaysOn && (row != null || kind != Kind.EXACT || isAwaitingNumber || wish.apply(setting.defaultValue()) == Switch.OFF)) {
+                throw new IllegalArgumentException(setting.id() + " has to be exact and on by default to do without a switch");
+            }
+            if (row != null && row.row != null) {
+                throw new IllegalArgumentException(setting.id() + " is part of " + row.id() + ", which has no row itself");
+            }
+            if ((isAlwaysOn || row != null) && !details.isEmpty()) {
+                throw new IllegalArgumentException(setting.id() + " has settings below its row, but no row");
+            }
             if (isOnByDefault && isAwaitingNumber) {
                 throw new IllegalArgumentException(setting.id() + " waits for a measurement and can't be on by default");
             }

@@ -28,5 +28,7 @@ public enum ValueFormat {
     /** A brightness on screen: "200 nits". */
     NITS,
     /** A number of frames: "1 frame", "5 frames". */
-    FRAMES
+    FRAMES,
+    /** A length in the pixels of a texture: "1 pixel", "0.5 pixels". */
+    PIXELS
 }

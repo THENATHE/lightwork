@@ -27,8 +27,8 @@
 // (visibility under 1) fades in from that sky, as vanilla's core/terrain does with Improved Fog.
 // premultiply is the fragment's alpha in the OIT accumulate stage, else 1.
 vec4 lite_vanilla_fog(vec4 color, vec3 position, vec3 fogColor, float premultiply, float visibility) {
-    float environmental = lite_vanilla_fog_amount(length(position), LiteVanillaFog.x, LiteVanillaFog.y);
-    float renderDistance = lite_vanilla_fog_amount(max(length(position.xz), abs(position.y)), LiteVanillaFog.z, LiteVanillaFog.w);
+    float environmental = lite_vanilla_fog_amount(lite_fog_length(position), LiteVanillaFog.x, LiteVanillaFog.y);
+    float renderDistance = lite_vanilla_fog_amount(max(lite_fog_length(position.xz), abs(position.y)), LiteVanillaFog.z, LiteVanillaFog.w);
     vec3 behind = fogColor;
     vec3 toward = fogColor;
     if (lite_sky_picture_drawn()) {
@@ -85,7 +85,7 @@ vec3 lite_fade_in_color(vec4 color, LiteSurface surface, vec4 vanillaFogColor) {
     #else
     float premultiply = 1.0;
     #endif
-    return lite_fog_edge_color(normalize(surface.position), vanillaFogColor, premultiply);
+    return lite_fog_edge_color(normalize(surface.position * 0.5), vanillaFogColor, premultiply);
 }
 
 bool lite_fog(inout vec4 color, LiteSurface surface, vec4 vanillaFogColor) {
@@ -106,7 +106,7 @@ bool lite_fog(inout vec4 color, LiteSurface surface, vec4 vanillaFogColor) {
     #endif
 
     vec3 position = surface.position;
-    float distance = max(length(position), 1.0e-3);
+    float distance = max(lite_fog_length(position), 1.0e-3);
     vec3 direction = position / distance;
 
     float shown = 1.0;

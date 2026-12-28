@@ -3,7 +3,7 @@ package com.thenathe.litelights.render.feature.particles;
 import net.minecraft.util.Mth;
 
 /**
- * Several rain drops or snowflakes on one quad ("Group distant drops and flakes"): at the Heavy and
+ * Several rain drops or snowflakes on one quad: at the Heavy and
  * Dense weather densities, what falls further than {@link #NEAREST} blocks from the camera is simulated
  * and drawn in groups, one particle each.
  *

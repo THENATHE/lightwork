@@ -54,13 +54,10 @@ public final class OptimizationOptions {
 
         // Rendering
         onOff("headroom.client.fast_filtering", false, "rendering").note(RowNote.CHANGES_LOOK).note(RowNote.WAITS_FOR_TIMING).register();
-        onOff("headroom.client.single_clear", false, "rendering").note(RowNote.WAITS_FOR_TIMING).register();
         onOff("headroom.client.half_outline", false, Pages.OUTLINES, "outlines").note(RowNote.CHANGES_LOOK).register();
         onOff("headroom.client.lowres_blur", false, "rendering").note(RowNote.CHANGES_LOOK).register();
         onOff("headroom.client.menu_freeze", false, "rendering").note(RowNote.CHANGES_LOOK).register();
         threeStates("headroom.client.unfocused_fps", Automatic.AUTOMATIC, "rendering").register();
-        threeStates("headroom.client.loading_screen_cap", Automatic.AUTOMATIC, "rendering").register();
-        threeStates("headroom.client.gpu_hint", Automatic.AUTOMATIC, "rendering").register();
 
         // Terrain and chunks
         onOff("headroom.terrain.far_pacing", true, ModuleSettings.FAR_TERRAIN_PAGE, "far_land").register();
@@ -69,35 +66,19 @@ public final class OptimizationOptions {
         onOff("headroom.entities.tiny_layers", true, "entities").note(RowNote.CHANGES_LOOK).register();
         onOff("headroom.entities.shared_geometry", true, "entities").register();
         onOff("headroom.entities.animation_throttle", false, "entities").note(RowNote.CHANGES_LOOK).note(RowNote.WAITS_FOR_TIMING).register();
-        onOff("headroom.entities.instancing", false, "entities").note(RowNote.WAITS_FOR_TIMING).register();
-        onOff("headroom.entities.block_entity_instancing", false, "entities").note(RowNote.WAITS_FOR_TIMING).register();
-        onOff("headroom.entities.texture_atlas", false, "entities").note(RowNote.WAITS_FOR_TIMING).register();
-        threeStates("headroom.client.sign_empty_lines", Automatic.AUTOMATIC, "entities").register();
-        threeStates("headroom.client.sign_letters", Automatic.AUTOMATIC, "entities").register();
+        onOff("headroom.entities.instancing", true, "entities").register();
 
         // Particles, sound and text
-        threeStates("headroom.client.explosion_particles", Automatic.AUTOMATIC, Pages.PARTICLES, "enhanced").register();
         onOff("headroom.client.explosion_sound_cap", false, "small_work").note(RowNote.CHANGES_SOUND).register();
-        threeStates("headroom.client.text_cache", Automatic.AUTOMATIC, "small_work").register();
-        threeStates("headroom.client.fast_gui", Automatic.AUTOMATIC, "small_work").register();
         threeStates("headroom.client.sidebar_cache", Automatic.AUTOMATIC, "small_work").register();
-        threeStates("headroom.client.tab_list_cache", Automatic.AUTOMATIC, "small_work").register();
-        threeStates("headroom.client.friends_cache", Automatic.AUTOMATIC, "small_work").register();
-        threeStates("headroom.client.boat_cache", Automatic.AUTOMATIC, "small_work").register();
 
         // Memory and loading
-        threeStates("headroom.client.lazy_shaders", Automatic.AUTOMATIC, "memory_and_loading").register();
         threeStates("headroom.client.kept_shaders", Automatic.AUTOMATIC, "memory_and_loading").register();
         threeStates("headroom.client.idle_shader_compiler", Automatic.OFF, "memory_and_loading").register();
         threeStates("headroom.client.late_models", Automatic.AUTOMATIC, "memory_and_loading").register();
-        threeStates("headroom.client.mipmaps", Automatic.AUTOMATIC, "memory_and_loading").register();
-        threeStates("headroom.client.packed_unifont", Automatic.AUTOMATIC, "memory_and_loading").register();
         onOff("headroom.client.gpu_idle_memory", true, "memory_and_loading").register();
         onOff("headroom.client.sprite_pixels_freed", false, "memory_and_loading").register();
         threeStates("headroom.client.texture_cap", Automatic.OFF, "memory_and_loading").note(RowNote.CHANGES_LOOK).register();
-        threeStates("headroom.client.memory_trim", Automatic.AUTOMATIC, "memory_and_loading").register();
-        threeStates("headroom.client.worker_priority", Automatic.AUTOMATIC, "memory_and_loading").register();
-        threeStates("headroom.client.server_list", Automatic.AUTOMATIC, "memory_and_loading").register();
 
         // World and server
         onOff("headroom.server.locator_bar", true, "world_and_server").register();
@@ -106,20 +87,13 @@ public final class OptimizationOptions {
         onOff("headroom.server.player_saves", false, "world_and_server").register();
         threeStates("headroom.server.selective_data", Automatic.AUTOMATIC, "world_and_server").register();
         threeStates("headroom.world.structures", Automatic.AUTOMATIC, "world_and_server").register();
-        onOff("headroom.world.lookups", true, "world_and_server").register();
         threeStates("headroom.world.quiet_tickets", Automatic.AUTOMATIC, "world_and_server").register();
         threeStates("headroom.world.region_deflate", Automatic.AUTOMATIC, "world_and_server").register();
         threeStates("headroom.world.region_deflate.fast", Automatic.AUTOMATIC, "world_and_server").register();
         threeStates("headroom.world.eager_save_cap", Automatic.OFF, "world_and_server").note(RowNote.WAITS_FOR_TIMING).register();
-        threeStates("headroom.world.plain_random", Automatic.AUTOMATIC, "world_and_server").register();
-        threeStates("headroom.world.fast_tracking", Automatic.AUTOMATIC, "world_and_server").register();
         onOff("headroom.world.inventory_trigger", false, "world_and_server").note(RowNote.WAITS_FOR_TIMING).register();
-        onOff("headroom.world.nearest_sort", false, "world_and_server").note(RowNote.WAITS_FOR_TIMING).register();
-        onOff("headroom.world.resting_tnt", true, "world_and_server").register();
-        threeStates("headroom.world.blast_blocks", Automatic.AUTOMATIC, "world_and_server").register();
         onOff("headroom.world.far_mob_ai", false, "world_and_server").note(RowNote.CHANGES_GAMEPLAY).register();
         onOff("headroom.world.dimension_items", false, "world_and_server").note(RowNote.CHANGES_GAMEPLAY).register();
-        onOff("headroom.world.block_setup", true, "world_and_server").register();
 
         // Network
         onOff("headroom.network.packet_budget", false, "network").note(RowNote.WAITS_FOR_TIMING).register();
@@ -127,22 +101,21 @@ public final class OptimizationOptions {
         onOff("headroom.network.input_at_press", true, "network").register();
         onOff("headroom.network.registry_cache", true, "network").register();
         onOff("headroom.network.pack_hash", false, "network").register();
-        threeStates("headroom.network.light_same_skip", Automatic.OFF, "network").note(RowNote.WAITS_FOR_TIMING).register();
         onOff("headroom.network.chunk_link", false, "network").register();
-        onOff("headroom.network.chunk_cache", false, "network").register();
         threeStates("headroom.network.shared_entity_packets", Automatic.OFF, "network").note(RowNote.WAITS_FOR_TIMING).register();
         threeStates("headroom.network.compression", Automatic.AUTOMATIC, "network").register();
         threeStates("headroom.network.shared_chunks", Automatic.AUTOMATIC, "network").register();
         onOff("headroom.network.slow_links", true, "network").register();
-        threeStates("headroom.network.chunk_order", Automatic.AUTOMATIC, "network").register();
         onOff("headroom.network.still_positions", true, "network").register();
         onOff("headroom.network.far_entity_updates", false, "network").note(RowNote.CHANGES_LOOK).register();
-        onOff("headroom.network.motion_drop", false, "network").note(RowNote.CHANGES_LOOK).register();
         onOff("headroom.network.slow_particles", false, "network").note(RowNote.CHANGES_LOOK).register();
 
-        // Measuring
+        // Profiling
+        onOff("headroom.profiler.gpu_breakdown", false, "measuring").register();
+        onOff("headroom.profiler.chart_controls", true, "measuring").register();
+        onOff("headroom.profiler.lighter_charts", true, "measuring").register();
+        onOff("headroom.profiler.work_names", true, "measuring").register();
         onOff("headroom.profiler.enabled", false, "measuring").register();
-        onOff("headroom.profiler.network", false, "measuring").register();
         onOff("headroom.check_mode", false, "measuring").register();
 
         // At home on the page of their field

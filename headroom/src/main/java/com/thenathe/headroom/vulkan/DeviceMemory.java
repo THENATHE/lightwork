@@ -1,6 +1,7 @@
 package com.thenathe.headroom.vulkan;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.thenathe.litelights.api.FrameWork;
 import java.nio.LongBuffer;
 import java.util.HashSet;
 import java.util.Map;
@@ -113,6 +114,8 @@ public final class DeviceMemory {
             Buffer buffer = new Buffer(handle.get(0), allocation.get(0), size, address, mapped ? result.pMappedData() : 0L);
             live.add(buffer);
             liveBytes += size;
+            FrameWork.count(FrameWork.Kind.BUFFERS_MADE, 1);
+            FrameWork.count(FrameWork.Kind.BUFFER_BYTES, size);
             return buffer;
         }
     }

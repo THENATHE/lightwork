@@ -21,6 +21,8 @@ record OldVibrancySetting(String id, JsonPrimitive usualDefault, JsonPrimitive s
                           List<String> choices) {
     /** The kinds of material with sliders of their own. Listed here because old files are read while {@link LightOptions} loads. */
     static final List<String> SURFACE_KINDS = List.of("wood", "stone", "ore", "brick", "metal", "soft", "plant", "other");
+    /** The lights with a row for whether they cast shadows, and what that starts as. */
+    static final Map<String, Boolean> CASTING_LIGHTS = castingLights();
     static final Map<String, OldVibrancySetting> ALL = new LinkedHashMap<>();
 
     static {
@@ -56,11 +58,13 @@ record OldVibrancySetting(String id, JsonPrimitive usualDefault, JsonPrimitive s
         onOff("lights.skip_hidden", true);
         onOff("shadows.sun_rays_at_edges", false);
         onOff("shadows.sun_traced_everywhere", false);
+        onOff("shadows.grid_only", false);
         onOff("shadows.smooth_rays", true);
         onOff("lights.together", true);
         onOff("lights.dynamic_shadows", true);
         onOff("lights.draw_held", false);
         onOff("lights.hide_own_shadow", true);
+        CASTING_LIGHTS.forEach((light, casts) -> onOff("lights.casts." + light, casts));
         onOff("blockLights.subtle.enabled", true);
         factor("blockLights.subtle.brightness", 0.1, 2);
         onOff("specularReflections.enabled", true);
@@ -84,6 +88,18 @@ record OldVibrancySetting(String id, JsonPrimitive usualDefault, JsonPrimitive s
         choice("rayTracing.entityShadowMethod", "shadow_maps", "ray_traced");
         number("shadows.rays", 1, 1, 16);
         add(new OldVibrancySetting("shadows.light_size", new JsonPrimitive(0.15F), new JsonPrimitive(0.15F), 0.05, 0.5, List.of()));
+    }
+
+    private static Map<String, Boolean> castingLights() {
+        Map<String, Boolean> lights = new LinkedHashMap<>();
+        lights.put("ender_chest_and_brewing_stand", true);
+        lights.put("respawn_anchor", true);
+        lights.put("vaults_and_trial_spawners", true);
+        lights.put("amethyst", false);
+        lights.put("end_rod", false);
+        lights.put("lava_cauldron", false);
+        lights.put("sea_pickles", false);
+        return lights;
     }
 
     static OldVibrancySetting of(String id) {

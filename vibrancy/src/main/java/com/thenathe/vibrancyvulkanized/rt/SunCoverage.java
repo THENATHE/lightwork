@@ -39,6 +39,12 @@ record SunCoverage(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         return box;
     }
 
+    /** As far as rays are sent at all, for when they only go to mobs and no terrain has to be there first. */
+    static SunCoverage withoutTerrain(SectionPos center) {
+        return new SunCoverage(center.x() - RADIUS, center.y() - RADIUS_Y, center.z() - RADIUS,
+                center.x() + RADIUS, center.y() + RADIUS_Y, center.z() + RADIUS);
+    }
+
     /** All that can cast a shadow up to {@code reach} blocks from the camera, whether it is in the scene yet or not. */
     static SunCoverage everything(SectionPos center, int reach, int minSectionY, int maxSectionY) {
         int radiusX = SunSections.radiusAlongSun(reach);

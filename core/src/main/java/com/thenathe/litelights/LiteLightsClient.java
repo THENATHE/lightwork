@@ -2,9 +2,11 @@ package com.thenathe.litelights;
 
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.thenathe.headroom.HeadroomClient;
+import com.thenathe.headroom.vulkan.CoarseShading;
 import com.thenathe.litelights.api.LiteLightsMod;
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.config.Feature;
 import com.thenathe.litelights.config.HeadroomSettings;
 import com.thenathe.litelights.config.LiteLightsConfig;
 import com.thenathe.litelights.config.MatchingMods;
@@ -20,6 +22,9 @@ import com.thenathe.litelights.render.feature.lightning.CloudLightning;
 import com.thenathe.litelights.render.feature.lightpost.LightPost;
 import com.thenathe.litelights.render.feature.particles.ParticleSystem;
 import com.thenathe.litelights.render.feature.climate.LocalClimate;
+import com.thenathe.litelights.render.feature.shapes.LayerShapes;
+import com.thenathe.litelights.render.feature.shapes.MaceModel;
+import com.thenathe.litelights.render.feature.shapes.ThickBlocks;
 import com.thenathe.litelights.render.feature.skyfog.LiteClouds;
 import com.thenathe.litelights.render.feature.skyfog.SkyFogFeature;
 import com.thenathe.litelights.render.feature.vegetation.VegetationModule;
@@ -32,7 +37,9 @@ import com.thenathe.litelights.render.feature.weather.SnowyLeaves;
 import com.thenathe.litelights.render.feature.weather.snow.VisualSnow;
 import com.thenathe.litelights.render.frame.DimensionGate;
 import com.thenathe.litelights.render.frame.FrameClock;
+import com.thenathe.litelights.render.gridrays.BlockGrid;
 import com.thenathe.litelights.render.hdr.HdrOutput;
+import com.thenathe.litelights.render.pipeline.ReloadDefines;
 import com.thenathe.litelights.render.modules.ModuleHost;
 import com.thenathe.litelights.render.post.LitePostChain;
 import com.thenathe.litelights.render.post.PostTexture;
@@ -86,17 +93,28 @@ public final class LiteLightsClient implements ClientModInitializer {
         LightPost.get().register();
         Upscaler.get().register();
         HdrOutput.register();
+        BlockGrid.register();
+        ReloadDefines.register(id("grid_rays.glsl"), "LITE_GRID_RAYS", BlockGrid::isAvailable);
         WaterRenderer.get().register();
         GlassWeather.get().register();
         Puddles.get().register();
         SnowyLeaves.get().register();
+        ThickBlocks.register();
         VisualSnow.register();
+        LayerShapes.register();
+        MaceModel.register();
         SkyFogFeature.register();
         // After sky-fog: the in-cloud fog joins the storm fog sky-fog has just worked out.
         LayeredClouds.register();
         // The modules' frame update goes last among the streams', where far terrain's always was;
         // the modules themselves start once the graphics backend is known (deviceCreated).
         ModuleHost.placeFrameUpdate();
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+            if (!VulkanOnly.switchedOff() && !CoarseShading.isAvailable()) {
+                LOG.info("Torch light stays at full resolution: {}", CoarseShading.unavailableReason());
+                Feature.of("torch_light_resolution").markUnavailable("litelights.unavailable.needs_coarse_shading");
+            }
+        });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> StartupTrace.stopWatching());
         // A developer's A/B timing run puts its option back, so nothing saved later keeps side B.
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> AbTiming.stop());

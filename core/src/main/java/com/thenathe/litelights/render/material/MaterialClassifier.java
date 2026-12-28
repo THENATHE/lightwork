@@ -1,7 +1,7 @@
 package com.thenathe.litelights.render.material;
 
+import com.thenathe.litelights.api.Ores;
 import com.thenathe.litelights.render.feature.vegetation.VegetationMaterials;
-import net.fabricmc.fabric.api.tag.convention.v2.ConventionalBlockTags;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.AmethystBlock;
 import net.minecraft.world.level.block.BaseFireBlock;
@@ -52,7 +52,7 @@ public final class MaterialClassifier {
         if (block instanceof AmethystBlock || state.is(Blocks.DIAMOND_BLOCK) || state.is(Blocks.EMERALD_BLOCK)) {
             return MaterialIds.CRYSTAL;
         }
-        if (isOre(state)) {
+        if (Ores.isOre(state)) {
             // Which rock the texture is drawn on is decided later, from the textures (OreRocks).
             return MaterialIds.ORE_STONE;
         }
@@ -66,11 +66,6 @@ public final class MaterialClassifier {
             return MaterialIds.FARMLAND;
         }
         return MaterialIds.DEFAULT;
-    }
-
-    /** Vanilla's ores by their tag, and modded ones by the Conventional {@code c:ores} tag. */
-    static boolean isOre(BlockState state) {
-        return state.is(BlockTags.ORES) || state.is(ConventionalBlockTags.ORES) || state.is(Blocks.NETHER_QUARTZ_ORE);
     }
 
     /** By sprite path alone, for sprites no block claimed and for metals, which have no tag. */

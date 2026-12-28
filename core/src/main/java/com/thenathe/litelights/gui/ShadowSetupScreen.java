@@ -264,7 +264,7 @@ public final class ShadowSetupScreen extends Screen {
         for (Distance each : Distance.values()) {
             Component description = type == Type.RAY_TRACED
                     ? Component.translatable(KEY + "distance.ray_traced.description", each.blocks(), each.tracedLampBlocks())
-                    : Component.translatable(KEY + "distance.description", each.blocks(), each.mobBlocksInSun(), each.mobBlocksByLamps());
+                    : Component.translatable(KEY + "distance.description", each.blocks(), each.mobBlocks());
             found.add(new Answer(key(each), name(each), Component.translatable(KEY + "distance." + key(each)), description, note, true,
                     () -> distance == each, () -> distance = each));
         }
@@ -284,7 +284,7 @@ public final class ShadowSetupScreen extends Screen {
     // The summary
 
     private List<SummaryLine> summaryLines() {
-        Component typeWas = LiteLightsOptions.LIGHTING_MODE.choiceLabel(LiteLightsOptions.LIGHTING_MODE.get());
+        Component typeWas = typeBefore == null ? LiteLightsOptions.LIGHTING_MODE.choiceLabel(LiteLightsOptions.LIGHTING_MODE.get()) : name(typeBefore);
         return List.of(
                 line("type", type == typeBefore ? null : typeWas, name(type)),
                 // the steps of another type mean something else
@@ -337,7 +337,7 @@ public final class ShadowSetupScreen extends Screen {
     }
 
     private static Component name(Type type) {
-        return Component.translatable("litelights.option.lighting.mode." + key(type));
+        return Component.translatable(KEY + "type." + key(type));
     }
 
     private static Component name(Quality quality) {

@@ -71,11 +71,9 @@ class FirstSetupTest {
             }
             registry.resetAll();
             FirstSetup.choose(Tier.TOP);
-            assertEquals(LiteLightsOptions.ShadowDetail.ULTRA, LiteLightsOptions.SHADOW_DETAIL.get());
-            assertEquals(512, LiteLightsOptions.SHADOW_REACH.value());
+            assertTrue(LiteLightsOptions.SHADOWS_TO_LAND_EDGE.get(), "as far as there is land");
             registry.resetAll();
             FirstSetup.choose(Tier.INTEGRATED);
-            assertEquals(LiteLightsOptions.ShadowDetail.FASTEST, LiteLightsOptions.SHADOW_DETAIL.get());
             assertEquals(LiteLightsOptions.LightingMode.LITE, LiteLightsOptions.LIGHTING_MODE.get(), "the lowest answer keeps shadows");
             assertTrue(LiteLightsOptions.WATER_MIRRORS.on(), "and reflections");
             assertEquals(LiteLightsOptions.ParticleDensity.SPARSE, LiteLightsOptions.PARTICLE_DENSITY.get(), "particles thinned, not off");
@@ -172,8 +170,7 @@ class FirstSetupTest {
             assertTrue(FirstSetup.due(), "still at the next start, although there is a file by then");
             FirstSetup.choose(Tier.INTEGRATED);
             assertFalse(FirstSetup.due());
-            assertEquals(LiteLightsOptions.LightingMode.REALTIME, LiteLightsOptions.LIGHTING_MODE.get());
-            assertEquals(LiteLightsOptions.ShadowDetail.SHARP, LiteLightsOptions.SHADOW_DETAIL.get());
+            assertEquals(LiteLightsOptions.LightingMode.REALTIME, LightingPlan.chosenMode(OptionValues.LIVE));
             assertEquals(LiteLightsOptions.MirrorDetail.COARSE, LiteLightsOptions.MIRROR_DETAIL.get(), "the answer does count for the rest");
         } finally {
             startOver();
@@ -186,7 +183,7 @@ class FirstSetupTest {
             startWith(null, "{\"skyLights.enabled\": true, \"fauxPbr.enabled\": true}");
             FirstSetup.dismiss();
             assertFalse(FirstSetup.due());
-            assertEquals(LiteLightsOptions.LightingMode.REALTIME, LiteLightsOptions.LIGHTING_MODE.get());
+            assertEquals(LiteLightsOptions.LightingMode.REALTIME, LightingPlan.chosenMode(OptionValues.LIVE));
             assertEquals(LightOptions.Shine.FULL, LightOptions.SHINE.get());
             assertTrue(LightOptions.TORCH_SHADOWS.get());
             assertFalse(LiteLightsOptions.WATER_MIRRORS.on());
@@ -210,7 +207,7 @@ class FirstSetupTest {
             assertTrue(LightOptions.SMALL_GLOW.get());
             assertTrue(LightOptions.TORCH_SHADOWS.get());
             assertEquals(LightOptions.Shine.SIMPLE, LightOptions.SHINE.get());
-            assertEquals(LiteLightsOptions.LightingMode.REALTIME, LiteLightsOptions.LIGHTING_MODE.get());
+            assertEquals(LiteLightsOptions.LightingMode.REALTIME, LightingPlan.chosenMode(OptionValues.LIVE));
         } finally {
             startOver();
         }

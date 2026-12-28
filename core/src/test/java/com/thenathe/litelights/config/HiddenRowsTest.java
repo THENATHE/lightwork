@@ -52,25 +52,38 @@ class HiddenRowsTest {
     void putCloudsBack() {
         LiteLightsOptions.CLOUDS.reset();
         LiteLightsOptions.CLOUD_REACH.reset();
+        LiteLightsOptions.HALO.reset();
+        LiteLightsOptions.HALO_STRENGTH.reset();
         LiteLightsOptions.SUNBEAMS.reset();
-        LiteLightsOptions.SUNBEAM_STRENGTH.reset();
+        LiteLightsOptions.UNDERWATER_SUNBEAMS.reset();
         LiteLightsOptions.PARTICLE_DENSITY.reset();
         UNLOCKED[0] = false;
     }
 
     @Test
     void aRowUnderASwitchThatIsOffIsOffThePageAndSearchNamesTheSwitch() {
-        LiteLightsOptions.SUNBEAM_STRENGTH.set(3.0F);
-        LiteLightsOptions.SUNBEAMS.set(false);
-        assertFalse(onPage(LiteLightsOptions.SUNBEAM_STRENGTH), "Sunbeam strength goes with Sunbeams off");
-        assertTrue(onPage(LiteLightsOptions.SUNBEAMS), "the switch itself stays");
-        Component reason = RowValue.of(LiteLightsOptions.SUNBEAM_STRENGTH).lockedTag();
+        LiteLightsOptions.HALO_STRENGTH.set(1.5F);
+        LiteLightsOptions.HALO.set(false);
+        assertFalse(onPage(LiteLightsOptions.HALO_STRENGTH), "Bloom strength goes with Bloom off");
+        assertTrue(onPage(LiteLightsOptions.HALO), "the switch itself stays");
+        Component reason = RowValue.of(LiteLightsOptions.HALO_STRENGTH).lockedTag();
         assertEquals("litelights.tag.needs", key(reason));
-        assertEquals(LiteLightsOptions.SUNBEAMS.labelKey(), key((Component) ((TranslatableContents) reason.getContents()).getArgs()[0]));
-        assertEquals(3.0F, (float) LiteLightsOptions.SUNBEAM_STRENGTH.get(), "its value is kept");
+        assertEquals(LiteLightsOptions.HALO.labelKey(), key((Component) ((TranslatableContents) reason.getContents()).getArgs()[0]));
+        assertEquals(1.5F, (float) LiteLightsOptions.HALO_STRENGTH.get(), "its value is kept");
+        LiteLightsOptions.HALO.set(true);
+        assertTrue(onPage(LiteLightsOptions.HALO_STRENGTH), "back at once");
+        assertEquals(1.5F, (float) LiteLightsOptions.HALO_STRENGTH.get());
+    }
+
+    @Test
+    void theStrengthOfSunbeamsStaysWhileAnyOfThemAreOn() {
+        LiteLightsOptions.SUNBEAMS.set(false);
+        assertTrue(onPage(LiteLightsOptions.SUNBEAM_STRENGTH), "the underwater ones go by it as well");
+        LiteLightsOptions.UNDERWATER_SUNBEAMS.set(false);
+        assertFalse(onPage(LiteLightsOptions.SUNBEAM_STRENGTH));
+        assertEquals("litelights.tag.depends", key(RowValue.of(LiteLightsOptions.SUNBEAM_STRENGTH).lockedTag()));
         LiteLightsOptions.SUNBEAMS.set(true);
-        assertTrue(onPage(LiteLightsOptions.SUNBEAM_STRENGTH), "back at once");
-        assertEquals(3.0F, (float) LiteLightsOptions.SUNBEAM_STRENGTH.get());
+        assertTrue(onPage(LiteLightsOptions.SUNBEAM_STRENGTH));
     }
 
     @Test
@@ -128,7 +141,7 @@ class HiddenRowsTest {
     void theCloudRowsFollowTheCloudsChoice() {
         LiteLightsOptions.CLOUDS.set(LiteLightsOptions.Clouds.FANCY);
         assertTrue(onPage(LiteLightsOptions.CLOUD_LAYERS), "Flat and Fancy keep Cloud layers");
-        for (Option<?> layeredOnly : List.of(LiteLightsOptions.CLOUD_REACH, LiteLightsOptions.CLOUD_SHADOWS, LiteLightsOptions.CLOUD_LEVELS, LiteLightsOptions.CLOUD_DENSITY, LiteLightsOptions.CLOUD_DENSITY_SHARED,
+        for (Option<?> layeredOnly : List.of(LiteLightsOptions.CLOUD_REACH, LiteLightsOptions.CLOUD_SHADOWS, LiteLightsOptions.CLOUD_LEVELS, LiteLightsOptions.CLOUD_DENSITY,
                 LiteLightsOptions.CLOUD_LARGEST, LiteLightsOptions.CLOUD_SIZE_VARIATION, LiteLightsOptions.CLOUD_TALL,
                 LiteLightsOptions.CLOUD_CLEAR_PATCHES, LiteLightsOptions.CLOUD_DETAIL)) {
             assertFalse(onPage(layeredOnly), layeredOnly.id() + " is off the page under Fancy");
@@ -136,7 +149,7 @@ class HiddenRowsTest {
         assertTrue(onPage(LiteLightsOptions.CLOUD_HEIGHT));
         LiteLightsOptions.CLOUDS.set(LiteLightsOptions.Clouds.LAYERED);
         for (Option<?> shown : List.of(LiteLightsOptions.CLOUD_REACH, LiteLightsOptions.CLOUD_SHADOWS, LiteLightsOptions.CLOUD_LEVELS,
-                LiteLightsOptions.CLOUD_HEIGHT, LiteLightsOptions.CLOUD_DENSITY, LiteLightsOptions.CLOUD_DENSITY_SHARED,
+                LiteLightsOptions.CLOUD_HEIGHT, LiteLightsOptions.CLOUD_DENSITY,
                 LiteLightsOptions.CLOUD_LARGEST, LiteLightsOptions.CLOUD_SIZE_VARIATION, LiteLightsOptions.CLOUD_TALL,
                 LiteLightsOptions.CLOUD_CLEAR_PATCHES, LiteLightsOptions.CLOUD_DETAIL)) {
             assertTrue(onPage(shown), shown.id() + " shows with the Layered clouds");

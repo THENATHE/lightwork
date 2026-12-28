@@ -18,18 +18,11 @@ class FsrLockGatherTest {
         return (int) Math.floor(unjittered / renderSize * windowSize);
     }
 
-    /** fsr_render_pixel_landing_in: an estimate, then the forward map decides among it and its neighbours. */
+    /** fsr_render_pixel_landing_in: the sample nearest to the window pixel's middle, if the forward map puts it there. */
     static int renderPixelLandingIn(int windowPixel, float jitter, int renderSize, int windowSize) {
-        float scale = (float) windowSize / renderSize;
-        int first = (int) Math.ceil(windowPixel / scale - 0.5f + jitter);
-        int found = -1;
-        for (int step = -1; step <= 1; step++) {
-            int candidate = first + step;
-            if (landing(candidate, jitter, renderSize, windowSize) == windowPixel && found < 0) {
-                found = candidate;
-            }
-        }
-        return found < 0 || found >= renderSize ? -1 : found;
+        int nearest = (int) Math.floor((windowPixel + 0.5f) * ((float) renderSize / windowSize) + jitter);
+        boolean lands = nearest >= 0 && nearest < renderSize && landing(nearest, jitter, renderSize, windowSize) == windowPixel;
+        return lands ? nearest : -1;
     }
 
     private static void checkAxis(int renderSize, int windowSize, float jitter) {

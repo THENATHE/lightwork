@@ -14,6 +14,7 @@ import com.thenathe.litelights.api.LiteLightsMod;
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.ModuleFeature;
 import com.thenathe.litelights.api.RenderPasses;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.api.WorldPipelines;
 import com.thenathe.litelights.render.feature.farterrain.land.FarLand;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
@@ -82,7 +83,7 @@ public final class FarTerrain implements ModuleEvents.BeforeTranslucents {
         features.claimPipelines(ModuleFeature.FAR_SHADOWS, FarTerrainPass.MAIN, FarShadows.SCREEN, FarShadows.ADVANCED);
         FarLand.register();
         WorldPipelines.expect(FarLand::firstPipelines);
-        ModuleEvents.FRAME_UPDATE.register(INSTANCE::onFrameUpdate);
+        ModuleEvents.FRAME_UPDATE.register((frame, settings) -> WorkNames.run("far terrain", () -> INSTANCE.onFrameUpdate(frame, settings)));
         ModuleEvents.BEFORE_TRANSLUCENTS.register(INSTANCE);
         ModuleEvents.BLOCK_CHANGED.register(INSTANCE::onBlockChanged);
         ModuleEvents.WORLD_LEFT.register(INSTANCE::onWorldLeft);
@@ -161,6 +162,10 @@ public final class FarTerrain implements ModuleEvents.BeforeTranslucents {
      */
     @Override
     public void beforeTranslucents(RenderTarget mainTarget) {
+        WorkNames.run("Lightwork far terrain", () -> draw(mainTarget));
+    }
+
+    private void draw(RenderTarget mainTarget) {
         FarLand.get().draw(mainTarget);
         boolean shadowsWanted = farShadowsWanted();
         if (!shadowsWanted && !ambientOcclusionWanted()) {

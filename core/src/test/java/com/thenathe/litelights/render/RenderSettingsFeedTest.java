@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render;
 
+import com.thenathe.litelights.config.AlwaysOn;
 import com.thenathe.litelights.config.BoolOption;
 import com.thenathe.litelights.config.EnumOption;
 import com.thenathe.litelights.config.FloatOption;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -29,12 +31,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RenderSettingsFeedTest {
     private static final Set<String> READ_ELSEWHERE = Set.of(
             // The clouds, which are drawn by a library with settings of its own, and the mist.
-            "sky.cloud_clear_patches", "sky.cloud_density", "sky.cloud_density_shared", "sky.cloud_detail", "sky.cloud_height",
+            "sky.cloud_clear_patches", "sky.cloud_density", "sky.cloud_detail", "sky.cloud_height",
             "sky.cloud_largest", "sky.cloud_levels", "sky.cloud_size_variation", "sky.cloud_tall",
-            "weather.mist_distance", "weather.mist_layers",
-            // What is asked for while something is built or looked up, rather than in every frame.
-            "general.natural_foliage", "general.shader_loop_caps", "general.speed_ups.ambient_particle_cache",
-            "general.speed_ups.renderer_lookup", "general.speed_ups.still_sound_listener");
+            "weather.mist_distance", "weather.mist_layers");
 
     @BeforeAll
     static void loadOptions(@TempDir Path folder) {
@@ -44,8 +43,8 @@ class RenderSettingsFeedTest {
 
     @Test
     void everySettingOfLiteLightsChangesTheSnapshotOrIsReadElsewhere() throws IOException {
-        // The typed size of the shadow map is only read with this choice.
-        LiteLightsOptions.SHADOW_DETAIL.set(LiteLightsOptions.ShadowDetail.CUSTOM);
+        // Shadow distance only counts while shadows don't go as far as the land does.
+        LiteLightsOptions.SHADOWS_TO_LAND_EDGE.set(false);
         Set<String> unread = new TreeSet<>();
         for (String id : oldLiteLightsSettings()) {
             Option<?> option = LiteLightsConfig.registry().get(id);
@@ -57,8 +56,27 @@ class RenderSettingsFeedTest {
     }
 
     @Test
-    void groupingDropsReachesTheSnapshot() {
-        assertTrue(reachesTheSnapshot(LiteLightsConfig.registry().get("weather.grouped_drops")));
+    void theDefaultPictureIsThatOfTheRowsBeforeTheyWereMerged() {
+        RenderSettings settings = RenderSettingsFeed.build();
+        assertEquals(2.0F, settings.lighting().sunbeamStrength());
+        assertEquals(1.5F, settings.lighting().underwaterSunbeamStrength());
+        assertEquals(new RenderSettings.Glass(true, true, true), settings.weather().glass());
+        assertTrue(settings.weather().groupedDrops());
+        assertTrue(settings.general().moddedBiomeFogColors());
+        assertEquals(4, settings.water().largeTextureScale());
+    }
+
+    @Test
+    void whatHasNoRowReachesTheSnapshotAndTurnsOffAlone() {
+        AlwaysOn.GLASS_DUST.setForQa(false);
+        AlwaysOn.GROUPED_DROPS.setForQa(false);
+        try {
+            assertEquals(new RenderSettings.Glass(true, true, false), RenderSettingsFeed.build().weather().glass());
+            assertFalse(RenderSettingsFeed.build().weather().groupedDrops());
+        } finally {
+            AlwaysOn.GLASS_DUST.setForQa(true);
+            AlwaysOn.GROUPED_DROPS.setForQa(true);
+        }
     }
 
     private static Set<String> oldLiteLightsSettings() throws IOException {

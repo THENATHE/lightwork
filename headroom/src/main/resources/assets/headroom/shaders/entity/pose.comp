@@ -21,18 +21,63 @@ layout(push_constant) uniform Addresses {
 const uint PART_WORDS = 28;
 const uint CORNER_WORDS = 6;
 const uint VERTEX_WORDS = 9;
+// of a corner's last word, for thick layers: the rest is a normal and not a number from 0 to 5, and it is of a wall
+const uint SLANTED = 1u << 31;
+const uint WALL = 1u << 30;
+// of a part's number of corners
+const uint NO_HIDDEN_WALLS = 1u << 31;
 
 float number(Words words, uint index) {
     return uintBitsToFloat(words.at[index]);
 }
 
+const vec3 DIRECTIONS[6] = {vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0), vec3(0, 0, 1), vec3(0, 0, -1)};
+
+vec3 normalOf(uint facing) {
+    if ((facing & SLANTED) == 0u) {
+        return DIRECTIONS[facing & 7u];
+    }
+    int packed = int(facing);
+    return normalize(vec3(bitfieldExtract(packed, 0, 10), bitfieldExtract(packed, 10, 10), bitfieldExtract(packed, 20, 10)));
+}
+
+// How a part turns the way that its faces look, whatever it does to their size
+vec3 turned(uint part, vec3 normal) {
+    vec4 rows[3];
+    for (uint row = 0; row < 3; row++) {
+        uint matrix = part + row * 4;
+        rows[row] = vec4(number(parts, matrix), number(parts, matrix + 1), number(parts, matrix + 2), number(parts, matrix + 3));
+    }
+    vec3 result = vec3(dot(cross(rows[1].xyz, rows[2].xyz), normal), dot(cross(rows[2].xyz, rows[0].xyz), normal), dot(cross(rows[0].xyz, rows[1].xyz), normal));
+    return normalize(result) * (dot(rows[0].xyz, cross(rows[1].xyz, rows[2].xyz)) < 0.0 ? -1.0 : 1.0);
+}
+
+// As the game rounds it
+uint packed(vec3 normal) {
+    ivec3 parts = ivec3(clamp(normal, -1.0, 1.0) * 127.0) & 0xFF;
+    return uint(parts.x | parts.y << 8 | parts.z << 16);
+}
+
 void main() {
     uint part = (firstPart + gl_WorkGroupID.x) * PART_WORDS;
-    if (gl_LocalInvocationID.x >= parts.at[part + 19]) {
+    uint count = parts.at[part + 19];
+    if (gl_LocalInvocationID.x >= (count & ~NO_HIDDEN_WALLS)) {
         return;
     }
     uint corner = (parts.at[part + 18] + gl_LocalInvocationID.x) * CORNER_WORDS;
     uint vertex = (parts.at[part + 20] + gl_LocalInvocationID.x) * VERTEX_WORDS;
+    uint facing = corners.at[corner + 5];
+    if ((facing & WALL) != 0u && (count & NO_HIDDEN_WALLS) != 0u) {
+        // by the first corner of its four, so that they agree. All of them at the same place are no wall.
+        uint first = (parts.at[part + 18] + (gl_LocalInvocationID.x & ~3u)) * CORNER_WORDS;
+        vec4 place = vec4(number(corners, first), number(corners, first + 1), number(corners, first + 2), 1.0);
+        vec3 seen;
+        for (uint row = 0; row < 3; row++) {
+            uint matrix = part + row * 4;
+            seen[row] = dot(vec4(number(parts, matrix), number(parts, matrix + 1), number(parts, matrix + 2), number(parts, matrix + 3)), place);
+        }
+        corner = dot(seen, turned(part, normalOf(facing))) > 0.0 ? first : corner;
+    }
     float x = number(corners, corner);
     float y = number(corners, corner + 1);
     float z = number(corners, corner + 2);
@@ -53,5 +98,5 @@ void main() {
     vertices.at[vertex + 5] = floatBitsToUint(v);
     vertices.at[vertex + 6] = parts.at[part + 22];
     vertices.at[vertex + 7] = parts.at[part + 23];
-    vertices.at[vertex + 8] = parts.at[part + 12 + corners.at[corner + 5]];
+    vertices.at[vertex + 8] = (facing & SLANTED) == 0u ? parts.at[part + 12 + (facing & 7u)] : packed(turned(part, normalOf(facing)));
 }

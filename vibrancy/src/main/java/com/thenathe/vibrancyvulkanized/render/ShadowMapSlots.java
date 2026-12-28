@@ -6,7 +6,7 @@ import org.jspecify.annotations.Nullable;
 
 /** Which places in {@link ShadowMapPages} are taken. */
 public final class ShadowMapSlots {
-    /** Same as in {@code shadow_map_pages.glsl}. */
+    /** How many textures they are in at most. */
     public static final int PAGES = 8;
 
     // Together a few more than twice the most lights that can be set, which is how many of them keep their maps. Small ones

@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class HeadroomCore {
     /**
-     * Turns rows off for one start, to find the one behind a crash without a menu:
+     * Turns optimizations off for one start, to find the one behind a crash without a menu, also those without a row:
      * {@code -Dheadroom.off=client.sign_empty_lines,network.*}
      */
     static final String OFF_PROPERTY = "headroom.off";
@@ -53,9 +53,13 @@ public final class HeadroomCore {
             if (!row.side().isOn(isClient)) {
                 continue;
             }
-            store.register(row.setting());
-            row.details().forEach(store::register);
-            row.start(mods, isClient, isOffByCommand(row.id()));
+            if (row.hasRow()) {
+                store.register(row.setting());
+                row.details().forEach(store::register);
+            } else if (row.row() != null) {
+                store.takeOver(row.id(), row.row());
+            }
+            row.start(mods, isClient, SystemLists.names(offByCommand, row.id()));
             rows.put(row.id(), row);
             for (String mixin : row.mixins()) {
                 if (rowsByMixin.put(mixin, row) != null) {
@@ -63,11 +67,6 @@ public final class HeadroomCore {
                 }
             }
         }
-    }
-
-    private boolean isOffByCommand(String id) {
-        return offByCommand.stream().anyMatch(entry -> entry.equals(id)
-                || entry.endsWith("*") && id.startsWith(entry.substring(0, entry.length() - 1)));
     }
 
     public boolean isClient() {
@@ -82,6 +81,7 @@ public final class HeadroomCore {
         return store;
     }
 
+    /** Every optimization of this side, those without a row of their own as well ({@link Optimization#hasRow}). */
     public List<Optimization> rows() {
         return List.copyOf(rows.values());
     }
@@ -103,13 +103,20 @@ public final class HeadroomCore {
     /** A dedicated server has no settings screen, so its file lists what can be set. */
     public void listRowsInFile() {
         JsonObject list = new JsonObject();
+        JsonObject alwaysOn = new JsonObject();
         for (Optimization row : rows.values()) {
-            Setting<?> setting = row.setting();
-            String options = setting.type() instanceof Setting.Choice<?> choice
-                    ? String.join(", ", choice.options().stream().map(Setting::storedName).toList()) : "";
-            list.addProperty(row.id(), options + " (now " + row.status().describe() + ")");
+            if (row.isAlwaysOn()) {
+                alwaysOn.addProperty(row.id(), row.status().describe());
+            } else if (row.hasRow()) {
+                Setting<?> setting = row.setting();
+                String options = setting.type() instanceof Setting.Choice<?> choice
+                        ? String.join(", ", choice.options().stream().map(Setting::storedName).toList()) : "";
+                String parts = row.parts().isEmpty() ? "" : ", for " + String.join(", ", row.parts().stream().map(Optimization::id).toList()) + " too";
+                list.addProperty(row.id(), options + parts + " (now " + row.statusOfRow().describe() + ")");
+            }
         }
         store.note("_rows for settings", list);
+        store.note("_always on, but for -D" + OFF_PROPERTY + "=<name>", alwaysOn);
         store.saveIfChanged();
     }
 }

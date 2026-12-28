@@ -11,7 +11,6 @@ import com.thenathe.litelights.config.LiteLightsOptions.LightingMode;
 import com.thenathe.litelights.config.LiteLightsOptions.MirrorDetail;
 import com.thenathe.litelights.config.LiteLightsOptions.ParticleDensity;
 import com.thenathe.litelights.config.LiteLightsOptions.PrecipitationLook;
-import com.thenathe.litelights.config.LiteLightsOptions.ShadowDetail;
 import com.thenathe.litelights.config.LiteLightsOptions.SpawnDistance;
 import com.thenathe.litelights.config.LiteLightsOptions.SunbeamQuality;
 import com.thenathe.litelights.config.LiteLightsOptions.Upscaling;
@@ -94,7 +93,7 @@ public final class FirstSetup {
         preset(LiteLightsOptions.ANTI_ALIASING,             AntiAliasing.OFF,           AntiAliasing.OFF,           AntiAliasing.FXAA,          AntiAliasing.TAA),
         preset(LiteLightsOptions.LIGHTING_MODE,             LightingMode.LITE,          LightingMode.LITE,          LightingMode.LITE,          LightingMode.LITE),
         preset(LiteLightsOptions.LIGHT_MODEL,               LightModel.SHADOWS_ONLY,    LightModel.RELIT,           LightModel.RELIT,           LightModel.RELIT),
-        preset(LiteLightsOptions.SHADOW_DETAIL,             ShadowDetail.FASTEST,       ShadowDetail.SHARP,         ShadowDetail.SHARPEST,      ShadowDetail.ULTRA),
+        preset(LiteLightsOptions.SHADOWS_TO_LAND_EDGE,      false,                      false,                      true,                       true),
         preset(LiteLightsOptions.SHADOW_REACH,              64,                         128,                        256,                        512),
         preset(LiteLightsOptions.FAR_SHADOWS,               FarShadows.SCREEN_SPACE,    FarShadows.SCREEN_SPACE,    FarShadows.ADVANCED,        FarShadows.ADVANCED),
         preset(LiteLightsOptions.CLOUDS,                    Clouds.FLAT,                Clouds.FLAT,                Clouds.FANCY,               Clouds.FANCY),
@@ -125,7 +124,7 @@ public final class FirstSetup {
 
     /** Switches outside the pages that {@link #chooseVibrancyOnly} turns off as a whole. */
     private static final Set<String> LITELIGHTS_EFFECTS = Set.of("sky.falling_stars", "fog.mist_banks", "general.natural_foliage",
-            "general.modded_biome_fog", "outlines.enabled", "far_terrain.enabled");
+            "outlines.enabled", "far_terrain.enabled");
 
     record Preset<T>(Option<T> option, T integrated, T everyday, T gaming, T top) {
         T value(Tier tier) {

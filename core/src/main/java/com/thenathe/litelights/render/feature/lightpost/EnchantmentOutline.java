@@ -13,6 +13,7 @@ import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.RenderSettingsAccess;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
+import com.thenathe.litelights.render.feature.particles.HazeField;
 import com.thenathe.litelights.render.pipeline.GuardedRenderPass;
 import com.thenathe.litelights.render.pipeline.PassLayouts;
 import com.thenathe.litelights.render.post.PostContext;
@@ -46,7 +47,7 @@ import org.lwjgl.system.MemoryStack;
  *   (the glow colour, or a trimmed piece's trim colour). After the level is drawn (a world-stage
  *   post pass), the parts the level shows within reach are blurred, each by the first-person blur
  *   scaled to how big it shows on screen ({@link OutlineScale}), and blended in around the item,
- *   leaving its own pixels out.</li>
+ *   leaving its own pixels out, as faint as the air and the mist leave the item.</li>
  * </ul>
  * Nothing runs unless a marker was submitted. Diffusion shapes both: the blur's reach and how the
  * edge falls off (see outline_composite.fsh).
@@ -57,14 +58,15 @@ public final class EnchantmentOutline {
     private static final RenderPipeline COMPOSITE = PostPipelines.fullScreen("outline_composite", "outline_composite",
         PostPipelines.samplers("GlowSampler"), PostPipelines.MAIN_TARGET_SCREEN, 32).build();
     private static final RenderPipeline LEVEL_PREPARE = PostPipelines.fullScreen("outline_level_prepare", "outline_level_prepare",
-        PostPipelines.samplers("MaskSampler", "SceneDepthSampler"), PostPipelines.HALF_FLOAT, 32).build();
-    private static final RenderPipeline LEVEL_SPREAD_ACROSS = PostPipelines.fullScreen("outline_level_spread_across", "outline_level_spread",
+        PostPipelines.samplers("MaskSampler", "MaskColourSampler", "SceneDepthSampler", "MistSampler"), PostPipelines.HALF_FLOAT, 32).build();
+    static final RenderPipeline LEVEL_SPREAD_ACROSS = PostPipelines.fullScreen("outline_level_spread_across", "outline_level_spread",
             PostPipelines.samplers("InputSampler"), PostPipelines.HALF_FLOAT, 16)
         .withShaderDefine("LITE_OUTLINE_ACROSS").build();
-    private static final RenderPipeline LEVEL_SPREAD_DOWN = PostPipelines.fullScreen("outline_level_spread_down", "outline_level_spread",
+    static final RenderPipeline LEVEL_SPREAD_DOWN = PostPipelines.fullScreen("outline_level_spread_down", "outline_level_spread",
         PostPipelines.samplers("InputSampler"), PostPipelines.HALF_FLOAT, 16).build();
     private static final RenderPipeline LEVEL_COMPOSITE = PostPipelines.fullScreen("outline_level_composite", "outline_composite",
-            PostPipelines.samplers("GlowSampler", "ColourSampler", "MaskSampler", "SceneDepthSampler"), PostPipelines.MAIN_TARGET_SCREEN, 32)
+            PostPipelines.samplers("GlowSampler", "ColourSampler", "MaskSampler", "MaskColourSampler", "SceneDepthSampler"),
+            PostPipelines.MAIN_TARGET_SCREEN, 32)
         .withShaderDefine("LITE_OUTLINE_CUT_INTERIOR").build();
 
     private static final Optional<Vector4fc> CLEAR_COLOUR = Optional.of(new Vector4f(0.0f));
@@ -74,7 +76,7 @@ public final class EnchantmentOutline {
      */
     public static final int MAX_TAPS = 64;
     /** The blur reaches this many sigmas out, as the first-person blur does. */
-    private static final float TAPS_PER_SIGMA = 2.5f;
+    static final float TAPS_PER_SIGMA = 2.5f;
 
     private final LightPostFrame lightPost;
     private final OutlineMarkers markers;
@@ -172,11 +174,15 @@ public final class EnchantmentOutline {
             float referenceSigma = 0.5f * glowRadius(outlines, main.height);
             float referenceDistance = OutlineScale.referenceDistance(LiteLightsRenderer.get().projection().unjittered().m11());
             values.set(OutlineMarkers.MASK_CLEAR_DEPTH, (float) OutlineMarkers.REACH, referenceSigma, referenceDistance);
-            shape.set(OutlineScale.MIN_SIGMA, 0.0f, 0.0f, 0.0f);
+            // The glow fades with its item into the Mist field, which was laid over the picture before this.
+            GpuTextureView mist = HazeField.get().drawnThisFrame();
+            shape.set(OutlineScale.MIN_SIGMA, mist != null ? 1.0f : 0.0f, 0.0f, 0.0f);
             try (RenderPass pass = openFullScreen(LEVEL_PREPARE, prepared);
                  MemoryStack stack = MemoryStack.stackPush()) {
                 pass.setUniform("MaskSampler", levelMask.view(), PostContext.nearestSampler());
+                pass.setUniform("MaskColourSampler", levelMaskColour.view(), PostContext.nearestSampler());
                 pass.setUniform("SceneDepthSampler", context.sceneDepth(), PostContext.nearestSampler());
+                pass.setUniform("MistSampler", mist != null ? mist : levelMask.view(), PostContext.nearestSampler());
                 pushAndDraw(pass, stack, values, shape);
             }
 
@@ -199,6 +205,7 @@ public final class EnchantmentOutline {
                 pass.setUniform("GlowSampler", strength, PostContext.linearSampler());
                 pass.setUniform("ColourSampler", colourView, PostContext.linearSampler());
                 pass.setUniform("MaskSampler", levelMask.view(), PostContext.nearestSampler());
+                pass.setUniform("MaskColourSampler", levelMaskColour.view(), PostContext.nearestSampler());
                 pass.setUniform("SceneDepthSampler", context.sceneDepth(), PostContext.nearestSampler());
                 pushAndDraw(pass, stack, values, shape);
             }
@@ -259,12 +266,22 @@ public final class EnchantmentOutline {
 
     /**
      * The first-person glow's reach in pixels. Size is in pixels of a 1080-line screen; the mask is
-     * at half resolution, and the horizontal pass spreads four steps each way. Diffusion scales it
-     * from half (crisp, 0 %) through the original (50 %) to double (100 %).
+     * at half resolution, and the horizontal pass spreads four steps each way.
      */
     private static float glowRadius(RenderSettings.Outlines outlines, int screenHeight) {
-        float diffusionScale = (float) Math.pow(2.0, (outlines.diffusion() - 0.5) * 2.0);
-        return outlines.size() * (screenHeight / 1080.0f) * 0.75f * diffusionScale;
+        return outlines.size() * (screenHeight / 1080.0f) * 0.75f * diffusionScale(outlines);
+    }
+
+    /** Diffusion scales the glow's reach from half (crisp, 0 %) through the original (50 %) to double (100 %). */
+    static float diffusionScale(RenderSettings.Outlines outlines) {
+        return (float) Math.pow(2.0, (outlines.diffusion() - 0.5) * 2.0);
+    }
+
+    /** Diffusion shapes the glow's edge: a solid line below 50 %, a linear fall-off above it. */
+    static void setEdge(RenderSettings.Outlines outlines, float clearDepth, Vector4f shape) {
+        float hardness = Math.clamp(1.0f - 2.0f * outlines.diffusion(), 0.0f, 1.0f);
+        float softness = Math.clamp(2.0f * outlines.diffusion() - 1.0f, 0.0f, 1.0f);
+        shape.set(hardness, softness, clearDepth, 0.0f);
     }
 
     /**
@@ -274,9 +291,7 @@ public final class EnchantmentOutline {
     private void setGlowValues(RenderSettings.Outlines outlines, float clearDepth) {
         OutlineColours.linear(outlines.colour(), outlines.saturation(), userColour);
         values.set(userColour[0], userColour[1], userColour[2], outlines.intensity());
-        float hardness = Math.clamp(1.0f - 2.0f * outlines.diffusion(), 0.0f, 1.0f);
-        float softness = Math.clamp(2.0f * outlines.diffusion() - 1.0f, 0.0f, 1.0f);
-        shape.set(hardness, softness, clearDepth, 0.0f);
+        setEdge(outlines, clearDepth, shape);
     }
 
     private static RenderPass openFullScreen(RenderPipeline pipeline, GpuTextureView output) {

@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexFormatElement;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.thenathe.headroom.vulkan.DeviceMemory;
+import com.thenathe.litelights.api.GpuSections;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.render.EntityBatch;
 import com.thenathe.vibrancyvulkanized.render.EntityGeometry;
@@ -251,7 +252,9 @@ public final class MobScene implements AutoCloseable {
         }
         if (commands != null) {
             DeviceMemory.check(VK12.vkEndCommandBuffer(commands), "end the commands for mobs");
+            GpuSections.push("hardware scene, mobs");
             encoder.execute(commands);
+            GpuSections.pop();
         }
         if (!outdated.isEmpty()) {
             timer.stop(triangles);

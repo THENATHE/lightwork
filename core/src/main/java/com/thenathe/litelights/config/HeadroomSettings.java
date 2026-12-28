@@ -43,7 +43,7 @@ public final class HeadroomSettings implements OutsideSettings {
         LiteLightsConfig.registry().connect(new HeadroomSettings(headroom.store(), id -> {
             var row = headroom.row(id);
             if (row != null) {
-                return row.status();
+                return row.statusOfRow();
             }
             // a detail, but one with an Automatic of its own
             return id.equals(WorldRows.FAST_REGIONS.id()) && !WorldRows.packsRegionsFast() ? new RowStatus.Off() : null;
@@ -59,9 +59,15 @@ public final class HeadroomSettings implements OutsideSettings {
         return rowId.startsWith(PREFIX) ? rowId.substring(PREFIX.length()) : rowId;
     }
 
-    /** Makes a row for every optimization, under it one for each of its details, and for every other setting, unless it has one. */
+    /**
+     * Makes a row for every optimization the player can choose, under it one for each of its details, and for every other
+     * setting, unless it has one.
+     */
     static void addMissingRows(List<Optimization> optimizations, Collection<Setting<?>> settings, OptionRegistry registry) {
         for (Optimization optimization : optimizations) {
+            if (!optimization.hasRow()) {
+                continue;
+            }
             String group = sectionOf(optimization);
             Option<?> row = registry.get(rowId(optimization.setting()));
             if (row == null) {

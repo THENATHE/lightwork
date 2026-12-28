@@ -1,19 +1,23 @@
 package com.thenathe.vibrancyvulkanized.render;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.thenathe.litelights.api.FrameWork;
+import com.thenathe.litelights.api.GridRays;
 import com.thenathe.litelights.api.ShadowMethod;
 import com.thenathe.litelights.api.ShadowsInView;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.air.HiddenLight;
 import com.thenathe.vibrancyvulkanized.dynamic.DynamicLight;
 import com.thenathe.vibrancyvulkanized.dynamic.DynamicLights;
 import com.thenathe.vibrancyvulkanized.dynamic.OwnLights;
+import com.thenathe.vibrancyvulkanized.resources.ShadowCasters;
 import com.thenathe.vibrancyvulkanized.rt.RayBudget;
 import com.thenathe.vibrancyvulkanized.rt.RayTracing;
 import com.thenathe.vibrancyvulkanized.surface.SurfaceShading;
@@ -21,7 +25,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -34,14 +37,15 @@ import net.minecraft.world.phys.AABB;
 import net.typho.vibrancy.Vibrancy;
 import net.typho.vibrancy.storage.BlockLightStorage;
 import net.typho.vibrancy.storage.RaytracedLight;
+import net.typho.vibrancy.storage.SharedShadows;
 import net.typho.vibrancy.util.ShadowMap;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
 /** Draws raytraced lights from all regions, nearest first. */
 public final class BlockLightRenderer {
-    /** Lights whose surroundings are looked up again per frame. */
-    private static final int COLLECTS_PER_FRAME = 64;
+    /** Lights whose surroundings are looked up again per frame. More of them come at once with every row of chunks in a flight past villages. */
+    private static final int COLLECTS_PER_FRAME = 16;
 
     private static final Comparator<RaytracedLight> BY_DISTANCE = Comparator.comparingDouble(light -> light.distanceSquared);
 
@@ -51,6 +55,8 @@ public final class BlockLightRenderer {
     /** Whether rays do all of the work, and there are no maps to go back to for a light that they aren't ready for. */
     private static boolean hasOnlyRays;
     private static final LampsTogether together = new LampsTogether(shadowMaps);
+    private static final MovingLamps moving = new MovingLamps();
+    private static final NearestShadows nearestShadows = new NearestShadows();
 
     private static long frameCount;
     private static long lastFrameTime;
@@ -74,6 +80,8 @@ public final class BlockLightRenderer {
     private static int total;
     private static int hidden;
     private static boolean wasHiddenLeftOut = true;
+    /** Whether lamps go by their {@link SharedShadows}, if they have any. */
+    private static boolean sharesShadows;
     private static int collected;
     private static int rendered;
 
@@ -161,11 +169,23 @@ public final class BlockLightRenderer {
 
     /** For everything that happens outside of render passes. */
     public static void prepare(LightFrame frame) {
+        GridRays.setWantedByLamps(VibrancySettings.raytracedLightsEnabled);
+
         if (VibrancySettings.raytracedLightsEnabled) {
+            nearestShadows.startFrame();
+            // everything else has the shadows of one lamp at a time
+            sharesShadows = GridRays.inUse() && !hasOnlyRays;
+
             for (BlockLightStorage storage : Vibrancy.allBlockLightStorages()) {
                 lights.addAll(storage.raytracedLights.values());
+                nearestShadows.add(storage.shadowLights.values());
+
+                if (sharesShadows) {
+                    lights.addAll(storage.sharedShadows.values());
+                }
             }
 
+            lights.addAll(nearestShadows.choose(frame.camera, VibrancySettings.maxRaytracedLights));
             lights.addAll(DynamicLights.casting());
         } else {
             shadowMaps.close();
@@ -177,8 +197,8 @@ public final class BlockLightRenderer {
         }
 
         total = lights.size();
-        leaveOutHidden(frame);
-        lights.sort(BY_DISTANCE);
+        WorkNames.run("lamps out of sight", () -> leaveOutHidden(frame));
+        WorkNames.run("sorting", () -> lights.sort(BY_DISTANCE));
         collected = 0;
 
         for (RaytracedLight light : lights) {
@@ -188,39 +208,42 @@ public final class BlockLightRenderer {
             }
         }
 
+        FrameWork.count(FrameWork.Kind.LAMPS_COLLECTED, collected);
+
         for (RaytracedLight light : lights) {
-            if (!light.collectDirty && !light.isCulled(frame.viewport)) {
+            if (light.isCollected() && !light.isCulled(frame.viewport)) {
                 onScreen.add(light);
             }
         }
 
+        // Every light on screen is drawn. "Most torch shadows" only says how many of them cast shadows, the nearest:
+        // see RaytracedLight.getLimitFade.
         visible.clear();
-        visible.addAll(onScreen.subList(0, Math.min(onScreen.size(), VibrancySettings.maxRaytracedLights)));
+        visible.addAll(onScreen);
+        updateLimitFades();
+        // without its shadows there is nothing left of such a light
+        visible.removeIf(light -> light.castsOnly() && light.getLimitFade() <= 0.0F);
         visibleSet.clear();
         visibleSet.addAll(visible);
-        updateLimitFades(onScreen.size());
         DynamicLights.moveShadows(visible, BlockLightRenderer::needsMap, shadowMaps);
 
         noMaterialMap(); // drawn once, which can't happen in the render passes that need it
         drawUrgentMaps();
-        updateShadows(frame);
-        updateEntityMaps(frame);
+        WorkNames.run("shadows", () -> updateShadows(frame));
+        WorkNames.run("shadows of mobs", () -> updateEntityMaps(frame));
 
-        if (hasOnlyRays) {
-            together.prepareShadeFromRays(visible, light -> shareOf(light, shadows) > 0.0F, frame);
-        } else {
-            together.prepare(visible, light -> shareOf(light, shadowMaps), frame);
+        try (var ignored = WorkNames.zone("places of lamps")) {
+            together.prepare(visible, frame);
         }
 
+        WorkNames.run("moving lights", () -> moving.prepare(frame));
+
         for (RaytracedLight light : visible) {
-            if (isDrawnAlone(light)) {
-                light.prepareDraws();
-            } else {
-                light.closeDraws();
+            if (light instanceof DynamicLight dynamic && !dynamic.isOwn()) {
+                dynamic.prepareDraws();
             }
         }
 
-        DynamicLights.prepareOwn(visible, frame);
         lights.clear();
         onScreen.clear();
     }
@@ -261,33 +284,22 @@ public final class BlockLightRenderer {
         }
     }
 
-    /** Whether any terrain is drawn only for this light, which takes a list of what it reaches. */
-    private static boolean isDrawnAlone(RaytracedLight light) {
-        return hasOnlyRays
-                || !together.canDrawTerrain(false)
-                || !together.canDrawTerrain(true)
-                || light instanceof DynamicLight
-                || shadows != shadowMaps && shareOf(light, shadows) > 0.0F;
-    }
-
     /** Whether any of it was drawn with a shadow map in the last frame, or would be in this one. */
     private static boolean needsMap(RaytracedLight light) {
-        return !RayTracing.replacesMaps() && shareOf(light, shadows) < 1.0F;
+        return ShadowMapProvider.readsMaps(light) && !RayTracing.replacesMaps() && shareOf(light, shadows) < 1.0F;
     }
 
     /** For the lights that aren't drawn entirely by a provider with entity shadows of its own. */
     private static void updateEntityMaps(LightFrame frame) {
-        if (hasOnlyRays) {
+        if (hasOnlyRays || GridRays.inUse()) {
             EntityShadowMaps.close();
             return;
         }
 
         mapped.clear();
         mapped.addAll(visible);
-        // but the shadows in the game's own light always come from maps
-        mapped.removeIf(light -> shareOf(light, shadows) >= 1.0F && shadows.hasEntityShadows(light) && (light instanceof DynamicLight || !LampsTogether.wantsShade()));
-        int others = visible.size() - mapped.size();
-        EntityShadowMaps.update(mapped, VibrancySettings.maxEntityShadowLights - others, frame);
+        mapped.removeIf(light -> !ShadowMapProvider.readsMaps(light) || shareOf(light, shadows) >= 1.0F && shadows.hasEntityShadows(light));
+        EntityShadowMaps.update(mapped, VibrancySettings.maxEntityShadowLights, frame);
         mapped.clear();
     }
 
@@ -300,7 +312,7 @@ public final class BlockLightRenderer {
         boolean wasRayTracing = shadows != shadowMaps;
         boolean hadOnlyRays = hasOnlyRays;
 
-        if (RayTracing.provider(shadowMaps) == null) {
+        if (RayTracing.provider() == null || VibrancySettings.gridRaysOnly) {
             // global illumination can need the terrain without any light doing so
             RayTracing.update(List.of(), List.of(), frame);
         } else {
@@ -308,32 +320,19 @@ public final class BlockLightRenderer {
         }
 
         // asked again, as it can fail in the update
-        LightShadowProvider tracing = RayTracing.provider(shadowMaps);
+        LightShadowProvider tracing = VibrancySettings.gridRaysOnly ? null : RayTracing.provider();
         shadows = tracing == null ? shadowMaps : tracing;
         hasOnlyRays = tracing != null && RayTracing.replacesMaps();
 
-        if (hadOnlyRays && !hasOnlyRays) {
+        if (wasRayTracing && (shadows == shadowMaps || hadOnlyRays && !hasOnlyRays)) {
             shadowMaps.catchUp();
         }
 
-        if (shadows == shadowMaps) {
-            if (wasRayTracing) {
-                shadowMaps.catchUp();
-            }
+        shadowMaps.update(lights, visible, frame);
 
-            for (RaytracedLight light : visible) {
-                light.setTracedShare(0.0F);
-            }
-
-            shadowMaps.update(lights, visible, frame);
-        } else if (hasOnlyRays) {
-            shadowMaps.close();
-
-            for (RaytracedLight light : visible) {
-                light.setTracedShare(1.0F);
-            }
-        } else {
-            updateMapsBesideRays(frame);
+        for (RaytracedLight light : visible) {
+            light.setTracedShare(shadows == shadowMaps ? 0.0F : hasOnlyRays ? 1.0F
+                    : RayBudget.share(light.getTracedShare(), light.wantsRays(), shadows.isReady(light), shadowMaps.isReady(light), frameSeconds));
         }
     }
 
@@ -382,54 +381,66 @@ public final class BlockLightRenderer {
         return traced;
     }
 
-    /** Every light that isn't only drawn with rays needs a shadow map, and so do shadows in the game's own light. */
-    private static void updateMapsBesideRays(LightFrame frame) {
-        if (VibrancySettings.raysOnlyAtShadowEdges || LampsTogether.wantsShade()) {
-            shadowMaps.update(lights, visible, frame);
-        } else {
-            mapped.clear();
-
-            for (RaytracedLight light : visible) {
-                if (!light.wantsRays() || !shadows.isReady(light) || tracedShare(light, 1.0F) < 1.0F) {
-                    mapped.add(light);
-                }
-            }
-
-            // off screen too, so that turning around doesn't show unlit places
-            Set<RaytracedLight> withoutRays = new LinkedHashSet<>(mapped);
-
-            for (RaytracedLight light : lights) {
-                if (!light.wantsRays()) {
-                    withoutRays.add(light);
-                }
-            }
-
-            List<RaytracedLight> kept = new ArrayList<>(withoutRays);
-            shadowMaps.update(kept, mapped, frame);
-            shadowMaps.retain(kept);
-            mapped.clear();
-        }
-
-        for (RaytracedLight light : visible) {
-            light.setTracedShare(RayBudget.share(
-                    light.getTracedShare(), light.wantsRays(), shadows.isReady(light), shadowMaps.isReady(light), frameSeconds));
-        }
-    }
-
-    private static void updateLimitFades(int count) {
+    private static void updateLimitFades() {
         long now = System.nanoTime();
         frameSeconds = (now - lastFrameTime) / 1e9F;
         lastFrameTime = now;
         frameCount++;
 
-        for (int rank = 0; rank < visible.size(); rank++) {
-            visible.get(rank).updateLimitFade(LightLimit.target(rank, count, VibrancySettings.maxRaytracedLights), frameCount, frameSeconds);
+        int count = 0;
+
+        for (RaytracedLight light : visible) {
+            count += ShadowCasters.isWithoutShadows(light.state) || sharesShadows(light) ? 0 : 1;
         }
+
+        int rank = 0;
+
+        for (RaytracedLight light : visible) {
+            if (sharesShadows(light)) {
+                continue;
+            }
+
+            // a dim lamp shines without shadows, and takes nobody's place among those that have some
+            float target = ShadowCasters.isWithoutShadows(light.state) ? 0.0F : LightLimit.target(rank++, count, VibrancySettings.maxRaytracedLights);
+            light.updateLimitFade(target, frameCount, frameSeconds);
+        }
+
+        for (RaytracedLight light : visible) {
+            if (sharesShadows(light)) {
+                light.updateLimitFade(fadeOfShared(light.getSharedShadows()), frameCount, frameSeconds);
+            }
+        }
+    }
+
+    /** Goes up by one with every frame, see {@link RaytracedLight#isVisibleIn}. */
+    static long getFrame() {
+        return frameCount;
+    }
+
+    /** Whether a lamp has its shadows from a light that is there for several, which then counts in its place. */
+    static boolean sharesShadows(RaytracedLight light) {
+        return sharesShadows && light.getSharedShadows() != null;
+    }
+
+    private static float fadeOfShared(SharedShadows shared) {
+        float fade = 1.0F;
+
+        for (RaytracedLight light : new RaytracedLight[] {shared.light(), shared.upwards()}) {
+            // the one on the far side of a wall can be out of sight, and says nothing then
+            fade = light != null && light.isVisibleIn(frameCount) ? Math.min(fade, light.getLimitFade()) : fade;
+        }
+
+        return fade;
     }
 
     /** Whether an entity in {@code box} could be lit or cast a shadow, going by the lights of the last frame. */
     public static boolean reaches(AABB box) {
-        return reaches(box, light -> true);
+        return reaches(box, light -> true) || OwnLights.shown().reachesUnshadowed(box);
+    }
+
+    /** Whether there was any light in the last frame that {@link #reaches} goes by. */
+    public static boolean shines() {
+        return !visible.isEmpty() || !OwnLights.shiners().isEmpty();
     }
 
     /** Whether an entity in {@code box}, which isn't in the picture itself, could cast a shadow into it. */
@@ -456,52 +467,56 @@ public final class BlockLightRenderer {
         return false;
     }
 
+    /**
+     * Whether solid terrain is lit once the whole solid world is drawn, and not right after the terrain: the lamps'
+     * shadow rays are sent from its depth first ({@link #sendLampRays}), outside of any render pass.
+     */
+    public static boolean waitsForLampRays() {
+        return together.waitsForRays() || moving.waitsForRays();
+    }
+
+    /** Whether solid mobs are lit after the terrain then: they read what the same rays found. */
+    public static boolean mobsWaitForLampRays() {
+        return together.litMobsWait();
+    }
+
+    public static void sendLampRays(RenderTarget target, LightFrame frame) {
+        WorkNames.run("lamp rays", () -> together.sendRays(target, frame));
+        WorkNames.run("moving light rays", () -> moving.sendRays(target, frame));
+    }
+
+    /** The frame has no place for the pass, so the lamps' shaders send their own rays again. */
+    public static void giveUpLampRays() {
+        LampRays.giveUp();
+    }
+
+    /** How many frames had the lamps' rays sent in a pass of their own, for tests. */
+    public static int framesWithLampRays() {
+        return together.framesWithRays();
+    }
+
+    /** The same for the lamps that move. */
+    public static int framesWithMovingLampRays() {
+        return moving.framesWithRays();
+    }
+
+    /** How often the lamps' grid was made again, and in how many frames every lamp ray had to be sent at once, for tests. */
+    public static int[] lampRebuilds() {
+        return together.rebuilds();
+    }
+
     public static void render(RenderPass pass, LightFrame frame, boolean translucent) {
         if (!translucent) {
             shadeMovingLights(pass, frame);
-            together.shadeTerrain(pass, frame);
             rendered = 0;
         }
 
-        for (LightShadowProvider provider : providers()) {
-            if (provider == shadowMaps && renderTogether(pass, frame, translucent)) {
-                continue;
-            }
-
-            if (isAnyDrawn(provider, translucent)) {
-                render(pass, frame, provider, LightPipelines.blockLight(provider, null, translucent), translucent);
-            }
+        if (together.renderTerrain(pass, frame, translucent)) {
+            together.getDrawn().forEach(BlockLightRenderer::keepAnimated);
+            rendered = together.getDrawn().size();
         }
 
-        renderOwnMovingLights(pass, frame, translucent);
-    }
-
-    /** Lamps that move. No other mod draws these, so they bring along what a lamp has from the game's own light. */
-    private static void renderOwnMovingLights(RenderPass pass, LightFrame frame, boolean translucent) {
-        for (LightShadowProvider provider : providers()) {
-            Predicate<RaytracedLight> isDrawn = light -> DynamicLights.isOwn(light) && canDraw(light, provider, translucent);
-
-            if (visible.stream().anyMatch(isDrawn)) {
-                OwnLights.bind(pass);
-                render(pass, frame, provider, LightPipelines.heldLight(provider, translucent), translucent, isDrawn);
-            }
-        }
-    }
-
-    private static boolean renderTogether(RenderPass pass, LightFrame frame, boolean translucent) {
-        if (!together.renderTerrain(pass, frame, translucent)) {
-            return false;
-        }
-
-        for (RaytracedLight light : together.getDrawn()) {
-            keepAnimated(light);
-
-            if (!translucent && !isTraced(light)) {
-                rendered++;
-            }
-        }
-
-        return true;
+        moving.renderTerrain(pass, frame, translucent);
     }
 
     /** The game only animates sprites that are on screen in one of its own atlases. */
@@ -511,79 +526,59 @@ public final class BlockLightRenderer {
         }
     }
 
-    /** Before any light is added as well, as what the lights of another mod gave is only in what the game drew. */
+    /**
+     * What the shadows of another mod's lights take from the game's light, one light after the other. Before any light is added, as
+     * what they gave is only in what the game drew.
+     */
     private static void shadeMovingLights(RenderPass pass, LightFrame frame) {
         for (LightShadowProvider provider : providers()) {
-            Predicate<RaytracedLight> isShaded = light -> isShaded(light, provider);
+            List<DynamicLight> shaded = shadedWith(provider);
 
-            if (visible.stream().anyMatch(isShaded)) {
-                DynamicLights.bind(pass);
-                render(pass, frame, provider, LightPipelines.dynamicLight(provider, null), false, isShaded);
-            }
-        }
-    }
-
-    private static boolean isShaded(RaytracedLight light, LightShadowProvider provider) {
-        return light instanceof DynamicLight dynamic && !dynamic.isOwn() && dynamic.isShown() && shareOf(light, provider) > 0.0F;
-    }
-
-    private static boolean isAnyDrawn(LightShadowProvider provider, boolean translucent) {
-        for (RaytracedLight light : visible) {
-            if (isDrawn(light, provider, translucent)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static boolean isDrawn(RaytracedLight light, LightShadowProvider provider, boolean translucent) {
-        return !(light instanceof DynamicLight) && canDraw(light, provider, translucent);
-    }
-
-    private static boolean canDraw(RaytracedLight light, LightShadowProvider provider, boolean translucent) {
-        return (!translucent || light.hasTranslucentDraws()) && shareOf(light, provider) > 0.0F;
-    }
-
-    private static void render(RenderPass pass, LightFrame frame, LightShadowProvider provider, RenderPipeline pipeline, boolean translucent) {
-        render(pass, frame, provider, pipeline, translucent, light -> isDrawn(light, provider, translucent));
-    }
-
-    private static void render(RenderPass pass, LightFrame frame, LightShadowProvider provider, RenderPipeline pipeline, boolean translucent, Predicate<RaytracedLight> isDrawn) {
-        if (!LightPipelines.use(pass, pipeline)) {
-            if (provider != shadowMaps && !SurfaceShading.isUsedBy(pipeline)) {
-                giveUpRays();
-            }
-
-            return;
-        }
-
-        bindTerrainTextures(pass);
-        EntityShadowMaps.bind(pass);
-        QuadIndices.bind(pass);
-        shadowMaps.startBinding();
-        boundGeometry = null;
-
-        for (RaytracedLight light : visible) {
-            if (!isDrawn.test(light)) {
+            if (shaded.isEmpty()) {
                 continue;
             }
 
-            keepAnimated(light);
+            if (!LightPipelines.use(pass, LightPipelines.dynamicLight(provider, null))) {
+                if (provider != shadowMaps) {
+                    giveUpRays();
+                }
 
-            // one that changes from one provider to the other is drawn twice
-            if (light.render(pass, frame, provider, shareOf(light, provider), translucent) && !translucent && (provider != shadowMaps || !isTraced(light))) {
-                rendered++;
+                continue;
+            }
+
+            bindTerrainTextures(pass);
+            DynamicLights.bind(pass);
+            EntityShadowMaps.bind(pass);
+            QuadIndices.bind(pass);
+            shadowMaps.startBinding();
+            boundGeometry = null;
+
+            for (DynamicLight light : shaded) {
+                keepAnimated(light);
+                light.shadeTerrain(pass, frame, provider, shareOf(light, provider));
+            }
+
+            pass.disableScissor();
+            boundGeometry = null;
+        }
+    }
+
+    private static List<DynamicLight> shadedWith(LightShadowProvider provider) {
+        List<DynamicLight> shaded = new ArrayList<>();
+
+        for (RaytracedLight light : visible) {
+            if (light instanceof DynamicLight dynamic && !dynamic.isOwn() && dynamic.isShown() && shareOf(light, provider) > 0.0F) {
+                shaded.add(dynamic);
             }
         }
 
-        pass.disableScissor();
-        boundGeometry = null;
+        return shaded;
     }
 
-    /** What a shader that looks at all lamps has to know about the rays to one, which can't be shared between pixels there. */
+    /** What a shader that looks at all lamps has to know about the hardware rays to one. */
     static int rayFlagsOf(RaytracedLight light) {
-        return RayTracing.lampFlags(shadows.hasEntityShadows(light), VibrancySettings.raysPerShadow > 1, VibrancySettings.smoothRays);
+        boolean hasMobs = shadows.hasEntityShadows(light);
+        return light.castsOnly() ? RayTracing.lampFlagsCastingOnly(hasMobs) : RayTracing.lampFlags(hasMobs);
     }
 
     /** For when the driver rejected one of the shaders with rays. Everything has shadow maps from then on. */
@@ -591,7 +586,7 @@ public final class BlockLightRenderer {
         RayTracing.fail(new IllegalStateException("the graphics driver rejected the ray tracing shader"));
     }
 
-    /** Only for {@link RaytracedLight#render}. */
+    /** Only for {@link DynamicLight#shadeTerrain}. */
     public static void bindGeometry(RenderPass pass, GpuBuffer buffer) {
         if (boundGeometry != buffer) {
             pass.setVertexBuffer(0, buffer.slice());
@@ -604,62 +599,29 @@ public final class BlockLightRenderer {
             return;
         }
 
-        EntityShadowMaps.bind(pass);
         EntityLayers.bind(pass);
-        shadowMaps.startBinding();
 
         if (!translucent) {
             shadeEntities(pass, frame);
             together.shadeEntities(pass, frame);
         }
 
-        pass.disableScissor();
-        List<LightShadowProvider> providers = new ArrayList<>(providers());
-
-        if (together.renderEntities(pass, frame, translucent)) {
-            providers.remove(shadowMaps);
-        }
-
-        renderEntities(pass, frame, translucent, providers);
-
-        for (RaytracedLight light : visible) {
-            if (DynamicLights.isOwn(light)) {
-                renderEntities(pass, frame, light, translucent, providers());
-            }
-        }
-
-        pass.disableScissor();
+        together.renderEntities(pass, frame, translucent);
+        moving.renderEntities(pass, frame, translucent);
     }
 
-    private static void renderEntities(RenderPass pass, LightFrame frame, boolean translucent, List<LightShadowProvider> providers) {
-        for (RaytracedLight light : visible) {
-            if (!(light instanceof DynamicLight)) {
-                renderEntities(pass, frame, light, translucent, providers);
-            }
-        }
-    }
-
-    private static void renderEntities(RenderPass pass, LightFrame frame, RaytracedLight light, boolean translucent, List<LightShadowProvider> providers) {
-        for (LightShadowProvider provider : providers) {
-            float share = shareOf(light, provider);
-
-            if (share > 0.0F) {
-                light.renderDynamic(pass, frame, provider, share, translucent);
-            }
-        }
-    }
-
+    /** The same as {@link #shadeMovingLights} for entities. */
     private static void shadeEntities(RenderPass pass, LightFrame frame) {
-        List<LightShadowProvider> providers = providers();
-
-        for (RaytracedLight light : visible) {
-            for (LightShadowProvider provider : providers) {
-                if (isShaded(light, provider)) {
-                    DynamicLights.bind(pass);
-                    light.renderDynamic(pass, frame, provider, shareOf(light, provider), false);
-                }
+        for (LightShadowProvider provider : providers()) {
+            for (DynamicLight light : shadedWith(provider)) {
+                DynamicLights.bind(pass);
+                EntityShadowMaps.bind(pass);
+                shadowMaps.startBinding();
+                light.shadeEntities(pass, frame, provider, shareOf(light, provider));
             }
         }
+
+        pass.disableScissor();
     }
 
     private static boolean hasVisibleEntities(boolean translucent) {
@@ -714,9 +676,11 @@ public final class BlockLightRenderer {
         hasOnlyRays = false;
         visible.clear();
         visibleSet.clear();
+        nearestShadows.stop();
         shadowMaps.close();
         shadowMaps.catchUp();
         together.stop();
+        moving.stop();
     }
 
     /** When the game exits. */
@@ -724,6 +688,7 @@ public final class BlockLightRenderer {
         stop();
         EntityShadowMaps.close();
         together.close();
+        moving.close();
         noMaterialMap().close();
         ShadowMap.getEmpty().close();
     }

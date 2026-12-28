@@ -13,7 +13,16 @@ public final class StartedRows {
         for (String modId : modIds) {
             mods.with(modId, 1);
         }
-        HeadroomCore core = new HeadroomCore(mods, true, Set.of());
+        return start(mods, Set.of());
+    }
+
+    /** As with {@code -Dheadroom.off=} and these ids. */
+    public static HeadroomCore withSwitchedOff(Path folder, String... ids) {
+        return start(new FakeMods(folder), Set.of(ids));
+    }
+
+    private static HeadroomCore start(FakeMods mods, Set<String> switchedOff) {
+        HeadroomCore core = new HeadroomCore(mods, true, switchedOff);
         Rows.registerAll(core);
         return core;
     }

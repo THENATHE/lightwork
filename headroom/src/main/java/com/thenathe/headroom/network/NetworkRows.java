@@ -1,5 +1,6 @@
 package com.thenathe.headroom.network;
 
+import com.thenathe.headroom.client.ClientRows;
 import com.thenathe.headroom.core.HeadroomCore;
 import com.thenathe.headroom.core.Optimization;
 import com.thenathe.headroom.core.OptimizationGroup;
@@ -76,6 +77,7 @@ public final class NetworkRows {
             .givesWay(StandDown.to("scalablelux", "ScalableLux").always())
             .clientMixins("client.network.LightPacketMixin", "client.network.LightEngineAccessor", "client.network.LightStorageAccessor")
             .awaitingNumber()
+            .partOf(ClientRows.LIGHT_BUDGET)
             .build();
 
     /**
@@ -99,6 +101,7 @@ public final class NetworkRows {
             .givesWay(StandDown.clashesWith("polymer-core", "Polymer", POLYMER), StandDown.clashesWith("antixray", "AntiXray", ANTI_XRAY),
                     StandDown.clashesWith("almanac", "Almanac", "Almanac changes land that a player already has"))
             .mixins("server.network.SendPiecesMixin", "server.network.ReceivePiecesMixin")
+            .partOf(CHUNK_LINK)
             .build();
 
     /**
@@ -155,6 +158,7 @@ public final class NetworkRows {
             .in(OptimizationGroup.NETWORK)
             .givesWay(StandDown.to("c2me", "C2ME"))
             .mixins("server.network.ChunkOrderMixin")
+            .partOf(SLOW_LINKS)
             .build();
 
     /**
@@ -181,6 +185,7 @@ public final class NetworkRows {
             .side(Optimization.Side.SERVER)
             .in(OptimizationGroup.NETWORK)
             .mixins("server.network.MotionMixin")
+            .partOf(FAR_ENTITY_UPDATES)
             .build();
 
     /** Leaves particles out for a player whose connection doesn't keep up. */

@@ -18,6 +18,10 @@
 #include <litelights:light_post/ore_glint.glsl>
 #endif
 
+// The sparkles the surface got here, for whoever adds a reflection of the sun after this (highlights.glsl).
+#define LITE_KEEPS_GLINT
+vec3 lite_keptGlint = vec3(0.0);
+
 void lite_light_surface(inout vec4 color, LiteSurface surface) {
     bool emissive = lite_material_is_emissive(surface.material);
     bool onBlock = surface.kind == LITE_SURFACE_TERRAIN || surface.kind == LITE_SURFACE_BLOCK_MODEL;
@@ -30,13 +34,14 @@ void lite_light_surface(inout vec4 color, LiteSurface surface) {
     }
     if (onBlock && !emissive) {
         if (lite_feature(LITE_FEATURE_TERRAIN_GLINT) || lite_feature(LITE_FEATURE_UNDERWATER_GLINT)) {
-            color.rgb += lite_glint(surface);
+            lite_keptGlint = lite_glint(surface);
         }
 #ifdef LITE_HOST_BLOCK_ATLAS
         if (lite_feature(LITE_FEATURE_TERRAIN_GLINT)) {
-            color.rgb += lite_ore_glint(surface);
+            lite_keptGlint += lite_ore_glint(surface);
         }
 #endif
+        color.rgb += lite_keptGlint;
         if (lite_feature(LITE_FEATURE_RAY_LANDING)) {
             color.rgb += color.rgb * lite_ray_landing(surface, LiteFeatureValuesC.w);
         }

@@ -29,6 +29,9 @@ const uint SIDES = 12u;
 // sides from here on are not at the end of the block
 const int INSIDE = 6;
 const float OUTSIDE_DEPTH = 1.0 / 64.0;
+// under this side is the surface that something small in the block grows out of, with this for its sky light
+const int GROWN_FROM = INSIDE;
+const uint GROWTH_SKY = 0xFFu;
 
 // The number of a surface in its section, or -1. Sides are in the game's order: down, up, north, south, west, east
 int findSurface(uint cell, int side) {
@@ -46,4 +49,8 @@ int cellIndex(ivec3 cell) {
 
 float surfaceDepth(SurfaceRecord surface) {
     return float(surface.tintAndDepth >> 24) / 255.0;
+}
+
+bool isGrownFrom(SurfaceRecord surface) {
+    return surface.glowAndSky >> 24 == GROWTH_SKY;
 }

@@ -63,26 +63,8 @@ vec3 lite_scene_colour(vec2 pixel, float depth) {
     return sum / weights;
 }
 
-// The colour of a place, if the camera sees it, with how much of it to take.
-vec4 lite_scene_at(vec3 position) {
-    vec4 clip = lite_scene_clip(vec4(position, 1.0));
-    if (clip.w <= 0.05 || !lite_can_mirror_screen()) {
-        return vec4(0.0);
-    }
-    vec2 pixel = (clip.xy / clip.w * 0.5 + 0.5) * LiteScreen.xy;
-    if (any(lessThan(pixel, vec2(0.0))) || any(greaterThanEqual(pixel, LiteScreen.xy))) {
-        return vec4(0.0);
-    }
-    float depth = texelFetch(LiteScene, ivec2(pixel), 0).a;
-    if (abs(depth - clip.w) > 0.05 + clip.w * 0.01) {
-        return vec4(0.0);
-    }
-    return vec4(lite_scene_colour(pixel, depth), lite_screen_edge_fade(pixel));
-}
-
 // The colour a ray meets on the screen within a number of blocks, with how much of it to take. Nothing for the sky.
-// Up to a distance of known everything but mobs and other loose things is known not to be in its way.
-vec4 lite_screen_trace(vec3 origin, vec3 direction, float farthestAlong, float known, int steps) {
+vec4 lite_screen_trace(vec3 origin, vec3 direction, float farthestAlong, int steps) {
     steps = lite_loop_cap(steps, LITE_SCREEN_TRACE_MAX_STEPS);
     vec4 startClip = lite_scene_clip(vec4(origin, 1.0));
     vec4 endClip = lite_scene_clip(vec4(origin + direction * farthestAlong, 1.0));
@@ -108,7 +90,7 @@ vec4 lite_screen_trace(vec3 origin, vec3 direction, float farthestAlong, float k
     float startInverse = 1.0 / startClip.w;
     float endInverse = 1.0 / endClip.w;
     float onePixel = 1.0 / longest;
-    vec2 ahead = step(vec2(0.0), delta);
+    bvec2 ahead = greaterThanEqual(delta, vec2(0.0));
     float tile = float(LiteReflectionFlags.z);
     float sizes[3] = float[](1.0, tile, tile * float(LITE_TILES_PER_BLOCK));
     // Past the surface's own pixel and the one beside it.
@@ -118,7 +100,7 @@ vec4 lite_screen_trace(vec3 origin, vec3 direction, float farthestAlong, float k
         vec2 pixel = start + delta * t;
         float size = sizes[level];
         vec2 cell = floor(pixel / size);
-        vec2 crossing = ((cell + ahead) * size - start) / delta;
+        vec2 crossing = (mix(cell, cell + 1.0, ahead) * size - start) / delta;
         float next = clamp(min(crossing.x, crossing.y), t + onePixel * 0.05, lastT);
         float here = 1.0 / mix(startInverse, endInverse, t);
         float there = 1.0 / mix(startInverse, endInverse, next);
@@ -126,10 +108,6 @@ vec4 lite_screen_trace(vec3 origin, vec3 direction, float farthestAlong, float k
         float farthest = max(here, there);
         vec2 depths = level == 0 ? texelFetch(LiteScene, ivec2(pixel), 0).aa : lite_tile_depths(ivec2(cell), level);
         float thickness = lite_scene_thickness(depths.y);
-        // how many blocks along the ray this is
-        if (here * t * endInverse * farthestAlong < known) {
-            thickness = min(thickness, 0.3);
-        }
         bool passes = farthest < depths.x || nearest > depths.y + thickness;
         if (!passes) {
             if (level > 0) {

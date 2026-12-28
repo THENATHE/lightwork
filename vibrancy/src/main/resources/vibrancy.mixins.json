@@ -29,6 +29,7 @@
     "render.RenderPipelinesMixin",
     "render.RenderSectionManagerAccessor",
     "render.SpriteContentsMixin",
+    "render.TerrainLayerNamesMixin",
     "storage.ChunkBuildOutputMixin",
     "storage.ChunkBuilderMeshingTaskMixin",
     "storage.RenderRegionMixin",

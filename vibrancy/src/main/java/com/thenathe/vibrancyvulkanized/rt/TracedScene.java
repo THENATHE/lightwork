@@ -3,8 +3,13 @@ package com.thenathe.vibrancyvulkanized.rt;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.thenathe.headroom.vulkan.DeviceMemory;
+import com.thenathe.litelights.api.GpuSections;
 import com.thenathe.vibrancyvulkanized.render.LightFrame;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.function.LongPredicate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -19,10 +24,18 @@ import org.lwjgl.vulkan.VkCommandBuffer;
  * The world as rays see it, shared by the shadows of {@link RayQueryProvider} and by global illumination. The structure
  * covers the nearest lights, whether they are on screen or not, so that turning around doesn't change it. With
  * {@link #hasSurfaces}, {@link #hasLooks} or a ray traced sun it also covers what is around the camera.
+ *
+ * <p>Where a grid ray answers for every block, hardware rays only go to mobs, which have a scene of their own. Nothing of the
+ * terrain is meshed or kept then: the structure is there with nothing in it, and every light is ready as it is.
  */
 public final class TracedScene implements AutoCloseable {
     /** How far the camera can get from the origin, in blocks, before everything is placed again. Keeps floats precise. */
     private static final int MAX_ORIGIN_DISTANCE = 64;
+    /**
+     * How long the terrain stays once no ray asks about blocks any more. Some ask from one frame to the next, as the light
+     * shafts do, and would have it built over and over.
+     */
+    private static final long KEEP_TERRAIN = TimeUnit.SECONDS.toNanos(10);
 
     /** Asks a tracer for the light on entities, and is told whether any light has changed. */
     @FunctionalInterface
@@ -39,6 +52,13 @@ public final class TracedScene implements AutoCloseable {
     private @Nullable SurfaceTracer tracer;
     private @Nullable TracedSurfaces surfaces;
     private @Nullable TracedTerrain terrain;
+    private boolean wantsTerrain;
+    private long lastNeeded;
+    /** Whether the structure was built with nothing in it, because nothing is wanted in it. */
+    private boolean isEmpty;
+    /** The lights of a structure without terrain, which are all ready. */
+    private List<RaytracedLight> lightsWithoutTerrain = List.of();
+    private final Set<RaytracedLight> readyWithoutTerrain = Collections.newSetFromMap(new IdentityHashMap<>());
     private BlockPos origin = BlockPos.ZERO;
     private boolean hasOrigin;
     private int generation;
@@ -69,6 +89,27 @@ public final class TracedScene implements AutoCloseable {
         return terrain;
     }
 
+    /** Whether the structure is there without any terrain, as no ray asks about blocks. Rays to mobs go on as ever. */
+    boolean isWithoutTerrain() {
+        return isEmpty;
+    }
+
+    /** The lights that rays can be sent to once they are ready, nearest first. */
+    List<RaytracedLight> chosenLights() {
+        if (isEmpty) {
+            return lightsWithoutTerrain;
+        }
+        return terrain == null ? List.of() : terrain.chosenLights();
+    }
+
+    /** Whether all that a ray to this light can meet is in the structure. */
+    boolean isReady(RaytracedLight light) {
+        if (isEmpty) {
+            return readyWithoutTerrain.contains(light);
+        }
+        return terrain != null && terrain.isReady(light);
+    }
+
     BlockPos origin() {
         return origin;
     }
@@ -81,8 +122,10 @@ public final class TracedScene implements AutoCloseable {
     /**
      * Brings the structure up to date. Returns whether lights have to be looked at again. {@code isSunlit} is for rays to the sun
      * or moon, which need what is around the camera, or all that is in the open up to {@code sunReach} blocks away if that isn't 0.
+     * {@code meetsBlocks} says whether any ray of this frame asks the structure about blocks. Without that, and without surfaces
+     * or looks, there is no terrain in it.
      */
-    boolean update(List<RaytracedLight> lights, boolean isSunlit, int sunReach, LightFrame frame) {
+    boolean update(List<RaytracedLight> lights, boolean meetsBlocks, boolean isSunlit, int sunReach, LightFrame frame) {
         Minecraft client = Minecraft.getInstance();
         ClientLevel level = client.level;
         if (level == null) {
@@ -91,6 +134,23 @@ public final class TracedScene implements AutoCloseable {
         if (terrain != null && terrain.isOutdated(client)) {
             closeTerrain();
         }
+
+        long now = System.nanoTime();
+        if (hasSurfaces || hasLooks || meetsBlocks) {
+            wantsTerrain = true;
+            lastNeeded = now;
+        } else if (now - lastNeeded > KEEP_TERRAIN) {
+            wantsTerrain = false;
+        }
+        SectionPos cameraSection = SectionPos.of(BlockPos.containing(frame.camera.x, frame.camera.y, frame.camera.z));
+        if (!wantsTerrain) {
+            return updateWithoutTerrain(lights, cameraSection);
+        }
+        // lights that were ready without terrain have to wait for theirs now
+        boolean lightsChanged = isEmpty;
+        isEmpty = false;
+        lightsWithoutTerrain = List.of();
+        readyWithoutTerrain.clear();
 
         if (hasSurfaces && surfaces == null) {
             if (tracer == null) {
@@ -102,8 +162,7 @@ public final class TracedScene implements AutoCloseable {
             terrain = new TracedTerrain(client, level, structures, surfaces, hasLooks ? memory : null);
         }
 
-        SectionPos cameraSection = SectionPos.of(BlockPos.containing(frame.camera.x, frame.camera.y, frame.camera.z));
-        boolean lightsChanged = terrain.select(lights, cameraSection, isSunlit, sunReach);
+        lightsChanged |= terrain.select(lights, cameraSection, isSunlit, sunReach);
         if (!hasOrigin || origin.distManhattan(cameraSection.origin()) > MAX_ORIGIN_DISTANCE) {
             hasOrigin = true;
             origin = cameraSection.origin();
@@ -123,7 +182,9 @@ public final class TracedScene implements AutoCloseable {
                 surfaces.record(commands, level);
             }
             DeviceMemory.check(VK12.vkEndCommandBuffer(commands), "end the ray tracing commands");
+            GpuSections.push("hardware scene, blocks");
             encoder.execute(commands);
+            GpuSections.pop();
         }
 
         if (hasWork || lightsChanged) {
@@ -131,6 +192,51 @@ public final class TracedScene implements AutoCloseable {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Drops the terrain if there is any, and keeps the lights, none of which has to wait for anything. Returns whether they
+     * have to be looked at again.
+     */
+    private boolean updateWithoutTerrain(List<RaytracedLight> lights, SectionPos cameraSection) {
+        boolean hasChanged = false;
+        if (!hasOrigin || origin.distManhattan(cameraSection.origin()) > MAX_ORIGIN_DISTANCE) {
+            hasOrigin = true;
+            origin = cameraSection.origin();
+            hasChanged = true;
+        }
+        if (!isEmpty) {
+            closeTerrain();
+            // the old sections would still be traced against otherwise
+            var encoder = device.createCommandEncoder();
+            VkCommandBuffer commands = encoder.allocateAndBeginTransientCommandBuffer();
+            structures.buildEmptyScene(commands);
+            DeviceMemory.check(VK12.vkEndCommandBuffer(commands), "end the ray tracing commands");
+            GpuSections.push("hardware scene, blocks");
+            encoder.execute(commands);
+            GpuSections.pop();
+            isEmpty = true;
+            hasChanged = true;
+        }
+        if (!areSame(lights, lightsWithoutTerrain)) {
+            lightsWithoutTerrain = lights;
+            readyWithoutTerrain.clear();
+            readyWithoutTerrain.addAll(lights);
+            hasChanged = true;
+        }
+        return hasChanged;
+    }
+
+    private static boolean areSame(List<RaytracedLight> lights, List<RaytracedLight> others) {
+        if (lights.size() != others.size()) {
+            return false;
+        }
+        for (int i = 0; i < lights.size(); i++) {
+            if (lights.get(i) != others.get(i)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -186,11 +292,13 @@ public final class TracedScene implements AutoCloseable {
     }
 
     boolean isSettled() {
-        return terrain != null && terrain.isSettled() && (surfaces == null || surfaces.isSettled());
+        return isEmpty || terrain != null && terrain.isSettled() && (surfaces == null || surfaces.isSettled());
     }
 
     String describe() {
-        String description = (terrain == null ? "no terrain" : terrain.describe()) + " total=" + memory.liveBytes() / 1024 + " KB";
+        String ofTerrain = isEmpty ? "lights=" + lightsWithoutTerrain.size() + " no terrain, as no ray asks about blocks"
+                : terrain == null ? "no terrain" : terrain.describe();
+        String description = ofTerrain + " total=" + memory.liveBytes() / 1024 + " KB";
         if (surfaces == null || tracer == null) {
             return description;
         }

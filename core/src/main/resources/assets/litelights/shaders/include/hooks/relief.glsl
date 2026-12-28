@@ -14,6 +14,19 @@ Relief lite_relief;
 #define LITE_RELIEF
 #endif
 
+// What the relief does to the sun's or moon's light, both halves of one number, as it is kept until after the sun's ray: how much
+// of it gets through, and how much more of its direction the side that is seen has than the face, 0 for the face itself.
+const uint LITE_RELIEF_NONE = 0x00003C00u; // packHalf2x16(vec2(1.0, 0.0))
+uint lite_reliefToLight = LITE_RELIEF_NONE;
+
+float lite_relief_shadow() {
+    return unpackHalf2x16(lite_reliefToLight).x;
+}
+
+float lite_relief_lean() {
+    return unpackHalf2x16(lite_reliefToLight).y;
+}
+
 // Right after the texture is read: shows the texel that is seen instead. Call from uniform control
 // flow. tint is what the texture's colour was multiplied by.
 void lite_relief_surface(inout vec4 color, sampler2D atlas, vec2 uv, vec4 tint, vec3 cameraRelative, vec3 normal) {
@@ -25,11 +38,21 @@ void lite_relief_surface(inout vec4 color, sampler2D atlas, vec2 uv, vec4 tint, 
 #endif
 }
 
+// Works out what the two above return. Right after the hook above and not where they are needed: the walk to the light takes all
+// that is known of the relief, and kept until after the sun's ray that would be some twenty registers more for every pixel.
+void lite_relief_to_light(vec3 normal, vec3 toLight) {
+#ifdef LITE_RELIEF
+    float lean = lite_relief.isSide ? dot(lite_relief.normal - normal, toLight) : 0.0;
+    lite_reliefToLight = packHalf2x16(vec2(reliefShadow(lite_relief, normal, toLight), lean));
+#endif
+}
+
 // After leaves and snow were laid on the block, which fill its hollows: before is the colour without them.
 void lite_relief_covered(vec3 before, vec3 after) {
 #ifdef LITE_RELIEF
     if (lite_is_covered(before, after)) {
         flatten(lite_relief);
+        lite_reliefToLight = LITE_RELIEF_NONE;
     }
 #endif
 }
@@ -40,24 +63,6 @@ void lite_relief_leave_open() {
     if (lite_relief.isOpen) {
         discard;
     }
-#endif
-}
-
-// How much of the sun's or moon's light the relief lets through, 1 where there is none.
-float lite_relief_shadow(vec3 normal, vec3 toLight) {
-#ifdef LITE_RELIEF
-    return reliefShadow(lite_relief, normal, toLight);
-#else
-    return 1.0;
-#endif
-}
-
-// The way the surface faces that is seen: the face's, or that of a side of the relief.
-vec3 lite_relief_normal(vec3 normal) {
-#ifdef LITE_RELIEF
-    return lite_relief.isSide ? lite_relief.normal : normal;
-#else
-    return normal;
 #endif
 }
 

@@ -12,8 +12,12 @@
 
 // How much the surface faces the light that casts shadows, softened so faces almost edge-on to
 // the sun don't flicker between lit and unlit.
+float lite_light_facing(float cosine) {
+    return smoothstep(-0.05, 0.3, cosine);
+}
+
 float lite_light_facing(vec3 normal) {
-    return smoothstep(-0.05, 0.3, dot(normal, LiteShadowLightDirection.xyz));
+    return lite_light_facing(dot(normal, LiteShadowLightDirection.xyz));
 }
 
 // What a caster leaves of the light of a surface that faces the sun, by how much of the sun it takes

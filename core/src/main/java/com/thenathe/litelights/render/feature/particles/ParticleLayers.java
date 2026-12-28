@@ -47,40 +47,46 @@ final class ParticleLayers {
 
     static final SingleQuadParticle.Layer GLOW = new SingleQuadParticle.Layer(true, TextureAtlas.LOCATION_PARTICLES, GLOW_PIPELINES);
 
+    private static final Identifier SOFT_SHADER = LiteLightsClient.id("particle/soft");
+
     /**
-     * LiteLights' own plain particles (rain, splashes, drips, smoke, leaves): vanilla's particle shader
-     * and blending, without depth writes and leaving the target's alpha alone. Vanilla's translucent
+     * LiteLights' own plain particles (rain, splashes, drips, smoke, leaves): vanilla's look and
+     * blending, without depth writes and leaving the target's alpha alone. Vanilla's translucent
      * layer writes depth for the whole of each quad's drawn texels, so whatever is drawn later and
-     * farther away was cut out behind every raindrop: the mist (drawn from the scene's depth after the
-     * level) showed a hole round each streak, as smoke did in the clouds.
+     * farther away was cut out behind every raindrop: the mist (drawn from the scene's depth) showed a hole
+     * round each streak, as smoke did in the clouds. Without it the mist went over them, so they are drawn
+     * after it ({@link ParticlesOverMist}). The shader is the soft
+     * particles', for LiteLights' air: vanilla's knows nothing of the mist banks, and far drops stood
+     * out in front of land that the banks hide.
      */
     private static final BlendFunction BLEND_KEEP_ALPHA = new BlendFunction(BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA,
         BlendFactor.ZERO, BlendFactor.ONE);
 
     private static final OitVariants BLENDED_PIPELINES = OitVariants.build(LiteLightsClient.id("pipeline/blended_particle"),
-        () -> vanillaParticleShader(),
-        plain -> plain.withBindGroupLayout(BindGroupLayouts.SAMPLER2)
-            .withColorTargetState(new ColorTargetState(BLEND_KEEP_ALPHA))
+        () -> ownParticleShader(SOFT_SHADER).withShaderDefine("LITE_HARD_EDGES"),
+        plain -> plain.withColorTargetState(new ColorTargetState(BLEND_KEEP_ALPHA))
             .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false)),
-        OitVariants.nothing(),
-        accumulate -> accumulate.withBindGroupLayout(BindGroupLayouts.SAMPLER2));
+        OitVariants.nothing(), OitVariants.nothing());
 
-    static final SingleQuadParticle.Layer BLENDED = new SingleQuadParticle.Layer(true, TextureAtlas.LOCATION_PARTICLES, BLENDED_PIPELINES);
+    private static final RenderPipeline BLENDED_OVER_MIST = overMist("blended_particle",
+        ownParticleShader(SOFT_SHADER).withShaderDefine("LITE_HARD_EDGES"));
+
+    static final SingleQuadParticle.Layer BLENDED = new SingleQuadParticle.Layer(true, TextureAtlas.LOCATION_PARTICLES,
+        orOverMist(BLENDED_PIPELINES, BLENDED_OVER_MIST));
 
     /**
      * Soft particles (snow, sandstorm grains): LiteLights' own particle shader, which keeps faint
      * edges that vanilla's 10 % cut-off would square off. Blended over what is behind without
      * writing depth, so they never cut each other, and leaving the target's alpha alone.
      */
-    private static final BlendFunction OVER_KEEP_ALPHA = new BlendFunction(BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA,
-        BlendFactor.ZERO, BlendFactor.ONE);
-    private static final Identifier SOFT_SHADER = LiteLightsClient.id("particle/soft");
-
     private static final OitVariants SOFT_PIPELINES = OitVariants.build(LiteLightsClient.id("pipeline/soft_particle"),
         () -> ownParticleShader(SOFT_SHADER),
         ParticleLayers::blendedOver, OitVariants.nothing(), OitVariants.nothing());
 
-    static final SingleQuadParticle.Layer SOFT = new SingleQuadParticle.Layer(true, TextureAtlas.LOCATION_PARTICLES, SOFT_PIPELINES);
+    private static final RenderPipeline SOFT_OVER_MIST = overMist("soft_particle", ownParticleShader(SOFT_SHADER));
+
+    static final SingleQuadParticle.Layer SOFT = new SingleQuadParticle.Layer(true, TextureAtlas.LOCATION_PARTICLES,
+        orOverMist(SOFT_PIPELINES, SOFT_OVER_MIST));
 
     /**
      * Burn marks: the soft shader blended over the face (lit by the lightmap, faint edges kept),
@@ -98,7 +104,7 @@ final class ParticleLayers {
         .withVertexBinding(0, DefaultVertexFormat.PARTICLE)
         .withPrimitiveTopology(PrimitiveTopology.QUADS)
         .withCull(false)
-        .withColorTargetState(new ColorTargetState(OVER_KEEP_ALPHA))
+        .withColorTargetState(new ColorTargetState(BLEND_KEEP_ALPHA))
         .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
         .build();
 
@@ -154,8 +160,26 @@ final class ParticleLayers {
     }
 
     private static void blendedOver(RenderPipeline.Builder plain) {
-        plain.withColorTargetState(new ColorTargetState(OVER_KEEP_ALPHA))
+        plain.withColorTargetState(new ColorTargetState(BLEND_KEEP_ALPHA))
             .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false));
+    }
+
+    /** What is drawn after the mist (ParticlesOverMist), when there is some: the same, fading by the mist in front of each particle. */
+    private static RenderPipeline overMist(String name, RenderPipeline.Builder builder) {
+        blendedOver(builder);
+        return builder.withLocation(LiteLightsClient.id("pipeline/" + name + "_over_mist"))
+            .withShaderDefine("LITE_OVER_MIST")
+            .withBindGroupLayout(PostPipelines.samplers("MistField"))
+            .build();
+    }
+
+    private static Function<@Nullable OitStage, @Nullable RenderPipeline> orOverMist(OitVariants pipelines, RenderPipeline overMist) {
+        return stage -> stage == null && ParticlesOverMist.get().mistInFront() ? overMist : pipelines.apply(stage);
+    }
+
+    /** Whether a layer waits for the mist (ParticlesOverMist): those that write no depth and are blended over what is behind them. */
+    static boolean drawnOverMist(SingleQuadParticle.Layer layer) {
+        return layer == BLENDED || layer == SOFT;
     }
 
     /** A solid layer's pipeline: drawn only outside Improved Transparency. */
@@ -165,7 +189,9 @@ final class ParticleLayers {
 
     /** These shaders are LiteLights' own: a compile failure greys out the particle rows, not shading. */
     static void claimPipelines() {
+        PipelineOwners.claim(RenderFeature.PARTICLES, BLENDED_PIPELINES.all());
         PipelineOwners.claim(RenderFeature.PARTICLES, SOFT_PIPELINES.all());
+        PipelineOwners.claim(RenderFeature.PARTICLES, BLENDED_OVER_MIST, SOFT_OVER_MIST);
         PipelineOwners.claim(RenderFeature.PARTICLES, BURN_MARK_PIPELINE, EMBER_VEIN_PIPELINE);
     }
 

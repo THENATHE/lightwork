@@ -18,6 +18,7 @@
         "PoseHolderMixin",
         "PosedBlockEntitiesMixin",
         "PosedBufferAccessor",
+        "PosedCopyMixin",
         "PosedDrawMixin",
         "PosedEntitiesMixin",
         "PosedGroupMixin",

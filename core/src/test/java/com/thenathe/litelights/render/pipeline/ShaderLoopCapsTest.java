@@ -34,8 +34,6 @@ class ShaderLoopCapsTest {
      * kind fails the audit until it has a cap or a reason here.
      */
     private static final Map<String, String> REVIEWED = Map.of(
-        "include/water/reflection.glsl|i <= steps", "capped: LITE_WATER_TRACE_MAX_STEPS",
-        "include/water/reflection.glsl|r < refinements", "capped: LITE_WATER_TRACE_MAX_REFINEMENTS",
         "include/reflections/screen_trace.glsl|i < steps && t < lastT", "capped: LITE_SCREEN_TRACE_MAX_STEPS",
         "post/outline_level_spread.fsh|i <= reach", "capped: LITE_OUTLINE_MAX_REACH");
 
@@ -57,33 +55,6 @@ class ShaderLoopCapsTest {
     }
 
     @Test
-    void reflectionCapsSitAboveFineDetail() throws IOException {
-        String reflection = read("include/water/reflection.glsl");
-        int maxSteps = Arrays.stream(RenderSettings.MirrorDetail.values()).mapToInt(RenderSettings.MirrorDetail::reflectionSteps).max().orElseThrow();
-        int stepsCap = constant(reflection, "LITE_WATER_TRACE_MAX_STEPS");
-        assertTrue(stepsCap >= maxSteps * 3 / 2, "step cap " + stepsCap + " too close to " + maxSteps);
-
-        // Refinements are chosen by the callers in surface.glsl: the last argument of each trace.
-        int maxRefinements = 0;
-        Matcher call = Pattern.compile("lite_water_trace\\(([^;]*)\\);").matcher(read("include/water/surface.glsl"));
-        int calls = 0;
-        while (call.find()) {
-            String arguments = call.group(1);
-            String last = arguments.substring(arguments.lastIndexOf(',') + 1);
-            // "steps > 16 ? 5 : 3" picks 5 or 3; the 16 is the test, not a count.
-            last = last.substring(last.indexOf('?') + 1);
-            Matcher number = Pattern.compile("\\b\\d+\\b").matcher(last);
-            while (number.find()) {
-                maxRefinements = Math.max(maxRefinements, Integer.parseInt(number.group()));
-            }
-            calls++;
-        }
-        assertEquals(2, calls, "water and ice each trace once");
-        int refinementsCap = constant(reflection, "LITE_WATER_TRACE_MAX_REFINEMENTS");
-        assertTrue(maxRefinements > 0 && refinementsCap > maxRefinements, "refinement cap " + refinementsCap + " against " + maxRefinements);
-    }
-
-    @Test
     void screenTraceCapSitsAboveFineDetail() throws IOException {
         int maxSteps = Arrays.stream(RenderSettings.MirrorDetail.values()).mapToInt(RenderSettings.MirrorDetail::screenSteps).max().orElseThrow();
         int cap = constant(read("include/reflections/screen_trace.glsl"), "LITE_SCREEN_TRACE_MAX_STEPS");
@@ -98,7 +69,7 @@ class ShaderLoopCapsTest {
 
     @Test
     void cappedShadersIncludeTheSwitch() throws IOException {
-        assertTrue(read("include/water/reflection.glsl").contains("#include <litelights:loop_caps.glsl>"));
+        assertTrue(read("include/reflections/screen_trace.glsl").contains("#include <litelights:loop_caps.glsl>"));
         assertTrue(read("post/outline_level_spread.fsh").contains("#include <litelights:loop_caps.glsl>"));
     }
 

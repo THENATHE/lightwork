@@ -3,6 +3,7 @@
 
 // See marker.vsh. In the mask, the item's own cut-out decides its shape: transparent texels are not
 // part of the silhouette. Mip 0, so the half-resolution mask doesn't fatten thin parts.
+// A marker without alpha has no glow of its own: it covers one that has (a saddle over armour, boots over leggings).
 
 uniform sampler2D Sampler0;
 
@@ -16,7 +17,7 @@ void main() {
     if (textureLod(Sampler0, texCoord0, 0.0).a < 0.1) {
         discard;
     }
-    fragColor = vec4(vertexColor.rgb, 1.0);
+    fragColor = vertexColor;
     #else
     discard;
     #endif

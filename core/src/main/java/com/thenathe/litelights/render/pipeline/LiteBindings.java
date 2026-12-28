@@ -12,9 +12,8 @@ import com.mojang.renderpearl.api.pipeline.UniformType;
  */
 public final class LiteBindings {
     public static final String FRAME = "LiteFrame";
-    public static final String SUN_SHADOW = "LiteSunShadow";
-    public static final String SUN_SHADOW_PREVIOUS = "LiteSunShadowPrev";
-    public static final String MOB_SHADOW = "LiteMobShadow";
+    /** The sun's grid ray shadows after their blur (render.gridrays.ShadowMaskPass); a placeholder without the blur. */
+    public static final String SOFT_SHADOWS = "LiteSoftShadows";
     public static final String MATERIALS = "LiteMaterials";
     /** The Layered clouds' shade for surfaces drawn after them (render.feature.clouds.LayeredDraw); white without it. */
     public static final String CLOUD_SHADE = "LiteCloudShadow";
@@ -26,9 +25,7 @@ public final class LiteBindings {
 
     public static final BindGroupLayout LAYOUT = BindGroupLayout.builder()
         .withUniform(FRAME, UniformType.UNIFORM_BUFFER)
-        .withUniform(SUN_SHADOW, UniformType.COMBINED_IMAGE_SAMPLER)
-        .withUniform(SUN_SHADOW_PREVIOUS, UniformType.COMBINED_IMAGE_SAMPLER)
-        .withUniform(MOB_SHADOW, UniformType.COMBINED_IMAGE_SAMPLER)
+        .withUniform(SOFT_SHADOWS, UniformType.COMBINED_IMAGE_SAMPLER)
         .withUniform(MATERIALS, UniformType.COMBINED_IMAGE_SAMPLER)
         .withUniform(CLOUD_SHADE, UniformType.COMBINED_IMAGE_SAMPLER)
         .withUniform(SKY_PICTURE, UniformType.COMBINED_IMAGE_SAMPLER)

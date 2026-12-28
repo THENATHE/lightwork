@@ -3,12 +3,12 @@ litelights	general.anti_aliasing	general.anti_aliasing	General
 litelights	general.upscaling	general.upscaling	General + Opt.
 litelights	general.render_scale	general.render_scale	General + Opt.
 litelights	general.upscale_sharpness	general.upscale_sharpness	General
-litelights	general.modded_biome_fog	general.modded_biome_fog	General
+litelights	general.modded_biome_fog	general.modded_biome_fog	removed
 litelights	general.natural_foliage	general.natural_foliage	General
-litelights	general.speed_ups.ambient_particle_cache	general.speed_ups.ambient_particle_cache	Particles + Opt.
-litelights	general.speed_ups.still_sound_listener	general.speed_ups.still_sound_listener	Optimizations
-litelights	general.speed_ups.renderer_lookup	general.speed_ups.renderer_lookup	Optimizations
-litelights	general.shader_loop_caps	general.shader_loop_caps	General
+litelights	general.speed_ups.ambient_particle_cache	general.speed_ups.ambient_particle_cache	removed
+litelights	general.speed_ups.still_sound_listener	general.speed_ups.still_sound_listener	removed
+litelights	general.speed_ups.renderer_lookup	general.speed_ups.renderer_lookup	removed
+litelights	general.shader_loop_caps	general.shader_loop_caps	removed
 litelights	sky.palette	sky.palette	Sky
 litelights	sky.falling_stars	sky.falling_stars	Sky
 litelights	sky.clouds	sky.clouds	Sky
@@ -18,7 +18,7 @@ litelights	sky.cloud_shadows	sky.cloud_shadows	Sky
 litelights	sky.cloud_levels	sky.cloud_levels	Sky
 litelights	sky.cloud_detail	sky.cloud_detail	Sky
 litelights	sky.cloud_density	sky.cloud_density	Sky
-litelights	sky.cloud_density_shared	sky.cloud_density_shared	Sky
+litelights	sky.cloud_density_shared	sky.cloud_density_shared	removed
 litelights	sky.cloud_largest	sky.cloud_largest	Sky
 litelights	sky.cloud_size_variation	sky.cloud_size_variation	Sky
 litelights	sky.cloud_tall	sky.cloud_tall	Sky
@@ -40,10 +40,10 @@ litelights	lighting.heat_shimmer	lighting.heat_shimmer	Glow and Sunbeams
 litelights	lighting.sunbeams	lighting.sunbeams	Glow and Sunbeams
 litelights	lighting.sunbeam_strength	lighting.sunbeam_strength	Glow and Sunbeams
 litelights	lighting.underwater_sunbeams	lighting.underwater_sunbeams	Glow and Sunbeams
-litelights	lighting.underwater_sunbeam_strength	lighting.underwater_sunbeam_strength	Glow and Sunbeams
+litelights	lighting.underwater_sunbeam_strength	lighting.underwater_sunbeam_strength	removed
 litelights	lighting.sunbeam_quality	lighting.sunbeam_quality	Glow and Sunbeams
 litelights	lighting.sunbeam_quick_edges	lighting.sunbeam_quick_edges	Glow and Sunbeams + Opt.
-litelights	lighting.sunbeam_quick_shadows	lighting.sunbeam_quick_shadows	Glow and Sunbeams + Opt.
+litelights	lighting.sunbeam_quick_shadows	lighting.sunbeam_quick_shadows	removed
 litelights	lighting.glint_water	lighting.glint_water	Surfaces
 litelights	lighting.water_sparkle	lighting.water_sparkle	Surfaces
 litelights	lighting.glint_ice_snow	lighting.glint_ice_snow	Surfaces
@@ -66,17 +66,17 @@ litelights	shadows.darkness	shadows.darkness	Lighting and Shadows
 litelights	shadows.sun_brightness	shadows.sun_brightness	Lighting and Shadows
 litelights	shadows.sunlight_colour	shadows.sunlight_colour	Lighting and Shadows
 litelights	shadows.reach	shadows.reach	Lighting and Shadows, Far Terrain
-litelights	shadows.detail	shadows.detail	Lighting and Shadows
-litelights	shadows.custom_size	shadows.custom_size	Lighting and Shadows
-litelights	shadows.offset	shadows.offset	Lighting and Shadows
-litelights	shadows.glide	shadows.glide	Lighting and Shadows
-litelights	shadows.redraw	shadows.redraw	Lighting and Shadows + Opt.
-litelights	shadows.redraw_angle	shadows.redraw_angle	Lighting and Shadows + Opt.
-litelights	shadows.redraw_seconds	shadows.redraw_seconds	Lighting and Shadows + Opt.
+litelights	shadows.detail	shadows.detail	removed
+litelights	shadows.custom_size	shadows.custom_size	removed
+litelights	shadows.offset	shadows.offset	removed
+litelights	shadows.glide	shadows.glide	removed
+litelights	shadows.redraw	shadows.redraw	removed
+litelights	shadows.redraw_angle	shadows.redraw_angle	removed
+litelights	shadows.redraw_seconds	shadows.redraw_seconds	removed
 litelights	shadows.entities	shadows.mobs	Lighting and Shadows
 litelights	shadows.in_water	shadows.in_water	Lighting and Shadows
 litelights	shadows.far	shadows.far	Lighting and Shadows, Far Terrain
-litelights	general.pixel_lock.shadows	general.pixel_lock.shadows	Lighting and Shadows
+litelights	general.pixel_lock.shadows	general.pixel_lock.shadows	removed
 litelights	water.palette	water.palette	Water
 litelights	water.biome_depth_colour	water.biome_depth_colour	Water
 litelights	water.mirrors	water.mirrors	Water
@@ -97,7 +97,7 @@ litelights	water.lava_crust	water.lava_crust	Water
 litelights	water.underwater_blur	water.underwater_blur	Water
 litelights	water.large_textures	water.large_textures	Water
 litelights	water.large_water_scale	water.large_water_scale	Water
-litelights	water.large_lava_scale	water.large_lava_scale	Water
+litelights	water.large_lava_scale	water.large_lava_scale	removed
 litelights	water.jump_splash	water.jump_splash	Water
 litelights	water.wakes	water.wakes	Water
 litelights	water.wake_strength	water.wake_strength	Water
@@ -138,8 +138,8 @@ litelights	weather.sandstorms	weather.sandstorms	Weather
 litelights	weather.visual_snow.more_flakes	weather.visual_snow.more_flakes	Visual Snow
 litelights	weather.glass	weather.glass	Weather
 litelights	weather.glass_detail	weather.glass_detail	removed
-litelights	weather.glass_frost	weather.glass_frost	Weather
-litelights	weather.glass_dust	weather.glass_dust	Weather
+litelights	weather.glass_frost	weather.glass_frost	removed
+litelights	weather.glass_dust	weather.glass_dust	removed
 litelights	weather.polar_lights	weather.polar_lights	Weather
 litelights	weather.meteor_nights	weather.meteor_nights	Weather
 litelights	weather.rainbows	weather.rainbows	Weather
@@ -199,7 +199,7 @@ litelights	far_terrain.seed_refining	far_terrain.seed_refining	Far Terrain
 litelights	far_terrain.seed_refine_features	far_terrain.seed_refine_features	Far Terrain
 litelights	far_terrain.seed_refine_passes	far_terrain.seed_refine_passes	Far Terrain
 litelights	far_terrain.seed_refine_impact	far_terrain.seed_refine_impact	Far Terrain + Opt.
-litelights	far_terrain.seed_refine_pause	far_terrain.seed_refine_pause	Far Terrain + Opt.
+litelights	far_terrain.seed_refine_pause	far_terrain.seed_refine_pause	removed
 litelights	far_terrain.progress	far_terrain.progress	Far Terrain
 litelights	far_terrain.progress_style	far_terrain.progress_style	Far Terrain
 litelights	far_terrain.progress_position	far_terrain.progress_position	Far Terrain
@@ -298,8 +298,8 @@ vibrancy	rakingLight.strength	surfaces.relief_strength	Surfaces
 vibrancy	blockLights.raytraced.enabled	lights.torch_shadows	Lighting and Shadows
 vibrancy	blockLights.raytraced.brightness	lights.brightness	Lighting and Shadows
 vibrancy	blockLights.raytraced.maxRendered	lights.most	Lighting and Shadows + Opt.
-vibrancy	blockLights.raytraced.updatesPerFrame	lights.redraws	Lighting and Shadows + Opt.
-vibrancy	blockLights.raytraced.animatedUpdatesPerFrame	lights.moving_redraws	Lighting and Shadows + Opt.
+vibrancy	blockLights.raytraced.updatesPerFrame	lights.redraws	removed
+vibrancy	blockLights.raytraced.animatedUpdatesPerFrame	lights.moving_redraws	removed
 vibrancy	blockLights.subtle.enabled	lights.small_glow	Lighting and Shadows
 vibrancy	blockLights.subtle.brightness	lights.small_brightness	Lighting and Shadows
 vibrancy	specularReflections.enabled	surfaces.shine	Surfaces
@@ -307,17 +307,17 @@ vibrancy	specularReflections.strength	surfaces.shine_strength	Surfaces
 vibrancy	specularReflections.exponent	surfaces.metal_sharpness	Surfaces
 vibrancy	skyLights.enabled	lighting.mode	Lighting and Shadows
 vibrancy	skyLights.brightness	lights.sunlight_brightness	Lighting and Shadows
-vibrancy	skyLights.resolution	shadows.detail	Lighting and Shadows
+vibrancy	skyLights.resolution	shadows.detail	removed
 vibrancy	skyLights.translucentEnabled	lights.coloured_sunlight	Lighting and Shadows
 vibrancy	skyLights.onEntities	lights.sunlight_on_mobs	Lighting and Shadows
 vibrancy	skyLights.entityShadowDistance	shadows.mob_distance	Lighting and Shadows
 vibrancy	entityShadows.enabled	shadows.mobs	Lighting and Shadows
-vibrancy	entityShadows.blockEntityShadows	shadows.chests	Lighting and Shadows
+vibrancy	entityShadows.blockEntityShadows	shadows.chests	removed
 vibrancy	entityShadows.hideVanillaShadows	shadows.round	Lighting and Shadows
-vibrancy	entityShadows.distance	shadows.mob_distance_torches	Lighting and Shadows
-vibrancy	entityShadows.maxLights	shadows.mob_torches	Lighting and Shadows + Opt.
+vibrancy	entityShadows.distance	shadows.mob_distance_torches	removed
+vibrancy	entityShadows.maxLights	shadows.mob_torches	removed
 vibrancy	rayTracing.enabled	lighting.mode	Lighting and Shadows
 vibrancy	rayTracing.maxLights	shadows.traced_most	Lighting and Shadows + Opt.
 vibrancy	rayTracing.distance	shadows.traced_distance	Lighting and Shadows + Opt.
-vibrancy	rayTracing.onlyShadowEdges	shadows.rays_at_edges	Lighting and Shadows + Opt.
-vibrancy	rayTracing.entityShadowMethod	shadows.mobs_traced	Lighting and Shadows
+vibrancy	rayTracing.onlyShadowEdges	shadows.rays_at_edges	removed
+vibrancy	rayTracing.entityShadowMethod	shadows.mobs_traced	removed

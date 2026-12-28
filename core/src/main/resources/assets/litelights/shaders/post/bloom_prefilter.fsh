@@ -1,5 +1,6 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
+#extension GL_ARB_texture_gather : require
 
 #include <litelights:post_common.glsl>
 
@@ -35,8 +36,7 @@ vec3 lite_up_to_white(vec3 light) {
 
 // The glow of an emissive pixel that something translucent now covers, or 0. Only a pixel with
 // depth can be one; its depth is read once the opaque copy shows a mark there.
-vec3 lite_glow_behind(ivec2 pixel, float alphaNow) {
-    float opaqueAlpha = texelFetch(OpaqueAlphaSampler, pixel, 0).r;
+vec3 lite_glow_behind(ivec2 pixel, float opaqueAlpha, float alphaNow) {
     float emissive = lite_emissive_from_alpha(opaqueAlpha, true);
     if (emissive <= 0.0 || texelFetch(DepthSampler, pixel, 0).r <= 0.0) {
         return vec3(0.0);
@@ -53,9 +53,14 @@ void main() {
     ivec2 size = textureSize(SceneSampler, 0);
     ivec2 corner = ivec2(gl_FragCoord.xy) * 4;
     vec3 sum = vec3(0.0);
-    for (int y = 0; y < 4; y++) {
-        for (int x = 0; x < 4; x++) {
-            ivec2 pixel = min(corner + ivec2(x, y), size - 1);
+    for (int square = 0; square < 4; square++) {
+        ivec2 upperLeft = corner + ivec2(square & 1, square >> 1) * 2;
+        // the opaque alpha of 2x2 pixels at once, the lower left first and then round it
+        vec4 opaqueAlphas = Source.x > 0.5
+            ? textureGather(OpaqueAlphaSampler, vec2(upperLeft + 1) / vec2(textureSize(OpaqueAlphaSampler, 0)))
+            : vec4(1.0);
+        for (int index = 0; index < 4; index++) {
+            ivec2 pixel = min(upperLeft + ivec2((index + 1 >> 1) & 1, 1 - (index >> 1)), size - 1);
             vec4 scene = texelFetch(SceneSampler, pixel, 0);
             float luma = lite_luma(Source.y > 0.5 ? lite_up_to_white(scene.rgb) : scene.rgb);
             // The depth only matters for a pixel whose alpha may be a mark (or the cleared sky) or
@@ -70,7 +75,7 @@ void main() {
             // near 1 but isn't a light.
             float bright = hasDepth ? 0.0 : smoothstep(Source.z, 1.0, luma) * Source.w;
             if (emissive <= 0.0 && Source.x > 0.5) {
-                sum += lite_glow_behind(pixel, scene.a);
+                sum += lite_glow_behind(pixel, opaqueAlphas[index], scene.a);
             }
             float glow = max(emissive, bright);
             if (glow > 0.0) {

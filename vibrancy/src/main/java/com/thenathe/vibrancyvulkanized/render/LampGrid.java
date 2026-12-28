@@ -21,7 +21,7 @@ public final class LampGrid {
     private static final int HASH_FACTOR = 0x9E3779B1;
     private static final int SMALLEST_TABLE_BITS = 6;
 
-    private int[] table = new int[2];
+    private int[] table = new int[4];
     private int[] lists = new int[1];
     private int listsLength = 1;
     private int shift = Integer.SIZE - 1;
@@ -130,9 +130,14 @@ public final class LampGrid {
         return place;
     }
 
+    /** Where the list of a position is in {@link #getLists}, which starts with how many lamps are in it. 0 if none reaches it. */
+    public int findList(double x, double y, double z) {
+        return table[placeOf(keyOf(cellAt(x), cellAt(y), cellAt(z))) * 2 + 1];
+    }
+
     /** The lamps whose list has a position, as the shader finds them. */
     int[] lampsAt(double x, double y, double z) {
-        int start = table[placeOf(keyOf(cellAt(x), cellAt(y), cellAt(z))) * 2 + 1];
+        int start = findList(x, y, z);
         int[] found = new int[start == 0 ? 0 : lists[start]];
         System.arraycopy(lists, start + 1, found, 0, found.length);
         return found;

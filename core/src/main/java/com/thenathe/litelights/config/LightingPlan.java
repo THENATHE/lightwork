@@ -1,9 +1,9 @@
 package com.thenathe.litelights.config;
 
+import com.thenathe.headroom.vulkan.SafeStart;
 import com.thenathe.litelights.api.ShadowMethod;
 import com.thenathe.litelights.config.LiteLightsOptions.LightingMode;
 import com.thenathe.litelights.config.LiteLightsOptions.MobShadows;
-import com.thenathe.litelights.config.LiteLightsOptions.RealtimeUpdates;
 import com.thenathe.litelights.config.LightOptions.TracedSun;
 
 /**
@@ -12,9 +12,15 @@ import com.thenathe.litelights.config.LightOptions.TracedSun;
  * replaced them. Everything reads the options through {@link OptionValues}, so a screen can ask about
  * changes it holds back.
  *
- * <p>The four old switches are LiteLights' Shadows (the Lite sun, from a kept map), Vibrancy's Sky
- * Light (the Realtime sun), its Hardware Ray Tracing and its Lights with Shadows. Without Sodium,
- * which Vibrancy's part draws through, Realtime and Ray Traced draw as Lite.
+ * <p>The four old switches are LiteLights' Shadows (the Lite sun, which only shades), Vibrancy's Sky
+ * Light (the Realtime sun, which adds light of its own), its Hardware Ray Tracing and its Lights with
+ * Shadows. Without Sodium, which Vibrancy's part draws through, Realtime and Ray Traced draw as Lite.
+ *
+ * <p>Lite and Realtime are one mode to players, Grid, with the row "Sunlight and moonlight" between them.
+ * In here they keep their names, as they say which sun is drawn.
+ *
+ * <p>Every shadow is found by a ray through the block grid (render.gridrays). Hardware rays have a part
+ * in them only in Ray Traced, as far as its three rows say.
  */
 public final class LightingPlan {
     /** The switches of before: LiteLights' sun shadows, Vibrancy's sky light, ray tracing and torch shadows. */
@@ -23,10 +29,15 @@ public final class LightingPlan {
 
     /** The rows that hold what {@link Switches} were, except for torch shadows, which have a row of their own. */
     public record Choices(LightingMode mode, TracedSun tracedSun) {
-    }
+        /** The mode as its row has it: Realtime is Grid, which is stored as Lite, with {@link #gridSunlight}. */
+        public LightingMode storedMode() {
+            return mode == LightingMode.REALTIME ? LightingMode.LITE : mode;
+        }
 
-    /** The furthest from the camera, in blocks, that mobs cast shadows from the sun and moon, which is as far as the sun's rays go. */
-    public static final int LONGEST_SUN_MOB_DISTANCE = 64;
+        public boolean gridSunlight() {
+            return mode == LightingMode.REALTIME;
+        }
+    }
 
     private LightingPlan() {
     }
@@ -48,14 +59,24 @@ public final class LightingPlan {
         return new Switches(liteSun(values), realtimeSun(values), mode(values) == LightingMode.RAY_TRACED, torchShadows(values));
     }
 
-    /** The mode that is drawn. */
-    public static LightingMode mode(OptionValues values) {
+    /** The mode the settings ask for. Grid is Lite, and Realtime with the sun's and the moon's own light. */
+    public static LightingMode chosenMode(OptionValues values) {
         LightingMode chosen = values.get(LiteLightsOptions.LIGHTING_MODE);
+        boolean withSunlight = chosen == LightingMode.LITE && values.on(LiteLightsOptions.GRID_SUNLIGHT);
+        return withSunlight ? LightingMode.REALTIME : chosen;
+    }
+
+    /** The mode that is drawn. A safe start is always Vanilla, whatever the settings say. */
+    public static LightingMode mode(OptionValues values) {
+        if (SafeStart.isOn()) {
+            return LightingMode.VANILLA;
+        }
+        LightingMode chosen = chosenMode(values);
         boolean needsSodium = chosen == LightingMode.REALTIME || chosen == LightingMode.RAY_TRACED;
         return needsSodium && !RequiredMod.SODIUM.installed() ? LightingMode.LITE : chosen;
     }
 
-    /** Whether the sun and moon add light of their own, which is the same with shadows from the map and from rays. */
+    /** Whether the sun and moon add light of their own, which is the same with shadows from grid rays and from hardware rays. */
     public static boolean realtimeSun(OptionValues values) {
         return switch (mode(values)) {
             case REALTIME -> true;
@@ -67,7 +88,7 @@ public final class LightingPlan {
         };
     }
 
-    /** Whether LiteLights' kept sun map shades the world and nothing adds light to it. */
+    /** Whether the sun and moon only shade the world and add no light to it. */
     public static boolean liteSun(OptionValues values) {
         return switch (mode(values)) {
             case VANILLA, REALTIME -> false;
@@ -77,57 +98,39 @@ public final class LightingPlan {
     }
 
     /**
-     * How the sun and moon find out what is in their shadow near the camera, when there is one. With rays the
-     * map is still there behind them, for what lies further away.
+     * How the sun and moon find out what is in their shadow near the camera, when there is one: with hardware rays where
+     * Ray Traced has them for shadows, and with grid rays otherwise, which both other answers stand for.
      */
     public static ShadowMethod sunMethod(OptionValues values) {
         if (!realtimeSun(values)) {
             return ShadowMethod.CACHED_MAP;
         }
-        boolean isRayTraced = mode(values) == LightingMode.RAY_TRACED && values.get(LightOptions.TRACED_SUN) == TracedSun.RAY_TRACED;
+        boolean isRayTraced = LightOptions.tracesShadows(values) && values.get(LightOptions.TRACED_SUN) == TracedSun.RAY_TRACED;
         return isRayTraced ? ShadowMethod.RAYS : ShadowMethod.REALTIME_MAP;
     }
 
-    /** Whether rays find every shadow of the sun, the moon, lamps and mobs, so that no shadow map is drawn but those of far terrain. */
-    public static boolean tracesEverything(OptionValues values) {
-        return sunMethod(values) == ShadowMethod.RAYS && values.on(LightOptions.SUN_TRACED_EVERYWHERE);
+    /** Whether a grid ray is asked before any hardware ray, which then only goes where the box of a mob is in the way. */
+    public static boolean gridFirst(OptionValues values) {
+        return LightOptions.tracesShadows(values) && values.on(LightOptions.GRID_FIRST);
     }
 
-    /** Whether shadows of the sun and moon come from a map anywhere, which is so beside the usual rays as well. */
-    static boolean drawsSunMap(OptionValues values) {
-        return anySun(values) && !tracesEverything(values);
+    /** Whether hardware rays find every shadow of the sun, the moon, lamps and mobs as far as shadows reach, with no grid ray beyond them. */
+    public static boolean tracesEverything(OptionValues values) {
+        return sunMethod(values) == ShadowMethod.RAYS && !values.on(LightOptions.GRID_FIRST) && !values.on(LightOptions.GRID_BEYOND_RAYS);
     }
 
     public static boolean anySun(OptionValues values) {
         return liteSun(values) || realtimeSun(values);
     }
 
-    /** Whether the sun map keeps up with the sun, see {@link #sunMapUpdates}. What says when Lite's is redrawn has no part in that. */
-    public static boolean redrawsEveryFrame(OptionValues values) {
-        return realtimeSun(values);
-    }
-
-    /** How often the map is drawn that keeps up with the sun. Ray Traced only has the choice of gliding or not. */
-    public static RealtimeUpdates sunMapUpdates(OptionValues values) {
-        if (mode(values) == LightingMode.REALTIME) {
-            return values.get(LiteLightsOptions.REALTIME_UPDATES);
-        }
-        return values.on(LiteLightsOptions.SHADOW_GLIDE) ? RealtimeUpdates.GLIDING : RealtimeUpdates.EVERY_FRAME;
-    }
-
-    /** Whether shadows go evenly from one sun map to the next. */
-    public static boolean shadowsGlide(OptionValues values) {
-        return redrawsEveryFrame(values) ? sunMapUpdates(values) == RealtimeUpdates.GLIDING : values.on(LiteLightsOptions.SHADOW_GLIDE);
-    }
-
-    /** Whether there is a sun map that is kept for a while. */
-    public static boolean redrawsNowAndThen(OptionValues values) {
-        return anySun(values) && !redrawsEveryFrame(values);
+    /** Whether grid rays find shadows of the sun or moon, near the camera or beyond the reach of hardware rays. */
+    public static boolean gridSunShadows(OptionValues values) {
+        return anySun(values) && !tracesEverything(values);
     }
 
     /** Whether torches, lanterns and other lamps cast shadows. */
     public static boolean torchShadows(OptionValues values) {
-        return RequiredMod.SODIUM.installed() && LightOptions.TORCH_SHADOWS.effective(values);
+        return !SafeStart.isOn() && RequiredMod.SODIUM.installed() && LightOptions.TORCH_SHADOWS.effective(values);
     }
 
     /** Held lights only cast shadows along with these, so they make no difference here. */
@@ -158,20 +161,14 @@ public final class LightingPlan {
         return byTorches ? MobShadows.TORCHES : MobShadows.OFF;
     }
 
-    /** How far from the camera, in blocks, mobs cast shadows from the sun and moon. */
-    public static int sunMobDistance(OptionValues values) {
-        return Math.min(values.get(LightOptions.MOB_DISTANCE), LONGEST_SUN_MOB_DISTANCE);
+    /** How far from the camera, in blocks, mobs cast shadows. */
+    public static int mobDistance(OptionValues values) {
+        return values.get(LightOptions.MOB_DISTANCE);
     }
 
-    /** How far from the camera, in blocks, mobs cast shadows by lamps. */
+    /** How far from the camera hardware rays know of mobs near lamps: half of that, but never less than 8 blocks. */
     public static int torchMobDistance(OptionValues values) {
-        int own = values.get(LightOptions.MOB_DISTANCE_TORCHES);
-        return LightOptions.MOB_DISTANCE_TORCHES.isNamed(own) ? halfDistance(values.get(LightOptions.MOB_DISTANCE)) : own;
-    }
-
-    /** Half of the distance for the sun, but never less than the row for lamps can be set to. */
-    static int halfDistance(int distance) {
-        return Math.max(8, distance / 2);
+        return Math.max(8, mobDistance(values) / 2);
     }
 
     public static float smallLightBrightness(OptionValues values) {
@@ -183,42 +180,5 @@ public final class LightingPlan {
     public static float metalStrength(OptionValues values) {
         float own = values.get(LightOptions.METAL_STRENGTH);
         return LightOptions.METAL_STRENGTH.isNamed(own) ? values.get(LightOptions.SHINE_STRENGTH) : own;
-    }
-
-    /** Width of the sun map in texels, which every sun uses. */
-    public static int sunMapSize(OptionValues values) {
-        LiteLightsOptions.ShadowDetail detail = values.get(LiteLightsOptions.SHADOW_DETAIL);
-        if (detail == LiteLightsOptions.ShadowDetail.PIXEL_ACCURATE) {
-            return ShadowMapSizes.automatic(ShadowReach.ofMap(values), sunMapTextures(values));
-        }
-        return sunMapSize(detail, values.get(LiteLightsOptions.SHADOW_CUSTOM_SIZE));
-    }
-
-    /** How many textures of that size there are: only one for a map that is drawn anew whenever the light moves. */
-    static int sunMapTextures(OptionValues values) {
-        return redrawsEveryFrame(values) && !shadowsGlide(values) ? 1 : 2;
-    }
-
-    static int sunMapSize(LiteLightsOptions.ShadowDetail detail, int customSize) {
-        return switch (detail) {
-            case PIXEL_ACCURATE -> throw new IllegalArgumentException("Automatic has no size of its own");
-            case FASTEST -> 1024;
-            case FAST -> 2048;
-            case SHARP -> 3072;
-            case SHARPEST -> 4096;
-            case ULTRA -> 8192;
-            case CUSTOM -> customSize;
-        };
-    }
-
-    /** The detail with a map of this size, Custom where none of the named ones has it. */
-    static LiteLightsOptions.ShadowDetail detailFor(int size) {
-        for (LiteLightsOptions.ShadowDetail detail : LiteLightsOptions.ShadowDetail.values()) {
-            boolean hasOwnSize = detail != LiteLightsOptions.ShadowDetail.CUSTOM && detail != LiteLightsOptions.ShadowDetail.PIXEL_ACCURATE;
-            if (hasOwnSize && sunMapSize(detail, 0) == size) {
-                return detail;
-            }
-        }
-        return LiteLightsOptions.ShadowDetail.CUSTOM;
     }
 }

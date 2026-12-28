@@ -36,8 +36,8 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * Draws far terrain into the main colour and depth at the split before translucent terrain, depth
  * tested against the near land already there. Culling is done on the CPU (FarSelection), and each
- * quad page is drawn with one {@code multiDraw}, in the form the backend is fastest with: separate
- * lists on OpenGL, interleaved pairs on Vulkan (measure-108). Tiles near the near terrain go
+ * quad page is drawn with one {@code multiDrawIndexed} through the game's own quad indices, so a
+ * quad costs four runs of the vertex shader, not six (farcost-1). Tiles near the near terrain go
  * through a second pipeline that reads the seam mask and discards what the near terrain covers;
  * the rest skip that test, so the GPU can reject their hidden fragments before shading them.
  * Plants' cards go through a third, which also discards the gaps in their sprites. Water is drawn
@@ -46,13 +46,6 @@ import org.lwjgl.system.MemoryUtil;
  */
 final class FarLandPass implements AutoCloseable {
     static final int CONSTANT_BYTES = 96;
-    /**
-     * The most draws one call of the separate-list form takes. radeonsi (Mesa 26.3) reserves too
-     * little command space for a long list of draws whose shader reads gl_VertexID and overflowed
-     * its command stream, aborting the game, once far water and lights made more lists; calls of
-     * this many stay well inside it and cost nothing measurable.
-     */
-    private static final int SEPARATE_DRAWS_PER_CALL = 256;
     /** Share of its distance each position is pushed back: under a block at four kilometres. */
     private static final float DEPTH_PUSH = 2.0e-4f;
 
@@ -206,6 +199,13 @@ final class FarLandPass implements AutoCloseable {
         RenderPasses passes = LiteLightsApi.passes();
         DeviceFeatures features = RenderSystem.getDevice().getDeviceInfo().features();
         int interleavedLimit = Math.max(1, RenderSystem.getDevice().getDeviceInfo().limits().maxMultiDrawDirectInterleavedDrawCount());
+        // Growing the game's quad indices makes a new buffer, so they are sized before the pass opens.
+        int mostIndices = FarDrawList.INDICES_PER_QUAD;
+        for (FarDrawList list : lists) {
+            mostIndices = Math.max(mostIndices, list.mostIndices());
+        }
+        RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+        GpuBuffer indexBuffer = quadIndices.getBuffer(mostIndices);
         try (RenderPass pass = passes.open(() -> "LiteLights far terrain", colorView, depthView);
              MemoryStack stack = MemoryStack.stackPush()) {
             ByteBuffer constants = stack.malloc(CONSTANT_BYTES);
@@ -221,6 +221,8 @@ final class FarLandPass implements AutoCloseable {
                 pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
                 RenderSystem.bindDefaultUniforms(pass);
                 LiteLightsApi.frame().bindWorldUniforms(pass);
+                pass.setIndexBuffer(indexBuffer, quadIndices.type());
+                pass.setVertexBuffer(0, null);
                 pass.setUniform("FarNodes", gpu.nodes());
                 pass.setUniform("FarAppearances", appearances);
                 // The water code filters the atlas by the footprint, as near water's own sampler does.
@@ -249,25 +251,17 @@ final class FarLandPass implements AutoCloseable {
     }
 
     private static void multiDraw(RenderPass pass, FarDrawList.PageDraws draws, DeviceFeatures features, int interleavedLimit) {
-        if (features.multiDrawDirectSeparate()) {
-            for (int start = 0; start < draws.draws; start += SEPARATE_DRAWS_PER_CALL) {
-                int count = Math.min(SEPARATE_DRAWS_PER_CALL, draws.draws - start);
-                draws.firsts.position(start).limit(start + count);
-                draws.counts.position(start).limit(start + count);
-                pass.multiDraw(draws.firsts.slice(), draws.counts.slice(), count);
-            }
-            draws.firsts.clear();
-            draws.counts.clear();
-        } else if (features.multiDrawDirectInterleaved()) {
+        int each = FarDrawList.INTS_PER_DRAW;
+        if (features.multiDrawDirectInterleaved()) {
             for (int start = 0; start < draws.draws; start += interleavedLimit) {
                 int count = Math.min(interleavedLimit, draws.draws - start);
-                draws.interleaved.position(start * 2).limit((start + count) * 2);
-                pass.multiDraw(draws.interleaved.slice(), 1, 0, count);
+                draws.commands.position(start * each).limit((start + count) * each);
+                pass.multiDrawIndexed(draws.commands.slice(), 1, 0, count);
             }
-            draws.interleaved.clear();
+            draws.commands.clear();
         } else {
             for (int i = 0; i < draws.draws; i++) {
-                pass.draw(draws.counts.get(i), 1, draws.firsts.get(i), 0);
+                pass.drawIndexed(draws.commands.get(i * each + 1), 1, 0, draws.commands.get(i * each + 2), 0);
             }
         }
     }

@@ -8,7 +8,8 @@
 // frame. Across (LITE_OUTLINE_ACROSS) reads outline_level_prepare's (coverage, sigma) and writes the
 // spread coverage with the sigma it carries (spread, spread x sigma), so the second pass, down,
 // spreads each row by its own sigma into the glow strength. With one sigma everywhere this is the
-// ordinary separable Gaussian blur.
+// ordinary separable Gaussian blur. How much of each pixel shows through the air (prepare's third
+// value) is spread along with it, and comes out beside the strength as the part of it that shows.
 
 uniform sampler2D InputSampler;
 
@@ -32,23 +33,27 @@ void main() {
     int reach = lite_loop_count(Step.z, LITE_OUTLINE_MAX_REACH);
     float spread = 0.0;
     float spreadSigma = 0.0;
+    float spreadShown = 0.0;
     for (int i = -reach; i <= reach; i++) {
-        vec2 here = texture(InputSampler, texCoord + Step.xy * float(i)).rg;
+        vec3 here = texture(InputSampler, texCoord + Step.xy * float(i)).rgb;
         if (here.r <= 0.0) {
             continue;
         }
         #ifdef LITE_OUTLINE_ACROSS
         float sigma = here.g;
+        float shown = here.b;
         #else
         float sigma = here.g / here.r;
+        float shown = here.b / here.r;
         #endif
         float amount = here.r * weight(float(i), sigma);
         spread += amount;
         spreadSigma += amount * sigma;
+        spreadShown += amount * shown;
     }
     #ifdef LITE_OUTLINE_ACROSS
-    fragColor = vec4(spread, spreadSigma, 0.0, 1.0);
+    fragColor = vec4(spread, spreadSigma, spreadShown, 1.0);
     #else
-    fragColor = vec4(spread, spread, spread, 1.0);
+    fragColor = vec4(spread, spreadShown, 0.0, 1.0);
     #endif
 }

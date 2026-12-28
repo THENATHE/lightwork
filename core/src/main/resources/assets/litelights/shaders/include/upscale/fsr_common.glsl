@@ -7,8 +7,8 @@
 // fsr3upscaler/ffx_fsr3upscaler_sample.h). Copyright (C) 2024 Advanced Micro Devices, Inc. MIT licence;
 // the full text ships in the jar as META-INF/AMD-FidelityFX-LICENSE.txt.
 //
-// Every texel read goes through texelFetch or textureLod: the game's OpenGL backend hands the driver
-// GLSL 3.30, where textureGather would need an extension the game never asks for.
+// Texel reads go through texelFetch and textureLod, and through fsr_gather.glsl where a pass wants all of
+// a neighbourhood of a single channel.
 
 const float FSR_FP16_MIN = 6.10e-05;
 const float FSR_FP16_MAX = 65504.0;

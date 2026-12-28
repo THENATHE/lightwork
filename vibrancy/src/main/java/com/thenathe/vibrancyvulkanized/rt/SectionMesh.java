@@ -2,6 +2,7 @@ package com.thenathe.vibrancyvulkanized.rt;
 
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.SectionBufferBuilder;
+import com.thenathe.litelights.api.GridRays;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
@@ -169,6 +170,7 @@ final class SectionMesh {
         long modelQuads = faces + (long) quads * faceSize;
         float[] corners = new float[12];
         float[] uvs = new float[8];
+        float[] hidden = new float[12];
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int quad = 0; quad < quads; quad++) {
             long face = faces + (long) quad * faceSize;
@@ -204,11 +206,21 @@ final class SectionMesh {
                 uvs[corner * 2] = MemoryUtil.memGetFloat(vertex + 12);
                 uvs[corner * 2 + 1] = MemoryUtil.memGetFloat(vertex + 16);
             }
-            reader.accept(quad, corners, uvs, tint);
+            // What casts no shadow anywhere (glow lichen) stays in the count of quads as one without an area, which no
+            // ray can meet. Bounced light still hears of it as a surface.
+            reader.accept(quad, GridRays.castsNothing(state) ? collapsed(corners, hidden) : corners, uvs, tint);
             if (surfaces != null) {
                 surfaces.accept(state, pos.getX() - origin.getX(), pos.getY() - origin.getY(), pos.getZ() - origin.getZ(), corners, uvs, tint);
             }
         }
+    }
+
+    /** A quad with all four corners where its first one is, written to {@code target}. */
+    static float[] collapsed(float[] corners, float[] target) {
+        for (int corner = 0; corner < 4; corner++) {
+            System.arraycopy(corners, 0, target, corner * 3, 3);
+        }
+        return target;
     }
 
     void writePosition(int quad, float[] corners) {

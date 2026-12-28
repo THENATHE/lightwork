@@ -13,14 +13,21 @@ public final class StartupRows {
     /** Computers with less than this start with savings of memory that cost a little time. */
     private static final long LITTLE_MEMORY = 9L << 30;
 
+    /** The one row for how shaders are prepared. */
+    public static final Optimization KEPT_SHADERS = Optimization.automatic("client.kept_shaders")
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .mixins("client.KeptShadersMixin")
+            .build();
     public static final Optimization LAZY_SHADERS = Optimization.automatic("client.lazy_shaders")
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.PipelineUseMixin", "client.PrecompiledPipelinesMixin", "client.RenderPipelineMixin")
+            .partOf(KEPT_SHADERS)
             .build();
-    public static final Optimization KEPT_SHADERS = Optimization.automatic("client.kept_shaders")
+    /** Core gets the shaders that the last worlds needed ready while the next one loads. */
+    public static final Optimization EARLY_SHADERS = Optimization.onOff("client.early_shaders", true)
             .in(OptimizationGroup.WORLD_AND_MEMORY)
-            .mixins("client.KeptShadersMixin")
+            .partOf(KEPT_SHADERS)
             .build();
     public static final Optimization IDLE_SHADER_COMPILER = (hasLittleMemory()
             ? Optimization.automatic("client.idle_shader_compiler") : Optimization.automaticButOff("client.idle_shader_compiler"))
@@ -37,12 +44,13 @@ public final class StartupRows {
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.AtlasMipmapsMixin", "client.MipmapCoverageMixin")
+            .alwaysOn()
             .build();
     public static final Optimization PACKED_UNIFONT = Optimization.automatic("client.packed_unifont")
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.UnihexFontMixin", "client.UnihexGlyphMixin")
-            .readyWhileOff()
+            .alwaysOn()
             .build();
     public static final Optimization GPU_IDLE_MEMORY = Optimization.onOff("client.gpu_idle_memory", true)
             .in(OptimizationGroup.WORLD_AND_MEMORY)
@@ -65,30 +73,32 @@ public final class StartupRows {
     public static final Optimization MEMORY_TRIM = Optimization.automatic("client.memory_trim")
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)
+            .alwaysOn()
             .build();
     public static final Optimization LOADING_SCREEN_CAP = Optimization.automatic("client.loading_screen_cap")
             .in(OptimizationGroup.RENDERING)
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.LoadingLimitMixin")
+            .alwaysOn()
             .build();
     /** Threads get a higher priority while resources are loaded. */
     public static final Optimization WORKER_PRIORITY = Optimization.automatic("client.worker_priority")
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.WorkerThreadsMixin", "client.WorkerThreadsLoadingMixin")
-            .readyWhileOff()
+            .alwaysOn()
             .build();
     public static final Optimization SERVER_LIST = Optimization.automatic("client.server_list")
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.ServerPingerMixin")
-            .readyWhileOff()
+            .alwaysOn()
             .build();
     public static final Optimization GPU_HINT = Optimization.automatic("client.gpu_hint")
             .in(OptimizationGroup.RENDERING)
             .givesWay(ClientRows.AFTERBURNER)
             .mixins("client.GraphicsCardMixin")
-            .needsRestart()
+            .alwaysOn()
             .build();
 
     private StartupRows() {
@@ -99,7 +109,7 @@ public final class StartupRows {
     }
 
     public static void register(HeadroomCore core) {
-        core.register(LAZY_SHADERS, KEPT_SHADERS, IDLE_SHADER_COMPILER, MIPMAPS, PACKED_UNIFONT, TEXTURE_CAP, MEMORY_TRIM, LOADING_SCREEN_CAP, WORKER_PRIORITY,
+        core.register(KEPT_SHADERS, LAZY_SHADERS, EARLY_SHADERS, IDLE_SHADER_COMPILER, MIPMAPS, PACKED_UNIFONT, TEXTURE_CAP, MEMORY_TRIM, LOADING_SCREEN_CAP, WORKER_PRIORITY,
                 SERVER_LIST, GPU_HINT);
         core.register(LATE_MODELS, GPU_IDLE_MEMORY, SPRITE_PIXELS_FREED);
     }

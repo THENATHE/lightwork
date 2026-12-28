@@ -1,4 +1,4 @@
-#version 330
+#version 460
 #extension GL_ARB_separate_shader_objects : require
 
 // The far-terrain pass (render.feature.farterrain.FarTerrainPass). Reads a copy of the target and

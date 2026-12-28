@@ -2,6 +2,7 @@ package com.thenathe.headroom.culling;
 
 import com.thenathe.headroom.core.Counter;
 import com.thenathe.litelights.api.EntityVisibility;
+import com.thenathe.litelights.api.WorkNames;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.ints.IntSets;
 import java.util.ArrayList;
@@ -55,7 +56,7 @@ final class DensityCulling {
         CullingRows.DENSITY.setting().onChange(DensityCulling::readSettings);
         CullingRows.DENSITY.details().forEach(setting -> setting.onChange(DensityCulling::readSettings));
         readSettings();
-        ClientTickEvents.END_CLIENT_TICK.register(DensityCulling::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(client -> WorkNames.run("Lightwork density culling", () -> tick(client)));
     }
 
     /** How many are left out now. */

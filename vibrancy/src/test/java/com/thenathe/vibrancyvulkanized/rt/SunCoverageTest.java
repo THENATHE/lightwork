@@ -23,6 +23,12 @@ class SunCoverageTest {
     }
 
     @Test
+    @DisplayName("without terrain it is the same box as with all of it")
+    void withoutTerrainItIsTheSameBox() {
+        assertEquals(SunCoverage.around(CENTER, (x, y, z) -> true), SunCoverage.withoutTerrain(CENTER));
+    }
+
+    @Test
     @DisplayName("nothing is covered while the camera's own section is missing")
     void nothingIsCoveredWithoutTheCamerasSection() {
         assertNull(SunCoverage.around(CENTER, (x, y, z) -> x != 10 || y != 4 || z != -7));

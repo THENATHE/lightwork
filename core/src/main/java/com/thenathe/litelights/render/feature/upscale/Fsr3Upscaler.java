@@ -47,10 +47,9 @@ public final class Fsr3Upscaler {
     /**
      * What FSR 3 reads from the frame, all at the render size. {@code opaqueColor}, the scene before
      * translucent surfaces (water's copy, when one was taken this frame), makes the reactive mask;
-     * without it the mask reads 0. {@code compositionMask} may be null too (read as 0).
+     * without it the mask reads 0.
      */
-    public record Inputs(GpuTextureView color, GpuTextureView depth, @Nullable GpuTextureView opaqueColor,
-                         @Nullable GpuTextureView compositionMask) {
+    public record Inputs(GpuTextureView color, GpuTextureView depth, @Nullable GpuTextureView opaqueColor) {
     }
 
     /** The reactive mask from the opaque copy: the largest channel's change, at or over 0.2, marks 0.9. */
@@ -77,7 +76,7 @@ public final class Fsr3Upscaler {
     static final RenderPipeline PREPARE_REACTIVITY = withTargets(PostPipelines.fullScreen("fsr3_prepare_reactivity",
             "upscale/fsr3_prepare_reactivity",
             PostPipelines.samplers("DilatedDepthSampler", "PreviousDilatedDepthSampler", "DilatedMotionSampler", "ReactiveMaskSampler",
-                "CompositionMaskSampler", "ShadingChangeSampler", "PreviousAccumulationSampler", "CurrentLumaSampler"),
+                "ShadingChangeSampler", "PreviousAccumulationSampler", "CurrentLumaSampler"),
             target(GpuFormat.RGBA8_UNORM), CONSTANTS),
         GpuFormat.R8_UNORM, GpuFormat.R8_UNORM).build();
     static final RenderPipeline LUMA_INSTABILITY = withTargets(PostPipelines.fullScreen("fsr3_luma_instability",
@@ -146,7 +145,6 @@ public final class Fsr3Upscaler {
         int now = turn;
         int before = 1 - turn;
         GpuTextureView emptyMaskView = emptyMask.view();
-        GpuTextureView compositionMask = inputs.compositionMask() != null ? inputs.compositionMask() : emptyMaskView;
         boolean sharpen = sharpness >= 0.0f;
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -185,7 +183,6 @@ public final class Fsr3Upscaler {
                 pass.setUniform("PreviousDilatedDepthSampler", dilatedDepth[before].view(), PostContext.nearestSampler());
                 pass.setUniform("DilatedMotionSampler", dilatedMotion.view(), PostContext.nearestSampler());
                 pass.setUniform("ReactiveMaskSampler", reactiveMask, PostContext.nearestSampler());
-                pass.setUniform("CompositionMaskSampler", compositionMask, PostContext.linearSampler());
                 pass.setUniform("ShadingChangeSampler", shadingChange.view(), PostContext.linearSampler());
                 pass.setUniform("PreviousAccumulationSampler", accumulations[before].view(), PostContext.linearSampler());
                 pass.setUniform("CurrentLumaSampler", lumas[now].view(), PostContext.nearestSampler());

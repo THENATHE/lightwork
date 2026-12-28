@@ -13,6 +13,7 @@ import com.thenathe.vibrancyvulkanized.SurfaceDepth;
 import com.thenathe.vibrancyvulkanized.SurfaceKind;
 import com.thenathe.vibrancyvulkanized.VanillaLightMode;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.vibrancyvulkanized.resources.ShadowGroup;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -82,10 +83,6 @@ public final class VibrancyOptions {
             new IntSetting("blockLights.raytraced.animatedUpdatesPerFrame", BLOCK_LIGHTS, 0, 32, 1,
                     () -> VibrancySettings.animatedShadowMapUpdatesPerFrame, value -> VibrancySettings.animatedShadowMapUpdatesPerFrame = value)
                     .withLowEndDefault(2),
-            new BooleanSetting("lights.skip_hidden", BLOCK_LIGHTS,
-                    () -> VibrancySettings.skipHiddenLight, value -> VibrancySettings.skipHiddenLight = value),
-            new BooleanSetting("lights.together", BLOCK_LIGHTS,
-                    () -> VibrancySettings.lampsTogether, value -> VibrancySettings.lampsTogether = value),
             new BooleanSetting("lights.dynamic_shadows", BLOCK_LIGHTS,
                     () -> VibrancySettings.dynamicLightShadows, value -> VibrancySettings.dynamicLightShadows = value),
             new BooleanSetting("lights.hide_own_shadow", BLOCK_LIGHTS,
@@ -146,6 +143,8 @@ public final class VibrancyOptions {
                     () -> VibrancySettings.sunRaysOnlyAtShadowEdges, value -> VibrancySettings.sunRaysOnlyAtShadowEdges = value),
             new BooleanSetting("shadows.sun_traced_everywhere", RAY_TRACING,
                     () -> VibrancySettings.sunTracedEverywhere, value -> VibrancySettings.sunTracedEverywhere = value),
+            new BooleanSetting("shadows.grid_only", RAY_TRACING,
+                    () -> VibrancySettings.gridRaysOnly, value -> VibrancySettings.gridRaysOnly = value),
             ChoiceSetting.ofEnum("rayTracing.entityShadowMethod", RAY_TRACING, EntityShadowMethod.class,
                     () -> VibrancySettings.entityShadowMethod, value -> VibrancySettings.entityShadowMethod = value),
             new ChoiceSetting<>("shadows.rays", RAY_TRACING, List.of(1, 2, 4, 8, 16),
@@ -160,10 +159,16 @@ public final class VibrancyOptions {
     public static final List<Setting<?>> ALL = Stream.of(
             SINGLE.stream(),
             ofKinds("surfaces.relief_of.", VibrancySettings.reliefOfKind),
-            ofKinds("surfaces.roughness_of.", VibrancySettings.roughnessOfKind)
+            ofKinds("surfaces.roughness_of.", VibrancySettings.roughnessOfKind),
+            castingGroups()
     ).<Setting<?>>flatMap(settings -> settings).toList();
 
     private VibrancyOptions() {
+    }
+
+    private static Stream<Setting<?>> castingGroups() {
+        return Stream.of(ShadowGroup.values()).map(group -> new BooleanSetting("lights.casts." + group.id, BLOCK_LIGHTS,
+                () -> VibrancySettings.castingGroups.get(group), value -> VibrancySettings.castingGroups.put(group, value)));
     }
 
     private static Stream<Setting<?>> ofKinds(String prefix, Map<SurfaceKind, Float> values) {

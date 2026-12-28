@@ -15,6 +15,7 @@ import org.junit.jupiter.api.io.TempDir;
 /** The rows that are left to a mod with the same effect, and the two speed-ups that Lithium and BadOptimizations have too. */
 class MatchingModsTest {
     private static final Map<String, List<Option<?>>> LEFT_TO = Map.of(
+        "skinlayers3d", List.of(LiteLightsOptions.SHAPED_PLAYER_SKINS),
         "swinginglanterns", List.of(LiteLightsOptions.SWAY_LANTERNS),
         "snow", List.of(LiteLightsOptions.SNOWY_LEAVES),
         "snowrealmagic", List.of(LiteLightsOptions.SNOW_ON_BLOCKS, LiteLightsOptions.SNOW_DRIPS),
@@ -62,13 +63,5 @@ class MatchingModsTest {
         MatchingMods.leaveRowsTo(mod -> false);
         assertEquals(LiteLightsOptions.SNOWY_LEAVES.get(), MatchingMods.snowyLeaves());
         assertTrue(LiteLightsOptions.SWAY_LANTERNS.editable());
-    }
-
-    @Test
-    void aSpeedUpNamesTheModThatHasIt() {
-        assertEquals(new RowState.HandledBy("Lithium"), SpeedUpChoice.state(LiteLightsOptions.Automatic.AUTOMATIC, true, "Lithium"));
-        assertEquals(RowState.READY, SpeedUpChoice.state(LiteLightsOptions.Automatic.ON, true, "Lithium"));
-        assertEquals(RowState.READY, SpeedUpChoice.state(LiteLightsOptions.Automatic.OFF, true, "Lithium"));
-        assertEquals(RowState.READY, SpeedUpChoice.state(LiteLightsOptions.Automatic.AUTOMATIC, false, "Lithium"));
     }
 }

@@ -1,4 +1,4 @@
-#version 330
+#version 460
 #extension GL_ARB_separate_shader_objects : require
 
 #include <minecraft:fog.glsl>
@@ -257,6 +257,9 @@ void main() {
     // The sun glints on water that is seen from below as well.
     bool isLitFromBehind = material == LITE_MATERIAL_WATER || lite_reads_shadow_behind(surface);
     float facing = isLitFromBehind ? 1.0 : surface.facing;
+    #ifdef LITE_TERRAIN_SWAY
+    lite_drawnShift = cameraRelativePosition - stillPosition;
+    #endif
     surface.shadow = lite_world_pass() && shadowShows ? lite_solid_shadow_visibility(shadowPosition, normal, facing) : 1.0;
     #else
     surface.shadow = 1.0;

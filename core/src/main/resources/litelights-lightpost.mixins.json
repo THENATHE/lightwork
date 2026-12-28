@@ -6,9 +6,17 @@
     "client": [
         "EquipmentLayerRendererMixin",
         "GameRendererLightPostMixin",
+        "GuiItemRenderStateMixin",
+        "GuiLayerMixin",
+        "GuiRendererMixin",
         "ItemLayerRenderStateMixin",
+        "ItemModelResolverMixin",
+        "ItemShimmerMixin",
         "ItemStackRenderStateMixin",
+        "LayerQuadsAccessor",
         "LevelRendererLightPostMixin",
+        "OversizedItemRendererMixin",
+        "PictureTextureAccessor",
         "RenderTypeInvoker"
     ],
     "injectors": {

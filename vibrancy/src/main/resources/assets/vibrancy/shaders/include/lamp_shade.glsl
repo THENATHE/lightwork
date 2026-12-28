@@ -14,14 +14,13 @@ const float LONGEST_DETOUR = 3.0;
 struct LampShade {
     float known; // the level of light the game has there
     float brightest; // what the lamps that were counted would give without anything in the way
-    float open; // how bright the brightest of them would make the place
-    float reached; // the same with their shadows
+    KEPT_PAIR openAndReached; // how bright the brightest of them would make the place, and the same with their shadows
     float added; // the light on top of that, without shadows
     float reaching; // what the shadows leave of it
 };
 
 LampShade noLamps(float known) {
-    return LampShade(known, 0.0, 0.0, 0.0, 0.0, 0.0);
+    return LampShade(known, 0.0, keepPair(vec2(0.0)), 0.0, 0.0);
 }
 
 // The game's own curve from levels to brightness, for comparing lamps. No lamp gives more than the game has there.
@@ -38,17 +37,19 @@ float levelOf(float emission, vec3 lightToFrag, vec3 normal) {
     return emission - way.x - way.y - way.z;
 }
 
-// Whether it makes a difference if a lamp gets there, or a brighter one does already
+// Whether it makes a difference if a lamp gets there, or a brighter one does already. Lamps are often as bright as each other here, as
+// none gives more than the game has, and packing rounds the one that is there by up to this much.
+const float ROUNDING = 0.0005;
+
 bool canCount(LampShade shade, float level) {
-    return brightnessOfLevel(shade, level) > shade.reached;
+    return brightnessOfLevel(shade, level) > pairOf(shade.openAndReached).y + ROUNDING;
 }
 
 // light is what the lamp adds without its shadow, share how much of its shadows to draw
 void countLamp(inout LampShade shade, float level, float light, float reached, float shadow, float share) {
     float brightness = brightnessOfLevel(shade, level);
     shade.brightest = max(shade.brightest, level);
-    shade.open = max(shade.open, brightness);
-    shade.reached = max(shade.reached, brightness * mix(1.0, reached, share));
+    shade.openAndReached = keepPair(max(pairOf(shade.openAndReached), vec2(brightness, brightness * mix(1.0, reached, share))));
     shade.added += light;
     shade.reaching += light * shadow;
 }
@@ -63,7 +64,8 @@ float leftByLamps(LampShade shade, vec2 lightCoord) {
     float ofSky = min(lightmapBrightness(vec2(0.0, lightCoord.y)), all);
     float ofBlocks = all - ofSky;
     // light from something that isn't one of the lamps, such as a block that glows itself
-    float seen = max(shade.reached / max(shade.open, 1e-4), smoothstep(1.5, 3.5, shade.known - shade.brightest));
+    vec2 openAndReached = pairOf(shade.openAndReached);
+    float seen = max(openAndReached.y / max(openAndReached.x, 1e-4), smoothstep(1.5, 3.5, shade.known - shade.brightest));
 
     // The way around something is longer, so the game's light is a bit darker behind it. That counts as a part of the shadow.
     float openLevel = clamp(shade.brightest, shade.known, shade.known + LONGEST_DETOUR);

@@ -66,7 +66,7 @@ layout(std140) uniform LiteFrame {
     vec4 LiteUpscale;                // x the texture LOD bias for the world's own textures (negative: sharper; 0 without FSR 3), y how much brighter HDR draws glowing texels (0 without HDR), z one step of the 8-bit picture (0 with Smooth gradients off or half floats; smooth_gradients.glsl), w how large the sun and moon are drawn (1 as vanilla)
     // The sun or moon of the lighting modes that add its light to the game's (api.SunShadows; see lighting.glsl).
     vec4 LiteAddedSun;               // rgb the light added to what the sun reaches, w 0 = none, 1, and 1 more if not on mobs and 2 more if not on glass and water
-    uvec4 LiteTracedSun;             // xy the address of what rays to the sun need (vibrancy:traced_sun.glsl), 0 = no rays; zw unused
+    uvec4 LiteTracedSun;             // xy the address of what rays to the sun need (vibrancy:traced_sun.glsl), 0 = no rays; zw the address of the block grid (grid_rays.glsl), 0 = none
     // What far water reflects with Shiny surfaces at Full (api.SkyReflections; see farterrain/far_shine.glsl):
     // [0] rgb the sky above, w how strongly (0 = nothing); [1] rgb the sky at the horizon; [2] rgb sunrise
     // and sunset, w how much of it there is; [3] rgb the light of the sun or moon. w unused in [1] and [3].
@@ -74,6 +74,14 @@ layout(std140) uniform LiteFrame {
     // Where light rays land (light_post/surface_light.glsl): how far the two steps across the light, to
     // the side and up, move a point in the kept sun map's clip space (xyz); w unused.
     vec4 LiteRayLanding[2];
+    // The block grid that rays are stepped through (render.gridrays.BlockGrid; see grid_rays.glsl). All 0 without one.
+    ivec4 LiteGridLow;               // xyz the first block the grid has, relative to the camera's block; w how many bits of a column's x and z its table goes by, and above the lowest 8 bits how many sections a column has
+    ivec4 LiteGridHigh;              // xyz one past the grid's last block, the same way; w the y of a column's lowest section
+    uvec4 LiteGridTable;             // xy the address of the table of sections; z how many groups of boxes of mobs there are; w which lights these are in the way of
+    vec4 LiteGridFootprint[2];       // where a place is in the picture of those boxes as the sun or moon sees them: its dot product with xyz, plus w, for the column and for the row
+    // With anti-aliasing on TAA or with FSR 3 the level is drawn a part of a pixel aside, another in every frame, and
+    // the matrices above don't know of it: what LiteViewProjection has at uv is found in the level's depth at uv + xy.
+    vec4 LiteJitter;                 // xy how far aside this frame's level is drawn, in parts of the screen (0 if it isn't); zw the same for the frame before
 };
 
 // LiteFlags.x
@@ -112,11 +120,15 @@ const int LITE_FEATURE_END_TINT = 1 << 30;         // sky-fog
 
 // LiteFlags.y
 const int LITE_LOCK_SHADOWS = 1;
-const int LITE_SOFT_EDGES = 2;       // Soften shadow edges
-const int LITE_SOFT_DISTANCE = 4;    // Softer with distance
-// Blur and texels is at "Texels, then blur": set only while shadows are locked and one of the two above is on.
-const int LITE_BLUR_OVER_TEXELS = 8;
 const int LITE_LOCK_LIGHT_RAYS = 16;
+// Beside the locks: the sun's shadows of the last frame are there to be read in place of a ray (shadow_mask.glsl).
+const int LITE_REUSED_SHADOWS = 4;
+// Hardware rays had their say in that picture where a mob was in the way, so it answers there as well.
+const int LITE_REUSED_MOB_SHADOWS = 8;
+// For measuring where the time of grid rays goes (-Dlitelights.gridrays.test): every ray answers that its light is
+// seen without taking a step, or every block that isn't empty is a whole cube.
+const int LITE_TEST_NO_RAYS = 64;
+const int LITE_TEST_CUBES = 128;
 
 // LiteFlags.z: 1 in a world pass, 2 for the first-person hand, 0 (neutral) anywhere else. Anything
 // that is not a world pass must look exactly like vanilla (GUI items, the hand, map previews).
@@ -135,18 +147,6 @@ bool lite_feature(int bit) {
 
 bool lite_locked(int bit) {
     return (LiteFlags.y & bit) != 0;
-}
-
-// Whether any of these LITE_SOFT_* bits is set.
-bool lite_blurs(int bits) {
-    return (LiteFlags.y & bits) != 0;
-}
-
-// Whether a shadow is looked up at the centre of the texel it falls on. With "Texels, then blur" it is looked up at
-// the pixel's own place although shadows are locked: a blur is at least a texel wide, and read at the centres it would
-// be cut back to the texels it is meant to go over.
-bool lite_shadows_at_texels() {
-    return (LiteFlags.y & (LITE_LOCK_SHADOWS | LITE_BLUR_OVER_TEXELS)) == LITE_LOCK_SHADOWS;
 }
 
 bool lite_world_pass() {

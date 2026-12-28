@@ -11,6 +11,7 @@ import com.thenathe.litelights.api.WorldIdentity;
 import com.thenathe.litelights.render.feature.farterrain.seed.PredictionInputs;
 import it.unimi.dsi.fastutil.booleans.BooleanArrayList;
 import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -124,7 +125,7 @@ final class FarLandSession implements AutoCloseable {
     private static final int FADE_IN = 1;
     private static final int FADE_OUT = 2;
 
-    private record MeshResult(long key, long revision, int generation, @Nullable FarMesh mesh, int minY) {
+    private record MeshResult(long key, long revision, int generation, @Nullable FarMesh mesh, int minY, @Nullable FacingCuts cuts) {
     }
 
     /** A mesh wanted in the last walk, and how soon (lowest first). */
@@ -144,9 +145,15 @@ final class FarLandSession implements AutoCloseable {
         final int @Nullable [] appearanceIds;
         boolean stale;
         long wantedAt;
+        /** The world y of the tile's lowest row, which its quads' rows count from. */
+        final int originY;
+        /** Which of its tops and bottoms can face a camera at a given height; null for a tile with nothing to draw. */
+        final @Nullable FacingCuts cuts;
+        /** For QA ({@link #keepQuadsForQa}): the quads as uploaded. */
+        int @Nullable [] quadsForQa;
 
         MeshEntry(long revision, int generation, FarGpu.@Nullable Slot slot, int[] firstQuad, int[] quadCount, int lowestY, int highestY,
-                  int @Nullable [] appearanceIds) {
+                  int originY, @Nullable FacingCuts cuts, int @Nullable [] appearanceIds) {
             this.revision = revision;
             this.generation = generation;
             this.slot = slot;
@@ -154,6 +161,8 @@ final class FarLandSession implements AutoCloseable {
             this.quadCount = quadCount;
             this.lowestY = lowestY;
             this.highestY = highestY;
+            this.originY = originY;
+            this.cuts = cuts;
             this.appearanceIds = appearanceIds;
         }
     }
@@ -267,6 +276,9 @@ final class FarLandSession implements AutoCloseable {
     private final FarDrawList waterDraws = new FarDrawList();
     /** The lights' points, drawn after the water while it is dark. */
     private final FarDrawList lightDraws = new FarDrawList();
+    /** For QA: meshes built from now on keep their quads on the heap, and each frame's draws are listed ({@link #drawnForQa}). */
+    static boolean keepQuadsForQa;
+    private final List<FarLand.DrawnTile> drawnForQa = new ArrayList<>();
     private float cardDistance;
     private boolean cardsShown;
     private boolean waterShown;
@@ -720,8 +732,11 @@ final class FarLandSession implements AutoCloseable {
             }
             meshedTiles.add(key);
             MeshEntry entry = new MeshEntry(result.revision(), result.generation(), slot, mesh.firstQuad(), mesh.quadCount(), lowestY, highestY,
-                AnimatedFarSprites.appearanceIds(mesh));
+                result.minY(), result.cuts(), AnimatedFarSprites.appearanceIds(mesh));
             entry.wantedAt = System.currentTimeMillis();
+            if (keepQuadsForQa) {
+                entry.quadsForQa = mesh.quads();
+            }
             MeshEntry old = meshes.put(key, entry);
             chosenDirty = true;
             if (old != null && old.slot != null) {
@@ -957,15 +972,19 @@ final class FarLandSession implements AutoCloseable {
             : NearHeightLimit.vanillaDraws((int) Math.floor(camera.y()) >> 4, section, radius, NearHeightLimit.lifted());
     }
 
-    /** Whether the camera is under the ground where no daylight comes, in a dimension that has daylight. */
+    /**
+     * Whether the camera is under the ground where no daylight comes, or under the roof of a dimension that
+     * has one: the Nether's top is its bedrock roof, which the near renderer never draws from below.
+     */
     private static boolean underground(ClientLevel level, CameraView camera) {
-        if (!level.dimensionType().hasSkyLight()) {
+        boolean roofed = level.dimensionType().hasCeiling();
+        if (!roofed && !level.dimensionType().hasSkyLight()) {
             return false;
         }
         BlockPos at = BlockPos.containing(camera.x(), camera.y(), camera.z());
         LevelChunk chunk = level.getChunkSource().getChunk(at.getX() >> 4, at.getZ() >> 4, ChunkStatus.FULL, false);
         return chunk != null && at.getY() < chunk.getHeight(Heightmap.Types.WORLD_SURFACE, at.getX() & 15, at.getZ() & 15)
-            && level.getBrightness(LightLayer.SKY, at) == 0;
+            && (roofed || level.getBrightness(LightLayer.SKY, at) == 0);
     }
 
     /**
@@ -1160,6 +1179,7 @@ final class FarLandSession implements AutoCloseable {
         cardDraws.clear();
         waterDraws.clear();
         lightDraws.clear();
+        drawnForQa.clear();
         animatedSprites.listsCleared();
         drawnTiles = 0;
         long fadingUntil = 0L;
@@ -1436,22 +1456,71 @@ final class FarLandSession implements AutoCloseable {
         FarDrawList list = nearSeam || fadingTile ? seamDraws : openDraws;
         int page = entry.slot.page().index;
         int first = entry.slot.firstQuad();
+        directionDraws.into(list, page, first);
         for (int face = 0; face < 6; face++) {
-            if ((facing & 1 << face) != 0 && entry.quadCount[face] != 0) {
-                list.add(page, (first + entry.firstQuad[face]) * 6, entry.quadCount[face] * 6);
+            if ((facing & 1 << face) == 0 || entry.quadCount[face] == 0) {
+                continue;
+            }
+            if ((face == FarQuad.DOWN || face == FarQuad.UP) && entry.cuts != null) {
+                // The camera is inside the tile's rows: only the tops under the eye and the bottoms over it.
+                entry.cuts.draw(face, cameraY - entry.originY, 1 << level, entry.firstQuad[face], entry.quadCount[face], directionDraws);
+            } else {
+                directionDraws.add(entry.firstQuad[face], entry.quadCount[face]);
             }
         }
         if (entry.quadCount[FarMesh.CARDS] != 0 && cardsShown && tileDistance(key, entry, cameraX, cameraY, cameraZ) < cardDistance) {
-            cardDraws.add(page, (first + entry.firstQuad[FarMesh.CARDS]) * 6, entry.quadCount[FarMesh.CARDS] * 6);
+            cardDraws.add(page, first + entry.firstQuad[FarMesh.CARDS], entry.quadCount[FarMesh.CARDS]);
         }
         if (entry.quadCount[FarMesh.WATER] != 0 && waterShown) {
-            waterDraws.add(page, (first + entry.firstQuad[FarMesh.WATER]) * 6, entry.quadCount[FarMesh.WATER] * 6);
+            waterDraws.add(page, first + entry.firstQuad[FarMesh.WATER], entry.quadCount[FarMesh.WATER]);
         }
         if (entry.quadCount[FarMesh.LIGHTS] != 0 && lightsShown) {
-            lightDraws.add(page, (first + entry.firstQuad[FarMesh.LIGHTS]) * 6, entry.quadCount[FarMesh.LIGHTS] * 6);
+            lightDraws.add(page, first + entry.firstQuad[FarMesh.LIGHTS], entry.quadCount[FarMesh.LIGHTS]);
         }
         animatedSprites.meshDrawn(entry.appearanceIds);
         drawnTiles++;
+        if (keepQuadsForQa && entry.quadsForQa != null) {
+            boolean cards = entry.quadCount[FarMesh.CARDS] != 0 && cardsShown && tileDistance(key, entry, cameraX, cameraY, cameraZ) < cardDistance;
+            drawnForQa.add(new FarLand.DrawnTile(key, entry.originY, list == seamDraws, directionDraws.rangesForQa.toIntArray(), cards,
+                entry.quadsForQa, entry.firstQuad, entry.quadCount));
+        }
+    }
+
+    /** Takes the parts of a mesh's direction buckets that are drawn into a list's page. */
+    private static final class DirectionDraws implements FacingCuts.Draws {
+        private FarDrawList list;
+        private int page;
+        private int meshFirst;
+        /** For QA ({@link #keepQuadsForQa}): the tile's parts, as pairs of first quad and count within its mesh. */
+        final IntArrayList rangesForQa = new IntArrayList();
+
+        void into(FarDrawList list, int page, int meshFirst) {
+            this.list = list;
+            this.page = page;
+            this.meshFirst = meshFirst;
+            rangesForQa.clear();
+        }
+
+        @Override
+        public void add(int firstQuad, int quads) {
+            list.add(page, meshFirst + firstQuad, quads);
+            if (keepQuadsForQa) {
+                rangesForQa.add(firstQuad);
+                rangesForQa.add(quads);
+            }
+        }
+    }
+
+    private final DirectionDraws directionDraws = new DirectionDraws();
+
+    /** For QA: the tiles in this frame's draw lists, nearest first, with their quads (only meshes built while {@link #keepQuadsForQa} was on). */
+    List<FarLand.DrawnTile> drawnForQa() {
+        return List.copyOf(drawnForQa);
+    }
+
+    /** For QA: whether the seam mask has far land wholly gone from this chunk. */
+    boolean seamCovered(int chunkX, int chunkZ) {
+        return seam.fullyCovered(chunkX, chunkZ);
     }
 
     private boolean wholeTileCovered(int chunkMinX, int chunkMinZ, int chunkMaxX, int chunkMaxZ) {
@@ -1582,18 +1651,18 @@ final class FarLandSession implements AutoCloseable {
                 TileMeta meta = land.meta(key);
                 TileVoxels tile = meta == null ? null : land.read(key);
                 if (tile == null) {
-                    results.add(new MeshResult(key, 0, meshGeneration, null, minY));
+                    results.add(new MeshResult(key, 0, meshGeneration, null, minY, null));
                     return;
                 }
                 FarMesher mesher = MESHER.get();
                 FarMesh mesh = mesher.mesh(tile, outside(key), across(key), looks, skyLight, lightFloorY, grassSides);
                 knowHollows(key, meta.revision(), mesher.edgeHollows(tile, looks, skyLight));
-                results.add(new MeshResult(key, meta.revision(), meshGeneration, mesh, tile.minY));
+                results.add(new MeshResult(key, meta.revision(), meshGeneration, mesh, tile.minY, FacingCuts.of(mesh)));
                 meshesBuilt.incrementAndGet();
             } catch (Throwable failure) {
                 meshProblem = failure.toString();
                 LiteLightsMod.LOG.error("Couldn't mesh far terrain tile {}", TileKey.describe(key), failure);
-                results.add(new MeshResult(key, 0, meshGeneration, null, minY));
+                results.add(new MeshResult(key, 0, meshGeneration, null, minY, null));
             } finally {
                 meshMillis.addAndGet((System.nanoTime() - started) / 1_000_000L);
             }

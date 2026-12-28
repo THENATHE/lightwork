@@ -86,13 +86,13 @@ vec3 lite_ore_glint(LiteSurface surface) {
     // The ground glint's sliders: intensity at its default (half) gives the full sparkle here.
     vec2 tuning = lite_lp_glint_tuning(switches >> 8);
     float strength = 2.0 * tuning.y * (1.0 - lite_covered)
-        * (1.0 - smoothstep(LITE_ORE_FADE_START, LITE_ORE_FADE_END, length(surface.position + lite_toTexelCentre)));
+        * (1.0 - smoothstep(LITE_ORE_FADE_START, LITE_ORE_FADE_END, length(surface.position + lite_to_texel_centre())));
     if (strength <= 0.001) {
         return vec3(0.0);
     }
 
     // The texture's own texel at full detail, before tint and light: is it ore, and what colour.
-    vec3 texel = texelFetch(LITE_HOST_BLOCK_ATLAS, lite_texel, 0).rgb;
+    vec3 texel = texelFetch(LITE_HOST_BLOCK_ATLAS, lite_texel(), 0).rgb;
     float ore = crystal ? 1.0
         : smoothstep(LITE_ORE_EDGE_START, LITE_ORE_EDGE_END, lite_ore_outside(texel, surface.material - LITE_MATERIAL_ORE_STONE));
     if (ore <= 0.0) {

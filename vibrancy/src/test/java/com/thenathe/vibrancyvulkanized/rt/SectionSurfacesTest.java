@@ -32,6 +32,14 @@ class SectionSurfacesTest {
         return new float[] {x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, x, y, z};
     }
 
+    @Test
+    @DisplayName("what casts no shadow is a quad without an area in the scene of rays")
+    void aQuadThatCastsNothingHasNoArea() {
+        float[] collapsed = SectionMesh.collapsed(level(3, 4, 5), new float[12]);
+        assertArrayEquals(new float[] {3, 4, 5, 3, 4, 5, 3, 4, 5, 3, 4, 5}, collapsed);
+        assertFalse(SectionSurfaces.canBeSurface(collapsed));
+    }
+
     private static SectionSurfaces build(Quad... quads) {
         SectionSurfaces.Builder builder = new SectionSurfaces.Builder();
         for (Quad quad : quads) {
@@ -163,6 +171,37 @@ class SectionSurfacesTest {
             assertEquals(expected[cell], MemoryUtil.memGetInt(memory + cell * 4L), "block " + cell);
         }
         assertTrue(surfaces.surfaces.length > 1500);
+        MemoryUtil.nmemFree(memory);
+    }
+
+    @Test
+    @DisplayName("what grows out of a block has the light of the side it is on")
+    void whatGrowsOutOfABlockHasTheLightOfTheSideItIsOn() {
+        SectionSurfaces.Builder builder = new SectionSurfaces.Builder();
+        builder.add(3, 4, 5, level(3, 5, 5), UVS, 0, 0);
+        // a pebble on it, one in the middle of nowhere, and one on the ground of the section's last layer
+        builder.addGrowth(3, 4, 5, level(3.4F, 5.1F, 5.4F, 0.1F));
+        builder.addGrowth(9, 4, 5, level(9.4F, 5.1F, 5.4F, 0.1F));
+        builder.add(1, 15, 1, level(1, 16, 1), UVS, 0, 0);
+        builder.addGrowth(1, 15, 1, level(1.4F, 16.1F, 1.4F, 0.1F));
+        SectionSurfaces surfaces = builder.build();
+        assertEquals(4, surfaces.surfaces.length);
+        for (int i = 0; i < surfaces.surfaces.length; i++) {
+            if (surfaces.surfaces[i].isLit()) {
+                surfaces.surfaces[i].page = 20 + i;
+            }
+        }
+
+        long memory = MemoryUtil.nmemAlloc(surfaces.bytes());
+        surfaces.write(memory);
+        long records = memory + SectionSurfaces.CELLS * 4L;
+        int above = MemoryUtil.memGetInt(memory + (5 << 8 | 5 << 4 | 3) * 4L);
+        assertEquals(1 << SectionSurfaces.GROWN_FROM, above & 0xFFF);
+        long growth = records + (long) (above >> 12) * SectionSurfaces.BYTES_PER_SURFACE;
+        assertEquals(20, MemoryUtil.memGetInt(growth), "the page of the block's top");
+        assertEquals(0xFF000001, MemoryUtil.memGetInt(growth + 16), "marked, with the axis of that side");
+        assertEquals(0, MemoryUtil.memGetInt(memory + (5 << 8 | 5 << 4 | 9) * 4L));
+        assertEquals(1 << SectionSurfaces.GROWN_FROM | 1 << 1, MemoryUtil.memGetInt(memory + (15 << 8 | 1 << 4 | 1) * 4L) & 0xFFF);
         MemoryUtil.nmemFree(memory);
     }
 }

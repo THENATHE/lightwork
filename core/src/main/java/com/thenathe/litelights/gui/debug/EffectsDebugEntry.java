@@ -37,6 +37,13 @@ public final class EffectsDebugEntry implements DebugScreenEntry {
     public static final DebugGroup GROUP = DebugGroup.Builder.titled(Component.translatable("litelights.debug.title"))
         .withAccentColor(ACCENT).withPreferredColumn(DebugColumn.Side.RIGHT).build();
 
+    /** Nobody reads faster, and reading all of it again took a part of every frame while the debug screen was open. */
+    private static final long NANOS_BETWEEN_READS = 100_000_000L;
+
+    private List<EffectLines.Line> lines = List.of();
+    private @Nullable Level readIn;
+    private long lastRead;
+
     private EffectsDebugEntry() {
     }
 
@@ -51,7 +58,13 @@ public final class EffectsDebugEntry implements DebugScreenEntry {
             displayer.addToGroup(GROUP, Component.translatable("litelights.debug.needs_vulkan").getString());
             return;
         }
-        for (EffectLines.Line line : EffectLines.of(OptionValues.LIVE, DrawnEffects.read(level), LightReport.current(), farTerrainChosen())) {
+        long now = System.nanoTime();
+        if (lines.isEmpty() || level != readIn || now - lastRead >= NANOS_BETWEEN_READS) {
+            lines = EffectLines.of(OptionValues.LIVE, DrawnEffects.read(level), LightReport.current(), farTerrainChosen());
+            readIn = level;
+            lastRead = now;
+        }
+        for (EffectLines.Line line : lines) {
             displayer.addFactToGroup(GROUP, line.name().getString(), fact -> fact.text(Component.empty().withColor(VALUE_COLOUR).append(line.value())));
         }
     }

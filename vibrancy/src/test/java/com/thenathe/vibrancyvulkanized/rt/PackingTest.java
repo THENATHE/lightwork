@@ -79,21 +79,19 @@ class PackingTest {
     }
 
     @Test
-    @DisplayName("a light has its position, its size and what rays go through")
-    void aLightHasItsPositionItsSizeAndWhatRaysGoThrough() {
+    @DisplayName("a light has its position and what rays go through")
+    void aLightHasItsPositionAndWhatRaysGoThrough() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             long record = MemoryUtil.memAddress(stack.malloc(LightRecord.BYTES));
-            LightRecord.write(record, 1, -2, 3, 0x0000000500000006L, 0.25F, 4, 0x0000000700000008L, 0x000000090000000AL, 0x10);
+            LightRecord.write(record, 1, -2, 3, 0x0000000500000006L, 0x0000000700000008L, 0x000000090000000AL, 0x10);
 
             assertEquals(1.0F, MemoryUtil.memGetFloat(record));
             assertEquals(-2.0F, MemoryUtil.memGetFloat(record + 4));
             assertEquals(3.0F, MemoryUtil.memGetFloat(record + 8));
             assertEquals(6, MemoryUtil.memGetInt(record + 16)); // low half first, like a uvec2
             assertEquals(5, MemoryUtil.memGetInt(record + 20));
-            assertEquals(0.25F, MemoryUtil.memGetFloat(record + 12));
             assertEquals(8, MemoryUtil.memGetInt(record + 24));
             assertEquals(10, MemoryUtil.memGetInt(record + 32));
-            assertEquals(4, MemoryUtil.memGetInt(record + 40));
             assertEquals(0x10, MemoryUtil.memGetInt(record + 44));
         }
     }

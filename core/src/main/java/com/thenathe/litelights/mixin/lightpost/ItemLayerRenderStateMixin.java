@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * An outlined item layer also submits its outline marker, and with "Hide shimmer on outlined items"
  * on it is submitted without its glint. Plain item models submit their quads as markers; special
  * models (shields, tridents) submit themselves a second time into a collector that turns them into
- * markers.
+ * markers. One that is outlined in the GUI (MenuOutlines) only goes without its glint.
  */
 @Mixin(ItemStackRenderState.LayerRenderState.class)
 abstract class ItemLayerRenderStateMixin {
@@ -36,7 +36,8 @@ abstract class ItemLayerRenderStateMixin {
         }
         OutlineMarkers markers = LightPost.get().markers();
         if (!markers.outlinesItem(foilType != ItemStackRenderState.FoilType.NONE)) {
-            original.call(collector, poseStack, displayContext, lightCoords, overlayCoords, outlineColor, tintLayers, quads, foilType);
+            ItemStackRenderState.FoilType menuFoil = markers.hidesShimmerInMenu() ? ItemStackRenderState.FoilType.NONE : foilType;
+            original.call(collector, poseStack, displayContext, lightCoords, overlayCoords, outlineColor, tintLayers, quads, menuFoil);
             return;
         }
         ItemStackRenderState.FoilType shownFoil = markers.hidesShimmer() ? ItemStackRenderState.FoilType.NONE : foilType;
@@ -61,7 +62,7 @@ abstract class ItemLayerRenderStateMixin {
         }
         OutlineMarkers markers = LightPost.get().markers();
         if (!markers.outlinesItem(hasFoil)) {
-            original.call(renderer, argument, poseStack, collector, lightCoords, overlayCoords, hasFoil, outlineColor);
+            original.call(renderer, argument, poseStack, collector, lightCoords, overlayCoords, hasFoil && !markers.hidesShimmerInMenu(), outlineColor);
             return;
         }
         original.call(renderer, argument, poseStack, collector, lightCoords, overlayCoords, !markers.hidesShimmer(), outlineColor);

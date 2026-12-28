@@ -114,7 +114,7 @@ struct LiteFluidColumn {
     bool present;     // inside the map, with a fluid surface
     bool lava;
     float surfaceY;   // camera-relative height of the fluid surface
-    int shoreMask;    // which of the 8 neighbours end the fluid at this level (see lite_fluid_shore_distance)
+    int shoreMask;    // which of the 8 neighbours end the water at this level (see lite_fluid_shore_distance)
     float leaves;     // 0..1, how much tree canopy hangs over the water nearby
     float landing;    // 0..1, how much water falls into this column from a neighbour
     float inMap;      // 1 well inside the map, falling to 0 over its last few columns, so the
@@ -165,6 +165,32 @@ float lite_fluid_highest_surface() {
         return -1.0e9;
     }
     return float(LiteWaterFlags.w - LiteCameraBlock.y) + float(LiteFluidExtent.x) / 64.0 - LiteCameraFraction.y;
+}
+
+// The lava surfaces' first row in LiteFluidData, under where snow gathers: FluidDataTexture.LAVA_SURFACES_Y.
+const int LITE_LAVA_SURFACES_Y = 1664;
+// The most a column keeps, one under another, lowest first: LavaSurfaceGrid.LAYERS.
+const int LITE_LAVA_LAYERS = 4;
+
+// Which neighbours end the lava whose surface lies at this height in a column, in the bits below, or
+// -1 where no crust forms: lava that is closed off or out of the map, or a place left out in the settings.
+int lite_lava_surface(ivec2 worldColumn, float y) {
+    if (!lite_fluid_map_contains(worldColumn)) {
+        return -1;
+    }
+    ivec2 first = (worldColumn & 255) * ivec2(1, LITE_LAVA_LAYERS) + ivec2(0, LITE_LAVA_SURFACES_Y);
+    float steps = (y + LiteCameraFraction.y + float(LiteCameraBlock.y - LiteWaterFlags.w)) * 64.0;
+    for (int layer = 0; layer < LITE_LAVA_LAYERS; layer++) {
+        ivec3 texel = ivec3(texelFetch(LiteFluidData, first + ivec2(0, layer), 0).rgb * 255.0 + 0.5);
+        int height = texel.r | (texel.g << 8);
+        if (height == 0) {
+            return -1;
+        }
+        if (abs(float(height) - steps) < 0.3 * 64.0) {
+            return texel.b;
+        }
+    }
+    return -1;
 }
 
 // Distance from a point in a column (f in 0..1 across the column) to the nearest neighbour that

@@ -44,21 +44,13 @@ struct RectificationBox {
     float weight;
 };
 
-void box_add(bool first, inout RectificationBox box, vec3 color, float weight) {
+void box_add(inout RectificationBox box, vec3 color, float weight) {
     vec3 weighted = color * weight;
-    if (first) {
-        box.aabbMin = color;
-        box.aabbMax = color;
-        box.center = weighted;
-        box.spread = color * weighted;
-        box.weight = weight;
-    } else {
-        box.aabbMin = min(box.aabbMin, color);
-        box.aabbMax = max(box.aabbMax, color);
-        box.center += weighted;
-        box.spread += color * weighted;
-        box.weight += weight;
-    }
+    box.aabbMin = min(box.aabbMin, color);
+    box.aabbMax = max(box.aabbMax, color);
+    box.center += weighted;
+    box.spread += color * weighted;
+    box.weight += weight;
 }
 
 // The weighted mean and standard deviation of the box's samples.
@@ -69,39 +61,52 @@ void box_finish(inout RectificationBox box) {
     box.spread = sqrt(abs(box.spread - box.center * box.center));
 }
 
-// Last frame's picture at uv: AMD's 4x4 reference Lanczos 2, normalised per row, held within the
-// four nearest texels (its HistorySample, with Lanczos2 and the clamp to one texel inside the edge).
-vec4 lanczos_row(vec4 c0, vec4 c1, vec4 c2, vec4 c3, float t) {
-    float w0 = fsr_lanczos2(-1.0 - t);
-    float w1 = fsr_lanczos2(-0.0 - t);
-    float w2 = fsr_lanczos2(1.0 - t);
-    float w3 = fsr_lanczos2(2.0 - t);
-    return (w0 * c0 + w1 * c1 + w2 * c2 + w3 * c3) / (w0 + w1 + w2 + w3);
+// Lanczos 2 for the four texels round a point t of the way from the second to the third, adding up to
+// 1. Written out for all four at once: with s = sin(pi t / 2) and c = cos(pi t / 2), the two sines of
+// each are s and c again, and the factors they share fall out of the sum.
+vec4 lanczos_weights(float t) {
+    t = clamp(t, 1.0e-4, 1.0 - 1.0e-4);
+    float s = sin(1.5707963267948966 * t);
+    float c = cos(1.5707963267948966 * t);
+    vec4 distances = vec4(1.0 + t, t, 1.0 - t, 2.0 - t);
+    vec4 weights = vec4(-c, s, c, -s) / (distances * distances);
+    return weights / (weights.x + weights.y + weights.z + weights.w);
 }
 
-vec4 history_texel(ivec2 base, ivec2 offset, ivec2 size) {
-    return texelFetch(HistorySampler, clamp(base + offset, ivec2(1), size - 2), 0);
+vec4 history_texel(ivec2 pixel, ivec2 size) {
+    return texelFetch(HistorySampler, clamp(pixel, ivec2(1), size - 2), 0);
 }
 
+// Last frame's picture at uv: AMD's 4x4 reference Lanczos 2, held within the four nearest texels (its
+// HistorySample, with Lanczos2 and the clamp to one texel inside the edge).
 vec4 history_sample(vec2 uv, ivec2 size) {
     vec2 position = uv * vec2(size) - 0.5;
-    vec2 fraction = fract(position);
-    position = clamp(position, vec2(0.0), vec2(size - 1));
-    ivec2 base = ivec2(floor(position));
-
-    vec4 rows[4];
-    for (int row = 0; row < 4; row++) {
-        int y = row - 1;
-        rows[row] = lanczos_row(history_texel(base, ivec2(-1, y), size), history_texel(base, ivec2(0, y), size),
-                                history_texel(base, ivec2(1, y), size), history_texel(base, ivec2(2, y), size), fraction.x);
+    // While the camera stands still the picture is wanted right where its texels are, and the filter would
+    // give back the one texel.
+    vec2 nearest = round(position);
+    if (all(lessThan(abs(position - nearest), vec2(1.0 / 512.0)))) {
+        return history_texel(ivec2(nearest), size);
     }
-    vec4 color = lanczos_row(rows[0], rows[1], rows[2], rows[3], fraction.y);
+    vec4 across = lanczos_weights(fract(position.x));
+    vec4 down = lanczos_weights(fract(position.y));
+    ivec2 base = ivec2(floor(clamp(position, vec2(0.0), vec2(size - 1))));
 
-    vec4 c11 = history_texel(base, ivec2(0, 0), size);
-    vec4 c21 = history_texel(base, ivec2(1, 0), size);
-    vec4 c12 = history_texel(base, ivec2(0, 1), size);
-    vec4 c22 = history_texel(base, ivec2(1, 1), size);
-    return clamp(color, min(min(c11, c21), min(c12, c22)), max(max(c11, c21), max(c12, c22)));
+    vec4 color = vec4(0.0);
+    vec4 lowest = vec4(FSR_FP16_MAX);
+    vec4 highest = vec4(-FSR_FP16_MAX);
+    for (int row = 0; row < 4; row++) {
+        ivec2 second = base + ivec2(0, row - 1);
+        vec4 c0 = history_texel(second - ivec2(1, 0), size);
+        vec4 c1 = history_texel(second, size);
+        vec4 c2 = history_texel(second + ivec2(1, 0), size);
+        vec4 c3 = history_texel(second + ivec2(2, 0), size);
+        color += (across.x * c0 + across.y * c1 + across.z * c2 + across.w * c3) * down[row];
+        if (row == 1 || row == 2) {
+            lowest = min(lowest, min(c1, c2));
+            highest = max(highest, max(c1, c2));
+        }
+    }
+    return clamp(color, lowest, highest);
 }
 
 // The window pixel's new lock: from the render pixel whose sample lands in it, if one does.
@@ -175,30 +180,29 @@ void main() {
     float kernelBiasWeight = min(1.0 - disoccluded * 0.5, min(1.0 - shadingChange, clamp(historyWeight * 5.0, 0.0, 1.0)));
     float kernelBias = mix(kernelBiasMin, kernelBiasMax, kernelBiasWeight);
 
+    // Distances, weights and whether a sample is on the screen are the same along each row and column.
+    vec3 squaredAcross = baseOffset.x + vec3(-1.0, 0.0, 1.0);
+    vec3 squaredDown = baseOffset.y + vec3(-1.0, 0.0, 1.0);
+    squaredAcross *= squaredAcross;
+    squaredDown *= squaredDown;
+    vec3 onScreenAcross = vec3(inputPixel.x > 0, 1.0, inputPixel.x < renderSize.x - 1);
+    vec3 onScreenDown = vec3(inputPixel.y > 0, 1.0, inputPixel.y < renderSize.y - 1);
+    vec3 boxAcross = exp(-2.3 * squaredAcross) * onScreenAcross;
+    vec3 boxDown = exp(-2.3 * squaredDown) * onScreenDown;
+
     vec3 upsampledColor = vec3(0.0);
     float upsampledWeight = 0.0;
-    RectificationBox box;
-    box.center = vec3(0.0);
-    box.spread = vec3(0.0);
-    box.aabbMin = vec3(0.0);
-    box.aabbMax = vec3(0.0);
-    box.weight = 0.0;
-    for (int row = -1; row <= 1; row++) {
-        for (int column = -1; column <= 1; column++) {
-            ivec2 offset = ivec2(column, row);
-            ivec2 samplePixel = inputPixel + offset;
-            vec2 sampleOffset = baseOffset + vec2(offset);
+    RectificationBox box = RectificationBox(vec3(0.0), vec3(0.0), vec3(FSR_FP16_MAX), vec3(-FSR_FP16_MAX), 0.0);
+    for (int row = 0; row < 3; row++) {
+        for (int column = 0; column < 3; column++) {
+            ivec2 samplePixel = inputPixel + ivec2(column, row) - 1;
             vec3 sampleColor = fsr_rgb_to_ycocg(max(vec3(0.0),
                 texelFetch(ColorSampler, clamp(samplePixel, ivec2(0), renderSize - 1), 0).rgb));
-            float onScreen = float(fsr_is_on_screen(samplePixel, renderSize));
-            if (!initialSample) {
-                vec2 biased = sampleOffset * kernelBias;
-                float weight = onScreen * fsr_lanczos2_approx_sq(dot(biased, biased));
-                upsampledColor += sampleColor * weight;
-                upsampledWeight += weight;
-            }
-            float boxWeight = exp(-2.3 * dot(sampleOffset, sampleOffset)) * onScreen;
-            box_add(row == -1 && column == -1, box, sampleColor, boxWeight);
+            float weight = onScreenAcross[column] * onScreenDown[row]
+                * fsr_lanczos2_approx_sq((squaredAcross[column] + squaredDown[row]) * kernelBias * kernelBias);
+            upsampledColor += sampleColor * weight;
+            upsampledWeight += weight;
+            box_add(box, sampleColor, boxAcross[column] * boxDown[row]);
         }
     }
     box_finish(box);

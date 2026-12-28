@@ -32,6 +32,9 @@ class RefiningPassesTest {
         assertEquals(3, FarLandSettings.RefineImpact.MEDIUM.workers(6));
         assertEquals(6, FarLandSettings.RefineImpact.HIGH.workers(6));
         assertEquals(1, FarLandSettings.RefineImpact.MEDIUM.workers(1), "never none");
+        assertEquals(30, FarLandSettings.RefineImpact.LOW.pausesBelow);
+        assertEquals(30, FarLandSettings.RefineImpact.MEDIUM.pausesBelow);
+        assertEquals(0, FarLandSettings.RefineImpact.HIGH.pausesBelow, "goes on whatever the frame rate");
     }
 
     @Test

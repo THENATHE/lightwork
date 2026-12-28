@@ -8,6 +8,8 @@
         "FallingParticlesLeavesBlockAccessor",
         "FireBlockInvoker",
         "LeavesBlockMixin",
+        "LevelRendererParticlesMixin",
+        "QuadParticleFeatureRendererMixin",
         "RainSplashProviderMixin",
         "SkyEventsFarPlaneMixin",
         "SpriteSourceListMixin",

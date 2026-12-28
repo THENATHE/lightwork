@@ -125,6 +125,10 @@ public final class ConfigFile {
             LiteLightsClient.LOG.info("Upgraded {} to settings schema {}", path.getFileName(), schema);
         }
         root.addProperty("schema", Math.max(schema, migrations.currentSchema()));
+        // Once more for a file that is at this schema already: Realtime can still be set directly and saved, and is read as
+        // Grid with the sun's own light. It only fills in rows the file doesn't have.
+        ConfigMigrations.gridRays(root);
+        ConfigMigrations.dropNeverReleased(root);
     }
 
     /**

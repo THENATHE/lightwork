@@ -35,9 +35,7 @@ public final class UniformBinder implements AutoCloseable {
     private final GpuBuffer handFrame;
     private boolean drawingHand;
     private boolean worldFrameByDefault;
-    private @Nullable GpuTextureView sunShadow;
-    private @Nullable GpuTextureView sunShadowPrevious;
-    private @Nullable GpuTextureView mobShadow;
+    private @Nullable GpuTextureView softShadows;
     private @Nullable GpuTextureView materials;
 
     public UniformBinder(GpuBuffer worldFrame, GpuBuffer neutralFrame, GpuBuffer handFrame) {
@@ -83,10 +81,9 @@ public final class UniformBinder implements AutoCloseable {
         skyPicture = view;
     }
 
-    public void setShadowMaps(@Nullable GpuTextureView sun, @Nullable GpuTextureView sunPrevious, @Nullable GpuTextureView mob) {
-        sunShadow = sun;
-        sunShadowPrevious = sunPrevious;
-        mobShadow = mob;
+    /** Last frame's blurred grid ray shadows (render.gridrays.ShadowMaskPass), or null where every surface sends its own ray. */
+    public void setSoftShadows(@Nullable GpuTextureView view) {
+        softShadows = view;
     }
 
     /** What rays to the sun look up in the block textures they meet, or null without such rays. */
@@ -120,9 +117,7 @@ public final class UniformBinder implements AutoCloseable {
     public void bind(RenderPass pass, GpuBuffer frame) {
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         pass.setUniform(LiteBindings.FRAME, frame);
-        pass.setUniform(LiteBindings.SUN_SHADOW, orPlaceholder(sunShadow), nearest);
-        pass.setUniform(LiteBindings.SUN_SHADOW_PREVIOUS, orPlaceholder(sunShadowPrevious), nearest);
-        pass.setUniform(LiteBindings.MOB_SHADOW, orPlaceholder(mobShadow), nearest);
+        pass.setUniform(LiteBindings.SOFT_SHADOWS, orPlaceholder(softShadows), nearest);
         pass.setUniform(LiteBindings.MATERIALS, materials != null ? materials : placeholderMaterialsView, nearest);
         boolean shaded = cloudShade != null && !cloudShade.isClosed();
         pass.setUniform(LiteBindings.CLOUD_SHADE, shaded ? cloudShade : placeholderCloudShadeView,
@@ -132,22 +127,6 @@ public final class UniformBinder implements AutoCloseable {
         pass.setUniform(LiteBindings.SKY_PICTURE, skyReadable ? skyPicture : placeholderCloudShadeView, nearest);
         boolean hasTracedAtlas = tracedAtlas != null && !tracedAtlas.isClosed() && !GuardedRenderPass.drawsInto(pass, tracedAtlas.texture());
         pass.setUniform(LiteBindings.TRACED_ATLAS, hasTracedAtlas ? tracedAtlas : placeholderCloudShadeView, nearest);
-    }
-
-    /**
-     * For passes that draw into a shadow map: no shadow map may be bound while it is a target. The
-     * caster shaders don't read the frame block, so the neutral copy stands in for it.
-     */
-    public void bindForShadowCasters(RenderPass pass) {
-        GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        pass.setUniform(LiteBindings.FRAME, neutralFrame);
-        pass.setUniform(LiteBindings.SUN_SHADOW, placeholderDepthView, nearest);
-        pass.setUniform(LiteBindings.SUN_SHADOW_PREVIOUS, placeholderDepthView, nearest);
-        pass.setUniform(LiteBindings.MOB_SHADOW, placeholderDepthView, nearest);
-        pass.setUniform(LiteBindings.MATERIALS, materials != null ? materials : placeholderMaterialsView, nearest);
-        pass.setUniform(LiteBindings.CLOUD_SHADE, placeholderCloudShadeView, nearest);
-        pass.setUniform(LiteBindings.SKY_PICTURE, placeholderCloudShadeView, nearest);
-        pass.setUniform(LiteBindings.TRACED_ATLAS, placeholderCloudShadeView, nearest);
     }
 
     private GpuTextureView orPlaceholder(@Nullable GpuTextureView view) {

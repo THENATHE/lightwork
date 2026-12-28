@@ -187,7 +187,7 @@ final class SeedGeneration {
                 return;
             }
             open.planPredictions(camera, settings, minecraft.options.getEffectiveRenderDistance() * 16.0, serverTickMillis(minecraft),
-                slowFramesForQa || framesSlow(minecraft, settings.refinePause.get()));
+                slowFramesForQa || framesSlow(minecraft, settings.refineImpact.get()));
         }
     }
 
@@ -607,15 +607,15 @@ final class SeedGeneration {
      * (away from the keyboard, minimised, in a menu out of a world) its frame rate says nothing
      * about the load, and refining goes on.
      */
-    static boolean framesSlow(Minecraft minecraft, FarLandSettings.RefinePause pause) {
-        if (pause.framesPerSecond <= 0) {
+    static boolean framesSlow(Minecraft minecraft, FarLandSettings.RefineImpact impact) {
+        if (impact.pausesBelow <= 0) {
             return false;
         }
         FramerateLimitTracker limits = minecraft.getFramerateLimitTracker();
         if (limits.getThrottleReason() != FramerateLimitTracker.FramerateThrottleReason.NONE) {
             return false;
         }
-        return PredictedLand.Refining.framesSlow(minecraft.getFps(), limits.getFramerateLimit(), pause.framesPerSecond);
+        return PredictedLand.Refining.framesSlow(minecraft.getFps(), limits.getFramerateLimit(), impact.pausesBelow);
     }
 
     private static double serverTickMillis(Minecraft minecraft) {
@@ -1016,8 +1016,8 @@ final class SeedGeneration {
         }
         String pausedBy = predicted.refinePausedBy();
         if ("frames".equals(pausedBy)) {
-            lines.add(Component.translatable(NOW + "refining.paused_frames", settings.refinePause.get().framesPerSecond));
-            facts.add(new Fact(Component.translatable(NOW + "fact.paused_frames", settings.refinePause.get().framesPerSecond), FactTone.HELD));
+            lines.add(Component.translatable(NOW + "refining.paused_frames", settings.refineImpact.get().pausesBelow));
+            facts.add(new Fact(Component.translatable(NOW + "fact.paused_frames", settings.refineImpact.get().pausesBelow), FactTone.HELD));
         } else if ("server".equals(pausedBy)) {
             String tick = String.format(Locale.ROOT, "%.0f", predicted.serverTickMillis());
             lines.add(Component.translatable(NOW + "refining.paused_server", tick));

@@ -59,7 +59,7 @@ The game cannot bind acceleration structures or storage buffers. GLSL can make a
 
 It comes last in the push constants, so the light's own part can grow. Every device has 128 bytes, and a block light uses 80 of them: 64 for the light and 16 for the addresses. No Vulkan pipeline or descriptor set of our own is needed.
 
-`GL_EXT_ray_query` needs `#version 460`, which can stand neither in an `#ifdef` nor in an include. There are two files therefore, `raytraced_light/render.fsh` with version 330 for shadow maps and `render_ray_query.fsh` with 460. Both only include `block_light_surface.glsl`, which has all the code. The second one is never compiled unless ray tracing runs. `LightShadowProvider.fragmentShader` says which one a provider needs.
+`GL_EXT_ray_query` needs `#version 460`, which can stand neither in an `#ifdef` nor in an include. There are two files therefore for each shader that sends such rays, `render.fsh` with version 330 and `render_ray_query.fsh` with 460: `lamps_together/` for all lamps, `dynamic_light/` for the lights another mod draws. Both of a pair only include the file that has the code. The second one is never compiled unless ray tracing runs. `LightShadowProvider.fragmentShader` says which one a provider needs.
 
 ### Asking for the features
 
@@ -87,7 +87,7 @@ So a driver that always crashes costs two starts, the first and the third. Witho
 What it can't do:
 
 - Tell what ended the game. A player who closes it in the first moments, or another mod that crashes it there, costs one session without rays.
-- Help against a crash that comes later, such as when the first structure is built or a shader with rays is compiled. That can only happen after a setting was turned on.
+- Help against a crash that comes later, such as when the first structure is built or a shader with rays is compiled. That can only happen after a setting was turned on. A crash while the game loads is noticed by `StartWatch` (Lightwork's docs/ARCHITECTURE.md, "Starting safely"), and the next start is then without all of it.
 - Protect a game that can't write to its config folder. It asks for the features without a note, and says so in the log.
 
 ### Where the geometry comes from
@@ -237,17 +237,13 @@ With **Reflections** (`water.reflection_kind`) at Ray Traced, water, ice, puddle
 
 ## Soft shadows
 
-With more than one **ray for each shadow** (`shadows.rays`) a lamp is a disc with the radius `shadows.light_size` instead of a point. `traced_penumbra.glsl` spreads the rays over the disc in a spiral, turned by a number that depends on nothing but the texel in the world, so the picture stands still and doesn't change with the camera. Rays end before the lamp, by its size, so that its own model isn't in their way. One ray is the default, and it goes to the middle of the lamp unless shadows are softer with distance.
+**No longer for lamps (2.2.0).** Their soft hardware rays could not be chosen any more since the rows for them went, and the code went with the last lamp that was drawn by itself: a lamp gets one hard ray. `shadows.rays` and `shadows.smooth_rays` still reach the sun's rays. What follows is how it was for lamps.
 
-**Soften shadow edges** and **Softer with distance** (`shadows.soften_edges`, `shadows.softer_with_distance`, Lightwork's) make one ray do for a soft edge. The four pixels of a 2x2 square send their rays from or to different places and take the average of all four, by the derivatives a fragment shader has of its neighbours (`shared_rays.glsl`). That takes no pass, no texture, no more rays and nothing from the frame before, so nothing can smear. Vibrancy's setting for it is still called `shadows.smooth_rays`, and is on while either of the two is.
+With more than one **ray for each shadow** (`shadows.rays`) a lamp is a disc with the radius `shadows.light_size` instead of a point. `traced_penumbra.glsl` spreads the rays over the disc in a spiral, turned by a number that depends on nothing but the texel in the world, so the picture stands still and doesn't change with the camera. Rays end before the lamp, by its size, so that its own model isn't in their way. One ray is the default and without smoothing it goes to the middle of the lamp.
 
-For the first, the rays of the four start apart on the surface. Around the place the pixel asks about, up to three quarters of a texel from it, which is the centre of its texel where shadows are locked to texels: then a whole texel has one shade, and the edge fades in steps. Or, with Blur and texels at "Texels, then blur", at the centres of the four texels around the pixel, each counting by how close it is, which is the locked shadow blurred smoothly. For the second, the rays to a lamp go to four parts of it, 0.07 blocks from its middle, about a torch's flame, so an edge is the softer the further the shadow is cast. The four places are the same for every pixel and evenly spread both ways. Turned at random for each texel, as they are with more rays, they left specks along the edge.
+**Smooth ray traced edges** (`shadows.smooth_rays`, on) makes one ray do for a soft edge. Every pixel of a 2x2 square sends its rays to other parts of the lamp and takes the average of all four, by the derivatives a fragment shader has of its neighbours (`shared_rays.glsl`). That takes no pass, no texture, no more rays and nothing from the frame before, so nothing can smear. Where a face ends, some of the four lie past it, maybe inside of a wall. Their rays start at the edge of the face instead. Leaving them out drew short dashes along the lines between blocks. With one ray a lamp has a radius of 0.07 blocks, about a torch's flame, and an edge has four steps. The four places on the lamp are the same for every pixel and evenly spread both ways. Turned at random for each texel, as they are with more rays, they left specks along the edge.
 
-Where a face ends, some of the four lie past it, and a start beside a pixel can be past it too, maybe inside of a wall. Those rays start at the edge of the face instead. Leaving them out drew short dashes along the lines between blocks.
-
-Lamps that are drawn together (`lamps_together_surface.glsl`) share as well: the rays to all lamps of a pixel start in the same place, and the four share what the shadows leave of the light of all of them. The sun and moon share on terrain that nothing is cut out of (`lite_start_square` in `litelights:shadow.glsl`), with the plain softening only: how far a shadow of theirs is cast isn't known without a longer ray.
-
-Rays Only at Shadow Edges asks a shadow map first, which only tells that a point is near an edge within two of its texels. So for a single ray the lamp counts as smaller the closer to it something is, and an edge is never softer than the map can tell. With more rays one look at the map isn't enough: something beside the way to the lamp can cover a part of it. `shadowFromMap` looks up 32 places around that way (64 for sizes above 0.2), close together near the middle and further apart outside, and sends rays unless all of them agree. Something very thin near a large lamp can fall between them. Until 2.0.0-alpha.4.1 a single ray had 16 such lookups too, with Smooth ray traced edges, which was most of what that row cost.
+Rays Only at Shadow Edges works for soft shadows too, but one look at the map isn't enough: something beside the way to the lamp can cover a part of it. `shadowFromMap` looks up 32 places around that way (64 for sizes above 0.2, 16 for one ray that is smoothed), close together near the middle and further apart outside, and sends rays unless all of them agree. Something very thin near a large lamp can fall between them.
 
 ## Game internals used
 

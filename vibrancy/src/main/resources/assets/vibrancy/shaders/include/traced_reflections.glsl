@@ -137,7 +137,7 @@ float sunOnReflected(vec3 cameraRelative, vec3 normal) {
 #ifdef LITE_SUN_RAYS_ONLY
     return lite_single_ray_shadow(cameraRelative, normal);
 #else
-    return lite_sun_shadow(cameraRelative, normal, false);
+    return lite_sun_shadow(cameraRelative, normal);
 #endif
 }
 

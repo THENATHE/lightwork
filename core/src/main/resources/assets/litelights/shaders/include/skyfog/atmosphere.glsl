@@ -10,6 +10,17 @@
 #include <litelights:noise.glsl>
 #include <litelights:skyfog/lightning.glsl>
 
+// How far away a point is, for the fog, which comes last in every shader that has it. Of two sums that are written the
+// same way the compiler makes one and keeps it, so a length worked out near the start of a shader would stay in a register
+// until here. Half the position gives the same length from a sum of its own.
+float lite_fog_length(vec3 position) {
+    return length(position * 0.5) * 2.0;
+}
+
+float lite_fog_length(vec2 position) {
+    return length(position * 0.5) * 2.0;
+}
+
 // Ground mist at full amount: optical depth per block at ground level, and how fast it thins with
 // height (it halves about every four blocks).
 const float LITE_MIST_DENSITY = 0.011;
@@ -107,7 +118,7 @@ float lite_vertex_wisps(vec3 position) {
     if (!lite_world_pass() || !lite_feature(LITE_FEATURE_VERTEX_WISPS) || !lite_feature(LITE_FEATURE_GROUND_MIST)) {
         return 1.0;
     }
-    return lite_wisps(position, length(position));
+    return lite_wisps(position, lite_fog_length(position));
 }
 
 float lite_mist_depth(vec3 position, float distance) {
@@ -133,7 +144,7 @@ float lite_storm_depth(float distance) {
 // The render-distance fade: cylindrical like vanilla's, over the last quarter of the render
 // distance, easing in so the edge of the loaded land has no visible start.
 float lite_edge_fog(vec3 position) {
-    float cylindrical = max(length(position.xz), abs(position.y));
+    float cylindrical = max(lite_fog_length(position.xz), abs(position.y));
     return smoothstep(LiteFogRange.x, max(LiteFogRange.y, LiteFogRange.x + 1.0), cylindrical);
 }
 
@@ -160,7 +171,7 @@ vec3 lite_air_depths(vec3 position, float distance) {
 // colour they scatter, the depth-weighted mix of their colours, and a how much of the point they
 // hide. Their optical depths add up. The caller checks LITE_FEATURE_HAZE.
 vec4 lite_air(vec3 position, float skyLight) {
-    float distance = max(length(position), 1.0e-3);
+    float distance = max(lite_fog_length(position), 1.0e-3);
     vec3 depths = lite_air_depths(position, distance);
     float total = depths.x + depths.y + depths.z;
     if (total <= 1.0e-5) {
@@ -186,13 +197,13 @@ float lite_vanilla_fog_amount(float distance, float start, float end) {
 // the land has (hooks/sky_fog.glsl). For light added on top of land that is fogged already.
 float lite_fog_passes(vec3 position, bool liteFog) {
     if (!liteFog) {
-        float environmental = lite_vanilla_fog_amount(length(position), LiteVanillaFog.x, LiteVanillaFog.y);
-        float renderDistance = lite_vanilla_fog_amount(max(length(position.xz), abs(position.y)), LiteVanillaFog.z, LiteVanillaFog.w);
+        float environmental = lite_vanilla_fog_amount(lite_fog_length(position), LiteVanillaFog.x, LiteVanillaFog.y);
+        float renderDistance = lite_vanilla_fog_amount(max(lite_fog_length(position.xz), abs(position.y)), LiteVanillaFog.z, LiteVanillaFog.w);
         return 1.0 - max(environmental, renderDistance);
     }
     float passes = lite_feature(LITE_FEATURE_FAR_LAND_CRISP) ? 1.0 : 1.0 - lite_edge_fog(position);
     if (passes > 0.0 && lite_feature(LITE_FEATURE_HAZE)) {
-        vec3 depths = lite_air_depths(position, max(length(position), 1.0e-3));
+        vec3 depths = lite_air_depths(position, max(lite_fog_length(position), 1.0e-3));
         passes *= exp(-(depths.x + depths.y + depths.z));
     }
     return passes;

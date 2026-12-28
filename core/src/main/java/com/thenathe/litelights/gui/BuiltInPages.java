@@ -1,5 +1,7 @@
 package com.thenathe.litelights.gui;
 
+import com.thenathe.headroom.vulkan.SafeStart;
+import com.thenathe.headroom.vulkan.StartWatch;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.ModuleSettings;
 import com.thenathe.litelights.config.CustomRow;
@@ -26,6 +28,7 @@ final class BuiltInPages {
     static final String LAMBDABETTERGRASS = "lambdabettergrass";
     static final String VISUALITY = "visuality";
     static final String SUBTLE_EFFECTS = "subtle_effects";
+    private static final String SAFE_START = "safe_start";
 
     private static boolean registered;
 
@@ -39,6 +42,7 @@ final class BuiltInPages {
         registered = true;
 
         Pages.placeSectionFirst(Pages.GENERAL, "former_vibrancy");
+        Pages.placeSectionFirst(Pages.GENERAL, SAFE_START);
         Pages.placeSectionFirst(Pages.GENERAL, "getting_started");
         // Each storm type's sub-heading carries the weather preview's icon for it.
         PageModel.subheadingIcon(Pages.WEATHER, "storm_fog/rain", Glyphs.RAIN);
@@ -47,6 +51,7 @@ final class BuiltInPages {
         PageModel.subheadingIcon(Pages.WEATHER, "storm_fog/blizzard", Glyphs.BLIZZARD);
         PageModel.subheadingIcon(Pages.WEATHER, "storm_fog/sandstorm", Glyphs.SANDSTORM);
         PageModel.subheadingIcon(Pages.WEATHER, "storm_fog/haboob", Glyphs.SAND_THUNDER);
+        Pages.contribute(Pages.GENERAL, BuiltInPages::safeStart);
         Pages.contribute(Pages.GENERAL, BuiltInPages::formerVibrancy);
         Pages.contribute(Pages.GENERAL, BuiltInPages::gettingStarted);
         Pages.contribute(Pages.GENERAL, CompatibilityNotices::contribute);
@@ -58,6 +63,11 @@ final class BuiltInPages {
             page.section("recommended")
                     .recommendation(VISUALITY, Component.translatable("litelights.recommend.visuality"))
                     .recommendation(SUBTLE_EFFECTS, Component.translatable("litelights.recommend.subtle_effects"));
+        });
+        Pages.contribute(Pages.SHADOWS, page -> {
+            if (SafeStart.isOn()) {
+                page.section("light_and_shadows").note(Component.translatable("litelights.note.safe_start"));
+            }
         });
         Pages.contribute(Pages.SHADOWS, page -> page.section("recommended")
                 .recommendation(LAMBDYNAMICLIGHTS, Component.translatable("litelights.recommend.lambdynamiclights")));
@@ -98,6 +108,23 @@ final class BuiltInPages {
                             Component.translatable("litelights.about.reset_all.description"),
                             Component.translatable("litelights.about.reset_all.button"), BuiltInPages::resetEverything);
         });
+    }
+
+    /** In a safe start, why it is one, and the button for a normal one, which one asked for with a switch of Java's doesn't need. */
+    private static void safeStart(PageContent page) {
+        if (!SafeStart.isOn()) {
+            return;
+        }
+        StartWatch watch = SafeStart.watch();
+        page.section(SAFE_START);
+        if (watch == null) {
+            page.note(Component.translatable("litelights.safe_start.by_property", "-D" + SafeStart.PROPERTY + "=true"));
+        } else if (watch.startsNormallyNext()) {
+            page.note(Component.translatable("litelights.safe_start.normal_next"));
+        } else {
+            page.action(Component.translatable("litelights.safe_start.normal"), Component.translatable("litelights.safe_start.how"),
+                    Component.translatable("litelights.safe_start.normal.button"), watch::startNormallyNext);
+        }
     }
 
     /** For who had Vibrancy installed but switched off: its effects can be turned on, until that is done or dismissed. */

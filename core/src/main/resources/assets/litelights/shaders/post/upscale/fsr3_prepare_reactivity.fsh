@@ -1,7 +1,9 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
+#extension GL_ARB_texture_gather : require
 
 #include <litelights:upscale/fsr3_depth.glsl>
+#include <litelights:upscale/fsr_gather.glsl>
 
 // FSR 3, at the render size: how far each pixel's history can be trusted (docs/FSR-DESIGN.md).
 // Writes AMD's four dilated masks (reactive, disocclusion, shading change, accumulation), the
@@ -22,12 +24,12 @@
 // - New locks. AMD scatters each pixel's lock strength into the window pixel its sample lands in.
 //   Here it is written at the render pixel (lockStrengthOut) and fsr3_accumulate.fsh gathers it
 //   from the one render pixel that lands in each window pixel, which is the same value.
+// - AMD's transparency and composition mask, which nothing here draws, isn't read.
 
 uniform sampler2D DilatedDepthSampler;
 uniform sampler2D PreviousDilatedDepthSampler;
 uniform sampler2D DilatedMotionSampler;
 uniform sampler2D ReactiveMaskSampler;
-uniform sampler2D CompositionMaskSampler;
 uniform sampler2D ShadingChangeSampler;
 uniform sampler2D PreviousAccumulationSampler;
 uniform sampler2D CurrentLumaSampler;
@@ -91,18 +93,10 @@ float motion_divergence(vec2 uv, vec2 motion, float viewDepthNow) {
 }
 
 float dilated_reactive_mask(ivec2 pixel) {
-    ivec2 size = textureSize(ReactiveMaskSampler, 0);
-    float result = 0.0;
-    for (int y = -1; y <= 1; y++) {
-        for (int x = -1; x <= 1; x++) {
-            result = max(result, texelFetch(ReactiveMaskSampler, fsr_clamp_load(pixel, ivec2(x, y), size), 0).r);
-        }
-    }
-    return result * fsr_reactiveness_scale();
-}
-
-float composition_mask(vec2 uv) {
-    return textureLod(CompositionMaskSampler, fsr_clamp_uv(uv, textureSize(CompositionMaskSampler, 0)), 0.0).r;
+    // the four squares of 2x2 around the pixel's corners are its 3x3
+    vec4 most = max(max(fsr_gather_around(ReactiveMaskSampler, pixel), fsr_gather_around(ReactiveMaskSampler, pixel + ivec2(1, 0))),
+                    max(fsr_gather_around(ReactiveMaskSampler, pixel + ivec2(0, 1)), fsr_gather_around(ReactiveMaskSampler, pixel + 1)));
+    return max(max(most.x, most.y), max(most.z, most.w)) * fsr_reactiveness_scale();
 }
 
 float shading_change(vec2 uv) {
@@ -131,49 +125,32 @@ float thin_feature_confidence(ivec2 pixel) {
     //  1 2 3
     //  4 0 5
     //  6 7 8
-    const ivec2 offsets[9] = ivec2[9](ivec2(0, 0), ivec2(-1, -1), ivec2(0, -1), ivec2(1, -1), ivec2(-1, 0),
-                                      ivec2(1, 0), ivec2(-1, 1), ivec2(0, 1), ivec2(1, 1));
-    ivec2 renderSize = fsr_render_size();
-    float samples[9];
-    float lumaMin = FSR_FP32_MAX;
-    float lumaMax = FSR_FP32_MIN;
-    for (int index = 0; index < 9; index++) {
-        samples[index] = texelFetch(CurrentLumaSampler, fsr_clamp_load(pixel, offsets[index], renderSize), 0).r;
-        lumaMin = min(lumaMin, samples[index]);
-        lumaMax = max(lumaMax, samples[index]);
-    }
+    float rows[9] = fsr_gather_3x3(CurrentLumaSampler, pixel);
+    float center = rows[4];
+    vec4 first = vec4(rows[0], rows[1], rows[2], rows[3]);
+    vec4 last = vec4(rows[5], rows[6], rows[7], rows[8]);
+    vec4 smallest = min(first, last);
+    vec4 largest = max(first, last);
+    float lumaMin = min(center, min(min(smallest.x, smallest.y), min(smallest.z, smallest.w)));
+    float lumaMax = max(center, max(max(largest.x, largest.y), max(largest.z, largest.w)));
     // A flat 3x3 has no ridge (AMD's 0 / 0 comparison falls through to the same answer).
     if (lumaMax - lumaMin <= 0.0) {
         return 0.0;
     }
 
-    const float THRESHOLD = 0.9;
-    float dissimilarMin = FSR_FP32_MAX;
-    float dissimilarMax = 0.0;
-    uint similar = 1u;
-    for (int index = 1; index < 9; index++) {
-        float difference = abs(samples[index] - samples[0]) / (lumaMax - lumaMin);
-        if (difference < THRESHOLD) {
-            similar |= 1u << uint(index);
-        } else {
-            dissimilarMin = min(dissimilarMin, samples[index]);
-            dissimilarMax = max(dissimilarMax, samples[index]);
-        }
-    }
-    bool ridge = samples[0] > dissimilarMax || samples[0] < dissimilarMin;
-    if (!ridge) {
-        return 0.0;
-    }
+    float threshold = 0.9 * (lumaMax - lumaMin);
+    bvec4 firstSimilar = lessThan(abs(first - center), vec4(threshold));
+    bvec4 lastSimilar = lessThan(abs(last - center), vec4(threshold));
+    smallest = min(mix(first, vec4(FSR_FP32_MAX), firstSimilar), mix(last, vec4(FSR_FP32_MAX), lastSimilar));
+    largest = max(mix(first, vec4(0.0), firstSimilar), mix(last, vec4(0.0), lastSimilar));
+    float dissimilarMin = min(min(smallest.x, smallest.y), min(smallest.z, smallest.w));
+    float dissimilarMax = max(max(largest.x, largest.y), max(largest.z, largest.w));
+    bool ridge = center > dissimilarMax || center < dissimilarMin;
     // A whole 2x2 corner like the centre means an edge or a flat area, not a thin feature.
-    const uint corners[4] = uint[4](
-        (1u << 1u) | (1u << 2u) | (1u << 4u) | 1u,
-        (1u << 2u) | (1u << 3u) | (1u << 5u) | 1u,
-        (1u << 4u) | (1u << 6u) | (1u << 7u) | 1u,
-        (1u << 5u) | (1u << 7u) | (1u << 8u) | 1u);
-    for (int index = 0; index < 4; index++) {
-        if ((similar & corners[index]) == corners[index]) {
-            return 0.0;
-        }
+    bool cornerAlike = firstSimilar.y && (firstSimilar.x && firstSimilar.w || firstSimilar.z && lastSimilar.x)
+        || lastSimilar.z && (firstSimilar.w && lastSimilar.y || lastSimilar.x && lastSimilar.w);
+    if (!ridge || cornerAlike) {
+        return 0.0;
     }
     return 1.0 - lumaMin / lumaMax;
 }
@@ -187,8 +164,7 @@ void main() {
 
     float disoccluded = disocclusion(uv, motion, nearestDeviceDepth, viewDepthNow);
     float shadingChange = max(dilated_reactive_mask(pixel), shading_change(uv));
-    float divergence = motion_divergence(uv, motion, viewDepthNow);
-    float reactiveness = max(divergence, composition_mask(uv));
+    float reactiveness = motion_divergence(uv, motion, viewDepthNow);
     float accumulation = update_accumulation(uv, motion, disoccluded, shadingChange);
 
     dilatedMasksOut = vec4(reactiveness, disoccluded, shadingChange, accumulation);

@@ -31,7 +31,9 @@ public record LightReport(Rays rays, Lamps lamps, MobsByLamps mobsByLamps, boole
         FAILED,
         /** There, and still taking in the land around the camera. */
         BUILDING,
-        COMPLETE
+        COMPLETE,
+        /** There with no land in it, as grid rays answer for every block and hardware rays only go to mobs. */
+        MOBS_ONLY
     }
 
     /**
@@ -43,7 +45,7 @@ public record LightReport(Rays rays, Lamps lamps, MobsByLamps mobsByLamps, boole
     public record Rays(Scene scene, boolean reachesSun, int sunReach, boolean sunFailed, boolean mobsFailed) {
         /** Whether anything can be ray traced now. */
         public boolean isThere() {
-            return scene == Scene.BUILDING || scene == Scene.COMPLETE;
+            return scene == Scene.BUILDING || scene == Scene.COMPLETE || scene == Scene.MOBS_ONLY;
         }
     }
 

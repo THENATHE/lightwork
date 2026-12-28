@@ -27,6 +27,7 @@ public final class EnumOption<E extends Enum<E>> extends Option<E> {
     private final Map<E, RequiredMod> choiceMods;
     private final Map<String, E> formerNames;
     private final Set<E> unbuiltChoices = ConcurrentHashMap.newKeySet();
+    private final Set<E> unlistedChoices;
     private volatile @Nullable Function<E, Component> labels;
 
     private EnumOption(Builder<E> builder) {
@@ -39,6 +40,7 @@ public final class EnumOption<E extends Enum<E>> extends Option<E> {
         this.choiceMods = Map.copyOf(builder.choiceMods);
         this.formerNames = Map.copyOf(builder.formerNames);
         this.unbuiltChoices.addAll(builder.unbuiltChoices);
+        this.unlistedChoices = Set.copyOf(builder.unlistedChoices);
         checkDefault();
     }
 
@@ -51,11 +53,13 @@ public final class EnumOption<E extends Enum<E>> extends Option<E> {
     }
 
     /**
-     * The choices a player is shown: all but those that aren't built yet. One that is in the file
-     * already is listed all the same.
+     * The choices a player is shown: all but those that aren't built yet and those another row stands for.
+     * One that is set already is listed all the same.
      */
     public List<E> listedChoices() {
-        return choices.stream().filter(choice -> choice == get() || !unbuiltChoices.contains(choice)).toList();
+        return choices.stream()
+                .filter(choice -> choice == get() || !unbuiltChoices.contains(choice) && !unlistedChoices.contains(choice))
+                .toList();
     }
 
     public Class<E> type() {
@@ -160,6 +164,7 @@ public final class EnumOption<E extends Enum<E>> extends Option<E> {
         private final Map<E, RequiredMod> choiceMods;
         private final Map<String, E> formerNames = new HashMap<>();
         private final Set<E> unbuiltChoices;
+        private final Set<E> unlistedChoices;
 
         private Builder(String id, Class<E> type, E defaultValue) {
             super(id, defaultValue);
@@ -169,6 +174,7 @@ public final class EnumOption<E extends Enum<E>> extends Option<E> {
             this.choiceFeatures = new EnumMap<>(type);
             this.choiceMods = new EnumMap<>(type);
             this.unbuiltChoices = EnumSet.noneOf(type);
+            this.unlistedChoices = EnumSet.noneOf(type);
         }
 
         public Builder<E> choiceCost(E choice, Cost cost) {
@@ -202,6 +208,12 @@ public final class EnumOption<E extends Enum<E>> extends Option<E> {
         /** Knows the choice ahead of its feature, but keeps it out of the list until {@link EnumOption#markChoiceBuilt}. */
         public Builder<E> choiceNotBuilt(E choice) {
             unbuiltChoices.add(choice);
+            return this;
+        }
+
+        /** A choice that still means what it did to whoever sets it, but that players get to by another row. */
+        public Builder<E> choiceUnlisted(E choice) {
+            unlistedChoices.add(choice);
             return this;
         }
 

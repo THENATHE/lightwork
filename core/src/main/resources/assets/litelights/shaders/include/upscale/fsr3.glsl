@@ -121,22 +121,10 @@ ivec2 fsr_upscale_pixel_of(ivec2 renderPixel) {
 // fragment pass can't scatter, so the window pixel gathers it instead, from the one render pixel
 // that would have written it (FsrLockGatherTest checks the inverse against the forward map).
 ivec2 fsr_render_pixel_landing_in(ivec2 upscalePixel) {
-    vec2 scale = Sizes.zw / Sizes.xy;
-    vec2 first = ceil(vec2(upscalePixel) / scale - 0.5 + fsr_jitter());
-    ivec2 found = ivec2(-1);
-    // Floating-point rounding can put the exact answer one either side of the estimate; the forward
-    // map, computed exactly as AMD computes it, decides.
-    for (int step = -1; step <= 1; step++) {
-        ivec2 candidate = ivec2(first) + ivec2(step);
-        ivec2 landing = fsr_upscale_pixel_of(candidate);
-        if (landing.x == upscalePixel.x && found.x < 0) {
-            found.x = candidate.x;
-        }
-        if (landing.y == upscalePixel.y && found.y < 0) {
-            found.y = candidate.y;
-        }
-    }
-    return any(lessThan(found, ivec2(0))) || !fsr_is_on_screen(found, fsr_render_size()) ? ivec2(-1) : found;
+    // Only the sample nearest to the window pixel's middle can land in it. Whether it does is for the
+    // forward map to say, computed exactly as AMD computes it.
+    ivec2 nearest = ivec2(floor((vec2(upscalePixel) + 0.5) * fsr_downscale_factor() + fsr_jitter()));
+    return fsr_upscale_pixel_of(nearest) == upscalePixel && fsr_is_on_screen(nearest, fsr_render_size()) ? nearest : ivec2(-1);
 }
 
 #endif

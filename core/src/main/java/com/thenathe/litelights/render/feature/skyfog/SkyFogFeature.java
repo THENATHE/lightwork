@@ -5,6 +5,7 @@ import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.FarTerrainState;
 import com.thenathe.litelights.api.LiteLightsApi;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.config.DimensionOptions.Aspect;
 import com.thenathe.litelights.config.PreviewEvent;
 import com.thenathe.litelights.render.LiteLightsRenderer;
@@ -123,8 +124,8 @@ public final class SkyFogFeature {
     /** Hooks the feature into LiteLights' render events. Called once from the client entrypoint. */
     public static void register() {
         PipelineOwners.claim(RenderFeature.SKY, SkyPass.PIPELINE);
-        ClientTickEvents.END_CLIENT_TICK.register(INSTANCE::onClientTick);
-        LiteRenderEvents.FRAME_UPDATE.register(INSTANCE::onFrameUpdate);
+        ClientTickEvents.END_CLIENT_TICK.register(client -> WorkNames.run("Lightwork sky and fog", () -> INSTANCE.onClientTick(client)));
+        LiteRenderEvents.FRAME_UPDATE.register((frame, settings) -> WorkNames.run("sky and fog", () -> INSTANCE.onFrameUpdate(frame, settings)));
         LiteRenderEvents.AFTER_SKY.register(INSTANCE::afterSky);
         // The sky picture is the level's own; passes after it (the hand, the GUI) get the placeholder.
         LiteRenderEvents.AFTER_LEVEL.register((mainTarget, frame) -> LiteLightsRenderer.get().setSkyPicture(null));
@@ -456,7 +457,7 @@ public final class SkyFogFeature {
 
     /** Marks the fog-side rows ready once LiteLights' fog has really drawn. */
     private void markFogRowsReady() {
-        RenderFeatureStatus.markReady("atmospheric_fog", "fog.mist_banks", "general.modded_biome_fog", "weather.rain_mist",
+        RenderFeatureStatus.markReady("atmospheric_fog", "fog.mist_banks", "weather.rain_mist",
             "end_haze", "end_tint", "modded_dimensions");
         if (!WeatherCompat.stormAtmosphereHandledElsewhere()) {
             RenderFeatureStatus.markReady("weather.storm_atmosphere");

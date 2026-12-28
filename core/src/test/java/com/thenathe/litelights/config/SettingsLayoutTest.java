@@ -91,11 +91,11 @@ class SettingsLayoutTest {
                 assertTrue(captions.has(Pages.captionKey(section.id())) && captions.has(parent), section.id() + " on " + page.id());
             }
         }
-        assertEquals(List.of("light_and_shadows", "shadows", "shadows_more", "sunlight", "light", "fine_tuning", "mobs", "mobs_more",
-                "bounced_light", "ray_traced"), sectionIds(Pages.SHADOWS));
+        assertEquals(List.of("light_and_shadows", "ray_traced", "shadows", "sunlight", "light", "fine_tuning", "casting_lights", "mobs", "mobs_more",
+                "bounced_light"), sectionIds(Pages.SHADOWS));
         assertEquals(List.of("bloom", "glow_and_heat", "light_rays", "light_rays_more"), sectionIds(Pages.LIGHTING));
         assertEquals(List.of("shine", "shine_more", "relief", "relief_more", "glint", "glint_more"), sectionIds(Pages.SURFACES));
-        assertEquals(List.of("everything", "image", "hdr", "world_colours", "compatibility"), sectionIds(Pages.GENERAL));
+        assertEquals(List.of("everything", "image", "hdr", "compatibility"), sectionIds(Pages.GENERAL));
         assertEquals(List.of("grading", "grade", "colour_channels"), sectionIds(Pages.COLOUR_GRADING));
         assertEquals(List.of("sky", "clouds", "cloud_shape"), sectionIds(Pages.SKY));
         assertEquals(List.of("fog", "mist"), sectionIds(Pages.FOG));
@@ -104,6 +104,7 @@ class SettingsLayoutTest {
         assertEquals(List.of("colour", "reflections", "foam", "ocean_waves", "surface", "splashes", "large_textures"),
                 sectionIds(Pages.WATER));
         assertEquals(List.of("outlines", "outlines_more"), sectionIds(Pages.OUTLINES));
+        assertEquals(List.of("worn", "held", "blocks", "trees", "ground"), sectionIds(Pages.SHAPES));
     }
 
     private List<String> sectionIds(String page) {
@@ -116,8 +117,8 @@ class SettingsLayoutTest {
         assertEquals(List.of("shadows_and_light", "rendering", "terrain_and_chunks", "entities", "small_work", "memory_and_loading",
                 "world_and_server", "network", "measuring"), groups.stream().map(Section::id).toList());
         List<Row> rows = groups.stream().flatMap(group -> group.rows().stream()).toList();
-        assertEquals(120, rows.size());
-        assertEquals(31, rows.stream().filter(Row::mirror).count());
+        assertEquals(76, rows.size());
+        assertEquals(17, rows.stream().filter(Row::mirror).count());
         assertTrue(groups.stream().allMatch(Section::startsFolded), "every group is closed until it is opened or has a changed row");
     }
 
@@ -169,8 +170,8 @@ class SettingsLayoutTest {
         LiteLightsOptions.UPSCALING.set(LiteLightsOptions.Upscaling.FSR1);
         SettingsLayout.turnOffOptimizations(registry);
         assertEquals(100, LightOptions.MOST_LIGHTS.get());
-        assertFalse(LightOptions.RAYS_AT_EDGES.get());
-        assertEquals(LiteLightsOptions.Automatic.OFF, LiteLightsOptions.RENDERER_LOOKUP.get());
+        assertFalse(LightOptions.GRID_FIRST.get());
+        assertFalse(LiteLightsOptions.GATHERED_SUNBEAMS.get());
         assertEquals(LiteLightsOptions.Upscaling.OFF, LiteLightsOptions.UPSCALING.get());
         assertEquals(OptimizationOptions.LeafCulling.SOLID, OptimizationOptions.LEAF_CULLING.get(), "not built yet, so left alone");
     }

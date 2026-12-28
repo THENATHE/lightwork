@@ -1,6 +1,7 @@
 package com.thenathe.headroom.entity;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.thenathe.litelights.api.ModelShapes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -9,6 +10,7 @@ import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.util.ARGB;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What the graphics card needs to put the models of a frame into the game's vertex buffer: for every part of every mob where it
@@ -22,6 +24,8 @@ final class PosedModels {
     static final int VERTEX_BYTES = 36;
     /** What one group of the shader does. A part with more corners is several. */
     static final int MOST_CORNERS = 64;
+    /** Along with how many corners a part has: walls of thick layers that look away from the camera are nowhere to be seen. */
+    private static final int NO_HIDDEN_WALLS = 1 << 31;
     static final float[][] DIRECTIONS = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
 
     /** Vertices that belong next to each other in one of the game's draws. */
@@ -70,10 +74,10 @@ final class PosedModels {
      * Adds a model whose parts stand as they are to be drawn, with {@code pose} as where it is. The vertices go to {@code draw},
      * from {@code firstInDraw} on. Returns how many there are.
      */
-    int add(ModelMeshes meshes, ModelPart root, PoseStack pose, StagedVertexBuffer.Draw draw, int firstInDraw, int light, int overlay, int color,
+    int add(ModelMeshes meshes, ModelPart root, ModelShapes.@Nullable Thick shape, PoseStack pose, StagedVertexBuffer.Draw draw, int firstInDraw, int light, int overlay, int color,
             TextureArea texture) {
         int first = vertices;
-        addPart(meshes, root, pose, light, overlay, ARGB.toABGR(color), texture);
+        addPart(meshes, root, shape, pose, light, overlay, ARGB.toABGR(color), texture);
         int added = vertices - first;
         if (added > 0) {
             Run last = runs.isEmpty() ? null : runs.getLast();
@@ -87,7 +91,8 @@ final class PosedModels {
     }
 
     /** Goes through the parts like {@link ModelPart#render}. */
-    private void addPart(ModelMeshes meshes, ModelPart part, PoseStack pose, int light, int overlay, int color, TextureArea texture) {
+    private void addPart(ModelMeshes meshes, ModelPart part, ModelShapes.@Nullable Thick shape, PoseStack pose, int light, int overlay, int color,
+            TextureArea texture) {
         MeshedPart meshed = (MeshedPart) (Object) part;
         if (!part.visible || meshed.headroom$cubes().isEmpty() && meshed.headroom$children().isEmpty()) {
             return;
@@ -95,18 +100,19 @@ final class PosedModels {
         pose.pushPose();
         part.translateAndRotate(pose);
         if (!part.skipDraw) {
-            ModelMeshes.Mesh mesh = meshes.of(part);
+            ModelMeshes.Mesh mesh = meshes.of(part, shape);
+            int walls = shape != null && shape.isSeenFromOrigin() ? NO_HIDDEN_WALLS : 0;
             for (int done = 0; done < mesh.corners(); done += MOST_CORNERS) {
-                write(pose.last(), mesh.firstCorner() + done, Math.min(MOST_CORNERS, mesh.corners() - done), light, overlay, color, texture);
+                write(pose.last(), mesh.firstCorner() + done, Math.min(MOST_CORNERS, mesh.corners() - done), walls, light, overlay, color, texture);
             }
         }
         for (ModelPart child : meshed.headroom$children()) {
-            addPart(meshes, child, pose, light, overlay, color, texture);
+            addPart(meshes, child, shape, pose, light, overlay, color, texture);
         }
         pose.popPose();
     }
 
-    private void write(PoseStack.Pose pose, int firstCorner, int count, int light, int overlay, int color, TextureArea texture) {
+    private void write(PoseStack.Pose pose, int firstCorner, int count, int flags, int light, int overlay, int color, TextureArea texture) {
         int at = parts * PART_WORDS;
         if (words.length < at + PART_WORDS) {
             words = Arrays.copyOf(words, words.length * 2);
@@ -119,7 +125,7 @@ final class PosedModels {
             words[at++] = pack(pose.transformNormal(direction[0], direction[1], direction[2], normal));
         }
         words[at++] = firstCorner;
-        words[at++] = count;
+        words[at++] = count | flags;
         words[at++] = vertices;
         words[at++] = color;
         words[at++] = overlay;

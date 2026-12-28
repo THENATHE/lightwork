@@ -2,8 +2,8 @@ package com.thenathe.litelights.mixin.speedups;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.thenathe.headroom.client.ClientRows;
 import com.thenathe.litelights.api.VulkanOnly;
-import com.thenathe.litelights.config.SpeedUpChoice;
 import com.thenathe.litelights.speedups.AmbientParticleCache;
 import com.thenathe.litelights.speedups.SpeedUpCounters;
 import java.util.List;
@@ -43,7 +43,7 @@ abstract class ClientLevelAmbientMixin {
         litelights$ambientResolver = null;
         litelights$checkedAttributes = null;
         List<?> layers = null;
-        if (SpeedUpChoice.cachesAmbientParticles()) {
+        if (ClientRows.AMBIENT_PARTICLE_CACHE.isActive()) {
             EnvironmentAttributeSystem attributes = ((ClientLevel) (Object) this).environmentAttributes();
             Object sampler = ((EnvironmentAttributeSystemAccessor) attributes).litelights$samplers().get(EnvironmentAttributes.AMBIENT_PARTICLES);
             if (sampler instanceof ValueSamplerAccessor valueSampler) {

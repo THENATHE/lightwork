@@ -14,7 +14,8 @@
 //                                             texture's colour after the leaves under trees, terrain only)
 //             lite_ambient_coord              (Vibrancy's light volume, near terrain with Sodium only,
 //                                             included by its shader: the light coordinate, before the shadows and the light)
-//             lite_ambient_bounce             (the same: bounced light, right after the light)
+//             lite_read_ambient_bounce        (the same: reads the bounced light, before the shadows)
+//             lite_ambient_bounce             (the same: adds it, right after the light)
 //             lite_water_surface              (water: colour, reflections, foam, caustics)
 //             lite_water_oit_alpha            (water: in the Improved Transparency alpha-only stages
 //                                             instead, the alpha the colour stage gives water)

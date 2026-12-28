@@ -80,12 +80,11 @@ class LayeredFairCloudsTest {
         assertEquals(FairClouds.ONE_FOUR_DEFAULTS, SharedCloudChoice.fairCloudsNow());
         assertEquals(LayeredChunks.DEFAULT_DETAIL, SharedCloudChoice.detailNow());
 
-        FairClouds chosen = new FairClouds(35, false, 260, 15, 70, 45);
+        FairClouds chosen = new FairClouds(35, true, 260, 15, 70, 45);
         SharedCloudChoice.applyFairClouds(chosen);
         file.save();
         JsonObject options = JsonParser.parseString(Files.readString(path)).getAsJsonObject().getAsJsonObject("options");
         assertEquals(0.35f, options.get("sky.cloud_density").getAsFloat(), 1.0e-6f);
-        assertEquals(false, options.get("sky.cloud_density_shared").getAsBoolean());
         LiteLightsConfig.registry().resetAll();
         file.load();
         assertEquals(chosen.withShapes(FairClouds.Shapes.ONE_FOUR), SharedCloudChoice.fairCloudsNow());
@@ -135,7 +134,8 @@ class LayeredFairCloudsTest {
         assertEquals(chosen, holder.fairClouds());
         assertEquals(0.6f, LiteLightsOptions.CLOUD_DENSITY.value(), 1.0e-6f);
         assertEquals(0.7f, LiteLightsOptions.CLOUD_CLEAR_PATCHES.value(), 1.0e-6f);
-        assertTrue(LiteLightsOptions.CLOUD_DENSITY_SHARED.get());
+        SharedCloudChoice.applyFairClouds(chosen.withShareDensity(false));
+        assertEquals(chosen, holder.fairClouds(), "the levels share the density, whatever another mod's screen asks for");
         // Settings from an Almanac built before 1.3.0 have no Clear patches: the row keeps its own.
         SharedCloudChoice.applyFairClouds(new FairClouds(80, true, 150, 40, 30));
         assertEquals(0.8f, LiteLightsOptions.CLOUD_DENSITY.value(), 1.0e-6f);

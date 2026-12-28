@@ -1,7 +1,7 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
 
-// The Mist field (fog097; the only way mist is drawn since 1.3.7), first pass, at half resolution: one
+// The Mist field (fog097; the only way mist is drawn since 1.3.7), first pass, at half resolution unless Mist resolution says otherwise: one
 // low layer of drifting mist, dust or haze around the camera (particle.HazeField). Each pixel's
 // line of sight is clipped to the slab the layer can lie in, to the scene behind and to the field's
 // reach over the ground, then stepped through in twelve fixed steps (eighteen, FAR_STEPS_FROM), finer near and coarser far:
@@ -28,7 +28,7 @@ layout(push_constant) uniform MistField {
     vec4 FieldLayer;   // x bottom and y top of the layer over its base; z share that is dust (streaked along the wind); w reach over the ground, in blocks
     vec4 FieldLight;   // xy block and sky light where the camera is (vanilla's light coordinates, 0 to 240); z how much of the layer lies on the land (its base the ground there, otherwise the camera); w the map's reference height, camera-relative
     vec4 FieldMap;     // xy the map's north-west corner, camera-relative; zw the lowest and highest the layer reaches anywhere, camera-relative
-    vec4 FieldStack;   // x how many layers lie on one another (1 to 4), y how far up the layer's height each next one starts; z share that is rain or snow mist; w unused
+    vec4 FieldStack;   // x how many layers lie on one another (1 to 4), y how far up the layer's height each next one starts; z share that is rain or snow mist; w how many pixels of the screen lie side by side in one of this pass (Mist resolution)
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -144,8 +144,8 @@ vec2 lite_field_span(vec3 eye, vec3 ray) {
 void main() {
     vec3 eye = lite_view_origin();
     vec3 ray = lite_view_direction(texCoord);
-    // One of the four full-resolution pixels under this one: the upsample weighs by this distance.
-    float depth = texelFetch(FieldDepth, ivec2(gl_FragCoord.xy) * 2, 0).r;
+    // One of the full-resolution pixels under this one: the upsample weighs by this distance.
+    float depth = texelFetch(FieldDepth, ivec2(gl_FragCoord.xy) * int(FieldStack.w), 0).r;
     float sceneDistance = depth > 0.0 ? min(length(lite_position_from_depth(texCoord, depth) - eye), SKY_DISTANCE) : SKY_DISTANCE;
     fieldOut = vec4(1.0, 0.0, 0.0, sceneDistance);
 

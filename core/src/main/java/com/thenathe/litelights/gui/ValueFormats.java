@@ -24,6 +24,7 @@ public final class ValueFormats {
             case RENDER_SCALE -> renderScale((int) Math.round(value));
             case NITS -> Component.translatable("litelights.format.nits", trimmed(value));
             case FRAMES -> Component.translatable(value == 1.0 ? "litelights.format.frame" : "litelights.format.frames", trimmed(value));
+            case PIXELS -> Component.translatable(value == 1.0 ? "litelights.format.pixel" : "litelights.format.pixels", trimmed(value));
         };
     }
 

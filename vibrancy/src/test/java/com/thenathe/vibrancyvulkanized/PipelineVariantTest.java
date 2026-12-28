@@ -16,7 +16,7 @@ class PipelineVariantTest {
         assertEquals("depth", new Variant("raytraced_light/shadow_map", "depth").toString());
         assertEquals(
                 "shadow_maps_translucent_spherical_fog_faux_pbr",
-                new Variant("raytraced_light/render", "SHADOW_MAPS", true, true, "_faux_pbr").toString());
+                new Variant("sky_light/render", "SHADOW_MAPS", true, true, "_faux_pbr").toString());
 
         List<String> names = new ArrayList<>();
 

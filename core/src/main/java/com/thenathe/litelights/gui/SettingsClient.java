@@ -1,6 +1,8 @@
 package com.thenathe.litelights.gui;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.thenathe.headroom.vulkan.SafeStart;
+import com.thenathe.headroom.vulkan.StartWatch;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.litelights.config.DimensionOptions;
@@ -11,6 +13,7 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 
@@ -22,8 +25,10 @@ import net.minecraft.world.level.Level;
  */
 public final class SettingsClient {
     private static KeyMapping openKey;
+    private static KeyMapping reportKey;
     private static ResourceKey<Level> lastDimension;
     private static boolean setupAsked;
+    private static boolean safeStartExplained;
 
     private SettingsClient() {
     }
@@ -36,6 +41,9 @@ public final class SettingsClient {
         KeyMapping.Category category = KeyMapping.Category.register(LiteLightsClient.id("litelights"));
         openKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.litelights.open_settings", InputConstants.UNKNOWN.getValue(), category));
+        reportKey = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.litelights.copy_report", InputConstants.UNKNOWN.getValue(), category));
+        LiteLightsConfig.registry().addListener(option -> SettingsReport.settingChanged());
         ClientTickEvents.END_CLIENT_TICK.register(SettingsClient::onTick);
         WorkProgressHud.register();
         OldJarNotice.register();
@@ -47,12 +55,27 @@ public final class SettingsClient {
                 client.gui.setScreen(SettingsScreen.create(null));
             }
         }
+        while (reportKey.consumeClick()) {
+            if (!VulkanOnly.switchedOff() && client.level != null) {
+                // every page, and the two seconds up to this press
+                SettingsReport.copyAll(0L, () -> client.gui.hud.setOverlayMessage(Component.translatable("litelights.report.copied_by_key"), false));
+            }
+        }
+        SettingsReport.finishCopy();
         if (VulkanOnly.switchedOff()) {
             // Over the first title screen once the game has loaded, where the player looks.
             if (client.gui.screen() instanceof TitleScreen && client.gui.overlay() == null) {
                 VulkanOnlyNotice.showToastOnce(client, VulkanOnly.backend());
             }
             return;
+        }
+        if (!safeStartExplained && client.gui.screen() instanceof TitleScreen title) {
+            safeStartExplained = true;
+            StartWatch watch = SafeStart.watch();
+            if (watch != null && watch.isUndecided()) {
+                client.gui.setScreen(new SafeStartScreen(title, watch));
+                return;
+            }
         }
         if (!setupAsked && client.gui.screen() instanceof TitleScreen title) {
             setupAsked = true;

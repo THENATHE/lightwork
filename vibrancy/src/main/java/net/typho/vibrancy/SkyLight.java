@@ -3,6 +3,7 @@ package net.typho.vibrancy;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.logging.LogUtils;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.thenathe.litelights.api.GridRays;
 import com.thenathe.litelights.api.SunGlide;
 import com.thenathe.litelights.api.SunShadows;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
@@ -125,8 +126,8 @@ public final class SkyLight {
 
         isAdded = true;
 
-        // rays find out about colours by themselves
-        if (!RayTracing.replacesMaps() && VibrancySettings.skyLightTranslucentEnabled && Vibrancy.getSectionManager() != null && shadows.useOnlyTints(true)) {
+        // Hardware rays find out about colours by themselves. Grid rays know none, and no map is drawn to make up for it.
+        if (!GridRays.inUse() && !RayTracing.replacesMaps() && VibrancySettings.skyLightTranslucentEnabled && Vibrancy.getSectionManager() != null && shadows.useOnlyTints(true)) {
             placeTints(placement);
             tintPlacement = placement;
         }

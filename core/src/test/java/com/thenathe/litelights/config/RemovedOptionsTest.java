@@ -65,10 +65,9 @@ class RemovedOptionsTest {
                 "Breath on glass is no longer an option");
             assertTrue(registry.all().stream().noneMatch(option -> option.id().equals("weather.glass_style")),
                 "Rain on glass is no longer an option");
-            assertTrue(LiteLightsOptions.GLASS_WEATHER.on());
+            assertFalse(LiteLightsOptions.GLASS_WEATHER.on(), "it was off for frost, which is part of it now");
             assertTrue(registry.all().stream().noneMatch(option -> option.id().equals("weather.glass_detail")),
                 "Glass detail follows the resource pack");
-            assertFalse(LiteLightsOptions.GLASS_FROST.on());
             assertFalse(LiteLightsOptions.EDGE_FOAM.on());
             assertEquals(LiteLightsOptions.FoamMotion.DRIFTING, LiteLightsOptions.FOAM_MOTION.get(), "a new option starts at its default");
 
@@ -83,6 +82,44 @@ class RemovedOptionsTest {
             assertFalse(saved.has("unreadable") && saved.getAsJsonObject("unreadable").size() > 0, "nothing was unreadable");
             // Schema 2 files go through 0.9.7's glint step, which has nothing to move in this one.
             assertTrue(Files.exists(folder.resolve("litelights.json.schema2.bak")), "the file was backed up before the glint step");
+        } finally {
+            registry.resetAll();
+        }
+    }
+
+    /** Where branches are, how many sticks are among leaves and how torches light blocks had rows in test builds of 2.2.0 only. */
+    @Test
+    void rowsThatNoReleaseHadAreTakenOutOfTheFile() throws IOException {
+        Path path = folder.resolve("lightwork.json");
+        Files.writeString(path, """
+                {
+                  "schema": %d,
+                  "options": {
+                    "shapes.branches": true,
+                    "shapes.branch_place": "leaves",
+                    "shapes.leaf_sticks_amount": 0.5,
+                    "lights.torch_light": "full",
+                    "shapes.branches_amount": 0.4,
+                    "a.later.row": "kept"
+                  },
+                  "unreadable": {
+                    "shapes.leaf_sticks_amount": "many"
+                  }
+                }""".formatted(ConfigMigrations.CURRENT_SCHEMA));
+        OptionRegistry registry = LiteLightsConfig.registry();
+        try {
+            ConfigFile file = new ConfigFile(path, registry, ConfigMigrations.standard());
+            file.load();
+            assertTrue(LiteLightsOptions.TREE_BRANCHES.on());
+            assertEquals(0.4f, LiteLightsOptions.TREE_BRANCHES_AMOUNT.value(), 1.0e-4f);
+
+            file.save();
+            JsonObject saved = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+            JsonObject options = saved.getAsJsonObject("options");
+            assertFalse(options.has("shapes.branch_place") || options.has("shapes.leaf_sticks_amount") || options.has("lights.torch_light"));
+            assertFalse(saved.has("unreadable"));
+            assertTrue(options.get("shapes.branches").getAsBoolean());
+            assertEquals("kept", options.get("a.later.row").getAsString(), "a row this build doesn't know stays");
         } finally {
             registry.resetAll();
         }
@@ -124,7 +161,7 @@ class RemovedOptionsTest {
                 ConfigFile file = new ConfigFile(path, registry, ConfigMigrations.standard());
                 file.load();
                 String from = "from schema " + schema;
-                assertEquals(master && shadows, LiteLightsOptions.PIXEL_LOCK_SHADOWS.on(), from);
+                assertNull(registry.get("general.pixel_lock.shadows"), "grid rays are always pixel locked");
                 assertEquals(master && sunbeams, LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.on(), from);
                 assertFalse(LiteLightsOptions.EDGE_FOAM.on(), from);
 
@@ -143,18 +180,18 @@ class RemovedOptionsTest {
                 assertFalse(saved.has("unreadable") && saved.getAsJsonObject("unreadable").size() > 0, from);
 
                 // The switch over them all is read once: turning a row on later is not undone.
-                LiteLightsOptions.PIXEL_LOCK_SHADOWS.set(true);
+                LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.set(true);
                 file.save();
                 registry.resetAll();
                 file.load();
-                assertTrue(LiteLightsOptions.PIXEL_LOCK_SHADOWS.on(), from);
+                assertTrue(LiteLightsOptions.PIXEL_LOCK_SUNBEAMS.on(), from);
             } finally {
                 registry.resetAll();
             }
         }
     }
 
-    /** Test builds had what Realtime is now under a name of its own, which is read as Realtime. */
+    /** Realtime, and the name test builds had for what it became, are Grid with the sun's and the moon's own light. */
     @ParameterizedTest
     @ValueSource(strings = {"realtime", "realtime_plus"})
     void aFileWithEitherRealtimeKeepsItAndEverythingElse(String stored) throws IOException {
@@ -181,14 +218,13 @@ class RemovedOptionsTest {
         try {
             ConfigFile file = new ConfigFile(path, registry, ConfigMigrations.standard());
             file.load();
-            assertEquals(LiteLightsOptions.LightingMode.REALTIME, LiteLightsOptions.LIGHTING_MODE.get());
-            assertTrue(LightingPlan.redrawsEveryFrame(OptionValues.LIVE));
-            assertFalse(LiteLightsOptions.SHADOW_GLIDE.get());
-            assertEquals(LiteLightsOptions.RealtimeUpdates.PER_SECOND_40, LightingPlan.sunMapUpdates(OptionValues.LIVE));
+            assertEquals(LiteLightsOptions.LightingMode.REALTIME, LightingPlan.chosenMode(OptionValues.LIVE));
+            assertNull(registry.get("shadows.glide"), "grid rays have nothing to redraw");
 
             file.save();
             JsonObject saved = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
-            assertEquals("realtime", saved.getAsJsonObject("options").get("lighting.mode").getAsString());
+            assertEquals("lite", saved.getAsJsonObject("options").get("lighting.mode").getAsString());
+            assertTrue(saved.getAsJsonObject("options").get("lighting.grid_sunlight").getAsBoolean());
             assertEquals(before.get("modules"), saved.get("modules"));
             assertEquals(before.get("schema"), saved.get("schema"));
             before.getAsJsonObject("options").entrySet().stream().filter(option -> !option.getKey().equals("lighting.mode"))

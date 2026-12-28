@@ -1,8 +1,8 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
 
-// LiteLights' own far terrain: quads pulled from a texel buffer, six vertices each, no vertex
-// buffer (FarQuad has the layout). Each quad points at its tile's node: the tile's origin in
+// LiteLights' own far terrain: quads pulled from a texel buffer, four vertices each through the
+// game's quad indices (0 1 2, 2 3 0), no vertex buffer (FarQuad has the layout). Each quad points at its tile's node: the tile's origin in
 // blocks and its level, so a voxel is 1 << level blocks.
 
 #include <litelights:frame.glsl>
@@ -27,11 +27,11 @@ layout(location = 6) flat out vec2 fade;
 // A water top face's depth class (FarQuad.WATER_DEPTHS), 0 for anything else.
 layout(location = 7) flat out int waterDepthClass;
 
-const ivec2 CORNERS[6] = ivec2[](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(0, 0), ivec2(1, 1), ivec2(0, 1));
+const ivec2 CORNERS[4] = ivec2[](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(0, 1));
 
 void main() {
-    int quad = gl_VertexIndex / 6;
-    ivec2 corner = CORNERS[gl_VertexIndex % 6];
+    int quad = gl_VertexIndex >> 2;
+    ivec2 corner = CORNERS[gl_VertexIndex & 3];
     uvec4 packed = texelFetch(FarQuads, quad);
     int x = int(packed.x & 31u);
     int z = int((packed.x >> 5u) & 31u);
@@ -178,7 +178,7 @@ void main() {
     }
     vec3 normal = lite_far_normal(face);
     // Facing away: every vertex at one point outside the view, so nothing is drawn. The test must
-    // come out the same for all six vertices of a quad, so it reads the quad's own plane, never the
+    // come out the same for all four vertices of a quad, so it reads the quad's own plane, never the
     // snow's depth at each corner (weather-lines-124): with the eye level with a snow-raised top,
     // some corners said "away" and some didn't, and the triangles between them ran from the far land
     // out to this point, as long straight lines toward the top right while climbing or dropping. A

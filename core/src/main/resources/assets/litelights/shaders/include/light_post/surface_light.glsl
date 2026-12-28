@@ -59,43 +59,10 @@ vec3 lite_night_tone(vec3 color, vec2 lightCoord, float strength) {
 
 // --- Where light rays land --------------------------------------------------------------------
 
-// lite_shadow_lookup's answer for the kept sun map, from a point that is in the map's clip space
-// already. The four texels come in one gather where the shader's version has it (far land's and the
-// terrain's without Sodium don't), taken at the corner where they meet so that no rounding can pick
-// others.
-float lite_lit_on_sun_map(vec3 ndc) {
-    vec2 uv = ndc.xy * 0.5 + 0.5;
-    vec2 edgeDistance = min(uv, 1.0 - uv);
-    float coverage = smoothstep(0.0, 0.02, min(edgeDistance.x, edgeDistance.y));
-    if (coverage <= 0.0) {
-        return 1.0;
-    }
-    float depth = min(lite_shadow_depth_from_ndc(ndc.z), 1.0);
-    float mapSize = LiteShadowMapInfo.x;
-    vec2 texel = uv * mapSize - 0.5;
-    vec2 base = floor(texel);
-    vec2 blend = texel - base;
-    // Upper left, upper right, lower right, lower left, the order of a gather.
-#if __VERSION__ >= 400
-    vec4 depths = textureGather(LiteSunShadow, (base + 1.0) / mapSize);
-#else
-    ivec2 first = ivec2(base);
-    ivec2 last = ivec2(mapSize) - 1;
-    vec4 depths = vec4(texelFetch(LiteSunShadow, clamp(first + ivec2(0, 1), ivec2(0), last), 0).r,
-        texelFetch(LiteSunShadow, clamp(first + ivec2(1, 1), ivec2(0), last), 0).r,
-        texelFetch(LiteSunShadow, clamp(first + ivec2(1, 0), ivec2(0), last), 0).r,
-        texelFetch(LiteSunShadow, clamp(first, ivec2(0), last), 0).r);
-#endif
-    vec4 lit = step(vec4(depth), depths);
-    return mix(1.0, mix(mix(lit.w, lit.z, blend.x), mix(lit.x, lit.y, blend.x), blend.y), coverage);
-}
-
-#ifdef LITE_SUN_RAYS_ONLY
-// Blocks from a spot to those around it, as in LightPostFrame.
+// Blocks from a spot to those around it that are asked whether they are lit.
 const float LITE_LANDING_REACH = 1.75;
-// Blocks from the camera at which it isn't looked for any more.
+// Blocks from the camera at which it isn't looked for any more: far away the spots are too close together to tell apart.
 const float LITE_LANDING_RAYS_REACH = 64.0;
-#endif
 
 // Extra light, as a multiple of the surface colour, where light rays land. Under water the ray
 // pattern lands as moving shafts of light on the floor. In air, a sunlit spot whose surroundings
@@ -111,39 +78,44 @@ vec3 lite_ray_landing(LiteSurface surface, float strength) {
         return vec3(0.0);
     }
     vec3 axis = lite_lp_axis_normal(surface.normal);
-    vec3 position = lite_locked(LITE_LOCK_LIGHT_RAYS) ? surface.position + lite_toTexelCentre : surface.position;
+    vec3 position = lite_locked(LITE_LOCK_LIGHT_RAYS) ? surface.position + lite_to_texel_centre() : surface.position;
 
     if (lite_feature(LITE_FEATURE_CAMERA_UNDERWATER)) {
         float shafts = lite_lp_ray_pattern(position, true);
         return vec3(0.75, 0.95, 1.0) * (0.12 * light * shafts);
     }
-#ifdef LITE_SUN_RAYS_ONLY
-    // The same four spots, with a ray from each. Far away they are too close together to tell apart.
+    // Spots around this one, across the light and along it, with a ray from each.
     float nearness = 1.0 - smoothstep(LITE_LANDING_RAYS_REACH * 0.75, LITE_LANDING_RAYS_REACH, length(surface.position));
     if (nearness <= 0.0) {
         return vec3(0.0);
     }
-    vec3 side;
-    vec3 across;
-    acrossOf(LiteShadowLightDirection.xyz, side, across);
-    side *= LITE_LANDING_REACH;
-    across *= LITE_LANDING_REACH;
+    // The sun goes from east to west, so north is always across its light.
+    vec3 across = vec3(0.0, 0.0, LITE_LANDING_REACH);
+    vec3 side = normalize(cross(LiteShadowLightDirection.xyz, across)) * LITE_LANDING_REACH;
+#ifdef LITE_SUN_RAYS_ONLY
     float litAround = lite_single_ray_shadow(position + side, axis) + lite_single_ray_shadow(position - side, axis)
         + lite_single_ray_shadow(position + across, axis) + lite_single_ray_shadow(position - across, axis);
-    light *= nearness;
 #else
-    if (!lite_feature(LITE_FEATURE_SUN_MAP)) {
-        return vec3(0.0);
+    // Two of the four spots for each texel: those to its north and south on one texel and those along the light on
+    // the next, like the squares of a chessboard. That is half the rays for the same glow over any two texels. The
+    // rays have no soft edges, and where last frame's shadows are kept (Reuse last frame) those answer in their place.
+    vec3 inFace = floor(lite_block_local(position) * 16.0) * (1.0 - abs(axis));
+    bool isNorthAndSouth = (int(inFace.x + inFace.y + inFace.z) & 1) == 0;
+    // The spot itself moves from one to the other and back, as every place that is kept takes three registers while the
+    // rays are on their way.
+    float litAround = 0.0;
+    position += isNorthAndSouth ? across : side;
+    for (int spot = 0; spot < 2; spot++) {
+        float lit;
+        if (!lite_reused_grid_sun(position, axis, lit)) {
+            // with such a picture, a spot that isn't in it counts as lit like the surface itself and sends no ray
+            lit = lite_locked(LITE_REUSED_SHADOWS) ? surface.shadow : lite_grid_sun_hard(lite_block_local(position) + axis * GRID_LIFT);
+        }
+        litAround += 2.0 * lit;
+        position -= (spot == 0 ? 2.0 : -1.0) * (isNorthAndSouth ? across : side);
     }
-    // Four spots around this one, across the light. The map's matrix is linear, so each is the same
-    // step away from this one on the map as it is for every other pixel.
-    vec3 base = lite_shadow_offset(position, axis, LiteShadowMapInfo.y);
-    vec3 onMap = (LiteSunShadowMatrix * vec4(base, 1.0)).xyz;
-    vec3 side = LiteRayLanding[0].xyz;
-    vec3 across = LiteRayLanding[1].xyz;
-    float litAround = lite_lit_on_sun_map(onMap + side) + lite_lit_on_sun_map(onMap - side)
-        + lite_lit_on_sun_map(onMap + across) + lite_lit_on_sun_map(onMap - across);
 #endif
+    light *= nearness;
     float shadedAround = 1.0 - litAround * 0.25;
     // Open ground, sunlit all round, gets nothing: no need to work out the pattern.
     if (shadedAround <= 0.0) {

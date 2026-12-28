@@ -31,6 +31,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.typho.vibrancy.SkyLight;
 import net.typho.vibrancy.Vibrancy;
+import net.typho.vibrancy.storage.BlockLightStorage;
 import net.typho.vibrancy.storage.RaytracedLight;
 import net.typho.vibrancy.storage.SubtleLightSection;
 import net.typho.vibrancy.storage.SubtleLightStorage;
@@ -48,6 +49,12 @@ public final class VibrancyDebugInfo implements DebugScreenEntry {
         numberFormat.setMaximumFractionDigits(2);
     }
 
+    /** The numbers can't be read any faster, and going through all lights for them took a part of every frame. */
+    private static final long NANOS_BETWEEN_READS = 100_000_000L;
+
+    private List<String> lines = List.of();
+    private long lastRead;
+
     private VibrancyDebugInfo() {
     }
 
@@ -62,53 +69,73 @@ public final class VibrancyDebugInfo implements DebugScreenEntry {
             return;
         }
 
+        long now = System.nanoTime();
+
+        if (lines.isEmpty() || now - lastRead >= NANOS_BETWEEN_READS) {
+            lines = readLines();
+            lastRead = now;
+        }
+
+        displayer.addToGroup(group, lines);
+    }
+
+    private static List<String> readLines() {
+        var lines = new ArrayList<String>();
         var lights = new ArrayList<RaytracedLight>();
-        Vibrancy.allBlockLightStorages().forEach(storage -> lights.addAll(storage.raytracedLights.values()));
+
+        for (BlockLightStorage storage : Vibrancy.allBlockLightStorages()) {
+            lights.addAll(storage.raytracedLights.values());
+            lights.addAll(storage.shadowLights.values());
+            lights.addAll(storage.sharedShadows.values());
+        }
+
         var subtleSections = SubtleLightStorage.sections.values();
         long traced = BlockLightRenderer.getVisible().stream().filter(BlockLightRenderer::isTraced).count();
 
-        displayer.addToGroup(group, "- Sections changed: " + Vibrancy.getSectionsChangedLastFrame());
-        displayer.addToGroup(group, "- Draw calls: " + Vibrancy.drawCallsThisFrame + " (" + DrawMode.getCurrent().name().toLowerCase(Locale.ROOT) + ")");
+        lines.add("- Sections changed: " + Vibrancy.getSectionsChangedLastFrame());
+        lines.add("- Draw calls: " + Vibrancy.drawCallsThisFrame + " (" + DrawMode.getCurrent().name().toLowerCase(Locale.ROOT) + ")");
 
-        displayer.addToGroup(group, ChatFormatting.UNDERLINE + "Raytraced Lights");
-        displayer.addToGroup(group, "- Collected (this frame): " + BlockLightRenderer.getCollected()
+        lines.add(ChatFormatting.UNDERLINE + "Raytraced Lights");
+        lines.add("- Collected (this frame): " + BlockLightRenderer.getCollected()
                 + " (avg. " + average(lights.stream().mapToInt(light -> light.numCollects)) + ")");
-        displayer.addToGroup(group, "- Updated (this frame): " + BlockLightRenderer.getShadowMaps().getUpdatedMaps()
+        lines.add("- Updated (this frame): " + BlockLightRenderer.getShadowMaps().getUpdatedMaps()
                 + " (avg. " + average(lights.stream().mapToInt(light -> light.numUpdates)) + ")");
-        displayer.addToGroup(group, "- Entity shadows: " + EntityShadowMaps.getCount() + " light(s), " + EntityGeometry.getLastEntryCount() + " model(s)");
-        displayer.addToGroup(group, "- Ray tracing: " + traced + " on screen, " + RayTracing.describe());
-        displayer.addToGroup(group, "- Rendered: " + BlockLightRenderer.getRendered() + "/" + BlockLightRenderer.getTotal()
+        lines.add("- Entity shadows: " + EntityShadowMaps.getCount() + " light(s), " + EntityGeometry.getLastEntryCount() + " model(s)");
+        lines.add("- Ray tracing: " + traced + " on screen, " + RayTracing.describe());
+        lines.add("- Rendered: " + BlockLightRenderer.getRendered() + "/" + BlockLightRenderer.getTotal()
                 + " (" + BlockLightRenderer.getHidden() + " hidden)");
 
-        displayer.addToGroup(group, ChatFormatting.UNDERLINE + "Smooth Light and Global Illumination");
-        displayer.addToGroup(group, "- " + AmbientLight.describe());
+        lines.add(ChatFormatting.UNDERLINE + "Smooth Light and Global Illumination");
+        lines.add("- " + AmbientLight.describe());
 
-        displayer.addToGroup(group, ChatFormatting.UNDERLINE + "Subtle Lights");
-        displayer.addToGroup(group, "- Updated (this frame): " + SubtleLightRenderer.getUpdated()
+        lines.add(ChatFormatting.UNDERLINE + "Subtle Lights");
+        lines.add("- Updated (this frame): " + SubtleLightRenderer.getUpdated()
                 + " (avg. " + average(subtleSections.stream().mapToInt(section -> section.numUpdates)) + ")");
-        displayer.addToGroup(group, "- Rendered: " + SubtleLightRenderer.getRendered() + "/" + subtleSections.size()
+        lines.add("- Rendered: " + SubtleLightRenderer.getRendered() + "/" + subtleSections.size()
                 + " (" + SubtleLightAtlas.getPageCount() + " page(s))");
 
-        displayer.addToGroup(group, ChatFormatting.UNDERLINE + "Sky Light");
+        lines.add(ChatFormatting.UNDERLINE + "Sky Light");
 
         if (!SkyLight.isRendered()) {
-            displayer.addToGroup(group, "- Not rendered");
+            lines.add("- Not rendered");
         } else if (SkyLight.getShadows() instanceof SkyShadowMapProvider maps) {
-            displayer.addToGroup(group, "- Updated " + maps.getUpdates() + " times");
+            lines.add("- Updated " + maps.getUpdates() + " times");
         }
 
-        displayer.addToGroup(group, ChatFormatting.UNDERLINE + "Memory Usage");
-        checkCount(displayer, "Block lights", RaytracedLight.getCount(), lights.size());
-        checkCount(displayer, "Subtle light sections", SubtleLightSection.getCount(), subtleSections.size());
-        displayer.addToGroup(group, "- Shadow maps: " + BlockLightRenderer.getShadowMaps().getSolidPages().getUsed() + " and "
+        lines.add(ChatFormatting.UNDERLINE + "Memory Usage");
+        checkCount(lines, "Block lights", RaytracedLight.getCount(), lights.size());
+        checkCount(lines, "Subtle light sections", SubtleLightSection.getCount(), subtleSections.size());
+        lines.add("- Shadow maps: " + BlockLightRenderer.getShadowMaps().getSolidPages().getUsed() + " and "
                 + BlockLightRenderer.getShadowMaps().getTranslucentPages().getUsed() + " with colour, " + ShadowMap.getCount() + " texture(s)");
+
+        return lines;
     }
 
-    private static void checkCount(DebugScreenDisplayer displayer, String type, int actual, int expected) {
+    private static void checkCount(List<String> lines, String type, int actual, int expected) {
         if (actual == expected) {
-            displayer.addToGroup(group, "- " + type + ": " + actual);
+            lines.add("- " + type + ": " + actual);
         } else {
-            displayer.addToGroup(group, "- " + ChatFormatting.RED + ChatFormatting.BOLD + type + ": " + actual
+            lines.add("- " + ChatFormatting.RED + ChatFormatting.BOLD + type + ": " + actual
                     + " (Expected " + expected + "! This is a problem, please report it)");
         }
     }

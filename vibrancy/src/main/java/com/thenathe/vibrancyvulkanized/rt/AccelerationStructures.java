@@ -7,6 +7,7 @@ import static com.thenathe.headroom.vulkan.DeviceMemory.align;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.thenathe.headroom.vulkan.DeviceMemory;
+import com.thenathe.litelights.api.FrameWork;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -218,6 +219,7 @@ final class AccelerationStructures {
             if (structure != null) {
                 structure.release();
                 structure = null;
+                capacity = 0;
             }
         }
     }
@@ -434,6 +436,8 @@ final class AccelerationStructures {
             }
             barrier(commands, stack, STAGE_BUILD, READ_STRUCTURE | WRITE_STRUCTURE, STAGE_BUILD, READ_STRUCTURE | WRITE_STRUCTURE);
             KHRAccelerationStructure.vkCmdBuildAccelerationStructuresKHR(commands, infos, rangePointers);
+            FrameWork.count(FrameWork.Kind.SECTIONS_BUILT, filled.size());
+            FrameWork.count(FrameWork.Kind.TRIANGLES_BUILT, (long) quads * TRIANGLES_PER_QUAD);
             barrier(commands, stack, STAGE_BUILD | STAGE_COPY, WRITE_STRUCTURE | VK10.VK_ACCESS_TRANSFER_WRITE_BIT,
                     STAGE_BUILD | STAGE_FRAGMENT, READ_STRUCTURE | VK10.VK_ACCESS_SHADER_READ_BIT);
             measureForCompaction(commands, stack, built);
@@ -560,6 +564,7 @@ final class AccelerationStructures {
                     section.structure.release();
                 }
                 section.structure = small;
+                FrameWork.count(FrameWork.Kind.SECTIONS_COMPACTED, 1);
                 moved = true;
             }
             readyToCompact.clear();
@@ -579,6 +584,8 @@ final class AccelerationStructures {
     /** Rebuilds the top-level structure in place, with every position relative to {@code origin}. */
     void buildScene(VkCommandBuffer commands, Collection<Placement> placements, BlockPos origin) {
         scene.build(commands, placements, origin);
+        FrameWork.count(FrameWork.Kind.SCENES_BUILT, 1);
+        FrameWork.count(FrameWork.Kind.SCENE_STRUCTURES, placements.size());
     }
 
     /**
@@ -590,12 +597,24 @@ final class AccelerationStructures {
             farScene.clear();
         } else {
             farScene.build(commands, placements, origin);
+            FrameWork.count(FrameWork.Kind.FAR_SCENES_BUILT, 1);
         }
     }
 
     /** Whether the scene of far land leads to sections that are gone or have moved, and should be built again some time. */
     boolean isFarSceneOutdated() {
         return farScene.hasRetired();
+    }
+
+    /**
+     * Leaves the top-level structure with nothing in it, so that a ray through it meets nothing, and gives back what it had
+     * grown to and the memory that builds worked in. The scene of far land goes altogether, with what it kept of its sections.
+     */
+    void buildEmptyScene(VkCommandBuffer commands) {
+        scene.scene.release();
+        buildScene(commands, List.of(), BlockPos.ZERO);
+        farScene.clear();
+        releaseScratch();
     }
 
     /** One VkAccelerationStructureInstanceKHR: a 3x4 matrix, then index and mask, flags, and the structure's address. */

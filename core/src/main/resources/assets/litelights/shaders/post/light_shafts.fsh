@@ -15,8 +15,8 @@
 #include <litelights:light_post/ray_pattern.glsl>
 #include <litelights:light_post/rays_composite.glsl>
 
-// Ray traced sunbeams and lamp shafts, at half the resolution. Like light_rays.fsh each pixel walks its
-// line of sight, but at every step a ray goes to the sun, so beams have the edges and the colours of
+// Ray traced sunbeams and lamp shafts, at half the resolution unless its row says otherwise. Like
+// light_rays.fsh each pixel walks its line of sight, but at every step a ray goes to the sun, so beams have the edges and the colours of
 // what they come through, and the air is as thick as the haze and mist drawn there. Two more rays go
 // to lamps near the line of sight. Every frame looks at other points, which light_shafts_smooth.fsh
 // averages.
@@ -107,16 +107,17 @@ float scatteringOf(vec2 air) {
     return CLEAR_AIR + HAZE_SCATTER * air.x + MIST_SCATTER * air.y;
 }
 
-float litOnMap(vec3 position) {
-    return lite_shadow_lookup(LiteSunShadow, LiteSunShadowMatrix, position, LiteShadowMapInfo.x, 0.02);
+// Whether the sun gets to a point that hardware rays don't reach, by a ray through the block grid.
+float litOnGrid(vec3 position) {
+    return lite_has_grid() ? lite_grid_sun_hard(lite_block_local(position)) : 1.0;
 }
 
-// What the sun looks like from a point in the air, as far as rays reach. What is further away is on the
-// kept map, asked about a little before the ray's end because of its bias.
+// What the sun looks like from a point in the air, as far as hardware rays reach. A grid ray answers for what
+// is further away, from a little before the ray's end so that nothing between the two is left out.
 vec3 sunFromAir(TracedSun sun, vec3 position) {
     vec3 direction = LiteShadowLightDirection.xyz;
     float rayLength = lengthInScene(sun, position, direction);
-    float beyond = litOnMap(position + direction * (rayLength - min(rayLength * 0.5, SUN_MAP_OVERLAP)));
+    float beyond = litOnGrid(position + direction * (rayLength - min(rayLength * 0.5, SUN_MAP_OVERLAP)));
     if (beyond <= 0.0) {
         return vec3(0.0);
     }
@@ -145,7 +146,7 @@ float shareOfRays(vec3 position) {
 
 vec3 sunlightAt(vec3 position) {
     float traced = shareOfRays(position);
-    vec3 light = traced < 1.0 ? vec3(litOnMap(position)) : vec3(0.0);
+    vec3 light = traced < 1.0 ? vec3(litOnGrid(position)) : vec3(0.0);
     return traced > 0.0 ? mix(light, sunFromAir(TracedSun(Scene.xy), position), traced) : light;
 }
 
@@ -211,7 +212,7 @@ vec3 sunbeams(vec3 eye, vec3 direction, float surface, bool isNew, out float sha
             }
             Step other = stepOf(walk);
             if (isNew) {
-                walk.shaded += (1.0 - litOnMap(other.position)) * other.reach * other.span;
+                walk.shaded += (1.0 - litOnGrid(other.position)) * other.reach * other.span;
             }
             goOn(walk, other);
         }

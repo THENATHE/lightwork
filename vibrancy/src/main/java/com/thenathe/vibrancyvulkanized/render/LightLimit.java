@@ -1,10 +1,13 @@
 package com.thenathe.vibrancyvulkanized.render;
 
-/** Fades out the furthest lights when there are more than may be drawn, instead of switching them off one by one. */
+/**
+ * Fades out the shadows of the furthest lights when there are more than may cast shadows, instead of switching them
+ * off one by one. The lights themselves stay as bright as they are.
+ */
 public final class LightLimit {
     /** The part of the limit that is fading. */
     private static final float FADING = 0.1F;
-    /** How long a light takes to get from dark to its full brightness, in seconds. */
+    /** How long a light's shadows take to get from nothing to their full strength, in seconds. */
     private static final float DURATION = 0.5F;
 
     private LightLimit() {

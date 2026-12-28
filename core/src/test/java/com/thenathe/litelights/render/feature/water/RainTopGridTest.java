@@ -29,8 +29,21 @@ class RainTopGridTest {
     }
 
     @Test
-    void aVeryHighTopStaysInFifteenBits() {
-        assertEquals(0x7FFF, RainTopGrid.pack(100000, -64), "the shaders read the height from 15 bits");
+    void aVeryHighTopStaysInTwelveBits() {
+        assertEquals(0xFFF, RainTopGrid.pack(100000, -64), "the shaders read the height from 12 bits");
+        assertEquals(2031, RainTopGrid.rainTopY(RainTopGrid.pack(2031, -2032), -2032), "the highest a level can be");
+    }
+
+    @Test
+    void theGroundUnderAFenceIsKeptBesideTheRainsTop() {
+        RainTopGrid grid = new RainTopGrid();
+        grid.set(3, 5, RainTopGrid.pack(66, -64, 2));
+        grid.setRains(3, 5, true);
+        assertEquals(66, RainTopGrid.rainTopY(grid.get(3, 5), -64), "glass still asks where rain stops first");
+        assertEquals(2, RainTopGrid.thin(grid.get(3, 5)));
+        grid.set(3, 5, RainTopGrid.pack(66, -64));
+        assertEquals(0, RainTopGrid.thin(grid.get(3, 5)), "the fence was taken away");
+        assertEquals(1, grid.texel(3, 5) >> 15);
     }
 
     @Test

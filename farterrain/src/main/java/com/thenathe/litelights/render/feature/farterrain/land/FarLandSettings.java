@@ -119,9 +119,20 @@ public final class FarLandSettings {
         }
     }
 
-    /** How much of the background threads refining may use, of those seed generation has. */
+    /**
+     * How much of the background threads refining may use, of those seed generation has, and the frame rate it waits under.
+     * High never waits for the frame rate, so that a computer that is always below it can refine as well. A busy game
+     * server pauses it with every one. The frame rate had a row of its own until 2.2.0 (far_terrain.seed_refine_pause).
+     */
     public enum RefineImpact {
-        LOW, MEDIUM, HIGH;
+        LOW(30), MEDIUM(30), HIGH(0);
+
+        /** 0 for never. */
+        public final int pausesBelow;
+
+        RefineImpact(int pausesBelow) {
+            this.pausesBelow = pausesBelow;
+        }
 
         /** Refining tasks running at once, of {@code workers}: one, half of them, or all. */
         public int workers(int workers) {
@@ -130,17 +141,6 @@ public final class FarLandSettings {
                 case MEDIUM -> Math.max(1, workers / 2);
                 case HIGH -> Math.max(1, workers);
             };
-        }
-    }
-
-    /** The frame rate refining pauses under (Off: only a busy game server pauses it). */
-    public enum RefinePause {
-        OFF(0), FPS_30(30), FPS_45(45), FPS_60(60);
-
-        public final int framesPerSecond;
-
-        RefinePause(int framesPerSecond) {
-            this.framesPerSecond = framesPerSecond;
         }
     }
 
@@ -226,7 +226,6 @@ public final class FarLandSettings {
     public final ToggleSetting refineFeatures;
     public final ChoiceSetting<RefinePasses> refinePasses;
     public final ChoiceSetting<RefineImpact> refineImpact;
-    public final ChoiceSetting<RefinePause> refinePause;
     /**
      * Progress on screen: while far terrain works, a display of how far along it is (FarProgress),
      * as a boss bar by default, in the top centre under any real boss bars. On by default, the
@@ -292,8 +291,6 @@ public final class FarLandSettings {
         refinePasses.labels(choice -> refinedDistanceLabel(detail.get(), choice));
         refineImpact = rows.row("far_terrain.seed_refine_impact").at(ModuleSettings.FAR_TERRAIN_PAGE, SEED_SECTION)
             .feature(FEATURE).needs(refining).choice(RefineImpact.class, RefineImpact.LOW);
-        refinePause = rows.row("far_terrain.seed_refine_pause").at(ModuleSettings.FAR_TERRAIN_PAGE, SEED_SECTION)
-            .feature(FEATURE).needs(refining).choice(RefinePause.class, RefinePause.FPS_30);
         progress = rows.row("far_terrain.progress").at(ModuleSettings.FAR_TERRAIN_PAGE, SEED_SECTION)
             .feature(FEATURE).needs(enabled).toggle(true);
         progressStyle = rows.row("far_terrain.progress_style").at(ModuleSettings.FAR_TERRAIN_PAGE, SEED_SECTION)

@@ -10,6 +10,7 @@ import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.config.LiteLightsOptions;
+import com.thenathe.litelights.config.LiteLightsOptions.EffectResolution;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
@@ -28,11 +29,12 @@ import java.util.Arrays;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.levelgen.Heightmap;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The Mist field (fog097), how all of LiteLights' mist, dust and haze is drawn since 1.3.7, when the
  * 3D puffs and the Classic billboards went: one low layer of drifting mist, traced through right
- * after the level at half resolution (post/mist_field.fsh, twelve or eighteen fixed steps, no loop over data),
+ * after the level at half resolution, or what Mist resolution says (post/mist_field.fsh, twelve or eighteen fixed steps, no loop over data),
  * then laid over the picture at full resolution with an upsample that keeps the edges of what stands
  * in it (post/mist_field_composite.fsh), lit through the lightmap.
  *
@@ -109,7 +111,7 @@ public final class HazeField {
     private final float[] target = new float[9];
     private final FieldGround ground = new FieldGround();
     private final ByteBuffer push = ByteBuffer.allocateDirect(PUSH_BYTES).order(ByteOrder.nativeOrder());
-    private final PostTexture march = new PostTexture("LiteLights mist field", GpuFormat.RGBA16_FLOAT, 2);
+    private final PostTexture march = new PostTexture("LiteLights mist field", GpuFormat.RGBA16_FLOAT, 1);
     /** The light the field is lit with, block and sky (vanilla's light coordinates, 0 to 240), eased each tick. */
     private float blockLight;
     private float skyLight;
@@ -117,6 +119,8 @@ public final class HazeField {
     private float previousSkyLight;
     private boolean lightKnown;
     private boolean active;
+    /** The trace laid over the picture in this frame's world stage, for what is drawn over the picture after it. */
+    private @Nullable GpuTextureView drawnThisFrame;
 
     private HazeField() {
     }
@@ -315,6 +319,7 @@ public final class HazeField {
         Arrays.fill(previous, 0.0f);
         ground.forget();
         active = false;
+        drawnThisFrame = null;
     }
 
     /** The graphics device is about to close: the map of the ground goes. */
@@ -331,7 +336,17 @@ public final class HazeField {
         return previous[index] + (now[index] - previous[index]) * partialTick;
     }
 
+    /**
+     * This frame's trace, at the size Mist resolution says, once it is laid over the picture: red is how much of the scene at a
+     * pixel shows through the mist. Null in a frame without mist. Whatever is added to the picture after the field
+     * (the glow of enchantment outlines, LiteLights' rain and smoke) fades by it, as nothing else would put the mist in front of it.
+     */
+    public @Nullable GpuTextureView drawnThisFrame() {
+        return drawnThisFrame;
+    }
+
     private void draw(PostContext context) {
+        drawnThisFrame = null;
         if (!active || !RenderFeatureStatus.mayRun(RenderFeature.PARTICLES)) {
             return;
         }
@@ -370,10 +385,11 @@ public final class HazeField {
             // Vanilla's light coordinates: block light and sky light, each 0 to 240.
             push.putFloat(32, previousBlockLight + (blockLight - previousBlockLight) * partialTick)
                 .putFloat(36, previousSkyLight + (skyLight - previousSkyLight) * partialTick).putFloat(40, onLand).putFloat(44, referenceY);
-            push.putFloat(64, layers).putFloat(68, LAYER_STEP).putFloat(72, at(8, partialTick)).putFloat(76, 0.0f);
+            EffectResolution resolution = LiteLightsOptions.MIST_RESOLUTION.get();
+            push.putFloat(64, layers).putFloat(68, LAYER_STEP).putFloat(72, at(8, partialTick)).putFloat(76, resolution.divisor());
             push.putFloat(48, (float) (ground.originX() - cameraX)).putFloat(52, (float) (ground.originZ() - cameraZ))
                 .putFloat(56, low).putFloat(60, high);
-            GpuTextureView marched = march.ensure(context.width(), context.height());
+            GpuTextureView marched = march.ensure(resolution.of(context.width()), resolution.of(context.height()));
             GpuTextureView groundView = ground.view();
             try (RenderPass pass = GuardedRenderPass.open(() -> "LiteLights mist field", marched, Optional.empty())) {
                 pass.setPipeline(RenderSystem.getCompiledPipeline(MARCH, pass.activeSubpass()));
@@ -390,6 +406,7 @@ public final class HazeField {
                 pass.pushConstants(push);
                 pass.draw(3, 1, 0, 0);
             }
+            drawnThisFrame = marched;
         } catch (RuntimeException error) {
             RenderFeatureStatus.failed(RenderFeature.PARTICLES, error);
         }

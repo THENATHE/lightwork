@@ -1,7 +1,9 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
+#extension GL_ARB_texture_gather : require
 
 #include <litelights:upscale/fsr3_depth.glsl>
+#include <litelights:upscale/fsr_gather.glsl>
 
 // FSR 3, at half the render size: the first level of both of AMD's pyramids, which are built with
 // SPD (its single-pass downsampler) in compute (docs/FSR-DESIGN.md).
@@ -29,8 +31,8 @@ layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 farthestDepthOut;   // R16F
 layout(location = 1) out vec4 shadingChangeOut;   // RG16F: mean signed difference, mean sign
 
+// A pixel and the four beside it.
 const int SET_SIZE = 5;
-const ivec2 SET_OFFSETS[SET_SIZE] = ivec2[SET_SIZE](ivec2(0, 0), ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
 
 void compare_swap(inout float samples[SET_SIZE], int i, int j) {
     float low = min(samples[i], samples[j]);
@@ -51,71 +53,68 @@ void sort_set(inout float samples[SET_SIZE]) {
     compare_swap(samples, 2, 3);
 }
 
-// AMD's ComputeMinimumDifference: walks both sorted sets together for the pair closest in ratio.
-// AMD's walk can step one past the end of a set on its last steps; that read is clamped here (it
-// only happens once the answer is already found).
-float minimum_difference(float current[SET_SIZE], float previous[SET_SIZE]) {
-    float minimumDifference = FSR_FP16_MAX - 1.0;
-    int a = 0;
-    int b = 0;
-    sort_set(current);
-    sort_set(previous);
-    float largest = min(current[SET_SIZE - 1], previous[SET_SIZE - 1]);
-    if (largest > FSR_FP32_MIN) {
-        for (int step = 0; step < SET_SIZE && minimumDifference < FSR_FP16_MAX; step++) {
-            float difference = current[min(a, SET_SIZE - 1)] - previous[min(b, SET_SIZE - 1)];
-            if (abs(difference) > FSR_FP16_MIN) {
-                float currentValue = current[min(a, SET_SIZE - 1)];
-                float previousValue = previous[min(b, SET_SIZE - 1)];
-                difference = sign(difference) * (1.0 - fsr_min_divided_by_max(currentValue, previousValue));
-                minimumDifference = abs(difference) < abs(minimumDifference) ? difference : minimumDifference;
-                a += int(currentValue < previousValue);
-                b += int(current[min(a, SET_SIZE - 1)] >= previousValue);
-            } else {
-                minimumDifference = FSR_FP16_MAX;
-            }
-        }
+// Drops the first of a sorted set, whose last then counts for the place that came free too.
+void drop_first(inout float samples[SET_SIZE], bool drops) {
+    for (int index = 1; index < SET_SIZE; index++) {
+        samples[index - 1] = drops ? samples[index] : samples[index - 1];
     }
-    return minimumDifference * float(minimumDifference < FSR_FP16_MAX - 1.0);
 }
 
-// AMD's ComputeDiff for one render pixel.
-float luma_difference(ivec2 pixel) {
-    ivec2 renderSize = fsr_render_size();
+// AMD's ComputeMinimumDifference: walks both sorted sets together for the pair closest in ratio.
+// AMD keeps a place in each set and looks the values up there, which the graphics card does badly;
+// here each set moves up instead, and the first of each are the ones to compare.
+float minimum_difference(float current[SET_SIZE], float previous[SET_SIZE]) {
+    float minimumDifference = FSR_FP16_MAX - 1.0;
+    bool same = false;
+    sort_set(current);
+    sort_set(previous);
+    if (min(current[SET_SIZE - 1], previous[SET_SIZE - 1]) <= FSR_FP32_MIN) {
+        return 0.0;
+    }
+    for (int step = 0; step < SET_SIZE; step++) {
+        float currentValue = current[0];
+        float previousValue = previous[0];
+        float difference = currentValue - previousValue;
+        same = same || abs(difference) <= FSR_FP16_MIN;
+        difference = sign(difference) * (1.0 - fsr_min_divided_by_max(currentValue, previousValue));
+        minimumDifference = abs(difference) < abs(minimumDifference) ? difference : minimumDifference;
+        drop_first(current, currentValue < previousValue);
+        drop_first(previous, current[0] >= previousValue);
+    }
+    return same ? 0.0 : minimumDifference;
+}
+
+// AMD's ComputeDiff for one render pixel, with this frame's lumas around it.
+float luma_difference(ivec2 pixel, float current[SET_SIZE]) {
     vec2 motion = texelFetch(DilatedMotionSampler, pixel, 0).xy;
     vec2 uv = (vec2(pixel) + 0.5) / Sizes.xy;
-
-    float current[SET_SIZE];
-    ivec2 currentBase = ivec2(floor((uv + fsr_jitter() / Sizes.xy) * Sizes.xy));
-    for (int index = 0; index < SET_SIZE; index++) {
-        float luma = texelFetch(CurrentLumaSampler, fsr_clamp_load(currentBase, SET_OFFSETS[index], renderSize), 0).r;
-        current[index] = max(luma, FSR_EPSILON);
-    }
-
     vec2 reprojected = uv + fsr_previous_jitter() / Sizes.xy + motion;
     if (!fsr_is_uv_inside(reprojected)) {
         return 0.0;
     }
-    float previous[SET_SIZE];
-    ivec2 previousBase = ivec2(floor(reprojected * Sizes.xy));
-    for (int index = 0; index < SET_SIZE; index++) {
-        float luma = texelFetch(PreviousLumaSampler, fsr_clamp_load(previousBase, SET_OFFSETS[index], renderSize), 0).r;
-        previous[index] = max(luma, FSR_EPSILON);
-    }
-    return minimum_difference(current, previous);
+    ivec2 before = ivec2(floor(reprojected * Sizes.xy));
+    vec4 upperLeft = max(fsr_gather_around(PreviousLumaSampler, before), FSR_EPSILON);
+    vec4 lowerRight = max(fsr_gather_around(PreviousLumaSampler, before + 1), FSR_EPSILON);
+    return minimum_difference(current, float[SET_SIZE](upperLeft.w, upperLeft.z, upperLeft.y, lowerRight.y, lowerRight.z));
 }
 
 void main() {
-    ivec2 renderSize = fsr_render_size();
     ivec2 corner = ivec2(gl_FragCoord.xy) * 2;
-    float depthSum = 0.0;
-    vec2 changeSum = vec2(0.0);
-    for (int index = 0; index < 4; index++) {
-        ivec2 pixel = fsr_clamp_load(corner, fsr_bilinear_offset(index), renderSize);
-        depthSum += fsr_view_depth(texelFetch(DepthSampler, pixel, 0).r);
-        float difference = luma_difference(pixel);
-        changeSum += vec2(difference, difference != 0.0 ? sign(difference) : 0.0);
-    }
+    vec4 depths = fsr_gather_around(DepthSampler, corner + 1);
+    float depthSum = fsr_view_depth(depths.x) + fsr_view_depth(depths.y) + fsr_view_depth(depths.z) + fsr_view_depth(depths.w);
+
+    // The four pixels and what is beside them are a square of 4x4 lumas. The jitter is less than half a
+    // pixel, so the sample AMD looks up for a pixel is always the pixel's own.
+    vec4 upperLeft = max(fsr_gather_around(CurrentLumaSampler, corner), FSR_EPSILON);
+    vec4 upperRight = max(fsr_gather_around(CurrentLumaSampler, corner + ivec2(2, 0)), FSR_EPSILON);
+    vec4 lowerLeft = max(fsr_gather_around(CurrentLumaSampler, corner + ivec2(0, 2)), FSR_EPSILON);
+    vec4 lowerRight = max(fsr_gather_around(CurrentLumaSampler, corner + ivec2(2, 2)), FSR_EPSILON);
+    vec4 differences = vec4(
+        luma_difference(corner, float[SET_SIZE](upperLeft.w, upperLeft.z, upperRight.z, upperLeft.y, lowerLeft.y)),
+        luma_difference(corner + ivec2(1, 0), float[SET_SIZE](upperRight.z, upperLeft.w, upperRight.w, upperRight.x, lowerRight.x)),
+        luma_difference(corner + ivec2(0, 1), float[SET_SIZE](lowerLeft.y, lowerLeft.x, lowerRight.x, upperLeft.w, lowerLeft.w)),
+        luma_difference(corner + ivec2(1, 1), float[SET_SIZE](lowerRight.x, lowerLeft.y, lowerRight.y, upperRight.z, lowerRight.z)));
+
     farthestDepthOut = vec4(depthSum * 0.25, 0.0, 0.0, 0.0);
-    shadingChangeOut = vec4(changeSum * 0.25, 0.0, 0.0);
+    shadingChangeOut = vec4(dot(differences, vec4(0.25)), dot(sign(differences), vec4(0.25)), 0.0, 0.0);
 }

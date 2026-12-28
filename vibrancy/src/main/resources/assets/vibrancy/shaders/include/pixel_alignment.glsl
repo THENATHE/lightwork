@@ -19,18 +19,19 @@ vec3 alignPixel(vec2 textureSize, vec2 texCoord, vec3 pos, vec2 texCoordDx, vec2
     return pos + posDx * a + posDy * b;
 }
 
-// How far one texel of the texture is on the surface, along each of its two directions. Nothing for faces seen edge on.
-void texelSteps(vec2 textureSize, vec2 texCoordDx, vec2 texCoordDy, vec3 posDx, vec3 posDy, out vec3 alongU, out vec3 alongV) {
+// How far the centre of the texel under a pixel is from the pixel, in pixels across and down the screen: what
+// alignPixel moves a position by, for looking something up in a picture of the screen.
+vec2 pixelsToTexel(vec2 textureSize, vec2 texCoord, vec2 texCoordDx, vec2 texCoordDy) {
+    vec2 texelPos = texCoord * textureSize;
+    vec2 d = (floor(texelPos) + 0.5 - texelPos) / textureSize;
+
     float det = texCoordDx.x * texCoordDy.y - texCoordDx.y * texCoordDy.x;
 
     if (abs(det) < 1e-16) {
-        alongU = vec3(0.0);
-        alongV = vec3(0.0);
-        return;
+        return vec2(0.0);
     }
 
-    alongU = (posDx * texCoordDy.y - posDy * texCoordDx.y) / (det * textureSize.x);
-    alongV = (posDy * texCoordDx.x - posDx * texCoordDy.x) / (det * textureSize.y);
+    return vec2(d.x * texCoordDy.y - d.y * texCoordDy.x, -d.x * texCoordDx.y + d.y * texCoordDx.x) / det;
 }
 
 // The normal of the triangle being drawn, pointing towards the camera

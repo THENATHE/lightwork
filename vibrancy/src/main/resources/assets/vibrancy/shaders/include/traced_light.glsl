@@ -37,16 +37,32 @@ vec4 tracedLight(vec3 position, vec3 normal, vec3 away) {
     bool isOutside = depth < OUTSIDE_DEPTH;
 
     Surfaces surfaces = Surfaces(section.surfaces);
-    int found = findSurface(surfaces.cells[cellIndex(cell)], sideOf(axis, isPositive) + (isOutside ? 0 : INSIDE));
+    uint entry = surfaces.cells[cellIndex(cell)];
+    int found = findSurface(entry, sideOf(axis, isPositive) + (isOutside ? 0 : INSIDE));
+
+    // a branch, a pebble: as bright as what it grows out of, all around
+    if (found < 0) {
+        found = findSurface(entry, GROWN_FROM);
+
+        if (found >= 0 && !isGrownFrom(surfaces.at[found])) {
+            found = -1;
+        }
+    }
 
     if (found < 0) {
         return vec4(0.0);
     }
 
     SurfaceRecord surface = surfaces.at[found];
+    bool isGrowth = isGrownFrom(surface);
+
+    if (isGrowth) {
+        // its page lies across another axis than the face
+        axis = int(surface.glowAndSky & 3u);
+    }
 
     // a block can have several inside, only the largest is known
-    if (surface.page < 0 || (!isOutside && abs(surfaceDepth(surface) - depth) > 0.01)) {
+    if (surface.page < 0 || (!isOutside && !isGrowth && abs(surfaceDepth(surface) - depth) > 0.01)) {
         return vec4(0.0);
     }
 

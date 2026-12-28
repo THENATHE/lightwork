@@ -4,6 +4,7 @@ import com.thenathe.layeredclouds.FairClouds;
 import com.thenathe.layeredclouds.LayeredChunks;
 import com.thenathe.layeredclouds.LayeredLevels;
 import com.thenathe.layeredclouds.SharedCloudSettings;
+import com.thenathe.litelights.config.AlwaysOn;
 import com.thenathe.litelights.config.FloatOption;
 import com.thenathe.litelights.config.LiteLightsConfig;
 import com.thenathe.litelights.config.LiteLightsOptions;
@@ -33,7 +34,6 @@ public final class SharedCloudChoice implements SharedCloudSettings.Holder {
         SharedCloudSettings.register(INSTANCE, PRIORITY);
         LiteLightsOptions.CLOUDS.addListener((before, after) -> SharedCloudSettings.changed());
         LiteLightsOptions.CLOUD_LEVELS.addListener((before, after) -> SharedCloudSettings.changed());
-        LiteLightsOptions.CLOUD_DENSITY_SHARED.addListener((before, after) -> SharedCloudSettings.changed());
         for (FloatOption option : List.of(LiteLightsOptions.CLOUD_DENSITY, LiteLightsOptions.CLOUD_LARGEST,
                 LiteLightsOptions.CLOUD_SIZE_VARIATION, LiteLightsOptions.CLOUD_TALL, LiteLightsOptions.CLOUD_CLEAR_PATCHES,
                 LiteLightsOptions.CLOUD_DETAIL)) {
@@ -46,7 +46,7 @@ public final class SharedCloudChoice implements SharedCloudSettings.Holder {
      * 1.4.0's meaning: 1.3.0's sizes drawn with rounded shapes.
      */
     public static FairClouds fairCloudsNow() {
-        return new FairClouds(percent(LiteLightsOptions.CLOUD_DENSITY), LiteLightsOptions.CLOUD_DENSITY_SHARED.get(),
+        return new FairClouds(percent(LiteLightsOptions.CLOUD_DENSITY), AlwaysOn.SHARED_CLOUD_DENSITY.isOn(),
             percent(LiteLightsOptions.CLOUD_LARGEST), percent(LiteLightsOptions.CLOUD_SIZE_VARIATION), percent(LiteLightsOptions.CLOUD_TALL),
             percent(LiteLightsOptions.CLOUD_CLEAR_PATCHES)).withShapes(FairClouds.Shapes.ONE_FOUR);
     }
@@ -56,10 +56,12 @@ public final class SharedCloudChoice implements SharedCloudSettings.Holder {
         return percent(LiteLightsOptions.CLOUD_DETAIL);
     }
 
-    /** Sets the Sky page's rows to fair-weather settings, without saving; Clear patches only from settings that keep one. */
+    /**
+     * Sets the Sky page's rows to fair-weather settings, without saving; Clear patches only from settings that keep one. The
+     * levels share the density whatever these settings say, as there is no row for that.
+     */
     public static void applyFairClouds(FairClouds fair) {
         LiteLightsOptions.CLOUD_DENSITY.set(fair.density() / 100.0f);
-        LiteLightsOptions.CLOUD_DENSITY_SHARED.set(fair.shareDensity());
         LiteLightsOptions.CLOUD_LARGEST.set(fair.largest() / 100.0f);
         LiteLightsOptions.CLOUD_SIZE_VARIATION.set(fair.variation() / 100.0f);
         LiteLightsOptions.CLOUD_TALL.set(fair.tall() / 100.0f);

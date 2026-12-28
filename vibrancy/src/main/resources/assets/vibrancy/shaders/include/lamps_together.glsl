@@ -1,6 +1,9 @@
 // What a draw that is lit by many lamps at once knows about where it is. See LampsTogether.
 layout(push_constant) uniform LampsTogether {
-    vec4 u_Origin; // of the positions, relative to the camera's block: that of the region, or the camera itself for entities
+    // of the positions, relative to the camera's block: that of the region, or the camera itself for entities. w: how
+    // many times a pixel's place is halved to find it in what the lamps' rays found (lamp_answers.glsl): 0, or 1 or 2
+    // with Torch shadow resolution on Half or Quarter. For entities and lamps that move: a bit for each lamp that doesn't light them
+    vec4 u_Origin;
     vec4 u_Surface; // terrain: age and id of the region, entities: y as in entity_layers.glsl, z: specular exponent, w: specular strength
     ivec4 u_LampGrid; // the camera's block, w: how far the hash of a cell is shifted
 #ifdef TERRAIN

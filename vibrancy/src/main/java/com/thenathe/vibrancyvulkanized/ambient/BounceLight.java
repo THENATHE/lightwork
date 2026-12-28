@@ -346,7 +346,7 @@ final class BounceLight {
                 isVisible = true;
             }
 
-            // same as in block_light_surface.glsl, for a surface without highlights
+            // same as in lamps_together_surface.glsl, for a surface without highlights
             float strength = (1 - distance / radius) * towards / distance * 0.5F;
             add(cell, index, face, kind.red() * tint[0] * strength, kind.green() * tint[1] * strength, kind.blue() * tint[2] * strength);
         }

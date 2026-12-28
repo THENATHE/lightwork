@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Natural foliage colours: the biome's grass and foliage tints, as vanilla's and Sodium's chunk
+ * World colours: the biome's grass and foliage tints, as vanilla's and Sodium's chunk
  * builders ask for them, pass through {@link NaturalFoliageColors}.
  */
 @Mixin(Biome.class)

@@ -13,7 +13,7 @@ class RealtimeUpdatesMigrationTest {
         "'{\"shadows.glide\": false}', '{\"shadows.glide\": false, \"shadows.realtime_updates\": \"every_frame\"}'",
         "'{\"shadows.glide\": true}', '{\"shadows.glide\": true}'",
         "'{\"shadows.glide\": false, \"shadows.realtime_updates\": \"per_second_20\"}', '{\"shadows.glide\": false, \"shadows.realtime_updates\": \"per_second_20\"}'",
-        "'{\"shadows.glide\": \"broken\", \"lighting.mode\": \"realtime_plus\"}', '{\"shadows.glide\": \"broken\", \"lighting.mode\": \"realtime_plus\"}'",
+        "'{\"shadows.glide\": \"broken\", \"lighting.mode\": \"realtime_plus\"}', '{\"shadows.glide\": \"broken\", \"lighting.mode\": \"lite\", \"lighting.grid_sunlight\": true}'",
         "'{}', '{}'"})
     void glideOffIsEveryFrame(String before, String after) {
         JsonObject root = new JsonObject();

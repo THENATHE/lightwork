@@ -20,21 +20,38 @@ public final class WorldProjection {
     private final Matrix4f drawn = new Matrix4f();
     private final Matrix4f jitter = new Matrix4f();
     private boolean jitterEnabled;
+    private float drawnAsideX;
+    private float drawnAsideY;
 
     public Matrix4f adjust(Matrix4f projection) {
         unjittered.set(projection);
         if (!jitterEnabled) {
             drawn.set(projection);
+            drawnAsideX = 0.0f;
+            drawnAsideY = 0.0f;
             return projection;
         }
         Matrix4f jittered = jitter.mul(projection, new Matrix4f());
         drawn.set(jittered);
+        // clip space is two wide for the screen's one
+        drawnAsideX = jitter.m30() * 0.5f;
+        drawnAsideY = jitter.m31() * 0.5f;
         return jittered;
     }
 
     /** The projection the level is drawn with this frame: the jittered one while TAA jitters. */
     public Matrix4fc drawn() {
         return drawn;
+    }
+
+    /** How far aside of the unjittered projection the level is drawn this frame, in parts of the screen's width. */
+    public float drawnAsideX() {
+        return drawnAsideX;
+    }
+
+    /** The same in parts of the screen's height. */
+    public float drawnAsideY() {
+        return drawnAsideY;
     }
 
     /** The projection before any jitter: what LiteFrame's view-projection matrices are built from. */

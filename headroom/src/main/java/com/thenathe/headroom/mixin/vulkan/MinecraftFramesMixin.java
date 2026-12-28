@@ -1,6 +1,6 @@
 package com.thenathe.headroom.mixin.vulkan;
 
-import com.thenathe.headroom.vulkan.OptionalFeatures;
+import com.thenathe.headroom.vulkan.SafeStart;
 import com.thenathe.litelights.api.VulkanOnly;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,7 +13,7 @@ abstract class MinecraftFramesMixin {
     @Inject(method = "renderFrame", at = @At("RETURN"))
     private void headroom$noteFirstFrames(CallbackInfo callback) {
         if (!VulkanOnly.switchedOff()) {
-            OptionalFeatures.frameShown();
+            SafeStart.frameShown();
         }
     }
 }

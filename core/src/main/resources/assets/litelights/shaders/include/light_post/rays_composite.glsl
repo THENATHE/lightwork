@@ -7,11 +7,11 @@
 // and returns the sRGB colour to screen-blend.
 //
 // Each rays texel was worked out along the view line of the screen pixel at its centre, with that
-// pixel's depth. The filter averages the 3 x 3 texels around a pixel, which is as wide as the slices'
+// pixel's depth. At Ultra the filter averages the 3 x 3 texels around a pixel, which is as wide as the slices'
 // dither pattern and so takes it out, and weighs them by how close each texel's own depth is to the
 // pixel's, so a leaf in front of bright sky takes the beams of the leaf, not of the sky: no
-// stair-steps or halos along silhouettes at the lower resolutions. Where no texel matches (a thin
-// twig) the plain average takes over.
+// stair-steps or halos along silhouettes. Where no texel matches (a thin
+// twig) the plain average takes over. In every other quality light_rays_settle.fsh has averaged them.
 //
 // The rays texture holds the scattered light (red), the shaded length (green) and the total length
 // (blue) of each view line, and in alpha the distance of the surface its texel was worked out for
@@ -54,7 +54,7 @@ float lite_rays_same_surface(float before, float now) {
 // the four texels around the pixel, without the depth test. No depth read and four taps instead of
 // up to sixteen, but where a texel's view line ended on something else (a leaf against the sky) its beams
 // spread a texel onto the pixel beside it: a thin glow along edges at a quarter and half resolution.
-vec3 lite_rays_to_add_quick(sampler2D rays, vec2 uv, vec2 texel, vec3 lightColor, bool shadeGate) {
+vec3 lite_rays_between(sampler2D rays, vec2 uv, vec2 texel) {
     ivec2 last = ivec2(1.0 / texel + 0.5) - 1;
     vec2 position = uv * (1.0 / texel) - 0.5;
     ivec2 base = ivec2(floor(position));
@@ -63,10 +63,7 @@ vec3 lite_rays_to_add_quick(sampler2D rays, vec2 uv, vec2 texel, vec3 lightColor
     vec3 b = texelFetch(rays, clamp(base + ivec2(1, 0), ivec2(0), last), 0).rgb;
     vec3 c = texelFetch(rays, clamp(base + ivec2(0, 1), ivec2(0), last), 0).rgb;
     vec3 d = texelFetch(rays, clamp(base + ivec2(1, 1), ivec2(0), last), 0).rgb;
-    vec3 sum = mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y);
-    float shadedShare = sum.g / max(sum.b, 1.0e-3);
-    float gate = shadeGate ? smoothstep(0.15, 0.55, shadedShare) : 1.0;
-    return lite_linear_to_srgb(min(lightColor * (sum.r * gate), vec3(1.0)));
+    return mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y);
 }
 
 // The three sums at a pixel, or whatever a texture holds in its place, from the texels around it.
@@ -102,8 +99,32 @@ vec3 lite_rays_filtered(sampler2D rays, sampler2D depth, vec2 uv, vec2 texel) {
     return weights > 0.02 * 9.0 ? sum / weights : plain / 9.0;
 }
 
-vec3 lite_rays_to_add(sampler2D rays, sampler2D depth, vec2 uv, vec2 texel, vec3 lightColor, bool shadeGate) {
-    vec3 sum = lite_rays_filtered(rays, depth, uv, texel);
+// The same from a texture whose dither is gone already (light_rays_settle.fsh), which the four texels around the
+// pixel are enough for. Where none of them saw what the pixel shows, such as a thin twig, the wider look finds one.
+vec3 lite_rays_settled(sampler2D rays, sampler2D depth, vec2 uv, vec2 texel) {
+    ivec2 last = textureSize(rays, 0) - 1;
+    float here = lite_rays_distance(uv, texture(depth, uv).r);
+    float tolerance = 0.05 * min(here, 4096.0) + 0.3;
+    vec2 position = uv / texel - 0.5;
+    ivec2 base = ivec2(floor(position));
+    vec2 blend = position - vec2(base);
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 4; i++) {
+        ivec2 corner = ivec2(i & 1, i >> 1);
+        vec4 value = texelFetch(rays, clamp(base + corner, ivec2(0), last), 0);
+        vec2 share = mix(1.0 - blend, blend, vec2(corner));
+        sum += vec4(value.rgb, 1.0) * (share.x * share.y * exp(-abs(value.a - here) / tolerance));
+    }
+    return sum.w > 0.05 ? sum.rgb / sum.w : lite_rays_filtered(rays, depth, uv, texel);
+}
+
+// How the rays are read, by a number the passes get.
+const float LITE_RAYS_QUICK = 1.0;
+const float LITE_RAYS_SETTLED = 2.0;
+
+vec3 lite_rays_to_add(sampler2D rays, sampler2D depth, vec2 uv, vec2 texel, vec3 lightColor, bool shadeGate, float filtering) {
+    vec3 sum = filtering == LITE_RAYS_QUICK ? lite_rays_between(rays, uv, texel)
+        : filtering == LITE_RAYS_SETTLED ? lite_rays_settled(rays, depth, uv, texel) : lite_rays_filtered(rays, depth, uv, texel);
     float shadedShare = sum.g / max(sum.b, 1.0e-3);
     float gate = shadeGate ? smoothstep(0.15, 0.55, shadedShare) : 1.0;
     return lite_linear_to_srgb(min(lightColor * (sum.r * gate), vec3(1.0)));

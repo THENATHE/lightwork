@@ -101,9 +101,8 @@ vec2 roundLight(vec2 coord, vec3 normal, vec3 view, out float gain) {
 // two closer together. AmbientLight has the same number.
 const float VOLUME_GAIN = 1.25;
 
-// Facing is how much a surface looks towards the sun or moon. One that does has the same light as what is in the sun next to
-// it, and only its shadow is filled.
-vec3 addBouncedLight(vec3 light, vec3 normal, vec3 view, float facing) {
+// What there is of it at a surface. For addBouncedLight.
+vec3 bouncedLight(vec3 normal, vec3 view) {
     float strength = ambientStrength(view, u_AmbientRange.y);
 
 #ifdef TRACED_LIGHT
@@ -117,9 +116,15 @@ vec3 addBouncedLight(vec3 light, vec3 normal, vec3 view, float facing) {
 #ifdef TRACED_LIGHT
         bounced = mix(bounced, traced.rgb, traced.a);
 #endif
-        light += bounceFill(bounced * (strength * u_AmbientOrigin.w), light, mix(faceShade(normal), 1.0, facing));
+        return bounced * (strength * u_AmbientOrigin.w);
     }
 
-    return light;
+    return vec3(0.0);
+}
+
+// Facing is how much a surface looks towards the sun or moon. One that does has the same light as what is in the sun next to
+// it, and only its shadow is filled.
+vec3 addBouncedLight(vec3 light, vec3 bounced, vec3 normal, float facing) {
+    return light + bounceFill(bounced, light, mix(faceShade(normal), 1.0, facing));
 }
 #endif

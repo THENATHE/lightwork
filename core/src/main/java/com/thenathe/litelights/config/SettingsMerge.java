@@ -6,10 +6,8 @@ import com.google.gson.JsonPrimitive;
 import com.thenathe.litelights.config.LightOptions.Relief;
 import com.thenathe.litelights.config.LightOptions.RoundShadows;
 import com.thenathe.litelights.config.LightOptions.Shine;
-import com.thenathe.litelights.config.LiteLightsOptions.Automatic;
 import com.thenathe.litelights.config.LiteLightsOptions.LightingMode;
 import com.thenathe.litelights.config.LiteLightsOptions.MobShadows;
-import com.thenathe.litelights.config.LiteLightsOptions.ShadowDetail;
 import com.thenathe.litelights.config.OldSettings.Json;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -73,14 +71,19 @@ final class SettingsMerge {
             Map.entry("rayTracing.onlyShadowEdges", "shadows.rays_at_edges"),
             Map.entry("rayTracing.entityShadowMethod", "shadows.mobs_traced"));
 
+    /**
+     * Rows of {@link #COPIED} that are gone since every shadow comes from a grid ray. A file from before still brings their
+     * values along, which stay in it unread.
+     */
+    static final Set<String> RETIRED = Set.of("lights.redraws", "lights.moving_redraws", "shadows.chests", "shadows.mob_torches",
+            "shadows.rays_at_edges", "shadows.mobs_traced");
+
     static final String OLD_WORLD_SHADOWS = "shadows.world_shadows";
     static final String OLD_ENTITY_SHADOWS = "shadows.entities";
     /** How far Vibrancy's sky light cast shadows, which it had no setting for. */
     private static final int VIBRANCY_REACH = 256;
     // LiteLights' defaults, for entries its file doesn't have
     private static final int LITELIGHTS_REACH = 192;
-    private static final ShadowDetail LITELIGHTS_DETAIL = ShadowDetail.SHARPEST;
-    private static final int LITELIGHTS_CUSTOM_SIZE = 6144;
 
     /** What Vibrancy's effects are while its own switch, Mod Enabled, was off. */
     private static final Map<String, JsonPrimitive> EFFECTS_OFF = Map.of(
@@ -172,7 +175,7 @@ final class SettingsMerge {
         boolean liteSun = liteLightsHadOn(OLD_WORLD_SHADOWS);
         boolean realtimeSun = vibrancy.on("skyLights.enabled");
         lightingMode(liteSun, realtimeSun);
-        shadowMap(liteSun, realtimeSun);
+        shadowReach(liteSun, realtimeSun);
         mobShadows(liteSun, realtimeSun);
         followingRows();
         shine();
@@ -198,12 +201,6 @@ final class SettingsMerge {
                 result.rest().add(entry.getKey(), entry.getValue());
             }
         }
-        for (String speedUp : List.of("general.speed_ups.ambient_particle_cache", "general.speed_ups.renderer_lookup")) {
-            Boolean isOn = liteLightsSwitch(speedUp);
-            if (isOn != null) {
-                put(speedUp, isOn ? Automatic.AUTOMATIC : Automatic.OFF);
-            }
-        }
     }
 
     private void copyVibrancy() {
@@ -223,40 +220,21 @@ final class SettingsMerge {
         // ray tracing without shadows of lamps had nothing to trace
         boolean rayTracing = vibrancy.on("rayTracing.enabled") && vibrancy.on("blockLights.raytraced.enabled");
         LightingPlan.Choices choices = LightingPlan.choicesFor(liteSun, realtimeSun, rayTracing);
-        put("lighting.mode", choices.mode());
+        put("lighting.mode", choices.storedMode());
+        result.options().addProperty("lighting.grid_sunlight", choices.gridSunlight());
         if (choices.mode() == LightingMode.RAY_TRACED) {
             put("lighting.traced_sun", choices.tracedSun());
         }
     }
 
-    /** Distance and detail of the sun's shadow map. */
-    private void shadowMap(boolean liteSun, boolean realtimeSun) {
+    /** How far the sun's shadows reach. The size of its shadow map, which the files also had, means nothing to grid rays. */
+    private void shadowReach(boolean liteSun, boolean realtimeSun) {
         int liteReach = liteLightsNumber("shadows.reach", LITELIGHTS_REACH);
         if (liteLights == null) {
             result.options().addProperty("shadows.reach", VIBRANCY_REACH);
         } else if (realtimeSun && liteReach < VIBRANCY_REACH) {
             result.options().addProperty("shadows.reach", VIBRANCY_REACH);
             disagree("the shadow distance", liteReach, VIBRANCY_REACH, VIBRANCY_REACH);
-        }
-
-        int resolution = vibrancy.number("skyLights.resolution");
-        boolean chose = vibrancy.chose("skyLights.resolution");
-        ShadowDetail liteDetail = liteLightsDetail();
-        int liteSize = LightingPlan.sunMapSize(liteDetail, liteLightsNumber("shadows.custom_size", LITELIGHTS_CUSTOM_SIZE));
-        boolean liteChose = liteLights != null && liteDetail != LITELIGHTS_DETAIL;
-        boolean takeVibrancys;
-        if (liteSun && realtimeSun) {
-            takeVibrancys = resolution > liteSize;
-        } else if (liteSun || realtimeSun) {
-            takeVibrancys = realtimeSun;
-        } else {
-            takeVibrancys = liteLights == null || chose && !liteChose;
-        }
-        if (takeVibrancys) {
-            put("shadows.detail", LightingPlan.detailFor(resolution));
-        }
-        if (liteLights != null && (chose || realtimeSun) && resolution != liteSize) {
-            disagree("the size of the sun's shadow map", liteSize, resolution, takeVibrancys ? resolution : liteSize);
         }
     }
 
@@ -371,16 +349,6 @@ final class SettingsMerge {
     private int liteLightsNumber(String id, int usual) {
         JsonElement saved = liteLightsOption(id);
         return saved != null && saved.isJsonPrimitive() && saved.getAsJsonPrimitive().isNumber() ? saved.getAsInt() : usual;
-    }
-
-    private ShadowDetail liteLightsDetail() {
-        JsonElement saved = liteLightsOption("shadows.detail");
-        for (ShadowDetail detail : ShadowDetail.values()) {
-            if (new JsonPrimitive(EnumOption.storedName(detail)).equals(saved)) {
-                return detail;
-            }
-        }
-        return LITELIGHTS_DETAIL;
     }
 
     /** Whether a switch of LiteLights was on; both that are asked about were by default. */

@@ -13,11 +13,11 @@
 #include <litelights:skyfog/sky_picture.glsl>
 
 // How much of a far land pixel at position vanilla's fog takes (0 to 1), and the colour it fades
-// to in behind.
+// to in behind. The distances are those of half the position, twice, for the reason lite_fog_length has.
 float lite_far_vanilla_fog_share(vec3 position, out vec3 behind) {
-    float environmental = linear_fog_value(fog_spherical_distance(position), FogEnvironmentalStart, FogEnvironmentalEnd);
+    float environmental = linear_fog_value(fog_spherical_distance(position * 0.5) * 2.0, FogEnvironmentalStart, FogEnvironmentalEnd);
     float renderDistance = lite_feature(LITE_FEATURE_FAR_LAND_CRISP) ? 0.0
-        : linear_fog_value(fog_cylindrical_distance(position), FogRenderDistanceStart, FogRenderDistanceEnd);
+        : linear_fog_value(fog_cylindrical_distance(position * 0.5) * 2.0, FogRenderDistanceStart, FogRenderDistanceEnd);
     behind = FogColor.rgb;
     if (lite_sky_picture_drawn()) {
         behind = mix(FogColor.rgb, lite_sky_picture(), max(smoothstep(0.9, 1.0, environmental), renderDistance));

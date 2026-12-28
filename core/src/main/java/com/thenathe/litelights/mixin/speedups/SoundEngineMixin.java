@@ -1,8 +1,8 @@
 package com.thenathe.litelights.mixin.speedups;
 
 import com.mojang.blaze3d.audio.Listener;
+import com.thenathe.headroom.client.ClientRows;
 import com.thenathe.litelights.api.VulkanOnly;
-import com.thenathe.litelights.config.LiteLightsOptions;
 import com.thenathe.litelights.speedups.SpeedUpCounters;
 import com.thenathe.litelights.speedups.StillSoundListener;
 import net.minecraft.client.Camera;
@@ -30,7 +30,7 @@ abstract class SoundEngineMixin {
         if (VulkanOnly.switchedOff() || !camera.isInitialized()) {
             return;
         }
-        boolean skip = LiteLightsOptions.STILL_SOUND_LISTENER.on()
+        boolean skip = ClientRows.STILL_SOUND_LISTENER.isActive()
             && litelights$stillListener.unchanged(camera.position(), camera.forwardVector(), camera.upVector(), listener.getTransform());
         if (SpeedUpCounters.counting()) {
             SpeedUpCounters.listenerUpdate(skip);

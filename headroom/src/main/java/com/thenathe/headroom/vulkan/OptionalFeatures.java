@@ -3,12 +3,14 @@ package com.thenathe.headroom.vulkan;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.device.BackendCreationException;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanPhysicalDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanUtils;
 import com.mojang.renderpearl.backend.vulkan.init.FeatureSet;
 import com.mojang.renderpearl.backend.vulkan.init.VulkanFeature;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import com.thenathe.headroom.mixin.vulkan.FrontendGpuDeviceAccessor;
 import com.thenathe.headroom.mixin.vulkan.VulkanDeviceAccessor;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -39,10 +41,13 @@ import org.slf4j.LoggerFactory;
 public final class OptionalFeatures {
     private static final Logger LOGGER = LoggerFactory.getLogger("Headroom");
     private static final List<OptionalFeatures> REGISTERED = new CopyOnWriteArrayList<>();
-    /** The game has two frames on their way to the graphics card at most, so the first one is through when the third is sent. */
-    private static final int FRAMES_UNTIL_STARTED = 3;
+    /** For tests: takes the same path as a driver that can't make the device with what we ask for. */
+    private static final boolean SIMULATE_REFUSAL = Boolean.getBoolean("lightwork.simulateRefusal");
 
-    private static int framesShown;
+    /** Whether the device is made with any of them. */
+    private static boolean hasAsked;
+    /** The driver could not make the device with them, so the game asks again without. */
+    private static boolean wereRefused;
 
     private final String user;
     private final BooleanSupplier isWanted;
@@ -108,7 +113,7 @@ public final class OptionalFeatures {
     public static Set<FeatureSet> request() {
         Set<FeatureSet> sets = new HashSet<>();
         for (OptionalFeatures features : REGISTERED) {
-            features.isRequested = !features.isDisabled && features.isWanted.getAsBoolean();
+            features.isRequested = !features.isDisabled && !wereRefused && !SafeStart.isOn() && features.isWanted.getAsBoolean();
             if (features.isRequested) {
                 sets.add(features.featureSet());
             }
@@ -116,13 +121,41 @@ public final class OptionalFeatures {
         return sets;
     }
 
-    /** After every frame. */
-    public static void frameShown() {
-        if (framesShown < FRAMES_UNTIL_STARTED && ++framesShown == FRAMES_UNTIL_STARTED) {
-            for (OptionalFeatures features : REGISTERED) {
-                if (features.guard != null) {
-                    features.guard.started();
-                }
+    /** Right before the driver is asked for the device, with everything the game has decided to turn on. */
+    public static void deviceStarting(VulkanPhysicalDevice physicalDevice, FeatureSet enabled) throws BackendCreationException {
+        List<String> asked = new ArrayList<>();
+        List<String> leftOut = new ArrayList<>();
+        boolean isGuarded = false;
+        for (OptionalFeatures features : REGISTERED) {
+            boolean isOn = features.isRequested && enabled.contains(features.featureSet());
+            (isOn ? asked : leftOut).add(features.user);
+            isGuarded |= isOn && features.guard != null;
+        }
+        hasAsked = !asked.isEmpty();
+        SafeStart.deviceStarting(physicalDevice.deviceName() + " (" + physicalDevice.driverInfo() + ")", asked, leftOut, isGuarded);
+        if (SIMULATE_REFUSAL && hasAsked) {
+            throw new BackendCreationException("a test asked for this", BackendCreationException.Reason.OTHER);
+        }
+    }
+
+    /**
+     * After the driver refused a device. Whether to try once more, which only makes sense if it was asked for something of
+     * ours. The next request is without.
+     */
+    public static boolean leaveOutAfter(Exception failure) {
+        if (!hasAsked || wereRefused) {
+            return false;
+        }
+        wereRefused = true;
+        LOGGER.error("The graphics device could not be made with what Lightwork asks for, so it is made without it", failure);
+        return true;
+    }
+
+    /** Once the first frames were shown, which the features with a guard have then survived. */
+    static void firstFramesShown() {
+        for (OptionalFeatures features : REGISTERED) {
+            if (features.guard != null) {
+                features.guard.started();
             }
         }
     }
@@ -209,6 +242,12 @@ public final class OptionalFeatures {
         Set<VulkanFeature> missingFeatures = featureSet().unsupportedFeatures(physicalDevice);
         if (!missingFeatures.isEmpty()) {
             return "the graphics driver does not support " + missingFeatures;
+        }
+        if (SafeStart.isOn()) {
+            return "this is a safe start of Lightwork, which leaves it out";
+        }
+        if (wereRefused) {
+            return "the graphics driver could not start with it, and the log says why";
         }
         if (!isRequested) {
             return "it was off when the game started, and needs a restart to be turned on";

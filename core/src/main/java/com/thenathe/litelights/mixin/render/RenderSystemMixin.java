@@ -18,7 +18,6 @@ import com.thenathe.litelights.render.pipeline.EarlyPipelines;
 import com.thenathe.litelights.render.pipeline.GuardedRenderPass;
 import com.thenathe.litelights.render.pipeline.ReflectionVariants;
 import com.thenathe.litelights.render.pipeline.TracedSunVariants;
-import com.thenathe.litelights.render.shadow.ShadowCasterPass;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -67,10 +66,6 @@ abstract class RenderSystemMixin {
     @Inject(method = "bindDefaultUniforms", at = @At("TAIL"))
     private static void litelights$bindLiteUniforms(RenderPass renderPass, CallbackInfo callback) {
         if (VulkanOnly.switchedOff()) {
-            return;
-        }
-        if (ShadowCasterPass.skipsDefaultBindings(renderPass)) {
-            // The mob shadow map's replayed draws: their pass already has what the casters need.
             return;
         }
         RenderPass bindings = GuardedRenderPass.forDefaultBindings(renderPass);

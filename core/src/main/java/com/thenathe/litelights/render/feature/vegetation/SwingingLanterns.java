@@ -2,6 +2,7 @@ package com.thenathe.litelights.render.feature.vegetation;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.config.DimensionOptions.Aspect;
 import com.thenathe.litelights.config.Feature;
 import com.thenathe.litelights.render.RenderSettings;
@@ -150,7 +151,7 @@ public final class SwingingLanterns {
     }
 
     static void initialize() {
-        LiteRenderEvents.FRAME_UPDATE.register(INSTANCE::onFrameUpdate);
+        LiteRenderEvents.FRAME_UPDATE.register((frame, settings) -> WorkNames.run("swinging lanterns", () -> INSTANCE.onFrameUpdate(frame, settings)));
         ClientTickEvents.END_CLIENT_TICK.register(INSTANCE::tick);
         ClientChunkEvents.CHUNK_LOAD.register((chunkLevel, chunk) -> INSTANCE.forgetChunk(chunk.getPos().x(), chunk.getPos().z()));
         ClientChunkEvents.CHUNK_UNLOAD.register((chunkLevel, chunk) -> INSTANCE.forgetChunk(chunk.getPos().x(), chunk.getPos().z()));

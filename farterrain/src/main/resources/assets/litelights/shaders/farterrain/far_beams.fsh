@@ -1,4 +1,4 @@
-#version 330
+#version 460
 #extension GL_ARB_separate_shader_objects : require
 
 // Beacon beams past the render distance (FarBeams): the beam's colour at full brightness, day or

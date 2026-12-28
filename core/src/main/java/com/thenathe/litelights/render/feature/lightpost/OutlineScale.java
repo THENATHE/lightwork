@@ -3,9 +3,14 @@ package com.thenathe.litelights.render.feature.lightpost;
 /**
  * How thick the enchantment outline is around something drawn in the level (an item held in third
  * person or by someone else, worn armour): the first-person outline, which the Size and Diffusion
- * settings describe, scaled by how big the thing shows on screen next to an item held in first
- * person. So a sword three blocks away gets the outline of the first-person sword seen from three
- * blocks away. {@code outline_level_prepare.fsh} works out the same per pixel; change both together.
+ * settings describe, thinned by how much smaller the thing shows on screen than an item held in
+ * first person. {@code outline_level_prepare.fsh} works out the same per pixel; change both together.
+ *
+ * <p>It thins by the square root of that. Until 2.2.0 it thinned in proportion, so a sword three
+ * blocks away had the outline of the first-person sword seen from three blocks away. That was true
+ * to scale and left nothing of the glow: the player's own armour in third person, four blocks from
+ * the camera, had a fifth of the first-person spread, which is under the thinnest one at every Size,
+ * and showed a hard line of a pixel or two where the row promises a soft glow.
  */
 final class OutlineScale {
     /**
@@ -39,11 +44,12 @@ final class OutlineScale {
 
     /**
      * The blur's spread (a Gaussian's sigma, in mask pixels) for a surface this far from the eye:
-     * the first-person spread shrunk with the distance, never wider than the first-person one and
-     * never thinner than {@link #MIN_SIGMA} (unless the first-person one is thinner still).
+     * the first-person spread thinned by the square root of how much smaller things show there,
+     * never wider than the first-person one and never thinner than {@link #MIN_SIGMA} (unless the
+     * first-person one is thinner still).
      */
     static float sigma(float referenceSigma, float distance, float referenceDistance) {
-        float scale = distance <= referenceDistance ? 1.0f : referenceDistance / distance;
+        float scale = distance <= referenceDistance ? 1.0f : (float) Math.sqrt(referenceDistance / distance);
         return Math.max(referenceSigma * scale, Math.min(MIN_SIGMA, referenceSigma));
     }
 }

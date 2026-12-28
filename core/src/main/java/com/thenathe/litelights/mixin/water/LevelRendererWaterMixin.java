@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.render.feature.clouds.LayeredClouds;
 import com.thenathe.litelights.render.feature.lightpost.LightPost;
 import com.thenathe.litelights.render.feature.particles.ParticleSystem;
@@ -81,13 +82,13 @@ abstract class LevelRendererWaterMixin {
             // then the clouds, after far terrain's pass so it never takes a cloud for land; then the
             // fireworks and the rainbow, which read the depth of both.
             modules.beforeTranslucents(mainTarget);
-            layeredClouds.drawBeforeTranslucents(mainTarget);
+            WorkNames.run("Lightwork clouds", () -> layeredClouds.drawBeforeTranslucents(mainTarget));
             if (!layeredClouds.wantsDrawAfterTranslucents()) {
                 skyEvents.drawSkyEventsBeforeTranslucents(mainTarget);
             }
             lightPost.beforeTranslucents(mainTarget);
             if (copyScene) {
-                water.copyScene(mainTarget);
+                WorkNames.run("Lightwork water", () -> water.copyScene(mainTarget));
             }
             if (drawOverScene) {
                 overScene.afterSceneCopy(mainTarget);
@@ -116,7 +117,7 @@ abstract class LevelRendererWaterMixin {
                                                 FeatureRenderDispatcher.PreparedFrame featureFrame, RenderPass renderPass, boolean hasWaterMask,
                                                 CallbackInfo callback) {
         if (!VulkanOnly.switchedOff()) {
-            LayeredClouds.get().drawAfterTranslucents(renderPass);
+            WorkNames.run("Lightwork clouds", () -> LayeredClouds.get().drawAfterTranslucents(renderPass));
         }
     }
 
@@ -134,7 +135,7 @@ abstract class LevelRendererWaterMixin {
     private static void litelights$finishClouds(RenderTarget mainTarget) {
         LayeredClouds clouds = LayeredClouds.get();
         if (clouds.wantsFinishAfterTranslucents()) {
-            clouds.finishAfterTranslucents(mainTarget);
+            WorkNames.run("Lightwork clouds", () -> clouds.finishAfterTranslucents(mainTarget));
             ParticleSystem.get().drawSkyEventsBeforeTranslucents(mainTarget);
         }
     }
@@ -147,7 +148,7 @@ abstract class LevelRendererWaterMixin {
         }
         RenderTarget mainTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
         ModuleEvents.BEFORE_TRANSLUCENTS.invoker().beforeTranslucents(mainTarget);
-        LayeredClouds.get().drawBeforeTranslucents(mainTarget);
+        WorkNames.run("Lightwork clouds", () -> LayeredClouds.get().drawBeforeTranslucents(mainTarget));
         if (!LayeredClouds.get().wantsDrawAfterTranslucents()) {
             ParticleSystem.get().drawSkyEventsBeforeTranslucents(mainTarget);
         }
@@ -156,7 +157,7 @@ abstract class LevelRendererWaterMixin {
         ModuleEvents.AfterSceneCopy overScene = ModuleEvents.AFTER_SCENE_COPY.invoker();
         boolean drawOverScene = overScene.wantsPassAfterSceneCopy();
         if (water.wantsSceneCopy() || (drawOverScene && overScene.wantsSceneCopy() && water.allowsSceneCopy())) {
-            water.copyScene(mainTarget);
+            WorkNames.run("Lightwork water", () -> water.copyScene(mainTarget));
         }
         if (drawOverScene) {
             overScene.afterSceneCopy(mainTarget);

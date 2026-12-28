@@ -41,6 +41,11 @@ final class ShaftLamps implements AutoCloseable {
         isPlaced = true;
     }
 
+    /** Whether the frame that is being prepared wants them. Their rays find the blocks in their way themselves. */
+    boolean isPlaced() {
+        return isPlaced;
+    }
+
     /** {@code visible} is sorted by distance. */
     void update(List<RaytracedLight> visible, Predicate<RaytracedLight> isReady, @Nullable MobScene mobs, LightFrame frame) {
         release();
@@ -53,7 +58,7 @@ final class ShaftLamps implements AutoCloseable {
         double end = Double.MAX_VALUE;
         for (RaytracedLight light : visible) {
             Float share = light.getTracedShare();
-            if (share == null || share <= 0.0F || !isReady.test(light)) {
+            if (light.castsOnly() || share == null || share <= 0.0F || !isReady.test(light)) {
                 continue;
             }
             if (lamps.size() == MOST) {

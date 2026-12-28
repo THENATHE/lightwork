@@ -32,6 +32,9 @@ layout(location = 3) in ivec2 UV2;
 #endif
 #endif
 
+// to the last digit what the terrain's own shader has, see terrain_position.glsl
+invariant gl_Position;
+
 void main() {
 #ifdef TERRAIN
     _vert_init();

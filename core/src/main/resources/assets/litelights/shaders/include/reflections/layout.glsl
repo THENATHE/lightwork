@@ -17,7 +17,7 @@ const int LITE_TILES_PER_BLOCK = 8;
 vec2 lite_sky_map_place(vec3 direction) {
     vec3 up = vec3(direction.x, max(direction.y, 0.0), direction.z);
     vec2 folded = up.xz / max(abs(up.x) + up.y + abs(up.z), 1.0e-5);
-    vec2 place = vec2(folded.x + folded.y, folded.x - folded.y) * 0.5 + 0.5;
+    vec2 place = folded.x * 0.5 + 0.5 + vec2(folded.y, -folded.y) * 0.5;
     // half a texel from the edge, beyond which the tiles are
     return 0.5 + place * float(LITE_SKY_MAP_SIZE - 1);
 }

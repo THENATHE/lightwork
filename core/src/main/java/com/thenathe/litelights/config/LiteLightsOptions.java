@@ -62,10 +62,14 @@ public final class LiteLightsOptions {
     public enum GradeSchedule { OFF, ALL_DAY, BY_TIME_OF_DAY }
 
     /**
-     * How the sun, the moon and lamps light the world: the game's own light, LiteLights' sun shadows
-     * from a map that is kept and redrawn as the sun moves on, the same with a map that never falls
-     * behind the sun and with Vibrancy's sun and moon light added, or that with torch shadows from the
-     * graphics card's rays. {@link LightingPlan} says what each comes to.
+     * How the sun, the moon and lamps light the world: the game's own light, that with shadows from grid
+     * rays, or that with the graphics card's ray tracing as well. {@link LightingPlan} says what each comes to.
+     *
+     * <p>Players see three modes, Vanilla, Grid and Ray Traced. Grid is {@code LITE}, and with
+     * {@link #GRID_SUNLIGHT} on it is drawn as {@code REALTIME}, which was a mode of its own: the same
+     * shadows with the sun's and the moon's own light added. That name is still a value for the code that
+     * asks what is drawn and for what sets it directly, but it isn't in the list, and a file that has it is
+     * read as Grid with the row on ({@link ConfigMigrations#gridRays}).
      */
     public enum LightingMode { VANILLA, LITE, REALTIME, RAY_TRACED }
 
@@ -78,47 +82,74 @@ public final class LiteLightsOptions {
     /** Relit: the sun also relights the world. Shadows only: vanilla's light with shadows added. */
     public enum LightModel { RELIT, SHADOWS_ONLY }
 
-    /**
-     * Sun shadow map sizes: the smallest that is as fine as blocks' textures, from 1024 to 8192 texels a side, or a
-     * size the player types (Custom).
-     */
-    public enum ShadowDetail { PIXEL_ACCURATE, FASTEST, FAST, SHARP, SHARPEST, ULTRA, CUSTOM }
+    /** How the edges of shadows get soft: not at all, or by a blur over the picture of what the rays found. */
+    public enum ShadowEdges { OFF, BLUR }
 
-    /** When the sun map follows the light: once the sun has turned by an angle, or after a time. */
-    public enum ShadowRedraw { SUN_MOVEMENT, TIMED }
+    /** How much of the screen sends new shadow rays in a frame, where these are sent once the world is drawn. */
+    public enum ShadowRefresh { EVERY_FRAME, HALF, QUARTER }
 
-    /** How often Realtime draws its shadow map while the sun or moon moves. */
-    public enum RealtimeUpdates {
-        /** One of two maps every two thirds of a second or so, with the shadows moving evenly between them. */
-        GLIDING(0),
-        PER_SECOND_20(20),
-        PER_SECOND_40(40),
-        PER_SECOND_60(60),
-        PER_SECOND_80(80),
-        PER_SECOND_100(100),
-        EVERY_FRAME(0);
+    /** The size of an effect's own picture along each side of the screen: Half is a quarter of the pixels, Quarter a sixteenth. */
+    public enum EffectResolution {
+        FULL, HALF, QUARTER;
 
-        private final int perSecond;
-
-        RealtimeUpdates(int perSecond) {
-            this.perSecond = perSecond;
+        /** How many times the picture is halved along each side. */
+        public int halvings() {
+            return ordinal();
         }
 
-        /** 0 where it doesn't go by a number of times. */
-        public int perSecond() {
-            return perSecond;
+        /** How many pixels of the screen lie side by side in one of the picture. */
+        public int divisor() {
+            return 1 << halvings();
+        }
+
+        /** The width or height of the picture for one of the screen. */
+        public int of(int screenPixels) {
+            return Math.max(1, screenPixels / divisor());
         }
     }
 
-    /** How far a surface's shadow lookup steps off the surface: 0.5, 1, 1.5 or 2 shadow map texels. */
-    public enum ShadowOffset { CONTACT, DETAILED, BALANCED, CLEAN }
+    /**
+     * How many lamps send a shadow ray at a pixel, the strongest there. A pixel has an answer for 64 lamps at most
+     * (Vibrancy's LampSlots), so 64 is every lamp. There was a step All, which never differed from it: a file that
+     * says so is read as 64 ({@link ConfigMigrations#gridRays}).
+     */
+    public enum TorchShadowCulling {
+        LAMPS_8(8), LAMPS_16(16), LAMPS_32(32), LAMPS_64(64);
 
-    /** A blurred shadow cut to the texels it falls on, in steps, or a smooth blur over a shadow that was cut to them. */
-    public enum BlurOrder { BLUR_THEN_TEXELS, TEXELS_THEN_BLUR }
+        private final int lamps;
+
+        TorchShadowCulling(int lamps) {
+            this.lamps = lamps;
+        }
+
+        public int lamps() {
+            return lamps;
+        }
+    }
+
+    public enum TorchLightResolution { FULL, HALF }
+
+    /**
+     * How large the cubes are whose torches send one shadow ray for all of them, to ground that is further away than
+     * the cube is wide. The cubes are a fixed grid in the world.
+     */
+    public enum SharedTorchShadows {
+        OFF(1), BLOCKS_2(2), BLOCKS_3(3), BLOCKS_4(4), BLOCKS_5(5);
+
+        private final int blocks;
+
+        SharedTorchShadows(int blocks) {
+            this.blocks = blocks;
+        }
+
+        public int blocks() {
+            return blocks;
+        }
+    }
 
     public enum FarShadows { OFF, SCREEN_SPACE, ADVANCED }
 
-    /** How finely sunbeams are drawn: quarter, half or full resolution, full with twice the slices, or with rays through the world. */
+    /** How finely sunbeams are drawn: quarter, half or full resolution, full with three times the slices, or with rays through the world. */
     public enum SunbeamQuality { LOW, MEDIUM, HIGH, ULTRA, RAY_TRACED }
 
     /** Natural is shown as Natural; Enhanced keeps the water texture's pixel look with Natural's shading. */
@@ -244,31 +275,15 @@ public final class LiteLightsOptions {
             .at(Pages.GENERAL, "hdr").format(ValueFormat.PERCENT)
             .lockedTag("litelights.tag.hdr_off").enabledWhen(values -> values.get(LiteLightsOptions.HDR)).register();
 
-    public static final BoolOption MODDED_BIOME_FOG = BoolOption.builder("general.modded_biome_fog", true)
-            .at(Pages.GENERAL, "world_colours").register();
-    public static final BoolOption NATURAL_FOLIAGE = BoolOption.builder("general.natural_foliage", true)
-            .at(Pages.GENERAL, "world_colours").register();
+    /**
+     * Softer greens and fog that suits the biomes of other mods. It has the id of the row for the greens, which are seen
+     * nearly everywhere: where a file has the two apart (general.modded_biome_fog), they decide.
+     */
+    public static final BoolOption WORLD_COLOURS = BoolOption.builder("general.natural_foliage", true)
+            .at(Pages.GENERAL, "image").register();
 
-    // Speed-ups to vanilla work that give exactly what vanilla would (com.thenathe.litelights.speedups).
-    public static final EnumOption<Automatic> AMBIENT_PARTICLE_CACHE = EnumOption.builder("general.speed_ups.ambient_particle_cache",
-                    Automatic.class, Automatic.AUTOMATIC)
-            .at(Pages.GENERAL, "speed_ups").register();
-    public static final BoolOption STILL_SOUND_LISTENER = BoolOption.builder("general.speed_ups.still_sound_listener", true)
-            .at(Pages.GENERAL, "speed_ups").register();
-    public static final EnumOption<Automatic> RENDERER_LOOKUP = EnumOption.builder("general.speed_ups.renderer_lookup",
-                    Automatic.class, Automatic.AUTOMATIC)
-            .at(Pages.GENERAL, "speed_ups").register();
-
-    public static final BoolOption CLOUDS_IN_VIEW = BoolOption.builder("general.speed_ups.clouds_in_view", true)
-            .at(Pages.GENERAL, "speed_ups").register();
     public static final BoolOption GATHERED_SUNBEAMS = BoolOption.builder("general.speed_ups.gathered_sunbeams", true)
             .at(Pages.GENERAL, "speed_ups").register();
-    public static final BoolOption EARLY_PIPELINES = BoolOption.builder("general.speed_ups.early_pipelines", true)
-            .at(Pages.GENERAL, "speed_ups").register();
-
-    // Read by each resource reload, not per frame (render.pipeline.ShaderLoopCaps).
-    public static final BoolOption SHADER_LOOP_CAPS = BoolOption.builder("general.shader_loop_caps", true)
-            .at(Pages.GENERAL, "compatibility").tag("litelights.option.general.shader_loop_caps.tag").register();
 
     // The Mac troubleshooting rows (general.mac.*), hidden and read by nothing since 1.0.4, went in
     // 1.3.7; a value an old file saved for them is left unread there (DECISIONS, generalpass-137).
@@ -322,7 +337,7 @@ public final class LiteLightsOptions {
             FloatOption.builder("sky.cloud_detail", 1.0F, 0.5F, 3.0F, 0.25F).cost(Cost.LOW));
     /**
      * The Layered clouds' fair-weather settings (Layered Clouds' FairClouds, layered-density-123): how much of the sky
-     * the ordinary clouds cover, shared between the levels or each level's own, how large the largest grow, how much
+     * the ordinary clouds cover, shared between the levels, how large the largest grow, how much
      * sizes vary, how much of the low level is tall clouds and (fair-125) how often the sky opens into clear patches.
      * Storms keep their own clouds. A settings file without them loads the defaults, which are
      * FairClouds.ONE_THREE_DEFAULTS' values; the rows are read with Layered Clouds 1.4.0's meaning (clouds-124: the
@@ -330,9 +345,6 @@ public final class LiteLightsOptions {
      * without being rewritten, and 1.2.1's sizes still give 1.2.1's sky.
      */
     public static final FloatOption CLOUD_DENSITY = layeredCloudsRow(FloatOption.builder("sky.cloud_density", 1.0F, 0.1F, 2.0F, 0.05F));
-    public static final BoolOption CLOUD_DENSITY_SHARED = BoolOption.builder("sky.cloud_density_shared", true)
-            .at(Pages.SKY, "clouds").feature("layered_clouds").lockedTag("litelights.tag.layered_clouds_only")
-            .enabledWhen(values -> values.get(LiteLightsOptions.CLOUDS) == Clouds.LAYERED).register();
     public static final FloatOption CLOUD_LARGEST = layeredCloudsRow(FloatOption.builder("sky.cloud_largest", 2.0F, 0.5F, 3.0F, 0.1F));
     public static final FloatOption CLOUD_SIZE_VARIATION = layeredCloudsRow(
             FloatOption.builder("sky.cloud_size_variation", 0.6F, 0.0F, 1.0F, 0.05F));
@@ -381,6 +393,11 @@ public final class LiteLightsOptions {
     public static final IntOption MIST_LAYERS = IntOption.builder("weather.mist_layers", 1, 1, 4, 1)
             .at(Pages.FOG, "mist").cost(Cost.LOW)
             .enabledWhen(LiteLightsOptions::anyMist).register();
+    /** Of the picture the rolling mist is worked out in. Half is what it always had. */
+    public static final EnumOption<EffectResolution> MIST_RESOLUTION = EnumOption.builder("fog.mist_resolution",
+                    EffectResolution.class, EffectResolution.HALF)
+            .at(Pages.FOG, "mist").cost(Cost.LOW).choiceCost(EffectResolution.FULL, Cost.MEDIUM)
+            .enabledWhen(LiteLightsOptions::anyMist).register();
 
     // Lighting
 
@@ -396,12 +413,13 @@ public final class LiteLightsOptions {
             .at(Pages.LIGHTING, "light").cost(Cost.LOW).feature("heat_shimmer").register();
     public static final BoolOption SUNBEAMS = BoolOption.builder("lighting.sunbeams", true)
             .at(Pages.LIGHTING, "light_rays").cost(Cost.MEDIUM).feature("light_rays").enabledWhen(LightingPlan::anySun).register();
-    public static final FloatOption SUNBEAM_STRENGTH = FloatOption.builder("lighting.sunbeam_strength", 2.0F, 0.0F, 4.0F, 0.1F)
-            .at(Pages.LIGHTING, "light_rays").feature("light_rays").needs(SUNBEAMS).register();
     public static final BoolOption UNDERWATER_SUNBEAMS = BoolOption.builder("lighting.underwater_sunbeams", true)
             .at(Pages.LIGHTING, "light_rays").cost(Cost.MEDIUM).feature("underwater_rays").register();
-    public static final FloatOption UNDERWATER_SUNBEAM_STRENGTH = FloatOption.builder("lighting.underwater_sunbeam_strength", 1.5F, 0.0F, 4.0F, 0.1F)
-            .at(Pages.LIGHTING, "light_rays").feature("underwater_rays").needs(UNDERWATER_SUNBEAMS).register();
+    /** Of the sunbeams in the air and, at {@link #UNDERWATER_SUNBEAM_SHARE} of it, of those under water. */
+    public static final FloatOption SUNBEAM_STRENGTH = FloatOption.builder("lighting.sunbeam_strength", 2.0F, 0.0F, 4.0F, 0.1F)
+            .at(Pages.LIGHTING, "light_rays").feature("light_rays").enabledWhen(LiteLightsOptions::anySunbeams).register();
+    /** Under water the strength had a row of its own until 2.2.0, at 1.5 where the other was at 2. */
+    public static final float UNDERWATER_SUNBEAM_SHARE = 0.75F;
     public static final EnumOption<SunbeamQuality> SUNBEAM_QUALITY = EnumOption.builder("lighting.sunbeam_quality",
                     SunbeamQuality.class, SunbeamQuality.MEDIUM)
             .at(Pages.LIGHTING, "light_rays").feature("light_rays").cost(Cost.LOW)
@@ -423,16 +441,22 @@ public final class LiteLightsOptions {
             .format(ValueFormat.FRAMES).needs(SUNBEAMS)
             .enabledWhen(values -> SUNBEAM_QUALITY.effective(values) == SunbeamQuality.RAY_TRACED && values.get(LiteLightsOptions.LIGHTING_MODE) == LightingMode.RAY_TRACED)
             .register();
+    /**
+     * Of the picture the Ray traced quality and the lamp shafts are worked out in. Half is what they always had; the other
+     * qualities have their resolution from {@link #SUNBEAM_QUALITY}.
+     */
+    public static final EnumOption<EffectResolution> TRACED_SUNBEAM_RESOLUTION = EnumOption.builder("lighting.traced_sunbeam_resolution",
+                    EffectResolution.class, EffectResolution.HALF)
+            .at(Pages.LIGHTING, "light_rays").feature(LightOptions.TRACED_SUNBEAMS_FEATURE).needsMod(RequiredMod.SODIUM)
+            .cost(Cost.MEDIUM).choiceCost(EffectResolution.FULL, Cost.HIGH)
+            .enabledWhen(values -> SUNBEAM_QUALITY.effective(values) == SunbeamQuality.RAY_TRACED && values.get(LiteLightsOptions.LIGHTING_MODE) == LightingMode.RAY_TRACED)
+            .register();
     /** The warm glow of a sunlit spot with shade around it, and the light moving over the floor under water. */
     public static final BoolOption SUNBEAM_LANDING = BoolOption.builder("lighting.sunbeam_landing", true)
             .at(Pages.LIGHTING, "light_rays").feature("light_rays")
             .enabledWhen(LiteLightsOptions::anySunbeams).register();
     /** A plain filter in place of the depth-aware one that blends sunbeams in (sunbeams-high-121); off keeps the look. */
     public static final BoolOption SUNBEAM_QUICK_EDGES = BoolOption.builder("lighting.sunbeam_quick_edges", false)
-            .at(Pages.LIGHTING, "light_rays").feature("light_rays")
-            .enabledWhen(LiteLightsOptions::anySunbeams).register();
-    /** One shadow-map texel per sunbeam sample instead of four (sunbeams-high-121); off keeps the look. */
-    public static final BoolOption SUNBEAM_QUICK_SHADOWS = BoolOption.builder("lighting.sunbeam_quick_shadows", false)
             .at(Pages.LIGHTING, "light_rays").feature("light_rays")
             .enabledWhen(LiteLightsOptions::anySunbeams).register();
     public static final BoolOption GLINT_WATER = BoolOption.builder("lighting.glint_water", true)
@@ -478,8 +502,16 @@ public final class LiteLightsOptions {
             .at(Pages.SHADOWS, "shadows").feature("shadows").cost(Cost.HIGH).choiceCost(LightingMode.VANILLA, Cost.FREE)
             .choiceNeedsMod(LightingMode.REALTIME, RequiredMod.SODIUM).choiceNeedsMod(LightingMode.RAY_TRACED, RequiredMod.SODIUM)
             .choiceFeature(LightingMode.RAY_TRACED, LightOptions.RAY_TRACING_FEATURE)
-            // What Realtime is now was tried under this name next to an older Realtime.
+            .choiceUnlisted(LightingMode.REALTIME)
+            // What Realtime was at the end was tried under this name next to an older Realtime.
             .formerChoice("realtime_plus", LightingMode.REALTIME).register();
+    /**
+     * Grid with the sun's and the moon's own light, which is what Realtime was. Off for new players, as Lite
+     * was their mode and the row changes how lit ground looks; the shadows are the same either way.
+     */
+    public static final BoolOption GRID_SUNLIGHT = BoolOption.builder("lighting.grid_sunlight", false)
+            .at(Pages.SHADOWS, "shadows").feature("shadows").cost(Cost.MEDIUM).needsMod(RequiredMod.SODIUM)
+            .enabledWhen(values -> values.get(LiteLightsOptions.LIGHTING_MODE) == LightingMode.LITE).register();
     public static final EnumOption<LightModel> LIGHT_MODEL = EnumOption.builder("shadows.light_model", LightModel.class, LightModel.RELIT)
             .at(Pages.SHADOWS, "shadows").feature("shadows").enabledWhen(LightingPlan::anySun).choiceCost(LightModel.RELIT, Cost.MEDIUM)
             .cost(Cost.LOW).register();
@@ -490,64 +522,15 @@ public final class LiteLightsOptions {
     public static final FloatOption SUNLIGHT_COLOUR = FloatOption.builder("shadows.sunlight_colour", 1.0F, 0.0F, 2.0F, 0.05F)
             .at(Pages.SHADOWS, "shadows").feature("shadows").enabledWhen(LightingPlan::anySun).register();
     public static final IntOption SHADOW_REACH = IntOption.builder("shadows.reach", 192, 64, 512, 16)
-            .at(Pages.SHADOWS, "quality").feature("shadows").enabledWhen(LightingPlan::anySun).cost(Cost.HIGH).format(ValueFormat.BLOCKS)
+            .at(Pages.SHADOWS, "quality").feature("shadows").enabledWhen(LightingPlan::anySun).cost(Cost.MEDIUM).format(ValueFormat.BLOCKS)
             .forcedWhen(ShadowReach::followsLand, () -> ShadowReach.shown(OptionValues.LIVE), "litelights.tag.follows_render_distance")
             .setOnRelease().register();
-    /** Shadows up to the last chunk that is drawn, whatever Shadow distance says ({@link ShadowReach}). */
-    public static final BoolOption SHADOWS_TO_LAND_EDGE = BoolOption.builder("shadows.reach_render_distance", false)
-            .at(Pages.SHADOWS, "quality").feature("shadows").enabledWhen(LightingPlan::drawsSunMap).cost(Cost.HIGH)
-            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced").register();
-    public static final EnumOption<ShadowDetail> SHADOW_DETAIL = EnumOption.builder("shadows.detail",
-                    ShadowDetail.class, ShadowDetail.PIXEL_ACCURATE).slowDefault(ShadowDetail.SHARPEST)
-            .at(Pages.SHADOWS, "quality").feature("shadows").enabledWhen(LightingPlan::drawsSunMap).cost(Cost.MEDIUM)
-            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced")
-            .choiceCost(ShadowDetail.PIXEL_ACCURATE, Cost.HIGH).choiceCost(ShadowDetail.FASTEST, Cost.LOW).choiceCost(ShadowDetail.SHARPEST, Cost.HIGH)
-            .choiceCost(ShadowDetail.ULTRA, Cost.HIGH).choiceCost(ShadowDetail.CUSTOM, Cost.HIGH)
-            .choiceTag(ShadowDetail.CUSTOM, "litelights.tag.experimental").detail(ShadowSizeText::automatic).register();
     /**
-     * The sun map's size for Detail: Custom, typed in and rounded to a multiple of 512. Its own key,
-     * so choosing another detail and coming back keeps it.
+     * Shadows up to the last chunk that is drawn, whatever Shadow distance says ({@link ShadowReach}). On for whoever never
+     * chose: a grid ray costs much the same from far away as from near.
      */
-    public static final IntOption SHADOW_CUSTOM_SIZE = IntOption.builder("shadows.custom_size", 6144,
-                    ShadowMapSizes.SMALLEST, ShadowMapSizes.LARGEST, ShadowMapSizes.STEP)
-            .at(Pages.SHADOWS, "quality").feature("shadows").cost(Cost.HIGH)
-            .lockedTag("litelights.tag.custom_detail_only")
-            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced")
-            .enabledWhen(values -> LightingPlan.drawsSunMap(values) && values.get(LiteLightsOptions.SHADOW_DETAIL) == ShadowDetail.CUSTOM)
-            .typed(ShadowMapSizes::round).detail(ShadowSizeText::detail).register();
-    public static final EnumOption<ShadowOffset> SHADOW_OFFSET = EnumOption.builder("shadows.offset",
-                    ShadowOffset.class, ShadowOffset.BALANCED)
-            .at(Pages.SHADOWS, "quality").feature("shadows").enabledWhen(LightingPlan::drawsSunMap).cost(Cost.FREE)
-            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced")
-            .tag("litelights.tag.experimental").register();
-    /** Only there in Realtime, where it has the say over what {@link #SHADOW_GLIDE} switches in the other modes. */
-    public static final EnumOption<RealtimeUpdates> REALTIME_UPDATES = EnumOption.builder("shadows.realtime_updates", RealtimeUpdates.class,
-                    RealtimeUpdates.GLIDING)
-            .at(Pages.SHADOWS, "quality").feature("shadows").shownWhen(() -> LightingPlan.mode(OptionValues.LIVE) == LightingMode.REALTIME)
-            .enabledWhen(values -> LightingPlan.mode(values) == LightingMode.REALTIME)
-            .cost(Cost.MEDIUM).choiceCost(RealtimeUpdates.GLIDING, Cost.LOW).choiceCost(RealtimeUpdates.PER_SECOND_80, Cost.HIGH)
-            .choiceCost(RealtimeUpdates.PER_SECOND_100, Cost.HIGH).choiceCost(RealtimeUpdates.EVERY_FRAME, Cost.HIGH).register();
-    /** In Lite from one map to the next, in Ray Traced between two maps that the light is in between of. */
-    public static final BoolOption SHADOW_GLIDE = BoolOption.builder("shadows.glide", true)
-            .at(Pages.SHADOWS, "quality").feature("shadows").cost(Cost.LOW)
-            .shownWhen(() -> LightingPlan.mode(OptionValues.LIVE) != LightingMode.REALTIME)
-            .enabledWhen(values -> LightingPlan.drawsSunMap(values) && LightingPlan.mode(values) != LightingMode.REALTIME)
-            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced").register();
-    /** What redraws the sun map as the light moves; leaving the covered area and caster changes always do. */
-    public static final EnumOption<ShadowRedraw> SHADOW_REDRAW = EnumOption.builder("shadows.redraw", ShadowRedraw.class,
-                    ShadowRedraw.SUN_MOVEMENT)
-            .at(Pages.SHADOWS, "quality").feature("shadows").enabledWhen(LightingPlan::redrawsNowAndThen).cost(Cost.LOW)
-            .lockedTagWhen(LightingPlan::redrawsEveryFrame, "litelights.tag.redrawn_every_frame").register();
-    public static final FloatOption SHADOW_REDRAW_ANGLE = FloatOption.builder("shadows.redraw_angle", 0.5F, 0.05F, 5.0F, 0.05F)
-            .at(Pages.SHADOWS, "quality").feature("shadows").cost(Cost.LOW).format(ValueFormat.ANGLE)
-            .lockedTag("litelights.tag.sun_movement_only")
-            .lockedTagWhen(LightingPlan::redrawsEveryFrame, "litelights.tag.redrawn_every_frame")
-            .enabledWhen(values -> LightingPlan.redrawsNowAndThen(values) && values.get(LiteLightsOptions.SHADOW_REDRAW) == ShadowRedraw.SUN_MOVEMENT).register();
-    public static final FloatOption SHADOW_REDRAW_SECONDS = FloatOption.builder("shadows.redraw_seconds", 2.0F, 0.1F, 20.0F, 0.1F)
-            .at(Pages.SHADOWS, "quality").feature("shadows").cost(Cost.LOW).format(ValueFormat.SECONDS)
-            .lockedTag("litelights.tag.timed_redraw_only")
-            .lockedTagWhen(LightingPlan::redrawsEveryFrame, "litelights.tag.redrawn_every_frame")
-            .enabledWhen(values -> LightingPlan.redrawsNowAndThen(values) && values.get(LiteLightsOptions.SHADOW_REDRAW) == ShadowRedraw.TIMED).register();
+    public static final BoolOption SHADOWS_TO_LAND_EDGE = BoolOption.builder("shadows.reach_render_distance", true)
+            .at(Pages.SHADOWS, "quality").feature("shadows").enabledWhen(LightingPlan::anySun).cost(Cost.MEDIUM).register();
     public static final EnumOption<MobShadows> MOB_SHADOWS = EnumOption.builder("shadows.mobs", MobShadows.class, MobShadows.ALL)
             .at(Pages.SHADOWS, "more").feature("mob_shadows").enabledWhen(LightOptions::anyShadow).cost(Cost.MEDIUM)
             .choiceCost(MobShadows.OFF, Cost.FREE).choiceNeedsMod(MobShadows.TORCHES, RequiredMod.SODIUM)
@@ -564,6 +547,10 @@ public final class LiteLightsOptions {
             .at(Pages.WATER, "colour").register();
     public static final BoolOption BIOME_DEPTH_COLOUR = BoolOption.builder("water.biome_depth_colour", true)
             .at(Pages.WATER, "colour").cost(Cost.LOW).register();
+    /**
+     * CURRENT is shown as Simple: the sky's colours and the sun or moon by the angle of view, and no picture of the
+     * world. Until 2.2.0 it also looked for the world on the screen in a few steps; the stored value keeps its name.
+     */
     public static final EnumOption<ReflectionKind> REFLECTION_KIND = EnumOption.builder("water.reflection_kind",
                     ReflectionKind.class, ReflectionKind.CURRENT)
             .at(Pages.WATER, "reflections").feature("reflections").cost(Cost.LOW)
@@ -578,10 +565,11 @@ public final class LiteLightsOptions {
                     MirrorDetail.class, MirrorDetail.BALANCED)
             .at(Pages.WATER, "reflections").feature("reflections").cost(Cost.MEDIUM)
             .choiceCost(MirrorDetail.COARSE, Cost.LOW).choiceCost(MirrorDetail.FINE, Cost.HIGH)
-            .enabledWhen(LiteLightsOptions::anyMirrors).register();
+            .shownWhen(() -> REFLECTION_KIND.get() != ReflectionKind.CURRENT)
+            .enabledWhen(values -> anyMirrors(values) && values.get(REFLECTION_KIND) != ReflectionKind.CURRENT).register();
     public static final FloatOption MIRROR_STRENGTH = FloatOption.builder("water.mirror_strength", 1.0F, 0.0F, 1.0F, 0.05F)
             .at(Pages.WATER, "reflections").feature("reflections").enabledWhen(LiteLightsOptions::anyMirrors).register();
-    /** Puddles, glass, and blocks a resource pack or their kind says are smooth. Current has only the sky in puddles. */
+    /** Puddles, glass, and blocks a resource pack or their kind says are smooth. Simple has only the sky in puddles. */
     public static final BoolOption SMOOTH_MIRRORS = BoolOption.builder("water.smooth_mirrors", true)
             .at(Pages.WATER, "reflections").feature("screen_space_reflections").cost(Cost.MEDIUM)
             .shownWhen(() -> REFLECTION_KIND.get() != ReflectionKind.CURRENT)
@@ -621,14 +609,15 @@ public final class LiteLightsOptions {
             .at(Pages.WATER, "surface").cost(Cost.LOW).register();
     public static final BoolOption LAVA_CRUST = BoolOption.builder("water.lava_crust", true)
             .at(Pages.WATER, "surface").cost(Cost.LOW).register();
+    // Until 2.2.0 only lava under the open sky had a crust. The Nether has a row of its own, NETHER_LAVA_CRUST.
+    public static final BoolOption LAVA_CRUST_UNDERGROUND = BoolOption.builder("water.lava_crust_underground", true)
+            .at(Pages.WATER, "surface").needs(LAVA_CRUST).cost(Cost.LOW).register();
     public static final BoolOption UNDERWATER_BLUR = BoolOption.builder("water.underwater_blur", false)
             .at(Pages.WATER, "surface").cost(Cost.MEDIUM).register();
     public static final BoolOption LARGE_WATER_TEXTURES = BoolOption.builder("water.large_textures", true)
             .at(Pages.WATER, "large_textures").feature("large_water_textures").credit().register();
-    public static final IntOption LARGE_WATER_SCALE = IntOption.builder("water.large_water_scale", 4, 2, 8, 1)
-            .at(Pages.WATER, "large_textures").feature("large_water_textures").needs(LARGE_WATER_TEXTURES)
-            .format(ValueFormat.BLOCK_SQUARE).register();
-    public static final IntOption LARGE_LAVA_SCALE = IntOption.builder("water.large_lava_scale", 4, 2, 8, 1)
+    /** For water and lava. It has the id of the water's size, which had a row beside the lava's (water.large_lava_scale). */
+    public static final IntOption LARGE_TEXTURE_SCALE = IntOption.builder("water.large_water_scale", 4, 2, 8, 1)
             .at(Pages.WATER, "large_textures").feature("large_water_textures").needs(LARGE_WATER_TEXTURES)
             .format(ValueFormat.BLOCK_SQUARE).register();
     public static final EnumOption<JumpSplash> JUMP_SPLASH = EnumOption.builder("water.jump_splash", JumpSplash.class, JumpSplash.ADVANCED)
@@ -686,7 +675,7 @@ public final class LiteLightsOptions {
             .at(Pages.PARTICLES, "enhanced").cost(Cost.LOW).enabledWhen(LiteLightsOptions::particlesOn).register();
 
     // Weather and events. The page reads Rain and snow, Storms (each storm type under its own
-    // sub-heading), Weather details, Weather on glass and Sky events; rows keep the order they
+    // sub-heading), Weather details and Sky events; rows keep the order they
     // are registered in, so each section's rows are registered together.
 
     public static final EnumOption<PrecipitationLook> PRECIPITATION = EnumOption.builder("weather.precipitation",
@@ -697,11 +686,6 @@ public final class LiteLightsOptions {
                     WeatherDensity.class, WeatherDensity.MEDIUM)
             .at(Pages.WEATHER, "rain_snow").cost(Cost.MEDIUM).choiceCost(WeatherDensity.LIGHT, Cost.LOW)
             .choiceCost(WeatherDensity.HEAVY, Cost.HIGH).choiceCost(WeatherDensity.DENSE, Cost.HIGH).register();
-    /** Several drops or flakes on one quad further away (render.feature.particles.DropGroups). */
-    public static final BoolOption GROUPED_DROPS = BoolOption.builder("weather.grouped_drops", true)
-            .at(Pages.WEATHER, "rain_snow").alsoOnOptimizations("small_work").feature("weather.precipitation")
-            .note(RowNote.CHANGES_LOOK).lockedTag("litelights.tag.heavy_dense_rain_only")
-            .enabledWhen(LiteLightsOptions::groupsDrops).register();
     public static final EnumOption<SpawnDistance> WEATHER_DISTANCE = distance("weather.distance", Pages.WEATHER, "rain_snow");
     public static final EnumOption<DistanceFill> WEATHER_DISTANCE_FILL = distanceFill("weather.distance_fill", Pages.WEATHER,
             "rain_snow", WEATHER_DISTANCE);
@@ -772,17 +756,13 @@ public final class LiteLightsOptions {
             .enabledWhen(LiteLightsOptions::particlesOn).register();
     // Snow on far terrain (weather.visual_snow.far) was a row here until far-snow-115; it is far
     // terrain's own now (FarLandSettings.farSnow), under the same name, so a saved value carries over.
-    // Weather on glass shares one feature, so if Weather Glass is installed every row says it handles them.
-    // It follows its own rows only, whatever Rain and snow is set to (decide16). Breath on glass
+    // Weather on glass follows its own row only, whatever Rain and snow is set to (decide16). Frost and snow
+    // (weather.glass_frost) and dust (weather.glass_dust) had a row each under it until 2.2.0. Breath on glass
     // (weather.glass_breath) was removed in 0.1.6 and Rain on glass (weather.glass_style) in 0.1.7,
     // when rain on glass became the wall streaks; a saved value stays in the file, unread. So does that of
     // Glass weather detail (weather.glass_detail), gone in 2.0.0-alpha.4: the pixels are the glass texture's.
     public static final BoolOption GLASS_WEATHER = BoolOption.builder("weather.glass", true)
-            .at(Pages.WEATHER, "glass").feature("glass_weather").cost(Cost.LOW).credit().register();
-    public static final BoolOption GLASS_FROST = BoolOption.builder("weather.glass_frost", true)
-            .at(Pages.WEATHER, "glass").feature("glass_weather").needs(GLASS_WEATHER).register();
-    public static final BoolOption GLASS_DUST = BoolOption.builder("weather.glass_dust", true)
-            .at(Pages.WEATHER, "glass").feature("glass_weather").needs(GLASS_WEATHER).register();
+            .at(Pages.WEATHER, "details").feature("glass_weather").cost(Cost.LOW).credit().register();
     public static final BoolOption POLAR_LIGHTS = BoolOption.builder("weather.polar_lights", true)
             .at(Pages.WEATHER, "events").cost(Cost.LOW).register();
     public static final BoolOption METEOR_NIGHTS = BoolOption.builder("weather.meteor_nights", true)
@@ -815,6 +795,94 @@ public final class LiteLightsOptions {
     /** Trimmed armour glows in its trim material's colour instead of the glow colour. */
     public static final BoolOption OUTLINE_TRIM_COLOURS = BoolOption.builder("outlines.trim_colours", true)
             .at(Pages.OUTLINES, "outlines").feature("outlines").needs(OUTLINES).register();
+    /** The same outline around enchanted items in the hotbar and on screens. Off, they have the game's own look. */
+    public static final BoolOption OUTLINES_IN_MENUS = BoolOption.builder("outlines.menus", true)
+            .at(Pages.OUTLINES, "outlines").feature("menu_outlines").needs(OUTLINES).cost(Cost.LOW).register();
+    public static final FloatOption OUTLINE_MENU_SIZE = FloatOption.builder("outlines.menu_size", 1.0F, 0.25F, 3.0F, 0.05F)
+            .at(Pages.OUTLINES, "outlines").feature("menu_outlines").needs(OUTLINES_IN_MENUS).register();
+
+    // 3D details: flat layers and pictures that get a thickness
+
+    public static final BoolOption SHAPED_WORN_ARMOUR = BoolOption.builder("shapes.worn_armour", false)
+            .at(Pages.SHAPES, "worn").feature("shapes").cost(Cost.MEDIUM).register();
+    /** Saddles, horse and wolf armour, harnesses, carpets and collars. */
+    public static final BoolOption SHAPED_ANIMAL_GEAR = BoolOption.builder("shapes.animal_gear", false)
+            .at(Pages.SHAPES, "worn").feature("shapes").cost(Cost.LOW).register();
+    /** Villagers' clothes, the rags of strays, bogged and drowned, and the wool of sheep. */
+    public static final BoolOption SHAPED_CLOTHING = BoolOption.builder("shapes.clothing", false)
+            .at(Pages.SHAPES, "worn").feature("shapes").cost(Cost.MEDIUM).register();
+    /** 3D Skin Layers has this to itself where it is installed (MatchingMods). */
+    public static final BoolOption SHAPED_PLAYER_SKINS = BoolOption.builder("shapes.player_skins", false)
+            .at(Pages.SHAPES, "worn").feature("shapes").cost(Cost.LOW).credit().register();
+    /** Past where the game draws the layer, which already stands out from the body by a quarter of a pixel or more. */
+    public static final FloatOption SHAPED_LAYER_THICKNESS = FloatOption.builder("shapes.layer_thickness", 0.5F, 0.0F, 2.0F, 0.25F)
+            .at(Pages.SHAPES, "worn").feature("shapes").format(ValueFormat.PIXELS).register();
+    public static final IntOption SHAPED_LAYER_DISTANCE = IntOption.builder("shapes.distance", 32, 8, 128, 8)
+            .at(Pages.SHAPES, "worn").feature("shapes").format(ValueFormat.BLOCKS).register();
+    /** The heavy core on the handle in the mace's picture. */
+    public static final BoolOption SHAPED_MACE = BoolOption.builder("shapes.mace", false)
+            .at(Pages.SHAPES, "held").feature("shapes").cost(Cost.LOW).register();
+    public static final BoolOption SHAPED_LADDERS = BoolOption.builder("shapes.ladders", false)
+            .at(Pages.SHAPES, "blocks").feature("shapes").cost(Cost.LOW).register();
+    public static final BoolOption SHAPED_RAILS = BoolOption.builder("shapes.rails", false)
+            .at(Pages.SHAPES, "blocks").feature("shapes").cost(Cost.LOW).register();
+    public static final BoolOption SHAPED_SUGAR_CANE = BoolOption.builder("shapes.sugar_cane", false)
+            .at(Pages.SHAPES, "blocks").feature("shapes").cost(Cost.MEDIUM).register();
+    /** Everything else that is a flat picture of a solid thing (FlatBlock). */
+    public static final BoolOption SHAPED_FLAT_BLOCKS = BoolOption.builder("shapes.flat_blocks", false)
+            .at(Pages.SHAPES, "blocks").feature("shapes").cost(Cost.MEDIUM).register();
+    /** Not for rails, which are as high as minecarts expect them. */
+    public static final FloatOption SHAPED_BLOCK_THICKNESS = FloatOption.builder("shapes.block_thickness", 1.0F, 0.5F, 2.0F, 0.25F)
+            .at(Pages.SHAPES, "blocks").feature("shapes").format(ValueFormat.PERCENT).register();
+    /** What the game has nothing of at all (Growth), each with how many of the places where it could be have it. */
+    public static final BoolOption CACTUS_ARMS = BoolOption.builder("shapes.cactus_arms", false)
+            .at(Pages.SHAPES, "trees").feature("shapes").cost(Cost.LOW).register();
+    public static final FloatOption CACTUS_ARMS_AMOUNT = FloatOption.builder("shapes.cactus_arms_amount", 0.70F, 0.10F, 1.00F, 0.05F)
+            .at(Pages.SHAPES, "trees").feature("shapes").needs(CACTUS_ARMS).format(ValueFormat.PERCENT).register();
+    public static final BoolOption TREE_BRANCHES = BoolOption.builder("shapes.branches", false)
+            .at(Pages.SHAPES, "trees").feature("shapes").cost(Cost.LOW).register();
+    public static final FloatOption TREE_BRANCHES_AMOUNT = FloatOption.builder("shapes.branches_amount", 0.25F, 0.05F, 0.60F, 0.05F)
+            .at(Pages.SHAPES, "trees").feature("shapes").needs(TREE_BRANCHES).format(ValueFormat.PERCENT).register();
+    public static final BoolOption TREE_ROOTS = BoolOption.builder("shapes.roots", false)
+            .at(Pages.SHAPES, "trees").feature("shapes").cost(Cost.LOW).register();
+    public static final FloatOption TREE_ROOTS_AMOUNT = FloatOption.builder("shapes.roots_amount", 0.65F, 0.10F, 1.00F, 0.05F)
+            .at(Pages.SHAPES, "trees").feature("shapes").needs(TREE_ROOTS).format(ValueFormat.PERCENT).register();
+    public static final BoolOption TREE_KNOTS = BoolOption.builder("shapes.knots", false)
+            .at(Pages.SHAPES, "trees").feature("shapes").cost(Cost.LOW).register();
+    public static final FloatOption TREE_KNOTS_AMOUNT = FloatOption.builder("shapes.knots_amount", 0.15F, 0.05F, 0.40F, 0.05F)
+            .at(Pages.SHAPES, "trees").feature("shapes").needs(TREE_KNOTS).format(ValueFormat.PERCENT).register();
+    public static final BoolOption TREE_FUNGI = BoolOption.builder("shapes.fungi", false)
+            .at(Pages.SHAPES, "trees").feature("shapes").cost(Cost.LOW).register();
+    public static final FloatOption TREE_FUNGI_AMOUNT = FloatOption.builder("shapes.fungi_amount", 0.10F, 0.02F, 0.30F, 0.02F)
+            .at(Pages.SHAPES, "trees").feature("shapes").needs(TREE_FUNGI).format(ValueFormat.PERCENT).register();
+    /** Fallen ones, under a tree. */
+    public static final BoolOption TREE_TWIGS = BoolOption.builder("shapes.twigs", false)
+            .at(Pages.SHAPES, "trees").feature("shapes").cost(Cost.LOW).register();
+    public static final FloatOption TREE_TWIGS_AMOUNT = FloatOption.builder("shapes.twigs_amount", 0.10F, 0.02F, 0.30F, 0.02F)
+            .at(Pages.SHAPES, "trees").feature("shapes").needs(TREE_TWIGS).format(ValueFormat.PERCENT).register();
+    public static final BoolOption PEBBLES = BoolOption.builder("shapes.pebbles", false)
+            .at(Pages.SHAPES, "ground").feature("shapes").cost(Cost.LOW).register();
+    public static final FloatOption PEBBLES_AMOUNT = FloatOption.builder("shapes.pebbles_amount", 0.06F, 0.01F, 0.20F, 0.01F)
+            .at(Pages.SHAPES, "ground").feature("shapes").needs(PEBBLES).format(ValueFormat.PERCENT).register();
+    /** Moss under moss, roots under soil. */
+    public static final BoolOption HANGING_THREADS = BoolOption.builder("shapes.hanging_threads", false)
+            .at(Pages.SHAPES, "ground").feature("shapes").cost(Cost.LOW).register();
+    public static final FloatOption HANGING_THREADS_AMOUNT = FloatOption.builder("shapes.hanging_threads_amount", 0.25F, 0.05F, 0.60F, 0.05F)
+            .at(Pages.SHAPES, "ground").feature("shapes").needs(HANGING_THREADS).format(ValueFormat.PERCENT).register();
+    public static final BoolOption COBWEB_CORNERS = BoolOption.builder("shapes.cobweb_corners", false)
+            .at(Pages.SHAPES, "ground").feature("shapes").cost(Cost.LOW).register();
+    public static final FloatOption COBWEB_CORNERS_AMOUNT = FloatOption.builder("shapes.cobweb_corners_amount", 0.20F, 0.05F, 0.60F, 0.05F)
+            .at(Pages.SHAPES, "ground").feature("shapes").needs(COBWEB_CORNERS).format(ValueFormat.PERCENT).register();
+    /** Not the game's icicle block, which is several times as large. */
+    public static final BoolOption SMALL_ICICLES = BoolOption.builder("shapes.small_icicles", false)
+            .at(Pages.SHAPES, "ground").feature("shapes").cost(Cost.LOW).register();
+    public static final FloatOption SMALL_ICICLES_AMOUNT = FloatOption.builder("shapes.small_icicles_amount", 0.35F, 0.05F, 0.80F, 0.05F)
+            .at(Pages.SHAPES, "ground").feature("shapes").needs(SMALL_ICICLES).format(ValueFormat.PERCENT).register();
+    /** Barnacles and sea stars. */
+    public static final BoolOption SEA_LIFE = BoolOption.builder("shapes.sea_life", false)
+            .at(Pages.SHAPES, "ground").feature("shapes").cost(Cost.LOW).register();
+    public static final FloatOption SEA_LIFE_AMOUNT = FloatOption.builder("shapes.sea_life_amount", 0.08F, 0.01F, 0.25F, 0.01F)
+            .at(Pages.SHAPES, "ground").feature("shapes").needs(SEA_LIFE).format(ValueFormat.PERCENT).register();
 
     // Dimensions: the Nether and the End (modded dimensions are in DimensionOptions)
 
@@ -822,6 +890,9 @@ public final class LiteLightsOptions {
     // basalt deltas' haze, drawn by the Mist field. ConfigMigrations starts it on unless Below ground was Off.
     public static final BoolOption NETHER_ASH_HAZE = BoolOption.builder("dimensions.nether.ash_haze", true)
             .at(Pages.DIMENSIONS, "nether").cost(Cost.LOW).register();
+    // Also listed beside Lava crust on the Water page (SettingsLayout). It doesn't follow Crust underground.
+    public static final BoolOption NETHER_LAVA_CRUST = BoolOption.builder("dimensions.nether.lava_crust", true)
+            .at(Pages.DIMENSIONS, "nether").needs(LAVA_CRUST).cost(Cost.LOW).register();
     public static final BoolOption END_HAZE = end("haze", Cost.LOW);
     public static final BoolOption END_SKY_GLOW = end("sky_glow", Cost.LOW);
     public static final BoolOption END_TINT = end("tint", Cost.FREE);
@@ -830,38 +901,81 @@ public final class LiteLightsOptions {
     // drawn by the Mist field. ConfigMigrations starts it from Motes' saved value.
     public static final BoolOption END_MIST = end("mist", Cost.LOW);
 
-    // Pixel lock: only shadows and the light sunbeams leave can be smooth, each with its own switch
-    // beside the effect's other rows. Every other effect is always locked to the pixels of the resource
+    // Pixel lock: only the light sunbeams leave can be smooth, with a switch beside the effect's other
+    // rows. Every other effect is always locked to the pixels of the resource
     // pack. The ids keep the general. prefix they were saved under; general.pixel_lock itself, which
     // switched all of them, and its .caustics, .water_surface and .glint are gone (ConfigMigrations).
 
-    public static final BoolOption PIXEL_LOCK_SHADOWS = BoolOption.builder("general.pixel_lock.shadows", true)
-            .at(Pages.SHADOWS, "quality").feature("pixel_lock").enabledWhen(LightOptions::anyShadow).register();
+    // Shadows are always locked: a grid ray starts in the middle of the texel under its pixel, and general.pixel_lock.shadows,
+    // which could switch that off, is gone.
+
+    // Grid rays are one ray for each pixel. Soft edges come from a blur over the picture of what the sun's and the
+    // moon's rays found (render.gridrays.ShadowMaskPass), or from the ray itself, which answers how closely it passed
+    // what it didn't meet (grid_rays.glsl) and is what makes a lamp's shadows soft. shadows.soften_edges, a switch
+    // for the one or the other in earlier builds, shadows.softer_with_distance and shadows.blur_order are gone; a
+    // file keeps them unread, and ConfigMigrations reads the switch once.
+
+    public static final EnumOption<ShadowEdges> SHADOW_EDGES = EnumOption.builder("shadows.edge_softening",
+                    ShadowEdges.class, ShadowEdges.BLUR)
+            .at(Pages.SHADOWS, "shadows").feature("shadows").cost(Cost.LOW).enabledWhen(LightOptions::anyShadow).register();
+    /** The sun's and the moon's rays are sent once the world is drawn and answer in the next frame (render.gridrays.ShadowMaskPass). */
+    public static final BoolOption REUSE_LAST_FRAME = BoolOption.builder("shadows.reuse_last_frame", false)
+            .at(Pages.SHADOWS, "shadows").feature("shadows").enabledWhen(LightOptions::anyShadow).register();
+    /** How much of the screen those rays are sent for in one frame; the rest keeps its answer. */
+    public static final EnumOption<ShadowRefresh> SHADOW_REFRESH = EnumOption.builder("shadows.refresh",
+                    ShadowRefresh.class, ShadowRefresh.EVERY_FRAME)
+            .at(Pages.SHADOWS, "shadows").feature("shadows").enabledWhen(LightOptions::anyShadow).register();
+
+    /**
+     * How many pixels of the screen share one ray to the sun or moon: one, four or sixteen. Below Full the rays are sent
+     * once the world is drawn, as with Reuse last frame, since only then is there a picture that can be smaller.
+     */
+    public static final EnumOption<EffectResolution> SUN_SHADOW_RESOLUTION = EnumOption.builder("shadows.sun_resolution",
+                    EffectResolution.class, EffectResolution.FULL)
+            .at(Pages.SHADOWS, "shadows").feature("shadows").enabledWhen(LightingPlan::gridSunShadows).register();
+
+    // The lamps' shadow rays, which their pass over the screen sends (Vibrancy's LampRays, through GridRays.torchShadows).
+    // The four rows were the trial rows trials.torch.* of the torch shadow trial jars; ConfigMigrations carries a
+    // value a player set there over.
+
+    /** How many pixels of the screen share one answer of the lamps' rays: one, four or sixteen. */
+    public static final EnumOption<EffectResolution> TORCH_SHADOW_RESOLUTION = EnumOption.builder("shadows.torch_resolution",
+                    EffectResolution.class, EffectResolution.QUARTER)
+            .at(Pages.SHADOWS, "shadows").feature("shadows").enabledWhen(LightingPlan::torchShadows).register();
+    /**
+     * The same choice as {@link #SHADOW_EDGES} for the lamps' shadows on blocks: their shader reads what the pass found
+     * around a pixel as well. Off unless chosen, as it reads four places more for every lamp at every pixel.
+     */
+    public static final EnumOption<ShadowEdges> TORCH_SHADOW_EDGES = EnumOption.builder("shadows.torch_edge_softening",
+                    ShadowEdges.class, ShadowEdges.OFF)
+            .at(Pages.SHADOWS, "shadows").feature("shadows").cost(Cost.LOW).enabledWhen(LightingPlan::torchShadows).register();
+    /** With Shadow refresh on Half or Quarter, the lamps' rays are spread over twice as many frames as the sun's. */
+    public static final BoolOption TORCH_SLOWER_TURNS = BoolOption.builder("lights.torch_slower_turns", true)
+            .at(Pages.SHADOWS, "fine_tuning").feature("shadows").enabledWhen(LightingPlan::torchShadows).register();
+    /**
+     * No ray for light too faint to show, plants wait their turn under Shadow refresh, and on Half and Quarter the
+     * pixels of a block's texel share one answer. None is meant to be seen.
+     */
+    public static final BoolOption TORCH_MISC_OPTIMIZATIONS = BoolOption.builder("lights.torch_misc_optimizations", true)
+            .at(Pages.SHADOWS, "fine_tuning").feature("shadows").enabledWhen(LightingPlan::torchShadows).register();
+    /** Mobs are lit with what the rays for the whole screen found, where each of their pixels would send a ray to every torch. */
+    public static final BoolOption MOBS_SHARE_TORCH_RAYS = BoolOption.builder("lights.mobs_share_torch_rays", true)
+            .at(Pages.SHADOWS, "fine_tuning").feature("shadows").enabledWhen(LightingPlan::torchShadows).register();
+    /** Torches near each other cast one shadow instead of one each. */
+    public static final EnumOption<SharedTorchShadows> SHARE_TORCH_SHADOWS = EnumOption.builder("lights.share_torch_shadows",
+                    SharedTorchShadows.class, SharedTorchShadows.BLOCKS_5)
+            .at(Pages.SHADOWS, "fine_tuning").feature("shadows").enabledWhen(LightingPlan::torchShadows).register();
+    /** Whether the lamps' light on blocks is worked out for every pixel or once for two by two, where the graphics card can do that. */
+    public static final EnumOption<TorchLightResolution> TORCH_LIGHT_RESOLUTION = EnumOption.builder("lights.torch_light_resolution",
+                    TorchLightResolution.class, TorchLightResolution.HALF)
+            .at(Pages.SHADOWS, "fine_tuning").feature("torch_light_resolution").enabledWhen(LightingPlan::torchShadows).register();
+    /** How many lamps send a shadow ray at a pixel. It changes the picture where more than that reach a spot, so it is the last row. */
+    public static final EnumOption<TorchShadowCulling> TORCH_SHADOW_CULLING = EnumOption.builder("lights.torch_shadow_culling",
+                    TorchShadowCulling.class, TorchShadowCulling.LAMPS_32)
+            .at(Pages.SHADOWS, "fine_tuning").feature("shadows").enabledWhen(LightingPlan::torchShadows).register();
+
     public static final BoolOption PIXEL_LOCK_SUNBEAMS = BoolOption.builder("general.pixel_lock.sunbeams", true)
             .at(Pages.LIGHTING, "light_rays").feature("pixel_lock").register();
-
-    // Soft shadow edges: a blur of every shadow where it is looked up, of the sun's, the lamps' and the mobs', from maps and from
-    // rays. Smooth ray traced edges, which had lamps with rays alone and cost them many more lookups, became the first of these
-    // (ConfigMigrations).
-
-    /** A blur of about a texel, the same everywhere. */
-    public static final BoolOption SOFTEN_SHADOW_EDGES = BoolOption.builder("shadows.soften_edges", true)
-            .at(Pages.SHADOWS, "quality").feature("shadows").cost(Cost.LOW).enabledWhen(LightOptions::anyShadow).register();
-    /** A blur that grows with the distance between a surface and what shades it. */
-    public static final BoolOption SOFTER_WITH_DISTANCE = BoolOption.builder("shadows.softer_with_distance", false)
-            .at(Pages.SHADOWS, "quality").feature("shadows").cost(Cost.LOW).enabledWhen(LightOptions::anyShadow).register();
-    /** Where shadows are locked to texels and blurred: whether the texels show the blur in steps, or the blur goes over them. */
-    public static final EnumOption<BlurOrder> BLUR_ORDER = EnumOption.builder("shadows.blur_order", BlurOrder.class,
-                    BlurOrder.BLUR_THEN_TEXELS)
-            .at(Pages.SHADOWS, "quality").feature("shadows")
-            .enabledWhen(values -> LightOptions.anyShadow(values) && values.on(PIXEL_LOCK_SHADOWS) && softShadowEdges(values))
-            .lockedTag("litelights.tag.needs_soft_edges")
-            .lockedTagWhen(values -> !values.on(PIXEL_LOCK_SHADOWS), "litelights.tag.needs_pixel_lock").register();
-
-    /** Whether any shadow gets a blurred edge. */
-    public static boolean softShadowEdges(OptionValues values) {
-        return values.on(SOFTEN_SHADOW_EDGES) || values.on(SOFTER_WITH_DISTANCE);
-    }
 
     // Colour controls added in 0.1.5, each at the end of its section.
 
@@ -1123,11 +1237,6 @@ public final class LiteLightsOptions {
     /** Foam motion moves the edge foam and the foam where falling water lands, so it matters while either is on. */
     private static boolean anyFoam(OptionValues values) {
         return values.on(EDGE_FOAM) || values.on(ENHANCED_WATER);
-    }
-
-    private static boolean groupsDrops(OptionValues values) {
-        return values.get(PRECIPITATION) == PrecipitationLook.LITELIGHTS && particlesOn(values)
-            && values.get(WEATHER_DENSITY).ordinal() >= WeatherDensity.HEAVY.ordinal();
     }
 
     private static boolean particlesOn(OptionValues values) {

@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * When a resource reload starts compiling shaders and when its pipelines are in place, for the start-up log.
  * Both hooks are optional: if a Minecraft update renames these methods, the log loses two lines instead of
  * the game failing to start. The include hook is required: without it LiteLights' reload switches
- * (ReloadDefines, Shader loop safety caps among them) couldn't be switched off.
+ * (ReloadDefines, the shader loop safety caps among them) couldn't be switched off.
  */
 @Mixin(ShaderManager.class)
 abstract class ShaderManagerMixin {

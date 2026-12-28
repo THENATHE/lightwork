@@ -49,6 +49,8 @@ public final class WorldScale {
     private boolean sharpenOnly;
     private long lastUsedNanos;
 
+    private @Nullable Drawn lastLevel;
+
     private WorldScale() {
     }
 
@@ -133,6 +135,7 @@ public final class WorldScale {
     public void beginLevel(GameRenderer gameRenderer, RenderSettings settings) {
         redirect = null;
         sharpenOnly = false;
+        lastLevel = null;
         mode = settings.general().upscaling();
         sharpness = settings.general().sharpness();
         if (mode == RenderSettings.Upscaling.OFF) {
@@ -161,6 +164,7 @@ public final class WorldScale {
             RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(colour, clear, depth, 0.0);
             windowTarget = window;
             redirect = target;
+            lastLevel = new Drawn(width, height, window.width, window.height, mode);
             lastUsedNanos = System.nanoTime();
         } catch (RuntimeException failure) {
             LiteLightsClient.LOG.error("The render scale's target couldn't be made; drawing at the window's size", failure);
@@ -179,6 +183,18 @@ public final class WorldScale {
             return 0.0f;
         }
         return RenderScale.mipBias(target.width, windowTarget.width, true);
+    }
+
+    /** The size the last level was drawn at before it was brought up to the window's. */
+    public record Drawn(int width, int height, int windowWidth, int windowHeight, RenderSettings.Upscaling mode) {
+    }
+
+    /**
+     * How the last level was drawn, or null if at the window's own size. Unlike {@link #scaling()} this still holds
+     * once the frame is done, for whoever asks between frames.
+     */
+    public @Nullable Drawn lastLevel() {
+        return lastLevel;
     }
 
     /** Whether the world is being drawn at the render scale this frame and not yet brought up. */

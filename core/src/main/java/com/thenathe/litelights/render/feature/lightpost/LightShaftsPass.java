@@ -7,6 +7,8 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.api.LightShafts;
+import com.thenathe.litelights.config.LiteLightsOptions;
+import com.thenathe.litelights.config.LiteLightsOptions.EffectResolution;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
@@ -24,15 +26,14 @@ import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 
 /**
- * The Ray traced quality of the sunbeams, and the shafts of light around ray traced lamps. At half the resolution
- * each pixel walks its line of sight in a few steps and sends a ray to the sun from each, and two to lamps
- * (post/light_shafts.fsh); the grain this leaves is smoothed over neighbours and frames
+ * The Ray traced quality of the sunbeams, and the shafts of light around ray traced lamps. At half the
+ * resolution, or what Ray traced sunbeam resolution says, each pixel walks its line of sight in a few steps
+ * and sends a ray to the sun from each, and two to lamps (post/light_shafts.fsh); the grain this leaves is smoothed over neighbours and frames
  * (post/light_shafts_smooth.fsh) and the result blended onto the level. The steps can be spread over several
  * frames ({@link SunbeamSpread}). The rays come from whoever offers
  * {@link LightShafts}. {@link LightRaysPass} draws in its place when there are none, or when this fails.
  */
 final class LightShaftsPass {
-    private static final int DIVISOR = 2;
     private static final int MARCH_PUSH_BYTES = 96;
     /** Only devices with ray tracing can compile it, so it isn't among {@link LightRaysPass#pipelines()}. */
     private static final RenderPipeline MARCH = PostPipelines.fullScreen("light_shafts", "light_shafts",
@@ -50,21 +51,24 @@ final class LightShaftsPass {
     /** The noise repeats after this many frames, which keeps its numbers small enough to be exact. */
     private static final int NOISE_FRAMES = 1024;
 
-    private final PostTexture shafts = new PostTexture("light shafts", GpuFormat.RGBA16_FLOAT, DIVISOR);
+    private final PostTexture shafts = new PostTexture("light shafts", GpuFormat.RGBA16_FLOAT, 1);
     private final PostTexture[] histories = {
-        new PostTexture("light shafts history A", GpuFormat.RGBA16_FLOAT, DIVISOR),
-        new PostTexture("light shafts history B", GpuFormat.RGBA16_FLOAT, DIVISOR)
+        new PostTexture("light shafts history A", GpuFormat.RGBA16_FLOAT, 1),
+        new PostTexture("light shafts history B", GpuFormat.RGBA16_FLOAT, 1)
     };
     /** The shaded share of each line of sight and how many frames are joined there, beside the history of the same number. */
     private final PostTexture[] shades = {
-        new PostTexture("light shafts shade A", GpuFormat.RG16_FLOAT, DIVISOR),
-        new PostTexture("light shafts shade B", GpuFormat.RG16_FLOAT, DIVISOR)
+        new PostTexture("light shafts shade A", GpuFormat.RG16_FLOAT, 1),
+        new PostTexture("light shafts shade B", GpuFormat.RG16_FLOAT, 1)
     };
     private final Vector4f slices = new Vector4f();
     private final FrameTrail trail = new FrameTrail();
     private final Vector3f lastSun = new Vector3f();
     private final Vector3f lastLight = new Vector3f();
     private int currentHistory;
+    /** Of this frame's pictures (Ray traced sunbeam resolution). */
+    private int width;
+    private int height;
 
     /** Whether the frame that is about to be drawn is to have them, as far as the settings go. */
     static boolean wanted(RenderSettings.Lighting lighting) {
@@ -87,11 +91,12 @@ final class LightShaftsPass {
             return true;
         }
         try {
-            int width = context.width();
-            int height = context.height();
+            EffectResolution resolution = LiteLightsOptions.TRACED_SUNBEAM_RESOLUTION.get();
+            width = resolution.of(context.width());
+            height = resolution.of(context.height());
             boolean sameLight = lightFollowsOn(context.frame());
-            boolean hasHistory = trail.followsOn(context) && sameLight && histories[currentHistory].width() == Math.max(1, width / DIVISOR)
-                && histories[currentHistory].height() == Math.max(1, height / DIVISOR);
+            boolean hasHistory = trail.followsOn(context) && sameLight && histories[currentHistory].width() == width
+                && histories[currentHistory].height() == height;
             march(context, rays, lamps, sunStrength, farthest, hasHistory);
             smooth(context, hasHistory, sunStrength > 0.0f ? context.settings().lighting().sunbeamFrames() : 1);
             composite(context);
@@ -119,10 +124,10 @@ final class LightShaftsPass {
     }
 
     private void march(PostContext context, LightShafts.Rays rays, long lamps, float sunStrength, float farthest, boolean hasHistory) {
-        GpuTextureView target = shafts.ensure(context.width(), context.height());
-        GpuTextureView before = histories[currentHistory].ensure(context.width(), context.height());
-        GpuTextureView shadeBefore = shades[currentHistory].ensure(context.width(), context.height());
-        GpuTextureView shade = shades[1 - currentHistory].ensure(context.width(), context.height());
+        GpuTextureView target = shafts.ensure(width, height);
+        GpuTextureView before = histories[currentHistory].ensure(width, height);
+        GpuTextureView shadeBefore = shades[currentHistory].ensure(width, height);
+        GpuTextureView shade = shades[1 - currentHistory].ensure(width, height);
         int frames = context.settings().lighting().sunbeamFrames();
         long frame = FrameClock.frameNumber();
         LightRaysPass.spreadSlices(slices, SLICES, farthest);
@@ -159,11 +164,11 @@ final class LightShaftsPass {
     }
 
     private void smooth(PostContext context, boolean hasHistory, int frames) {
-        GpuTextureView before = histories[currentHistory].ensure(context.width(), context.height());
+        GpuTextureView before = histories[currentHistory].ensure(width, height);
         currentHistory = 1 - currentHistory;
         PostTexture next = histories[currentHistory];
         try (RenderPass pass = context.openFullScreen(() -> "LiteLights light shafts smoothing", SMOOTH,
-                 next.ensure(context.width(), context.height()));
+                 next.ensure(width, height));
              MemoryStack stack = MemoryStack.stackPush()) {
             pass.setUniform("ShaftsSampler", shafts.view(), PostContext.nearestSampler());
             pass.setUniform("ShadeSampler", shades[currentHistory].view(), PostContext.nearestSampler());

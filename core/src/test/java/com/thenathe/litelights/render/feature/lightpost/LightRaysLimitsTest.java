@@ -2,13 +2,12 @@ package com.thenathe.litelights.render.feature.lightpost;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.thenathe.litelights.render.RenderSettings;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
 
@@ -20,8 +19,8 @@ class LightRaysLimitsTest {
     void marchCapSitsAboveTheMostSlicesAnyQualitySends() throws IOException {
         Matcher cap = Pattern.compile("const int LITE_RAYS_MAX_SLICES = (\\d+);").matcher(Files.readString(MARCH));
         assertTrue(cap.find(), "LITE_RAYS_MAX_SLICES not found");
-        int most = Arrays.stream(RenderSettings.SunbeamQuality.values()).mapToInt(RenderSettings.SunbeamQuality::sliceFactor).max().orElseThrow()
-            * Math.max(LightRaysPass.AIR_SLICES, LightRaysPass.WATER_SLICES);
+        int most = IntStream.of(LightRaysPass.AIR_SLICES, LightRaysPass.WATER_SLICES, LightRaysPass.FINE_AIR_SLICES,
+            LightRaysPass.FINE_WATER_SLICES).max().orElseThrow();
         assertTrue(Integer.parseInt(cap.group(1)) >= most * 3 / 2, "cap " + cap.group(1) + " too close to " + most);
     }
 
@@ -29,8 +28,7 @@ class LightRaysLimitsTest {
     void ultraSlicesPairUpForTheInterleavedWalk() {
         // Under a temporal pass Ultra takes one of each pair of slices (sunbeams-ultra-121): an odd
         // count would leave the last slice in half the pixels only.
-        int factor = RenderSettings.SunbeamQuality.ULTRA.sliceFactor();
-        assertTrue(LightRaysPass.AIR_SLICES * factor % 2 == 0 && LightRaysPass.WATER_SLICES * factor % 2 == 0);
+        assertTrue(LightRaysPass.FINE_AIR_SLICES % 2 == 0 && LightRaysPass.FINE_WATER_SLICES % 2 == 0);
     }
 
     @Test

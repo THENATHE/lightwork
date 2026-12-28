@@ -2,6 +2,7 @@ package com.thenathe.litelights.render.feature.climate;
 
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.render.frame.ShownWeather;
 import java.util.List;
 import java.util.function.Predicate;
@@ -56,7 +57,7 @@ public final class LocalClimate {
         source = create(kind);
         LiteLightsClient.LOG.info("Weather climate from: {}", source.name());
         AlmanacNotice.logAtStart();
-        ClientTickEvents.END_CLIENT_TICK.register(LocalClimate::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(client -> WorkNames.run("Lightwork climate", () -> tick(client)));
     }
 
     /** {@code almanacShared}: the installed Almanac is new enough for LiteLights (an older one counts as absent). */

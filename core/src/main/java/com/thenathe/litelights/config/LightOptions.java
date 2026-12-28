@@ -51,34 +51,6 @@ public final class LightOptions {
     /** What happens to the game's own round shadow below a mob. */
     public enum RoundShadows { HIDE_WHERE_REAL, ALWAYS_HIDE, KEEP }
 
-    /** How mobs' shadows by ray traced torches are made. */
-    public enum MobShadowMethod { SHADOW_MAPS, RAY_TRACED }
-
-    public enum RaysPerShadow {
-        RAYS_1(1), RAYS_2(2), RAYS_4(4), RAYS_8(8), RAYS_16(16);
-
-        private final int count;
-
-        RaysPerShadow(int count) {
-            this.count = count;
-        }
-
-        public int count() {
-            return count;
-        }
-
-        /** The one with the most rays that aren't more than {@code count}. */
-        static RaysPerShadow closestTo(int count) {
-            RaysPerShadow closest = RAYS_1;
-            for (RaysPerShadow choice : values()) {
-                if (choice.count <= count) {
-                    closest = choice;
-                }
-            }
-            return closest;
-        }
-    }
-
     /** Simple: highlights of lamps on metal and shiny blocks. Full: also reflections of all lights and the sky at shallow angles. */
     public enum Shine { OFF, SIMPLE, FULL }
 
@@ -148,14 +120,11 @@ public final class LightOptions {
 
     // Mobs
 
-    public static final BoolOption CHESTS = onOff("shadows.chests", true).slowDefault(false)
-            .at(Pages.SHADOWS, "mobs").cost(Cost.LOW)
-            .enabledWhen(values -> LightingPlan.anyLamp(values) || LightingPlan.realtimeSun(values)).register();
-    /** Lamps use half of it, the sun and moon all of it up to {@link LightingPlan#LONGEST_SUN_MOB_DISTANCE}. */
-    public static final IntOption MOB_DISTANCE = IntOption.builder("shadows.mob_distance", 64, 8, 192, 8).slowDefault(32)
+    /** How far from the camera mobs have a box in the block grid, which is what casts their shadows from every light. */
+    public static final IntOption MOB_DISTANCE = IntOption.builder("shadows.mob_distance", 128, 8, 192, 8).slowDefault(64)
             .at(Pages.SHADOWS, "mobs").cost(Cost.MEDIUM).format(ValueFormat.BLOCKS)
             .enabledWhen(values -> anyShadow(values) && values.get(LiteLightsOptions.MOB_SHADOWS) != LiteLightsOptions.MobShadows.OFF)
-            .detail(LightDetails::mobDistance).register();
+            .register();
     public static final EnumOption<RoundShadows> ROUND_SHADOWS = EnumOption.builder("shadows.round", RoundShadows.class,
                     RoundShadows.HIDE_WHERE_REAL)
             .followsDefault().at(Pages.SHADOWS, "mobs")
@@ -165,21 +134,20 @@ public final class LightOptions {
     public static final BoolOption EVEN_MOB_SHADING = onOff("lights.even_mob_shading", false)
             .at(Pages.SHADOWS, "mobs").register();
 
-    // Ray traced shadows
+    // Ray traced shadows: what hardware rays still do for shadows, now that a ray through the block grid can answer for all of them
 
-    public static final EnumOption<RaysPerShadow> RAYS = choice("shadows.rays", RaysPerShadow.class, RaysPerShadow.RAYS_1)
-            .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).cost(Cost.HIGH).choiceCost(RaysPerShadow.RAYS_1, Cost.FREE)
-            .enabledWhen(LightOptions::rayTraced).notBuilt().register();
-    /** How large a lamp counts as, which is how soft its shadows get. */
-    public static final FloatOption LIGHT_SIZE = FloatOption.builder("shadows.light_size", 0.15F, 0.05F, 0.5F, 0.05F)
-            .followsDefault().needsMod(RequiredMod.SODIUM)
-            .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).format(ValueFormat.BLOCKS)
-            .enabledWhen(values -> rayTraced(values) && values.get(RAYS) != RaysPerShadow.RAYS_1).setOnRelease().notBuilt().register();
-    public static final EnumOption<MobShadowMethod> MOBS_TRACED = choice("shadows.mobs_traced", MobShadowMethod.class,
-                    MobShadowMethod.SHADOW_MAPS)
-            .at(Pages.SHADOWS, "ray_traced").feature(TRACED_MOBS_FEATURE).cost(Cost.MEDIUM)
-            .enabledWhen(LightOptions::rayTraced)
-            .forcedWhen(LightingPlan::tracesEverything, MobShadowMethod.RAY_TRACED, "litelights.tag.all_ray_traced").notBuilt().register();
+    /** Grid rays answer for every shadow in Ray Traced as they do in the other modes, and mobs cast those of their boxes. */
+    public static final BoolOption GRID_ONLY = onOff("shadows.grid_only", false)
+            .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).cost(Cost.LOW).enabledWhen(LightOptions::rayTraced).register();
+    /** A grid ray first, and a hardware ray only where the box of a mob is in its way, for the mob's own shape. */
+    public static final BoolOption GRID_FIRST = onOff("shadows.grid_first", true)
+            .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).cost(Cost.LOW).enabledWhen(LightOptions::tracesShadows)
+            .lockedTag("litelights.tag.grid_rays_only").register();
+    /** Hardware rays near the camera and grid rays for what lies further away. Off sends hardware rays as far as shadows reach. */
+    public static final BoolOption GRID_BEYOND_RAYS = onOff("shadows.grid_beyond_rays", true)
+            .at(Pages.SHADOWS, "ray_traced").feature(TRACED_SUN_FEATURE).cost(Cost.HIGH)
+            .enabledWhen(values -> tracesShadows(values) && !values.on(GRID_FIRST))
+            .lockedTag("litelights.tag.hardware_rays_everywhere_only").register();
     public static final IntOption TRACED_MOST = number("shadows.traced_most", 32, 8, 8, 400, 8)
             .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).cost(Cost.HIGH).enabledWhen(LightOptions::choosesLampsToTrace)
             .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced").register();
@@ -187,44 +155,21 @@ public final class LightOptions {
             .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).cost(Cost.HIGH).format(ValueFormat.BLOCKS)
             .enabledWhen(LightOptions::choosesLampsToTrace)
             .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced").register();
-    /** Only where a shadow map leaves open whether a spot is lit. */
-    public static final BoolOption RAYS_AT_EDGES = onOff("shadows.rays_at_edges", true)
-            .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).enabledWhen(LightOptions::rayTraced)
-            .forcedWhen(LightingPlan::tracesEverything, false, "litelights.tag.all_ray_traced").register();
-    /** The same for the sun and moon, by LiteLights' map of them. */
-    public static final BoolOption SUN_RAYS_AT_EDGES = onOff("shadows.sun_rays_at_edges", false)
-            .at(Pages.SHADOWS, "ray_traced").feature(TRACED_SUN_FEATURE).enabledWhen(LightOptions::tracedSun)
-            .forcedWhen(LightingPlan::tracesEverything, false, "litelights.tag.all_ray_traced").register();
-    /** Rays as far as shadows reach, for lamps and mobs as well, and no shadow map but those of far terrain. */
-    public static final BoolOption SUN_TRACED_EVERYWHERE = onOff("shadows.sun_traced_everywhere", false)
-            .at(Pages.SHADOWS, "ray_traced").feature(TRACED_SUN_FEATURE).cost(Cost.HIGH).enabledWhen(LightOptions::tracedSun).register();
 
     // Fine tuning
 
     public static final IntOption MOST_LIGHTS = number("lights.most", 400, 200, 25, 1000, 25)
             .at(Pages.SHADOWS, "fine_tuning").cost(Cost.HIGH).enabledWhen(LightingPlan::anyLamp).register();
-    /** Lamps in places that are sealed off from the camera, and the sun where the sky can't be seen. The picture is the same. */
-    public static final BoolOption SKIP_HIDDEN = onOff("lights.skip_hidden", true)
-            .at(Pages.SHADOWS, "fine_tuning").enabledWhen(values -> LightingPlan.anyLamp(values) || LightingPlan.realtimeSun(values)).register();
-    public static final IntOption REDRAWS = number("lights.redraws", 8, 4, 1, 32, 1)
-            .at(Pages.SHADOWS, "fine_tuning").cost(Cost.MEDIUM).enabledWhen(LightOptions::drawsLampMaps)
-            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced").register();
-    /** Every surface once for all lamps on it, instead of once for each. The last digit of a colour can differ, which is why it can be switched off. */
-    public static final BoolOption TOGETHER = onOff("lights.together", true)
-            .at(Pages.SHADOWS, "fine_tuning").enabledWhen(LightingPlan::anyLamp).register();
-    /** Because of animated textures such as water. */
-    public static final IntOption MOVING_REDRAWS = number("lights.moving_redraws", 8, 2, 0, 32, 1)
-            .at(Pages.SHADOWS, "fine_tuning").cost(Cost.MEDIUM).enabledWhen(LightOptions::drawsLampMaps)
-            .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced").register();
-    public static final IntOption MOB_TORCHES = number("shadows.mob_torches", 24, 8, 1, 100, 1)
-            .at(Pages.SHADOWS, "fine_tuning").cost(Cost.MEDIUM).enabledWhen(LightOptions::mobsByAnyLamp).register();
-    public static final IntOption MOB_DISTANCE_TORCHES = IntOption.startingAt(
-                    NamedStep.follow("litelights.option.shadows.mob_distance_torches.follow"), "shadows.mob_distance_torches", 8, 128, 8)
-            .slowDefault(24).needsMod(RequiredMod.SODIUM)
-            .at(Pages.SHADOWS, "fine_tuning").cost(Cost.MEDIUM).format(ValueFormat.BLOCKS)
-            .enabledWhen(LightOptions::mobsByAnyLamp).register();
+    // lights.skip_hidden ("Skip hidden light") and lights.together ("Light everything in one go") were rows here. Both
+    // are always on now: a file keeps what it says of them, and nothing reads it.
     public static final FloatOption SMALL_BRIGHTNESS = following("lights.small_brightness", 0.1F, 2.0F)
             .at(Pages.SHADOWS, "fine_tuning").enabledWhen(LightingPlan::smallGlow).register();
+
+    // Which lights cast shadows: those that the player decides about, all others go by Vibrancy's LightShadowRule
+
+    static final List<BoolOption> CASTING_LIGHTS = OldVibrancySetting.CASTING_LIGHTS.entrySet().stream()
+            .map(light -> onOff("lights.casts." + light.getKey(), light.getValue())
+                    .at(Pages.SHADOWS, "casting_lights").cost(Cost.MEDIUM).enabledWhen(LightingPlan::torchShadows).register()).toList();
 
     // Surfaces
 
@@ -274,16 +219,13 @@ public final class LightOptions {
     static void init() {
     }
 
-    private static boolean tracedSun(OptionValues values) {
-        return rayTraced(values) && values.get(TRACED_SUN) == TracedSun.RAY_TRACED;
+    /** Whether hardware rays have any part in shadows. */
+    public static boolean tracesShadows(OptionValues values) {
+        return rayTraced(values) && !values.on(GRID_ONLY);
     }
 
     private static boolean choosesLampsToTrace(OptionValues values) {
-        return rayTraced(values) && !LightingPlan.tracesEverything(values);
-    }
-
-    private static boolean drawsLampMaps(OptionValues values) {
-        return LightingPlan.anyLamp(values) && !LightingPlan.tracesEverything(values);
+        return tracesShadows(values) && !LightingPlan.tracesEverything(values);
     }
 
     private static boolean rayTraced(OptionValues values) {
@@ -302,10 +244,6 @@ public final class LightOptions {
     /** Whether anything casts shadows, so that the rows for all shadows matter. */
     static boolean anyShadow(OptionValues values) {
         return LightingPlan.anySun(values) || LightingPlan.anyLamp(values);
-    }
-
-    private static boolean mobsByAnyLamp(OptionValues values) {
-        return LightingPlan.anyLamp(values) && LightingPlan.mobsByTorches(values);
     }
 
     private static boolean bounces(OptionValues values) {

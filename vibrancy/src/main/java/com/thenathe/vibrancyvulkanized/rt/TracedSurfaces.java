@@ -2,6 +2,8 @@ package com.thenathe.vibrancyvulkanized.rt;
 
 import com.thenathe.headroom.vulkan.DeviceCopies;
 import com.thenathe.headroom.vulkan.DeviceMemory;
+import com.thenathe.litelights.api.FrameWork;
+import com.thenathe.vibrancyvulkanized.ambient.SectionFade;
 import com.thenathe.vibrancyvulkanized.ambient.VoxelSun;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -59,11 +61,16 @@ final class TracedSurfaces implements AutoCloseable {
     private static final float SLOW_SUN_COSINE = 0.94F;
     private static final float SLOW_SUN_CHANGE = 0.25F;
 
-    private static final float FADE_IN_SECONDS = 0.3F;
     /** Changes that follow each other this quickly are one, such as those of a door or an explosion. */
     private static final long BURST_NANOSECONDS = 200_000_000L;
     /** Blocks from the camera up to which a change has to show at once. */
     private static final double URGENT_DISTANCE = 24;
+    /** Surfaces further away than this can wait for their first light while the player travels, which brings new ones all the time. */
+    private static final double NEAR_DISTANCE = 32;
+    /** How long after the camera's last step it counts as travelling. */
+    private static final float TRAVELLING_SECONDS = 1.0F;
+    /** By how much the rays of a frame may go up from the one before while calm, so that no stretch of frames is suddenly slower. */
+    private static final double CALM_GROWTH = 1.05;
     /** How many blocks further away a section with all but its last round counts as, next to one without a result. */
     private static final double LAST_ROUND_LATER = 576;
     private static final int MAX_LAMPS = 64;
@@ -84,7 +91,7 @@ final class TracedSurfaces implements AutoCloseable {
         boolean isFading;
 
         boolean isShown;
-        float strength;
+        final SectionFade fade = new SectionFade();
         /** Whether everything is there that rays from this section could hit. Without it light would shine through walls. */
         boolean isReady;
         /** Only sections close enough to be lit have pages. */
@@ -146,6 +153,11 @@ final class TracedSurfaces implements AutoCloseable {
     private @Nullable SectionPos lastCamera;
     private long lastFrame;
     private float frameSeconds;
+
+    private @Nullable BlockPos cameraBlock;
+    private float secondsAtBlock;
+    /** What {@link #CALM_GROWTH} goes by. */
+    private double calmRays;
 
     private int raysLastFrame;
     private long raysTraced;
@@ -261,6 +273,9 @@ final class TracedSurfaces implements AutoCloseable {
             while (next < old.length && old[next].key() < surface.key()) {
                 freePage(old[next++]);
             }
+            if (!surface.isLit()) {
+                continue;
+            }
             if (next < old.length && old[next].key() == surface.key()) {
                 surface.page = old[next++].page;
             } else if (!freePages.isEmpty()) {
@@ -277,7 +292,7 @@ final class TracedSurfaces implements AutoCloseable {
         section.hasPages = true;
         section.isUploadDue = true;
         for (SectionSurfaces.Surface surface : section.data.surfaces) {
-            if (!freePages.isEmpty()) {
+            if (surface.isLit() && !freePages.isEmpty()) {
                 surface.page = freePages.popInt();
             }
         }
@@ -292,7 +307,7 @@ final class TracedSurfaces implements AutoCloseable {
         section.hasPages = false;
         section.isUploadDue = true;
         section.isShown = false;
-        section.strength = 0;
+        section.fade.restart();
         section.stage = LIGHT;
         isTableDirty = true;
     }
@@ -500,8 +515,7 @@ final class TracedSurfaces implements AutoCloseable {
 
         boolean isAnyDue = false;
         for (Section section : sections.values()) {
-            if (section.isShown && section.strength < 1) {
-                section.strength = Math.min(section.strength + frameSeconds / FADE_IN_SECONDS, 1.0F);
+            if (section.isShown && section.fade.advance(frameSeconds)) {
                 isTableDirty = true;
             }
             isAnyDue |= section.isSkyDue || section.isUploadDue;
@@ -548,7 +562,7 @@ final class TracedSurfaces implements AutoCloseable {
             }
             long entry = target + (long) tableIndex(section.pos.x(), section.pos.y(), section.pos.z()) * TABLE_ENTRY_BYTES;
             MemoryUtil.memPutLong(entry, section.address());
-            MemoryUtil.memPutFloat(entry + 8, section.strength);
+            MemoryUtil.memPutFloat(entry + 8, section.fade.strength());
         }
     }
 
@@ -567,7 +581,12 @@ final class TracedSurfaces implements AutoCloseable {
                 waiting.add(section);
             }
         }
-        int budget = Math.max(tracer.pace().rays(frameSeconds, effortFor(waiting, camera)) - tracer.entityRaysLastFrame(), RayPace.MIN_RAYS);
+        RayPace.Effort effort = effortFor(waiting, camera, isTravelling(camera));
+        int most = tracer.pace().rays(frameSeconds, effort);
+        if (effort == RayPace.Effort.CALM) {
+            most = (int) Math.min(most, Math.max(calmRays * CALM_GROWTH, RayPace.MIN_RAYS * 2));
+        }
+        int budget = Math.max(most - tracer.entityRaysLastFrame(), RayPace.MIN_RAYS);
         Comparator<Section> byUrgency = Comparator.comparingDouble(section -> section.urgency);
         boolean hasAdvanced = true;
 
@@ -590,7 +609,9 @@ final class TracedSurfaces implements AutoCloseable {
             }
             waiting.removeIf(Section::isDone);
         }
+        calmRays = Math.max(rays, calmRays / CALM_GROWTH);
         raysLastFrame = rays;
+        FrameWork.count(FrameWork.Kind.SURFACE_RAYS, rays);
     }
 
     /** What is on screen stays until there is something better. */
@@ -608,15 +629,21 @@ final class TracedSurfaces implements AutoCloseable {
         quality = wanted;
     }
 
-    private static RayPace.Effort effortFor(List<Section> waiting, BlockPos camera) {
-        boolean isOnlyFading = true;
+    private boolean isTravelling(BlockPos camera) {
+        secondsAtBlock = camera.equals(cameraBlock) ? secondsAtBlock + frameSeconds : 0.0F;
+        cameraBlock = camera;
+        return secondsAtBlock < TRAVELLING_SECONDS;
+    }
+
+    private RayPace.Effort effortFor(List<Section> waiting, BlockPos camera, boolean isTravelling) {
+        boolean canWait = true;
         for (Section section : waiting) {
             if (section.change != null && distance(section.change, camera) <= URGENT_DISTANCE) {
                 return RayPace.Effort.URGENT;
             }
-            isOnlyFading &= section.isFading;
+            canWait &= section.isFading || isTravelling && (section.hasResult() || distance(section.pos, camera) > NEAR_DISTANCE);
         }
-        return isOnlyFading ? RayPace.Effort.CALM : RayPace.Effort.NORMAL;
+        return canWait ? RayPace.Effort.CALM : RayPace.Effort.NORMAL;
     }
 
     private void follow(LightSources sources) {
@@ -830,7 +857,7 @@ final class TracedSurfaces implements AutoCloseable {
             return false;
         }
         for (Section section : sections.values()) {
-            if (section.isReady && (!section.isDone() || section.isSkyDue || section.strength < 1)) {
+            if (section.isReady && (!section.isDone() || section.isSkyDue || !section.fade.isDone())) {
                 return false;
             }
         }

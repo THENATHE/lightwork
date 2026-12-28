@@ -3,6 +3,7 @@ package com.thenathe.vibrancyvulkanized.rt;
 import com.thenathe.headroom.culling.LeafCulling;
 import com.thenathe.headroom.culling.LeafMode;
 import com.thenathe.headroom.vulkan.DeviceMemory;
+import com.thenathe.litelights.api.FrameWork;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -49,6 +50,19 @@ final class TracedTerrain implements AutoCloseable {
     private static final int MAX_TRIANGLES_PER_FRAME = 24_000;
     /** With next to no triangles each still has its own structures. */
     private static final int MAX_BUILDS_PER_FRAME = 32;
+    /**
+     * The same for land that comes into reach while the player moves. It only has to be there before the camera is, and
+     * all of it at once is a frame that takes longer than those around it, again and again on the way. With more missing it
+     * is more ({@link #buildsPerFrame}).
+     */
+    static final int FEWEST_BUILDS_PER_FRAME = 4;
+    private static final int TRIANGLES_PER_BUILD = 1_500;
+    /** In how many turns what is missing should be there, as long as that takes more than the fewest builds. */
+    private static final int TURNS = 16;
+    /** Each one of those frames has the scene built again as well, so there is one without between two of them. */
+    private static final int FRAMES_APART = 2;
+    /** How many frames smaller structures may wait for a frame that builds the scene anyway. */
+    private static final int COMPACTION_PATIENCE = 30;
     /** How much further, as a multiple of its margin, the sections around a light that moves are built. */
     private static final int LOOKAHEAD = 5;
     /** Each is close to twelve thousand lookups on the render thread. */
@@ -94,6 +108,8 @@ final class TracedTerrain implements AutoCloseable {
         boolean isNear;
         /** Whether its structures came with what those two read of a section, as far as there is any of that. */
         boolean hasSurfaceData;
+        /** Whether the near scene was last built with the structures it has now, which then can't go without another build. */
+        boolean isInScene;
         /** Whether the scene of far land was last built with the structures it has now. */
         boolean isInFarScene;
         long version;
@@ -113,6 +129,7 @@ final class TracedTerrain implements AutoCloseable {
         }
 
         void releaseStructures() {
+            isInScene = false;
             isInFarScene = false;
             if (section != null) {
                 section.release();
@@ -189,6 +206,12 @@ final class TracedTerrain implements AutoCloseable {
     private boolean isSunlit;
 
     private int waiting;
+    /** How many sections were in need of a mesh when that was last looked at, without those that were {@link #waiting}. */
+    private int missing;
+    private int framesSinceBuild;
+    private int framesWithCompactionWaiting;
+    /** The section the camera is in. */
+    private @Nullable SectionPos viewer;
     /** Whether any section could need a mesh that nobody has asked for. Saves going through all of them in every frame. */
     private boolean mayNeedMeshes = true;
     private boolean mayNeedLight;
@@ -256,6 +279,7 @@ final class TracedTerrain implements AutoCloseable {
      * different from the last time.
      */
     boolean select(List<RaytracedLight> nearest, SectionPos camera, boolean isSunlit, int sunReach) {
+        viewer = camera;
         SectionPos center = surfaces == null && looksMemory == null && !isSunlit ? null : camera;
         boolean isSunNew = sunSections.update(camera, isSunlit ? sunReach : 0);
         if (!isSunNew && Objects.equals(center, this.center) && isSunlit == this.isSunlit && areSameLights(nearest)) {
@@ -295,12 +319,14 @@ final class TracedTerrain implements AutoCloseable {
                 entries.put(key, new Entry(key));
             }
         }
+        FrameWork.count(FrameWork.Kind.SCENE_SECTIONS_SEEN, entries.size());
         for (Entry entry : entries.values()) {
             boolean isWanted = selection.sections().contains(entry.key);
             boolean isNear = near == null || near.contains(entry.key);
-            if (entry.isWanted != isWanted || entry.isNear != isNear && isWanted) {
+            if (isWanted ? !entry.isWanted || entry.isNear != isNear : entry.isWanted && entry.isInFarScene) {
                 changeScenes(entry);
             }
+            // one that nothing asks about any more is in no ray's way, and leaves with the next build
             if (entry.isWanted != isWanted) {
                 entry.isWanted = isWanted;
                 mayNeedMeshes = true;
@@ -376,12 +402,16 @@ final class TracedTerrain implements AutoCloseable {
         return SectionSelection.around(center, horizontal, vertical, minSectionY, maxSectionY);
     }
 
+    /** Which of them is nearer, which changes all the time on the way past them, only matters where not all have fit. */
     private boolean areSameLights(List<RaytracedLight> nearest) {
         if (nearest.size() != lights.size()) {
             return false;
         }
+        boolean hasRoomForAll = chosen == lights.size();
         for (int i = 0; i < nearest.size(); i++) {
-            if (nearest.get(i) != lights.get(i) || !tracedLights.get(lights.get(i)).isAround(lights.get(i))) {
+            RaytracedLight light = nearest.get(i);
+            TracedLight traced = tracedLights.get(light);
+            if (traced == null || !hasRoomForAll && light != lights.get(i) || !traced.isAround(light)) {
                 return false;
             }
         }
@@ -469,6 +499,8 @@ final class TracedTerrain implements AutoCloseable {
     /** Asks for the meshes that are missing. Returns whether {@link #record} has something to do or a light may have become ready. */
     boolean update() {
         now = System.nanoTime();
+        framesSinceBuild++;
+        framesWithCompactionWaiting = structures.hasCompactionWaiting() ? framesWithCompactionWaiting + 1 : 0;
         dropUnused();
         requestMeshes();
         updateLight();
@@ -479,7 +511,12 @@ final class TracedTerrain implements AutoCloseable {
     }
 
     boolean needsRecording() {
-        return sceneChanged || isFarSceneDue() || mesher.hasFinished() || structures.hasCompactionWaiting();
+        return isSceneDue() || framesWithCompactionWaiting >= COMPACTION_PATIENCE;
+    }
+
+    /** Whether the near scene is built in this frame, for a reason that can't wait. */
+    private boolean isSceneDue() {
+        return sceneChanged || isFarSceneDue() || isBuildDue();
     }
 
     private boolean isFarSceneOld() {
@@ -524,7 +561,7 @@ final class TracedTerrain implements AutoCloseable {
             surfaces.remove(entry.key);
         }
         // the scene has the addresses of what is gone
-        sceneChanged = sceneChanged || entry.isWanted && entry.hasStructures();
+        sceneChanged = sceneChanged || entry.isInScene;
         buildVersion++;
     }
 
@@ -532,6 +569,7 @@ final class TracedTerrain implements AutoCloseable {
         if (entry.isBuilt) {
             buildVersion++;
         }
+        sceneChanged = sceneChanged || entry.isInScene;
         entry.release();
         mayNeedMeshes = true;
         if (surfaces != null) {
@@ -543,6 +581,7 @@ final class TracedTerrain implements AutoCloseable {
         if (!mayNeedMeshes || waiting >= MAX_WAITING) {
             return;
         }
+        FrameWork.count(FrameWork.Kind.SCENE_SECTIONS_SEEN, entries.size());
         List<Entry> due = new ArrayList<>();
         for (Entry entry : entries.values()) {
             if (entry.isWanted && entry.isDirty && !entry.isWaiting && hasNeighbours(entry.key)) {
@@ -550,6 +589,7 @@ final class TracedTerrain implements AutoCloseable {
             }
         }
         if (due.isEmpty()) {
+            missing = 0;
             mayNeedMeshes = false;
             return;
         }
@@ -558,8 +598,12 @@ final class TracedTerrain implements AutoCloseable {
         BlockPos center = this.center != null ? this.center.center() : lights.isEmpty() ? BlockPos.ZERO : lights.getFirst().pos;
         RenderRegionCache regions = new RenderRegionCache();
         due.removeIf(this::skipAir);
-        due.sort(Comparator.comparing((Entry entry) -> !entry.isBuilt).thenComparingDouble(entry -> entry.origin.offset(8, 8, 8).distSqr(center)));
-        for (Entry entry : due.subList(0, Math.min(due.size(), MAX_WAITING - waiting))) {
+        missing = due.size();
+        due.sort(Comparator.comparing((Entry entry) -> !isUrgent(entry)).thenComparingDouble(entry -> entry.origin.offset(8, 8, 8).distSqr(center)));
+        int urgent = (int) due.stream().filter(this::isUrgent).count();
+        // the blocks of up to 27 sections are copied for each
+        int most = Math.min(Math.max(urgent, buildsPerFrame(missing + waiting)), MAX_WAITING - waiting);
+        for (Entry entry : due.subList(0, Math.min(due.size(), most))) {
             entry.isDirty = false;
             entry.isWaiting = true;
             // never the same twice, as an entry can be dropped and come back while its mesh is being made
@@ -567,8 +611,30 @@ final class TracedTerrain implements AutoCloseable {
             entry.meshedChanges = entry.changes;
             entry.changes = null;
             waiting++;
+            FrameWork.count(FrameWork.Kind.MESHES_ASKED_FOR, 1);
             mesher.submit(entry.key, entry.version, regions.createRegion(level, entry.key), entry.isNear);
         }
+    }
+
+    /** Whether a section has to show its blocks at once: right around the camera, and where it shows some that have changed. */
+    private boolean isUrgent(Entry entry) {
+        return entry.isBuilt || viewer == null || Math.abs(SectionPos.x(entry.key) - viewer.x()) <= NEAR_RADIUS
+                && Math.abs(SectionPos.y(entry.key) - viewer.y()) <= NEAR_RADIUS && Math.abs(SectionPos.z(entry.key) - viewer.z()) <= NEAR_RADIUS;
+    }
+
+    private boolean isUrgent(SectionMesher.Result result) {
+        Entry entry = entries.get(result.section());
+        return entry != null && isUrgent(entry);
+    }
+
+    /** How many sections go into the scene in one frame when none is urgent, with this many still to come. */
+    static int buildsPerFrame(int missing) {
+        return Math.clamp(missing / TURNS, FEWEST_BUILDS_PER_FRAME, MAX_BUILDS_PER_FRAME);
+    }
+
+    /** Whether finished meshes are taken in this frame. */
+    private boolean isBuildDue() {
+        return framesSinceBuild >= FRAMES_APART && mesher.hasFinished() || mesher.hasFinished(this::isUrgent);
     }
 
     /** A section without blocks needs no mesh. Returns whether that is the case. */
@@ -606,11 +672,9 @@ final class TracedTerrain implements AutoCloseable {
 
     /** Records the work of this frame. {@code origin} is what every position in the structure is relative to. */
     void record(VkCommandBuffer commands, BlockPos origin) {
-        sceneChanged = structures.compact(commands) || sceneChanged;
-
         List<Entry> built = new ArrayList<>();
         List<SectionMesh> meshes = new ArrayList<>();
-        for (SectionMesher.Result result : mesher.takeFinished(MAX_TRIANGLES_PER_FRAME / AccelerationStructures.TRIANGLES_PER_QUAD, MAX_BUILDS_PER_FRAME)) {
+        for (SectionMesher.Result result : takeFinished()) {
             Entry entry = entries.get(result.section());
             waiting--;
             if (entry == null || entry.version != result.version()) {
@@ -625,6 +689,8 @@ final class TracedTerrain implements AutoCloseable {
             built.add(entry);
             meshes.add(result.mesh());
         }
+        // Moving finished structures to where they take less room has the scene built again, so it goes along with what does anyway.
+        sceneChanged = structures.compact(commands) || sceneChanged;
         if (!meshes.isEmpty()) {
             build(commands, built, meshes);
         }
@@ -642,6 +708,19 @@ final class TracedTerrain implements AutoCloseable {
             sceneChanged = false;
             sceneBuilds++;
         }
+    }
+
+    private List<SectionMesher.Result> takeFinished() {
+        List<SectionMesher.Result> taken = mesher.takeFinished(MAX_TRIANGLES_PER_FRAME / AccelerationStructures.TRIANGLES_PER_QUAD, MAX_BUILDS_PER_FRAME, this::isUrgent);
+        int builds = buildsPerFrame(missing + waiting) - taken.size();
+        if (framesSinceBuild >= FRAMES_APART && builds > 0) {
+            int triangles = Math.min(builds * TRIANGLES_PER_BUILD, MAX_TRIANGLES_PER_FRAME);
+            taken.addAll(mesher.takeFinished(triangles / AccelerationStructures.TRIANGLES_PER_QUAD, builds, result -> true));
+        }
+        if (!taken.isEmpty()) {
+            framesSinceBuild = 0;
+        }
+        return taken;
     }
 
     /** Replaces the structures of {@code built} with ones made from the mesh at the same place in {@code meshes}. */
@@ -715,7 +794,8 @@ final class TracedTerrain implements AutoCloseable {
     private List<AccelerationStructures.Placement> placements() {
         List<AccelerationStructures.Placement> placements = new ArrayList<>();
         for (Entry entry : entries.values()) {
-            if (!entry.isWanted || entry.isInFarScene && !entry.isNear) {
+            entry.isInScene = entry.isWanted && entry.hasStructures() && (entry.isNear || !entry.isInFarScene);
+            if (!entry.isInScene) {
                 continue;
             }
             long light = entry.light == null ? 0L : entry.light.address;
@@ -784,6 +864,17 @@ final class TracedTerrain implements AutoCloseable {
         }
         allInSunVersion = buildVersion;
         return true;
+    }
+
+    /** See {@link RayTracing#missingAround}. */
+    int missingAround(SectionPos middle, int radius) {
+        int missing = 0;
+        for (long section : SectionSelection.around(middle, radius, radius, minSectionY, maxSectionY)) {
+            if (!isBuilt(section) && hasNeighbours(section)) {
+                missing++;
+            }
+        }
+        return missing;
     }
 
     /** Whether nothing is left to do until something changes. */

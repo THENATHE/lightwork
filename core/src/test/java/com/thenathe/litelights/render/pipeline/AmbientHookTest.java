@@ -40,6 +40,17 @@ class AmbientHookTest {
         assertTrue(Files.readString(SHADERS.resolve("include/hooks/relief.glsl")).contains("defined(" + AmbientVariants.RELIEF_DEFINE + ")"));
     }
 
+    /** Core has to know both, or a driver that rejects one would cost the terrain LiteLights' shader altogether. */
+    @Test
+    void vibrancyAndTheTerrainUseTheSameDefinesForCutoutDepth() throws IOException {
+        String cutout = Files.readString(VIBRANCY.resolve("java/com/thenathe/vibrancyvulkanized/ambient/CutoutDepth.java"));
+        String terrain = Files.readString(SHADERS.resolve("sodium/block_layer_opaque.fsh"));
+        for (String define : List.of(AmbientVariants.CUTOUT_FIRST_DEFINE, AmbientVariants.CUTOUT_KNOWN_DEFINE)) {
+            assertTrue(cutout.contains("\"" + define + "\""), define);
+            assertTrue(terrain.contains("#ifdef " + define + "\n"), define);
+        }
+    }
+
     private static Map<Integer, String> varyings(List<Path> files) throws IOException {
         Map<Integer, String> found = new TreeMap<>();
         for (Path file : files) {

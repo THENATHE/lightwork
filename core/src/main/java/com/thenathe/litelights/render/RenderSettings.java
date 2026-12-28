@@ -1,7 +1,6 @@
 package com.thenathe.litelights.render;
 
 import com.thenathe.litelights.api.ShadowMethod;
-import com.thenathe.litelights.config.ShadowMapSizes;
 import java.util.Arrays;
 
 /**
@@ -26,6 +25,7 @@ public record RenderSettings(
     Particles particles,
     Weather weather,
     Outlines outlines,
+    Shapes shapes,
     Dimensions dimensions,
     long previewDayTime
 ) {
@@ -45,6 +45,7 @@ public record RenderSettings(
         Particles.DEFAULTS,
         Weather.DEFAULTS,
         Outlines.DEFAULTS,
+        Shapes.DEFAULTS,
         Dimensions.DEFAULTS,
         NO_PREVIEW
     );
@@ -76,13 +77,9 @@ public record RenderSettings(
      * Whether shadows and the light sunbeams leave on surfaces are locked to the texels of what they
      * land on. Every other effect on a surface always is (include/pixel_lock.glsl).
      */
-    /**
-     * @param softEdges         whether the edges of shadows are blurred by about a texel
-     * @param softerWithDistance whether they are blurred more the further a shadow is cast
-     * @param blurOverTexels    whether a blur goes over shadows that are locked to texels, instead of being cut to them
-     */
-    public record PixelLock(boolean shadows, boolean sunbeams, boolean softEdges, boolean softerWithDistance, boolean blurOverTexels) {
-        public static final PixelLock DEFAULTS = new PixelLock(true, true, true, false, false);
+    /** Shadows are always locked to texels, so only the light that sunbeams leave has a say. */
+    public record PixelLock(boolean sunbeams) {
+        public static final PixelLock DEFAULTS = new PixelLock(true);
     }
 
     public enum SkyPalette { VANILLA_COLOURS, COMPUTED }
@@ -155,30 +152,31 @@ public record RenderSettings(
     public enum OreSparkle { STILL, GENTLE }
 
     /**
-     * How finely sunbeams are drawn: the divisor of the screen size their texture uses, and how many
-     * times the usual number of slices they take. Where rays can't be sent, Ray traced is drawn as Ultra.
+     * How finely sunbeams are drawn: the divisor of the screen size their texture uses, and whether each line of
+     * sight has many more slices. Where rays can't be sent, Ray traced is drawn as Ultra.
      */
     public enum SunbeamQuality {
-        LOW(4, 1),
-        MEDIUM(2, 1),
-        HIGH(1, 1),
-        ULTRA(1, 2),
-        RAY_TRACED(1, 2);
+        LOW(4, false),
+        MEDIUM(2, false),
+        HIGH(1, false),
+        ULTRA(1, true),
+        RAY_TRACED(1, true);
 
         private final int divisor;
-        private final int sliceFactor;
+        private final boolean isFine;
 
-        SunbeamQuality(int divisor, int sliceFactor) {
+        SunbeamQuality(int divisor, boolean isFine) {
             this.divisor = divisor;
-            this.sliceFactor = sliceFactor;
+            this.isFine = isFine;
         }
 
         public int divisor() {
             return divisor;
         }
 
-        public int sliceFactor() {
-            return sliceFactor;
+        /** Whether there are so many slices that hardly any smoothing is needed. */
+        public boolean isFine() {
+            return isFine;
         }
     }
 
@@ -226,107 +224,9 @@ public record RenderSettings(
     public enum LightModel { SHADOWS_ONLY, RELIT }
 
     /**
-     * Sun shadow map sizes. Sharpest is the default; each step up has about twice the texels of the
-     * one below, and Ultra four times Sharpest's. The sun map is two textures of 4-byte depth (the
-     * one shaders read and the one a redraw goes into). The mob map is one more, see {@link ShadowMapSizes#mobMapSize}.
-     */
-    public enum ShadowDetail {
-        FASTEST(1024),
-        FAST(2048),
-        SHARP(3072),
-        SHARPEST(4096),
-        ULTRA(8192),
-        /** The size the player typed ({@link Shadows#customMapSize}); never one of the fixed tiers below it. */
-        CUSTOM(0);
-
-        private static final long BYTES_PER_TEXEL = 4L;
-
-        private final int mapSize;
-
-        ShadowDetail(int mapSize) {
-            this.mapSize = mapSize;
-        }
-
-        /** The fixed tier's size; 0 for {@link #CUSTOM}, whose size is in the settings. */
-        public int mapSize() {
-            return mapSize;
-        }
-
-        /** Video memory for the two sun map textures and the map of mobs with this reach, in bytes. */
-        public long videoMemoryBytes(int mobReach) {
-            long mobMapSize = ShadowMapSizes.mobMapSize(mapSize, mobReach);
-            long mob = mobMapSize * mobMapSize * BYTES_PER_TEXEL;
-            return ShadowMapSizes.sunMapBytes(mapSize) + mob;
-        }
-
-        /** The next smaller fixed tier, or null below Fastest. */
-        public ShadowDetail lower() {
-            return ordinal() == 0 ? null : this == CUSTOM ? ULTRA : values()[ordinal() - 1];
-        }
-
-        /**
-         * The detail to use when the device can't make textures larger than {@code largestMapSize}
-         * texels a side: the wanted tier, or the largest smaller one that fits (Fastest at least).
-         */
-        public ShadowDetail fitting(int largestMapSize) {
-            ShadowDetail detail = this;
-            while (detail.mapSize > largestMapSize && detail.lower() != null) {
-                detail = detail.lower();
-            }
-            return detail;
-        }
-
-        /**
-         * The sizes to try for a map wanted at {@code wantedSize}, largest first: the wanted size, then
-         * every fixed tier below it, leaving out any larger than the device can make. Empty only when
-         * even Fastest is too large.
-         */
-        public static int[] sizesToTry(int wantedSize, int largestMapSize) {
-            int[] sizes = new int[values().length];
-            int count = 0;
-            if (wantedSize <= largestMapSize) {
-                sizes[count++] = wantedSize;
-            }
-            for (int tier = ULTRA.ordinal(); tier >= 0; tier--) {
-                int size = values()[tier].mapSize;
-                if (size < wantedSize && size <= largestMapSize) {
-                    sizes[count++] = size;
-                }
-            }
-            return Arrays.copyOf(sizes, count);
-        }
-    }
-
-    /**
-     * What redraws the sun map as the light moves (the camera leaving its area and caster changes always do). Every
-     * frame is for Realtime and Ray Traced, whose map keeps up with the light: by gliding, or by being drawn again.
-     */
-    public enum ShadowRedraw { SUN_MOVEMENT, TIMED, EVERY_FRAME }
-
-    /** How far a surface's shadow lookup moves off the surface, in shadow map texels. */
-    public enum ShadowOffset {
-        CONTACT(0.5f),
-        DETAILED(1.0f),
-        BALANCED(1.5f),
-        CLEAN(2.0f);
-
-        private final float texels;
-
-        ShadowOffset(float texels) {
-            this.texels = texels;
-        }
-
-        public float texels() {
-            return texels;
-        }
-    }
-
-    /**
-     * {@code redrawsPerSecond} is the most that a map is drawn which keeps up with the light and doesn't glide, 0 for once a frame.
-     * {@code mobReach} is how far from the camera mobs cast shadows, in blocks.
-     * {@code reach} is where shadows have faded out, and {@code mapReach} how far there is something in the map, which can be
-     * less if no land is drawn beyond it.
-     * {@code method} is what the sun and moon use near the camera; the kept map serves what lies further away.
+     * {@code reach} is where the shadows of the sun and moon have faded out, and {@code landReach} how far there is land to
+     * cast them, which can be less. {@code mobReach} is how far from the camera mobs cast shadows, in blocks.
+     * {@code method} says whether hardware rays have a part near the camera; grid rays answer for everything else.
      */
     public record Shadows(
         boolean enabled,
@@ -335,37 +235,19 @@ public record RenderSettings(
         float sunBrightness,
         float sunlightColour,
         int reach,
-        int mapReach,
-        ShadowDetail detail,
+        int landReach,
         boolean entityShadows,
+        boolean entityShadowsByLamps,
         int mobReach,
-        boolean glide,
         boolean inWater,
         FarShadows farShadows,
-        ShadowOffset offset,
-        int customMapSize,
-        ShadowRedraw redraw,
-        float redrawAngleDegrees,
-        float redrawSeconds,
-        int redrawsPerSecond,
         ShadowMethod method
     ) {
         public static final Shadows DEFAULTS = new Shadows(
-            true, LightModel.RELIT, 1.0f, 0.0f, 1.0f, 256, 256, ShadowDetail.SHARPEST, true, 64, true, true, FarShadows.SCREEN_SPACE,
-            ShadowOffset.BALANCED, 6144, ShadowRedraw.SUN_MOVEMENT, 0.5f, 2.0f, 0, ShadowMethod.CACHED_MAP);
-
-        /** The sun map's size as chosen: the Detail tier's, or the typed size for Custom. */
-        public int sunMapSize() {
-            return detail == ShadowDetail.CUSTOM ? customMapSize : detail.mapSize();
-        }
-
-        /** The mob map that goes with the chosen sun map and how far mobs cast shadows. */
-        public int mobMapSize() {
-            return ShadowMapSizes.mobMapSize(sunMapSize(), mobReach);
-        }
+            true, LightModel.RELIT, 1.0f, 0.0f, 1.0f, 256, 256, true, true, 128, true, FarShadows.SCREEN_SPACE, ShadowMethod.CACHED_MAP);
     }
 
-    /** Shadows past the cached sun map: none, from the depth buffer, or also from the land's heightfield. */
+    /** Shadows past the shadow distance: none, from the depth buffer, or also from the land's heightfield. */
     public enum FarShadows { OFF, SCREEN_SPACE, ADVANCED }
 
     public enum WaterPalette { VANILLA_COLOURS, ENHANCED, NATURAL }
@@ -380,25 +262,18 @@ public record RenderSettings(
 
     public enum ReflectionKind { CURRENT, SCREEN_SPACE, RAY_TRACED }
 
-    /** Reflection detail, and the screen-space steps each reflected ray takes (lite_water_trace). */
+    /** Reflection detail: the most screen steps a reflected ray takes (lite_screen_trace), which usually needs far fewer. Simple traces nothing. */
     public enum MirrorDetail {
-        COARSE(12, 40),
-        BALANCED(24, 72),
-        FINE(40, 128);
+        COARSE(40),
+        BALANCED(72),
+        FINE(128);
 
-        private final int reflectionSteps;
         private final int screenSteps;
 
-        MirrorDetail(int reflectionSteps, int screenSteps) {
-            this.reflectionSteps = reflectionSteps;
+        MirrorDetail(int screenSteps) {
             this.screenSteps = screenSteps;
         }
 
-        public int reflectionSteps() {
-            return reflectionSteps;
-        }
-
-        /** The most steps of the kinds other than Current (lite_screen_trace), which usually need far fewer. */
         public int screenSteps() {
             return screenSteps;
         }
@@ -419,12 +294,13 @@ public record RenderSettings(
         int foamMinBlocks,
         FoamMotion foamMotion,
         boolean lavaCrust,
+        boolean lavaCrustUnderground,
+        boolean netherLavaCrust,
         boolean floatingLeaves,
         boolean caustics,
         boolean underwaterDepthBlur,
         boolean largeWaterTextures,
-        int largeWaterScale,
-        int largeLavaScale,
+        int largeTextureScale,
         JumpSplash jumpSplash,
         boolean oceanWaves,
         float shoreRunUp,
@@ -435,8 +311,9 @@ public record RenderSettings(
         boolean wakeFoam
     ) {
         public static final Water DEFAULTS = new Water(
-            WaterPalette.VANILLA_COLOURS, ReflectionKind.CURRENT, true, true, true, 64, MirrorDetail.BALANCED, 1.0f, true, true, true, 1, FoamMotion.STATIONARY, true, true, true, false,
-            true, 4, 4, JumpSplash.ADVANCED, false, 1.0f, ShoreFilm.WATER, 1.0f, true, 1.0f, true);
+            WaterPalette.VANILLA_COLOURS, ReflectionKind.CURRENT, true, true, true, 64, MirrorDetail.BALANCED, 1.0f, true, true, true, 1, FoamMotion.STATIONARY, true,
+            true, true, true, true, false,
+            true, 4, JumpSplash.ADVANCED, false, 1.0f, ShoreFilm.WATER, 1.0f, true, 1.0f, true);
     }
 
     public record Vegetation(boolean swayingGrass, boolean swayingPlants, boolean swayingLeaves, boolean swayingLanterns,
@@ -667,7 +544,7 @@ public record RenderSettings(
         }
     }
 
-    /** Weather on glass: frost and snow, and dust after sandstorms, each with its own switch. */
+    /** Weather on glass: frost and snow, and dust after sandstorms, which only a JVM property tells apart. */
     public record Glass(boolean enabled, boolean frost, boolean dust) {
         public static final Glass DEFAULTS = new Glass(true, true, true);
     }
@@ -677,10 +554,46 @@ public record RenderSettings(
     /**
      * diffusion: 0 a crisp line, 0.5 the original soft glow, 1 twice as soft. wornArmour: also enchanted armour that is worn.
      * hideShimmer: no vanilla glint on what gets an outline. trimColours: trimmed armour glows in its trim's colour.
+     * inMenus: also enchanted items in the hotbar and on screens. menuSize: how wide the glow is there, of its usual width.
      */
     public record Outlines(boolean enchantmentOutlines, GlowColour colour, float intensity, int size, float saturation,
-                           float diffusion, boolean wornArmour, boolean hideShimmer, boolean trimColours) {
-        public static final Outlines DEFAULTS = new Outlines(true, GlowColour.ENCHANT, 1.0f, 10, 0.8f, 0.5f, true, false, true);
+                           float diffusion, boolean wornArmour, boolean hideShimmer, boolean trimColours, boolean inMenus, float menuSize) {
+        public static final Outlines DEFAULTS = new Outlines(true, GlowColour.ENCHANT, 1.0f, 10, 0.8f, 0.5f, true, false, true, true, 1.0f);
+    }
+
+    /**
+     * What has thickness that is flat otherwise (render.feature.shapes). layerThickness: how far worn layers stand out past
+     * where the game draws them, in the pixels of their model. distance: how far away they still do, in blocks.
+     * blockThickness: a share of what each kind of block has by itself (render.feature.shapes.FlatBlock). extras: small things that
+     * the game has nothing of.
+     */
+    public record Shapes(
+        boolean wornArmour, boolean animalGear, boolean clothing, boolean playerSkins, float layerThickness, int distance, boolean mace,
+        boolean ladders, boolean rails, boolean sugarCane, boolean otherBlocks, float blockThickness,
+        Extras extras
+    ) {
+        public static final Shapes DEFAULTS =
+            new Shapes(false, false, false, false, 0.5f, 32, false, false, false, false, false, 1.0f, Extras.DEFAULTS);
+    }
+
+    /** Something that is here and there. share: how many of the places where it could be have it, from 0 to 1. */
+    public record Scattered(boolean isOn, float share) {
+        public static final Scattered NONE = new Scattered(false, 0.0f);
+    }
+
+    /** What grows out of blocks or lies on them (render.feature.shapes.Growth). threads: of moss and roots. */
+    public record Extras(
+        Scattered cactusArms, Scattered branches, Scattered roots, Scattered knots, Scattered fungi, Scattered twigs,
+        Scattered pebbles, Scattered threads, Scattered cobwebs, Scattered icicles, Scattered seaLife
+    ) {
+        public static final Extras DEFAULTS = new Extras(Scattered.NONE, Scattered.NONE, Scattered.NONE, Scattered.NONE, Scattered.NONE,
+            Scattered.NONE, Scattered.NONE, Scattered.NONE, Scattered.NONE, Scattered.NONE, Scattered.NONE);
+
+        /** Asked for every block of every chunk mesh. */
+        public boolean isAnyOn() {
+            return cactusArms.isOn || branches.isOn || roots.isOn || knots.isOn || fungi.isOn || twigs.isOn
+                || pebbles.isOn || threads.isOn || cobwebs.isOn || icicles.isOn || seaLife.isOn;
+        }
     }
 
     /**

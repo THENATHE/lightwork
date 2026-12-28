@@ -17,7 +17,7 @@ uniform sampler2D RaysSampler;
 
 layout(push_constant) uniform Fxaa {
     vec4 Screen;   // xy one pixel in texture units, z 1 to add light rays, w depth step that counts as an edge (relative)
-    vec4 Rays;     // xy one rays texel in texture units, z 1 to show air rays only along shaded view lines, w 1 for quick edges
+    vec4 Rays;     // xy one rays texel in texture units, z 1 to show air rays only along shaded view lines, w how they are filtered (LITE_RAYS_*)
     vec4 RaysLight; // rgb colour of the scattered light
 };
 
@@ -145,9 +145,7 @@ void main() {
     vec4 scene = texture(SceneSampler, texCoord);
     vec3 color = onGeometryEdge(texCoord) ? antialias(texCoord, scene.rgb) : scene.rgb;
     if (Screen.z > 0.5) {
-        vec3 added = Rays.w > 0.5
-            ? lite_rays_to_add_quick(RaysSampler, texCoord, Rays.xy, RaysLight.rgb, Rays.z > 0.5)
-            : lite_rays_to_add(RaysSampler, DepthSampler, texCoord, Rays.xy, RaysLight.rgb, Rays.z > 0.5);
+        vec3 added = lite_rays_to_add(RaysSampler, DepthSampler, texCoord, Rays.xy, RaysLight.rgb, Rays.z > 0.5, Rays.w);
         color += added * max(1.0 - color, vec3(0.0));
     }
     // Alpha is passed on: it still carries bloom's emissive mask until the tonemap.

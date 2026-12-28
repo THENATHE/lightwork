@@ -11,7 +11,8 @@ package com.thenathe.litelights.render.feature.water;
  * <ul>
  *   <li>R, G: the surface height in 1/64 blocks above the level's lowest y (15 bits, 0 = no fluid),
  *       and the lava flag in G's top bit;</li>
- *   <li>B: which of the eight neighbours end the fluid at this level (the shore);</li>
+ *   <li>B: which of the eight neighbours end the water at this level (the shore), 0 for lava, whose
+ *       shores are in the {@link LavaSurfaceGrid};</li>
  *   <li>A: canopy density nearby (low 4 bits) and how much water falls in from a higher neighbour
  *       (high 4 bits).</li>
  * </ul>
@@ -54,7 +55,7 @@ public final class FluidColumnGrid {
     public static final int NORTH_EAST = 32;
     public static final int SOUTH_WEST = 64;
     public static final int SOUTH_EAST = 128;
-    private static final int[][] NEIGHBOURS = {
+    static final int[][] NEIGHBOURS = {
         {-1, 0, WEST}, {1, 0, EAST}, {0, -1, NORTH}, {0, 1, SOUTH},
         {-1, -1, NORTH_WEST}, {1, -1, NORTH_EAST}, {-1, 1, SOUTH_WEST}, {1, 1, SOUTH_EAST},
     };
@@ -203,10 +204,10 @@ public final class FluidColumnGrid {
         if ((column & LAVA) != 0) {
             green |= 0x80;
         }
-        int shore = height == 0 ? 0 : shoreMask(x, z, column);
-        int landing = height == 0 || (column & LAVA) != 0 ? 0 : landingStrength(x, z, height);
-        // The shore mask also edges lava's crust, which neither rule below is about.
-        if ((shore != 0 || landing != 0) && (column & LAVA) == 0 && !foamShows(x, z, column)) {
+        boolean water = height != 0 && (column & LAVA) == 0;
+        int shore = water ? shoreMask(x, z, column) : 0;
+        int landing = water ? landingStrength(x, z, height) : 0;
+        if ((shore != 0 || landing != 0) && !foamShows(x, z, column)) {
             shore = 0;
             landing = 0;
         }

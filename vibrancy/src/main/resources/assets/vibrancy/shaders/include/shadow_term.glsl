@@ -1,8 +1,8 @@
 // How much of a block light reaches a point, as a colour. Terrain shadows come from a LightShadowProvider, each supplies
 // vec3 terrainShadow(vec3 lightToFrag, vec3 normal, float radius, float brightness, LightMaps maps)
 // and picks it with the define from LightShadowProvider.shaderDefine. Entity shadows are the same for all of them.
-#include <litelights:frame.glsl>
 #include <vibrancy:shadow_map.glsl>
+#include <vibrancy:grid_light.glsl>
 
 // the maps of all lights, one row for each
 uniform sampler2D u_EntityShadowTex;
@@ -41,11 +41,8 @@ struct ShadowMapSample {
 
 // how much closer to the light something has to be than the surface, as a factor, to count as in front of it
 const float MIN_GAP = 1.002;
-// Half the width of a flame, in blocks: how soft Softer with distance has the edges of shadows from maps. Rays have a size of
-// their own.
+// Half the width of a flame, in blocks: how soft the edges of shadows from maps are. Rays have a size of their own.
 const float FLAME_SIZE = 0.06;
-// How far Soften shadow edges blurs an edge to each side, in blocks: a texel of a texture with 16 to the block.
-const float SOFT_EDGE = 1.0 / 16.0;
 // edges are never sharper than this many texels to each side, so that they glide over the texels as a light moves
 const float LEAST_BLUR = 1.25;
 
@@ -109,8 +106,6 @@ float coveredBy(sampler2D map, ShadowMapSample location, float radius) {
 
     float covered = 0.0;
     float total = 0.0;
-    // Soften shadow edges: the same width everywhere, in texels of the map where the surface is
-    float softened = lite_blurs(LITE_SOFT_EDGES) ? SOFT_EDGE * (SHADOW_FACE_SIZE * 0.5) / location.self : 0.0;
 
     for (int i = 0; i < 4; i++) {
         vec2 offset = vec2((i & 1) * 2 - 1, (i >> 1) * 2 - 1);
@@ -120,12 +115,10 @@ float coveredBy(sampler2D map, ShadowMapSample location, float radius) {
         vec4 inFront = inFronts[i];
 
         vec4 distances = radius / (nearness + 1.0);
-        // Softer with distance: a flame reaches the further around what is in its way the further that is from the surface
-        vec4 blur = lite_blurs(LITE_SOFT_DISTANCE)
-                ? FLAME_SIZE * max(1.0 - distances / location.self, 0.0) / distances * (SHADOW_FACE_SIZE * 0.5) : vec4(0.0);
+        vec4 blur = FLAME_SIZE * max(1.0 - distances / location.self, 0.0) / distances * (SHADOW_FACE_SIZE * 0.5);
         vec4 across = abs(x - location.shift.x);
         vec4 along = abs(y - location.shift.y);
-        vec4 counts = clamp(blur + softened + LEAST_BLUR - max(across, along), 0.0, 1.0);
+        vec4 counts = clamp(blur + LEAST_BLUR - max(across, along), 0.0, 1.0);
         // of a square of 3x3 texels around the point
         vec4 share = clamp(2.0 - across, 0.0, 1.0) * clamp(2.0 - along, 0.0, 1.0);
 
@@ -151,15 +144,28 @@ vec3 tintBehind(sampler2D depth, sampler2D color, ShadowMapSample location, floa
 #ifdef SHADOW_MAPS
 #include <vibrancy:shadow_map_term.glsl>
 #endif
-#ifdef SHADOW_PAGES
-#include <vibrancy:shadow_map_pages.glsl>
-#endif
 #ifdef RAY_QUERY
 #include <vibrancy:ray_query_term.glsl>
+
+vec3 terrainShadow(vec3 lightToFrag, vec3 normal, float radius, float brightness, LightMaps maps) {
+    return tracedShadow(lightToFrag, normal, brightness, maps.flags);
+}
 #endif
 
 // brightness is what the light adds to the screen where nothing is in its way.
 vec3 blockLightShadow(vec3 lightToFrag, vec3 normal, float radius, float brightness, LightMaps maps) {
+#ifdef LITE_GRID_RAYS
+    // Where shaders can follow addresses there is a grid, and no map is ever drawn. In the few frames of a new world before
+    // it is there nothing casts a shadow, neither from lamps nor from the sun. Without the maps' code in here the shaders that
+    // send rays of their own are less than half as long and keep a good deal less for each pixel.
+#ifdef RAY_QUERY
+    // hardware rays, which ask the block grid first where that is chosen
+    return terrainShadow(lightToFrag, normal, radius, brightness, maps);
+#else
+    // one hard ray through the block grid answers for terrain and mobs alike
+    return lite_has_grid() ? vec3(gridLightSeen(lightToFrag, normal)) : vec3(1.0);
+#endif
+#else
     float past = 1.0;
 
     if ((maps.flags & FLAG_ENTITIES) != 0) {
@@ -178,4 +184,5 @@ vec3 blockLightShadow(vec3 lightToFrag, vec3 normal, float radius, float brightn
     }
 
     return light;
+#endif
 }

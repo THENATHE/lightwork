@@ -68,7 +68,7 @@ public final class AmbientTerrain {
     private static final BindGroupLayout TRACED = textureLayout("u_TracedLight");
 
     /** What a pipeline of Sodium's is drawn with, and whether its shader has LiteLights' hook. */
-    private record Effects(boolean hooked, boolean smooth, boolean bounce, boolean traced, boolean depth, boolean edges, String sunOnSurface, boolean tinted) {
+    private record Effects(boolean hooked, boolean smooth, boolean bounce, boolean traced, boolean depth, boolean edges, String sunOnSurface, boolean tinted, boolean seenOnly) {
         boolean isAmbient() {
             return smooth || bounce;
         }
@@ -81,6 +81,8 @@ public final class AmbientTerrain {
 
     private static int mostSamplers;
     private static boolean hasSunOnSurfaces;
+    /** As it usually is, for what is compiled before any terrain is drawn. */
+    private static boolean hasKnownPlaces = true;
 
     private AmbientTerrain() {
     }
@@ -96,22 +98,37 @@ public final class AmbientTerrain {
     /** The pipeline to draw with in place of Sodium's {@code pipeline}, or null to leave it. */
     public static CompiledRenderPipeline replace(RenderPipeline pipeline, RenderPassLayout.Subpass subpass) {
         TerrainShader.follow(pipeline.getShaders().values());
+        boolean isHooked = isHooked(pipeline, subpass);
 
-        if (isUnavailable() || (!AmbientLight.isSmooth() && !AmbientLight.hasBounce() && !SurfaceShading.hasDepth() && SurfaceShading.terrainVariant().isEmpty() && !SunTint.isActive())) {
+        if (!isTranslucent(pipeline)) {
+            hasKnownPlaces = isHooked;
+        }
+
+        if (CutoutDepth.isDrawing()) {
+            return isHooked ? CutoutDepth.first(pipeline, subpass) : null;
+        }
+
+        boolean isSeenOnly = isHooked && hasHoles(pipeline) && CutoutDepth.isKnown();
+
+        if (isUnavailable() || !isSeenOnly && (!AmbientLight.isSmooth() && !AmbientLight.hasBounce() && !SurfaceShading.hasDepth() && SurfaceShading.terrainVariant().isEmpty() && !SunTint.isActive())) {
             hasSunOnSurfaces = false;
             return null;
         }
 
-        boolean isHooked = isHooked(pipeline, subpass);
         String sunOnSurface = isHooked && !isTranslucent(pipeline) ? SurfaceShading.terrainVariant() : "";
-        var effects = new Effects(isHooked, AmbientLight.isSmooth(), AmbientLight.hasBounce(), AmbientLight.isTraced(), SurfaceShading.hasDepth(), SurfaceShading.hasEdges(), sunOnSurface, isHooked && SunTint.isActive());
+        var effects = new Effects(isHooked, AmbientLight.isSmooth(), AmbientLight.hasBounce(), AmbientLight.isTraced(), SurfaceShading.hasDepth(), SurfaceShading.hasEdges(), sunOnSurface, isHooked && SunTint.isActive(), isSeenOnly);
 
-        if (!effects.isAmbient() && !effects.depth && sunOnSurface.isEmpty() && !effects.tinted) {
+        if (!effects.isAmbient() && !effects.depth && sunOnSurface.isEmpty() && !effects.tinted && !effects.seenOnly) {
             return null;
         }
 
         RenderPipeline variant = KINDS.computeIfAbsent(effects, AmbientTerrain::kind).of(pipeline);
         var compiled = RenderSystem.getCompiledPipelineNullable(variant, subpass);
+
+        if (compiled == null && effects.seenOnly) {
+            CutoutDepth.giveUp();
+            return replace(pipeline, subpass);
+        }
 
         if (compiled == null && effects.tinted) {
             SunTint.giveUp();
@@ -154,9 +171,21 @@ public final class AmbientTerrain {
         return pipeline.getColorTargetStates().stream().anyMatch(target -> target != null && target.blendFunction().isPresent());
     }
 
+    private static boolean hasHoles(RenderPipeline pipeline) {
+        return !isTranslucent(pipeline) && pipeline.getShaderDefines().values().containsKey("ALPHA_CUTOUT");
+    }
+
     /** Whether opaque terrain was drawn with what {@link SurfaceShading} makes of the sun and the sky, so that no pass has to add it. */
     public static boolean hasSunOnSurfaces() {
         return hasSunOnSurfaces;
+    }
+
+    /**
+     * Whether opaque terrain was last drawn with LiteLights' shader, whose vertices are to the last digit where those of
+     * {@code terrain_position.glsl} are. What draws over the terrain can then ask for the very same depth.
+     */
+    public static boolean hasKnownPlaces() {
+        return hasKnownPlaces;
     }
 
     /**
@@ -193,6 +222,7 @@ public final class AmbientTerrain {
     /** Resource packs can replace the shaders, so what didn't work with the last ones may do now. */
     public static void retry() {
         TerrainShader.setBroken(false);
+        CutoutDepth.retry();
     }
 
     private static void giveUp(String reason) {
@@ -257,6 +287,11 @@ public final class AmbientTerrain {
             suffix.append("_tint");
         }
 
+        if (effects.seenOnly) {
+            flags.add(CutoutDepth.KNOWN_DEFINE);
+            suffix.append("_seen");
+        }
+
         var shaders = new LinkedHashMap<>(pipeline.getShaders());
 
         if (!effects.hooked) {
@@ -269,7 +304,7 @@ public final class AmbientTerrain {
                 new ShaderDefines(defines.values(), flags),
                 layouts,
                 pipeline.getColorTargetStates().toArray(ColorTargetState[]::new),
-                pipeline.getDepthStencilState(),
+                effects.seenOnly ? CutoutDepth.KNOWN_DEPTH : pipeline.getDepthStencilState(),
                 pipeline.getPolygonMode(),
                 pipeline.isCull(),
                 pipeline.getVertexFormatBindings().toArray(VertexFormat[]::new),

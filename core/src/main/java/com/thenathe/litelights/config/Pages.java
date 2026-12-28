@@ -35,6 +35,8 @@ public final class Pages {
     public static final String WEATHER = "weather";
     public static final String VISUAL_SNOW = "visual_snow";
     public static final String OUTLINES = "outlines";
+    /** What is flat in the game and gets a thickness. */
+    public static final String SHAPES = "shapes";
     public static final String DIMENSIONS = "dimensions";
     public static final String OVERLAYS = "overlays";
     public static final String ABOUT = "about";

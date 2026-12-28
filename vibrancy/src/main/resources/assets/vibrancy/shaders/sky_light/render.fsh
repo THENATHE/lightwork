@@ -64,7 +64,7 @@ void main() {
     vec3 viewPositionDy = dFdy(v_ViewPosition);
 #ifndef SHEEN_ONLY
     vec2 blockTexSize = vec2(textureSize(u_BlockTex, 0));
-    vec3 shadowPosition = lite_shadows_at_texels()
+    vec3 shadowPosition = lite_locked(LITE_LOCK_SHADOWS)
             ? alignPixel(blockTexSize, v_TexCoord, v_ShadowPosition, texCoordDx, texCoordDy, dFdx(v_ShadowPosition), dFdy(v_ShadowPosition))
             : v_ShadowPosition;
 #endif
@@ -194,7 +194,7 @@ void main() {
     }
 #endif
 #ifdef SURFACE_DEPTH
-    float relief = applyRelief(surface, depth, normal, u_LightDir.xyz, diffuse);
+    float relief = applyRelief(surface, depth, normal, u_LightDir.xyz, reliefShadow(depth, normal, u_LightDir.xyz), diffuse);
 #else
     float relief = applyRelief(surface, normal, u_LightDir.xyz, diffuse);
 #endif

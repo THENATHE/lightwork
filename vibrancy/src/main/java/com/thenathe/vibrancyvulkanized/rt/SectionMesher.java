@@ -3,11 +3,13 @@ package com.thenathe.vibrancyvulkanized.rt;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Predicate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SectionBufferBuilderPack;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
@@ -136,17 +138,31 @@ final class SectionMesher {
         }
     }
 
-    /** Takes meshes for as long as they have no more than {@code quads} together, and always one if there is any. */
-    List<Result> takeFinished(int quads, int sections) {
+    boolean hasFinished(Predicate<Result> isWanted) {
+        synchronized (finished) {
+            return finished.stream().anyMatch(isWanted);
+        }
+    }
+
+    /**
+     * Takes those of the meshes that are {@code wanted}, in the order they were finished, for as long as they have no more
+     * than {@code quads} together. Always one if there is any.
+     */
+    List<Result> takeFinished(int quads, int sections, Predicate<Result> wanted) {
         List<Result> results = new ArrayList<>();
         int taken = 0;
         synchronized (finished) {
-            while (!finished.isEmpty() && results.size() < sections) {
-                taken += finished.peek().mesh().quadsWithPlants();
+            for (Iterator<Result> iterator = finished.iterator(); iterator.hasNext() && results.size() < sections; ) {
+                Result result = iterator.next();
+                if (!wanted.test(result)) {
+                    continue;
+                }
+                taken += result.mesh().quadsWithPlants();
                 if (!results.isEmpty() && taken > quads) {
                     break;
                 }
-                results.add(finished.remove());
+                results.add(result);
+                iterator.remove();
             }
         }
         return results;

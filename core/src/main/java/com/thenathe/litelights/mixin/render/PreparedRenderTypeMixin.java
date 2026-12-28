@@ -35,7 +35,7 @@ abstract class PreparedRenderTypeMixin {
         if (VulkanOnly.switchedOff()) {
             return;
         }
-        if (pipelineProvider.apply(stage) == null) {
+        if (!NoOitRenderTypes.hasPipeline(pipelineProvider, stage)) {
             NoOitRenderTypes.skippedOitDraw(name);
             callback.cancel();
         }
@@ -46,7 +46,7 @@ abstract class PreparedRenderTypeMixin {
         if (VulkanOnly.switchedOff()) {
             return;
         }
-        if (NoOitRenderTypes.skipOrdinaryDraw(pipelineProvider.apply(OitStage.ACCUMULATE) != null)) {
+        if (NoOitRenderTypes.skipOrdinaryDraw(() -> NoOitRenderTypes.hasPipeline(pipelineProvider, OitStage.ACCUMULATE))) {
             callback.cancel();
         }
     }

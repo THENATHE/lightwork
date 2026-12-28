@@ -11,6 +11,11 @@ import com.mojang.renderpearl.backend.vulkan.init.VulkanFeature;
 import com.thenathe.headroom.core.Counter;
 import com.thenathe.headroom.core.Optimization;
 import com.thenathe.headroom.vulkan.OptionalFeatures;
+import com.thenathe.litelights.api.ModelShapes;
+import com.thenathe.litelights.api.WorkNames;
+import net.minecraft.util.profiling.Zone;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -43,14 +48,26 @@ public final class MobInstancing {
         /** The draw that the model before went to, as this one's layers must not be drawn earlier. */
         private @Nullable Group lastGroup;
         private int lastDraw;
+        /** What it wears that has thickness. That stands clear of the body, so each piece can be done here or not by itself. */
+        private @Nullable Map<ModelShapes.Thick, Mob> pieces;
 
         private Mob() {
+        }
+
+        /** All layers of a piece are at the same depth, and go by the same shape. */
+        private Mob piece(ModelShapes.Thick shape) {
+            if (pieces == null) {
+                pieces = new IdentityHashMap<>();
+            }
+            return pieces.computeIfAbsent(shape, key -> new Mob());
         }
     }
 
     /** A model the game submitted. */
     public interface Submit {
         @Nullable Mob headroom$mob();
+
+        ModelShapes.@Nullable Thick headroom$shape();
     }
 
     /** The draws of one group of models. */
@@ -75,6 +92,11 @@ public final class MobInstancing {
         void headroom$addVertices(int count, int bytes, int indices);
 
         int headroom$byteOffset();
+
+        int headroom$bytes();
+
+        /** Whether all that is in it is room for models of ours: the game never writes in the same draws. */
+        boolean headroom$isRoom();
 
         void headroom$empty();
     }
@@ -175,25 +197,37 @@ public final class MobInstancing {
         submitting = null;
     }
 
-    /** Called for every model the game submits. */
-    public static @Nullable Mob onSubmit(ModelFeatureRenderer.Submit<?> submit) {
+    /** Called for every model the game submits. {@code shape} is what it gets if it has thick layers. */
+    public static @Nullable Mob onSubmit(ModelFeatureRenderer.Submit<?> submit, ModelShapes.@Nullable Thick shape) {
+        if (submitting == null) {
+            return null;
+        }
+        if (shape != null && !shape.isWithBody()) {
+            Mob piece = submitting.piece(shape);
+            piece.canBeDone = piece.canBeDone && (submit.renderType().isOutline() || canBeDone(submit, shape));
+            return piece;
+        }
+        if (shape != null) {
+            submitting.canBeDone = false;
+            submitting.isOnSheet = false;
+        }
         // outlines are drawn into a picture of their own
-        if (submitting != null && submitting.canBeDone && !submit.renderType().isOutline()) {
-            submitting.canBeDone = canBeDone(submit);
+        if (submitting.canBeDone && !submit.renderType().isOutline()) {
+            submitting.canBeDone = canBeDone(submit, null);
             // what looks into render types is only there with the row for the sheet
             submitting.isOnSheet = submitting.isOnSheet && submitting.canBeDone && canBeOnSheet(submit);
         }
         return submitting;
     }
 
-    private static boolean canBeDone(ModelFeatureRenderer.Submit<?> submit) {
+    private static boolean canBeDone(ModelFeatureRenderer.Submit<?> submit, ModelShapes.@Nullable Thick shape) {
         RenderType renderType = submit.renderType();
         return renderType.format() == DefaultVertexFormat.ENTITY && renderType.primitiveTopology() == PrimitiveTopology.QUADS
                 && submit.sheetedDecalPose() == null
                 && (submit.uvMapping() == null || submit.uvMapping().getClass() == TextureAtlasSprite.class)
                 // the game sorts these by where their vertices are
                 && (!renderType.sortOnUpload() || Minecraft.getInstance().gameRenderer.useImprovedTransparency())
-                && meshes.canHold(submit.model());
+                && meshes.canHold(submit.model(), shape);
     }
 
     /** What has a texture of an atlas already is as good as on the sheet. */
@@ -233,7 +267,7 @@ public final class MobInstancing {
         StagedVertexBuffer.Draw draw = group.headroom$draw(index);
         OpenDraw open = (OpenDraw) draw;
         int first = open.headroom$vertices();
-        int count = models.add(meshes, submit.model().root(), pose, draw, first, submit.lightCoords(), submit.overlayCoords(), submit.tintedColor(),
+        int count = models.add(meshes, submit.model().root(), ((Submit) (Object) submit).headroom$shape(), pose, draw, first, submit.lightCoords(), submit.overlayCoords(), submit.tintedColor(),
                 onSheet == null ? TextureArea.of((TextureAtlasSprite) submit.uvMapping()) : onSheet.tile().area());
         open.headroom$addVertices(count, count * PosedModels.VERTEX_BYTES, PrimitiveTopology.QUADS.indexCount(count));
         DrawnModels.addPosed(group.headroom$preparedType(index), draw, first, count, onSheet == null ? null : onSheet.tile());
@@ -278,8 +312,10 @@ public final class MobInstancing {
             if (pass == null) {
                 throw new IllegalStateException("turned off in the middle of a frame");
             }
-            pass.run(models, meshes, ((VulkanGpuBuffer) target).vkBuffer(),
-                    run -> ((OpenDraw) run.draw).headroom$byteOffset() + (long) run.firstInDraw * PosedModels.VERTEX_BYTES);
+            try (Zone ignored = WorkNames.zone("Lightwork mobs of a kind")) {
+                pass.run(models, meshes, ((VulkanGpuBuffer) target).vkBuffer(),
+                        run -> ((OpenDraw) run.draw).headroom$byteOffset() + (long) run.firstInDraw * PosedModels.VERTEX_BYTES);
+            }
         } catch (RuntimeException | LinkageError problem) {
             // one frame without these mobs, as what is in their places would be drawn as anything
             models.runs().forEach(run -> ((OpenDraw) run.draw).headroom$empty());

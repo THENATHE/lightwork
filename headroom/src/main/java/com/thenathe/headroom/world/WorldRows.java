@@ -6,6 +6,7 @@ import com.thenathe.headroom.core.OptimizationGroup;
 import com.thenathe.headroom.core.Setting;
 import com.thenathe.headroom.core.StandDown;
 import com.thenathe.headroom.core.Switch;
+import com.thenathe.headroom.server.ServerRows;
 
 /**
  * Making, ticking and saving the world with less work. The land, the structures and what is saved stay exactly the same,
@@ -32,6 +33,7 @@ public final class WorldRows {
             .side(Optimization.Side.SERVER)
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .mixins("server.world.WorldGenRegionMixin")
+            .partOf(STRUCTURES)
             .build();
 
     /**
@@ -79,6 +81,7 @@ public final class WorldRows {
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(StandDown.to("moonrise", "Moonrise"))
             .mixins("server.world.SoundSeedMixin")
+            .alwaysOn()
             .build();
 
     /** Players who are too far away to see a mob are left out before the game looks at anything else. */
@@ -87,6 +90,7 @@ public final class WorldRows {
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(StandDown.to("moonrise", "Moonrise"))
             .mixins("server.world.TrackedEntityDistanceMixin", "server.world.ChunkMapAccessor")
+            .partOf(ServerRows.LOCATOR_BAR)
             .build();
 
     /**
@@ -106,6 +110,7 @@ public final class WorldRows {
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .mixins("server.world.NearestLivingSensorMixin")
             .awaitingNumber()
+            .partOf(INVENTORY_TRIGGER)
             .build();
 
     /**
@@ -116,6 +121,7 @@ public final class WorldRows {
             .side(Optimization.Side.SERVER)
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .mixins("server.world.RestingTntMixin")
+            .partOf(ServerRows.RESTING_ITEMS)
             .build();
 
     /** An explosion looks each block around it up once, in place of once for every ray that goes through it. */
@@ -124,6 +130,7 @@ public final class WorldRows {
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(StandDown.to("lithium", "Lithium"))
             .mixins("server.world.ServerExplosionMixin")
+            .partOf(ServerRows.RESTING_ITEMS)
             .build();
 
     /** Mobs without a player within 64 blocks look for something new to do a quarter as often, and those with a brain a third as often. */
@@ -147,6 +154,7 @@ public final class WorldRows {
             .side(Optimization.Side.BOTH)
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .mixins("server.world.BlockStateCacheMixin")
+            .alwaysOn()
             .build();
 
     /**

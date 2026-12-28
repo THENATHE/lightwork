@@ -6,11 +6,11 @@ import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.thenathe.litelights.api.GridRays;
 import com.thenathe.litelights.api.ShadowMethod;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.air.HiddenLight;
-import java.util.ArrayList;
-import java.util.Collection;
+import com.thenathe.vibrancyvulkanized.dynamic.DynamicLight;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -66,6 +66,11 @@ public final class ShadowMapProvider implements LightShadowProvider {
     }
 
     private final Map<RaytracedLight, Maps> mapsByLight = new IdentityHashMap<>();
+    /**
+     * The lights that are drawn while grid rays answer for their shadows. None of them has a map then, and the shader never
+     * asks for one.
+     */
+    private final Set<RaytracedLight> withoutMaps = Collections.newSetFromMap(new IdentityHashMap<>());
     private final ShadowMapPages solidPages = new ShadowMapPages(false, "Light shadow maps");
     private final ShadowMapPages translucentPages = new ShadowMapPages(true, "Light tint maps");
     private final FrameDraws commands = new FrameDraws();
@@ -122,19 +127,27 @@ public final class ShadowMapProvider implements LightShadowProvider {
     }
 
     @Override
-    public void update(List<RaytracedLight> lights, List<RaytracedLight> visible, LightFrame frame) {
+    public void update(List<RaytracedLight> all, List<RaytracedLight> onScreen, LightFrame frame) {
         ShadowMap.getEmpty(); // has to exist before the render pass that binds it
         updatedMaps = 0;
         updatedFaces = 0;
 
+        goWithoutMaps(all, onScreen);
+
+        if (GridRays.inUse()) {
+            return;
+        }
+
+        List<RaytracedLight> lights = all.stream().filter(ShadowMapProvider::readsMaps).toList();
+        List<RaytracedLight> visible = onScreen.stream().filter(ShadowMapProvider::readsMaps).toList();
         int kept = Math.min(lights.size(), HiddenLight.isLeftOut() ? VibrancySettings.maxRaytracedLights + SPARE_LIGHTS : VibrancySettings.maxRaytracedLights * 2);
 
         if (kept < lights.size()) {
-            Set<RaytracedLight> onScreen = Collections.newSetFromMap(new IdentityHashMap<>());
-            onScreen.addAll(visible);
+            Set<RaytracedLight> stay = Collections.newSetFromMap(new IdentityHashMap<>());
+            stay.addAll(visible);
 
             for (RaytracedLight light : lights.subList(kept, lights.size())) {
-                if (!onScreen.contains(light)) {
+                if (!stay.contains(light)) {
                     release(light);
                     light.setNeedsMapAtOnce(HiddenLight.isLeftOut());
                 }
@@ -156,6 +169,31 @@ public final class ShadowMapProvider implements LightShadowProvider {
         updateAnimated(visible, frame);
         tidyPages(System.nanoTime());
         drawUpdated();
+    }
+
+    /** Whether anything asks for a light's maps: only what draws the shadows of another mod's light, where there are no grid rays. */
+    static boolean readsMaps(RaytracedLight light) {
+        return !GridRays.inUse() && light instanceof DynamicLight dynamic && !dynamic.isOwn();
+    }
+
+    private void goWithoutMaps(List<RaytracedLight> lights, List<RaytracedLight> visible) {
+        List.copyOf(mapsByLight.keySet()).stream().filter(light -> !readsMaps(light)).forEach(this::release);
+        Set<RaytracedLight> current = Collections.newSetFromMap(new IdentityHashMap<>());
+        current.addAll(lights);
+        current.addAll(visible);
+        current.removeIf(ShadowMapProvider::readsMaps);
+
+        if (!current.equals(withoutMaps)) {
+            withoutMaps.clear();
+            withoutMaps.addAll(current);
+            solidChanges++;
+        }
+    }
+
+    /** With grid rays the boxes of mobs are in the grid, and a light's one ray meets them on its way. */
+    @Override
+    public boolean hasEntityShadows(RaytracedLight light) {
+        return GridRays.inUse() && withoutMaps.contains(light);
     }
 
     /** All that was found to be out of date in this frame. */
@@ -366,11 +404,12 @@ public final class ShadowMapProvider implements LightShadowProvider {
 
     @Override
     public boolean isReady(RaytracedLight light) {
-        return getSolidSlot(light) != null;
+        return withoutMaps.contains(light) || getSolidSlot(light) != null;
     }
 
     /** Hands out every light that {@link #isReady}, on screen or not. */
     public void forEachReady(Consumer<RaytracedLight> output) {
+        withoutMaps.forEach(output);
         mapsByLight.forEach((light, maps) -> {
             if (maps.solid != null) {
                 output.accept(light);
@@ -451,11 +490,6 @@ public final class ShadowMapProvider implements LightShadowProvider {
         return flags(solidSlot, translucentSlot);
     }
 
-    /** What {@link #bind} returns, without binding anything. */
-    public int flagsOf(RaytracedLight light) {
-        return flags(getSolidSlot(light), getTranslucentSlot(light));
-    }
-
     /** What {@code shadow_term.glsl} gets to know about the maps of terrain. */
     static int flags(ShadowMapSlots.@Nullable Slot solid, ShadowMapSlots.@Nullable Slot translucent) {
         return (translucent == null ? 0 : FLAG_TRANSLUCENT) | placeOf(solid) << PLACE_SHIFT;
@@ -498,24 +532,12 @@ public final class ShadowMapProvider implements LightShadowProvider {
         ignoreBudget = true;
     }
 
-    /** Frees the maps of all other lights. */
-    public void retain(Collection<RaytracedLight> lights) {
-        if (mapsByLight.isEmpty()) {
-            return;
-        }
-
-        Set<RaytracedLight> kept = Collections.newSetFromMap(new IdentityHashMap<>());
-        kept.addAll(lights);
-
-        for (RaytracedLight light : List.copyOf(mapsByLight.keySet())) {
-            if (!kept.contains(light)) {
-                release(light);
-            }
-        }
-    }
-
     @Override
     public void release(RaytracedLight light) {
+        if (withoutMaps.remove(light)) {
+            solidChanges++;
+        }
+
         Maps maps = mapsByLight.remove(light);
 
         if (maps == null) {
@@ -534,6 +556,7 @@ public final class ShadowMapProvider implements LightShadowProvider {
     @Override
     public void close() {
         List.copyOf(mapsByLight.keySet()).forEach(this::release);
+        withoutMaps.clear();
         solidPages.close();
         translucentPages.close();
         commands.delete();

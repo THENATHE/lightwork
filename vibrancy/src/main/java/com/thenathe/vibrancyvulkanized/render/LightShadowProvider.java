@@ -20,7 +20,7 @@ public interface LightShadowProvider extends ShadowProvider {
 
     /** The fragment shader, for providers that need more from GLSL than all devices have. */
     default String getFragmentShader() {
-        return "raytraced_light/render";
+        return "dynamic_light/render";
     }
 
     /** The textures and buffers that implementation reads. */

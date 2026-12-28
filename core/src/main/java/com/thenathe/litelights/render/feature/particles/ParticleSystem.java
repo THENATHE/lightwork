@@ -4,6 +4,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.config.Feature;
 import com.thenathe.litelights.config.LiteLightsOptions;
 import com.thenathe.litelights.config.PreviewEvent;
@@ -210,11 +211,11 @@ public final class ParticleSystem {
         SkyEvents.claimPipelines();
         ParticleLayers.claimPipelines();
         HazeField.get().register();
-        ClientTickEvents.END_CLIENT_TICK.register(this::tick);
-        LevelRenderEvents.COLLECT_SUBMITS.register(this::collect);
+        ClientTickEvents.END_CLIENT_TICK.register(client -> WorkNames.run("Lightwork particles", () -> tick(client)));
+        LevelRenderEvents.COLLECT_SUBMITS.register(context -> WorkNames.run("Lightwork particles", () -> collect(context)));
         LiteRenderEvents.FRAME_UPDATE.register(this::frameUpdate);
         LiteRenderEvents.FRAME_UPDATE.addPhaseOrdering(Event.DEFAULT_PHASE, QUAD_PHASE);
-        LiteRenderEvents.FRAME_UPDATE.register(QUAD_PHASE, this::startQuads);
+        LiteRenderEvents.FRAME_UPDATE.register(QUAD_PHASE, (frame, settings) -> WorkNames.run("particles", () -> startQuads(frame, settings)));
         LiteRenderEvents.AFTER_SKY.addPhaseOrdering(Event.DEFAULT_PHASE, SkyEvents.DRAW_PHASE);
         LiteRenderEvents.AFTER_SKY.register(SkyEvents.DRAW_PHASE, this::afterSky);
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {

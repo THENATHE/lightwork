@@ -33,10 +33,11 @@ class ShadowReachTest {
 
     @Test
     void withoutItShadowDistanceIsAllThatCounts() {
-        assertFalse(LiteLightsOptions.SHADOWS_TO_LAND_EDGE.get(), "off for everyone who doesn't ask for it");
+        assertTrue(LiteLightsOptions.SHADOWS_TO_LAND_EDGE.get(), "on for everyone who doesn't switch it off");
+        LiteLightsOptions.SHADOWS_TO_LAND_EDGE.set(false);
         for (int chunks : new int[] {2, 12, 32}) {
             ShadowReach.setRenderDistance(chunks);
-            assertEquals(192, ShadowReach.ofMap(OptionValues.LIVE));
+            assertEquals(Math.min(192, chunks * 16 + 16), ShadowReach.ofLand(OptionValues.LIVE), "no further than there is land to cast them");
             assertEquals(192, ShadowReach.fadedOut(OptionValues.LIVE));
         }
         assertInstanceOf(RowState.Ready.class, LiteLightsOptions.SHADOW_REACH.state());
@@ -44,12 +45,12 @@ class ShadowReachTest {
 
     @ParameterizedTest
     @ValueSource(ints = {2, 5, 8, 12, 16, 24, 32})
-    void allLandIsInTheMapAndNoneOfItIsWhereShadowsFade(int chunks) {
+    void allLandCastsShadowsAndNoneOfItIsWhereTheyFade(int chunks) {
         LiteLightsOptions.SHADOWS_TO_LAND_EDGE.set(true);
         ShadowReach.setRenderDistance(chunks);
         // the camera can be anywhere in its chunk
         int landEnds = chunks * 16 + 16;
-        assertTrue(ShadowReach.ofMap(OptionValues.LIVE) >= landEnds);
+        assertTrue(ShadowReach.ofLand(OptionValues.LIVE) >= landEnds);
         assertTrue(ShadowReach.fadedOut(OptionValues.LIVE) * 0.9 >= landEnds, "far shadows start where the land ends");
     }
 
@@ -81,16 +82,16 @@ class ShadowReachTest {
         assertEquals(6 * 16 + 16, switches.sharedShadows().sunReach());
     }
 
-    /** An update leaves both rows as they were, also in a file from before there was an Automatic. */
+    /** An update leaves the distance as it was, and what the file says about the map that is gone. */
     @Test
-    void anUpdateKeepsDistanceAndDetail() {
+    void anUpdateKeepsTheDistance() {
         UnifiedConfig player = new UnifiedConfig(folder).write(LiteLightsConfig.FILE_NAME,
             "{\"schema\": 11, \"options\": {\"shadows.reach\": 256, \"shadows.detail\": \"sharpest\"}}").start();
         assertEquals(256, LiteLightsOptions.SHADOW_REACH.value());
-        assertEquals(LiteLightsOptions.ShadowDetail.SHARPEST, LiteLightsOptions.SHADOW_DETAIL.get());
         assertFalse(LiteLightsOptions.SHADOWS_TO_LAND_EDGE.get());
-        assertEquals(256, ShadowReach.ofMap(OptionValues.LIVE));
-        assertEquals(4096, LightingPlan.sunMapSize(OptionValues.LIVE));
+        ShadowReach.setRenderDistance(32);
+        assertEquals(256, ShadowReach.ofLand(OptionValues.LIVE));
+        assertEquals(256, ShadowReach.fadedOut(OptionValues.LIVE));
         player.file.save();
         assertEquals("sharpest", player.options().get("shadows.detail").getAsString());
     }

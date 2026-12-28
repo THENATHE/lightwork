@@ -5,6 +5,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.LiteLightsClient;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.api.LiteRenderEvents;
 import com.thenathe.litelights.render.api.RenderFeature;
@@ -39,6 +40,7 @@ public final class LightPost {
     private final ToneGradePass tonemap = new ToneGradePass(frame, bloom);
     private final OutlineMarkers markers = new OutlineMarkers(frame);
     private final EnchantmentOutline outline = new EnchantmentOutline(frame, markers);
+    private final MenuOutlines menuOutlines = new MenuOutlines(frame, markers);
     private final HeatShimmer shimmer = new HeatShimmer(frame);
     private boolean rowsChecked;
 
@@ -60,8 +62,9 @@ public final class LightPost {
         PipelineOwners.claim(RenderFeature.FXAA, FxaaPass.pipeline());
         PipelineOwners.claim(RenderFeature.TAA, TaaPass.pipelines());
         PipelineOwners.claim(RenderFeature.ENCHANTMENT_OUTLINES, EnchantmentOutline.pipelines());
+        PipelineOwners.claim(RenderFeature.MENU_OUTLINES, MenuOutlines.pipelines());
         PipelineOwners.claim(RenderFeature.HEAT_SHIMMER, HeatShimmer.pipeline());
-        LiteRenderEvents.FRAME_UPDATE.register(frame);
+        LiteRenderEvents.FRAME_UPDATE.register((frameState, settings) -> WorkNames.run("sunbeams and bloom", () -> frame.onFrameUpdate(frameState, settings)));
         LiteRenderEvents.FRAME_UPDATE.register((frameState, settings) -> checkRowsOnce());
         LitePostChain.register(PostSlot.BLOOM, bloom);
         LitePostChain.register(PostSlot.LIGHT_RAYS, rays);
@@ -154,6 +157,11 @@ public final class LightPost {
         return markers;
     }
 
+    /** The same outline around items in the hotbar and on screens. */
+    public MenuOutlines menuOutlines() {
+        return menuOutlines;
+    }
+
     /** For QA: frames in which something in the level (worn armour, items in hand) was outlined. */
     public long levelOutlineFrames() {
         return outline.levelFrames();
@@ -185,6 +193,7 @@ public final class LightPost {
         readyIf(RenderFeature.FXAA, "fxaa", FxaaPass.pipeline());
         readyIf(RenderFeature.TAA, "taa", TaaPass.pipelines());
         readyIf(RenderFeature.ENCHANTMENT_OUTLINES, "outlines", EnchantmentOutline.pipelines());
+        readyIf(RenderFeature.MENU_OUTLINES, "menu_outlines", MenuOutlines.pipelines());
         readyIf(RenderFeature.HEAT_SHIMMER, "heat_shimmer", HeatShimmer.pipeline());
         StartupTrace.postPipelinesReady(StartupTrace.firstUseCompiles() - compiledBefore, System.nanoTime() - started);
         StartupTrace.endStep(outerStep);
@@ -193,7 +202,7 @@ public final class LightPost {
     /** Everything {@link #checkRowsOnce} asks for, to compile it while the world loads. */
     public static List<PipelineRecipe> recipes() {
         return Stream.of(BloomPass.pipelines(), LightRaysPass.pipelines(), new RenderPipeline[] {FxaaPass.pipeline(), HeatShimmer.pipeline()},
-                TaaPass.pipelines(), EnchantmentOutline.pipelines())
+                TaaPass.pipelines(), EnchantmentOutline.pipelines(), MenuOutlines.pipelines())
             .flatMap(Stream::of)
             .distinct()
             .map(pipeline -> new PipelineRecipe(pipeline, PassLayouts.precompile(pipeline)))

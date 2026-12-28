@@ -23,7 +23,7 @@ public final class TestConfigFile {
     }
 
     /**
-     * Every option a LiteLights file had is saved with the value it had there. The four that are part of a
+     * Every option a LiteLights file had is saved with the value it had there. The two that are part of a
      * choice since the settings are one list with Vibrancy's are saved as that choice.
      */
     static void assertKept(JsonObject before, JsonObject after, String version) {
@@ -33,8 +33,6 @@ public final class TestConfigFile {
                 case "shadows.world_shadows" ->
                     assertEquals(new JsonPrimitive(old.getAsBoolean() ? "lite" : "vanilla"), after.get("lighting.mode"));
                 case "shadows.entities" -> assertEquals(new JsonPrimitive(old.getAsBoolean() ? "all" : "torches"), after.get("shadows.mobs"));
-                case "general.speed_ups.ambient_particle_cache", "general.speed_ups.renderer_lookup" ->
-                    assertEquals(new JsonPrimitive(old.getAsBoolean() ? "automatic" : "off"), after.get(key));
                 default -> assertEquals(old, after.get(key), key + " is saved as " + version + " saved it");
             }
         }

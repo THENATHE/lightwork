@@ -7,6 +7,7 @@ import com.thenathe.litelights.api.FeatureStates;
 import com.thenathe.litelights.api.FrameAccess;
 import com.thenathe.litelights.api.FrameBits;
 import com.thenathe.litelights.api.LiteLightsApi;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.farterrain.api.FarTerrainApi;
 import com.thenathe.litelights.farterrain.api.LiteLightsFarTerrain;
 import com.thenathe.litelights.api.LiteLightsMod;
@@ -158,7 +159,7 @@ public final class FarLand implements FarTerrainState {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             FarLandSession open = land.session;
             if (open != null && client.level != null) {
-                open.tick(client.level);
+                WorkNames.run("Lightwork far terrain", () -> open.tick(client.level));
             }
         });
         ModuleEvents.LEVEL_CHANGED.register(level -> land.closeSession("the level changed"));
@@ -184,7 +185,7 @@ public final class FarLand implements FarTerrainState {
 
             @Override
             public void afterSceneCopy(RenderTarget mainTarget) {
-                land.drawOverScene(mainTarget);
+                WorkNames.run("Lightwork far terrain", () -> land.drawOverScene(mainTarget));
             }
         });
         // LiteLights' seed helper on a server: its reply, asked for by seed generation.
@@ -661,6 +662,32 @@ public final class FarLand implements FarTerrainState {
     /** For QA: a small video memory budget, so letting go of meshes for new ones happens within a short run; 0 for the setting's. */
     public void videoMemoryForQa(long bytes) {
         FarLandSettings.budgetForQa = bytes;
+    }
+
+    /**
+     * For QA: a tile in the frame's draw lists. {@code drawn} holds the parts of its six direction buckets that were drawn,
+     * as pairs of first quad and count within the mesh; {@code seam} says the tile went through the pipeline that reads the
+     * seam mask, {@code cards} that its plants were drawn; the quads are the mesh's own ({@link FarQuad}), bucket by bucket
+     * ({@link FarMesh}), and {@code originY} the world y of its lowest row.
+     */
+    public record DrawnTile(long key, int originY, boolean seam, int[] drawn, boolean cards, int[] quads, int[] firstQuad, int[] quadCount) {
+    }
+
+    /** For QA: keep every mesh's quads on the heap from now on, so {@link #drawnForQa} can list them. Set before the world opens. */
+    public void keepQuadsForQa(boolean keep) {
+        FarLandSession.keepQuadsForQa = keep;
+    }
+
+    /** For QA: the tiles drawn this frame, nearest first; empty without a session or without {@link #keepQuadsForQa}. */
+    public java.util.List<DrawnTile> drawnForQa() {
+        FarLandSession open = session;
+        return open == null ? java.util.List.of() : open.drawnForQa();
+    }
+
+    /** For QA: whether far land is wholly gone from a chunk because the near terrain draws it. */
+    public boolean seamCoveredForQa(int chunkX, int chunkZ) {
+        FarLandSession open = session;
+        return open != null && open.seamCovered(chunkX, chunkZ);
     }
 
     /** For QA: has Keep refining take the frame rate as under its pause floor, or read it again. */

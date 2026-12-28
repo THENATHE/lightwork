@@ -2,9 +2,12 @@ package com.thenathe.litelights.api;
 
 /** How a light finds out what is in its shadow. */
 public enum ShadowMethod {
-    /** A depth map drawn ahead and kept until the light or the blocks have changed enough, such as LiteLights' sun map. */
+    /**
+     * Grid rays, in Lite. The name is from when a depth map was drawn ahead and kept for a while; there is no such map
+     * any more, and nothing tells this from {@link #REALTIME_MAP} but the mode that asks.
+     */
     CACHED_MAP,
-    /** A depth map that never falls behind its light, such as LiteLights' sun map in Realtime. */
+    /** Grid rays, in Realtime and wherever Ray Traced leaves the sun to them. Once a depth map that kept up with its light. */
     REALTIME_MAP,
     /** Rays through the hardware ray tracing scene. */
     RAYS

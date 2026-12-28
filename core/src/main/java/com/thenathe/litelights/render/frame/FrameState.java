@@ -1,9 +1,11 @@
 package com.thenathe.litelights.render.frame;
 
 import com.thenathe.litelights.render.feature.vegetation.HangingSwing;
+import com.thenathe.litelights.render.gridrays.BlockGrid;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Everything the LiteFrame uniform block holds for one frame, filled in by the renderer before the
@@ -16,6 +18,11 @@ public final class FrameState {
     public final Matrix4f viewProjection = new Matrix4f();
     public final Matrix4f viewProjectionPrevious = new Matrix4f();
     public final Matrix4f inverseViewProjection = new Matrix4f();
+    /**
+     * How far aside of {@link #viewProjection} the level is drawn with TAA or FSR 3, in parts of the screen: x, y in
+     * this frame and z, w in the one before. What goes from the level's depth to a place and back needs it.
+     */
+    public final Vector4f jitter = new Vector4f();
     public final Vector4f sunDirection = new Vector4f(0, 1, 0, 1);
     public final Vector4f moonDirection = new Vector4f(0, -1, 0, -1);
     public final Vector4f shadowLightDirection = new Vector4f(0, 1, 0, 0);
@@ -83,6 +90,10 @@ public final class FrameState {
     public long tracedSun;
     /** Whether those rays are all there is, so that the sun has shadows without a map. */
     public boolean sunHasOnlyRays;
+    /** The address of the block grid's header (render.gridrays.BlockGrid), 0 for none. */
+    public long gridRays;
+    /** What else shaders find the block grid by, null for none. */
+    public BlockGrid.@Nullable Frame grid;
     /** What far water reflects (api.SkyReflections, in the order of the shader's LiteShine); all zero for nothing. */
     public final Vector4f[] shine = {new Vector4f(), new Vector4f(), new Vector4f(), new Vector4f()};
     /** How the kept sun map's clip space changes over the two steps across the light that ray landing looks around with. */

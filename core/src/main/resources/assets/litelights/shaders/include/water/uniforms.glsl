@@ -15,7 +15,7 @@ layout(std140) uniform LiteWater {
     vec4 LiteWaterFrames;         // x still frame, y flow frame (fraction = blend toward the next frame),
                                   // z still frame count, w flow frame count
     vec4 LiteLavaFrames;          // the same for lava
-    vec4 LiteWaterParams;         // x reflection strength, y reflection steps, z water tile blocks, w lava tile blocks
+    vec4 LiteWaterParams;         // x reflection strength, y unused, z water tile blocks, w lava tile blocks
     vec4 LiteWaterDepth;          // device depth = x + y / view depth; z texels to a block of the lava; w unused
     ivec4 LiteWaterFlags;         // x LITE_WATER_* bits, y/z column map origin (block x, z), w level min y
     ivec4 LiteWaterTileOrigin;    // camera block modulo the still (xy) and flowing (zw) water tile
@@ -101,8 +101,9 @@ uniform sampler2D LiteReflections;
 // The column map in the corner (one texel per block column around the camera, see FluidColumnGrid:
 // surface height, shore and leaf data), under it the rain tops (RainTopGrid) with the surface flow in
 // their blue and alpha (FluidFlowGrid), under those the shore field for the ocean waves (ShoreField)
-// and the wakes (WakeField), where leaves lie under trees (GroundLeavesGrid) and where snow gathers
-// on leaves and under trees (SnowCoverGrid), and once loaded the large water and lava textures beside them.
+// and the wakes (WakeField), where leaves lie under trees (GroundLeavesGrid), where snow gathers on
+// leaves and under trees (SnowCoverGrid) and the lava surfaces (LavaSurfaceGrid), and once loaded the
+// large water and lava textures beside them.
 uniform sampler2D LiteFluidData;
 // The block atlas, to split a shaded fluid colour back into its texture and the rest. Shaders that
 // sample the atlas themselves (terrain, block models, Sodium) name their own sampler in

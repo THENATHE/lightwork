@@ -18,13 +18,17 @@ import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The entities next to the picture whose shadow in the sun or moon falls into it. The mob map replays the game's own draws, so
- * the game has to draw these as well, which outside of the picture costs little more than building their models.
+ * The entities next to the picture whose shadow in the sun or moon falls into it. Hardware rays meet a mob as the game drew
+ * it, so the game has to draw these as well, which outside of the picture costs little more than building their models.
+ * Grid rays need none of this: the boxes of mobs are in the grid whether the game draws them or not.
  *
  * <p>Asked while the game picks the entities of a frame, before that frame's light is worked out, so this goes by where the
  * shadows were in the last frame.
  */
 public final class UnseenCasters {
+    /** How far casters may sit in front of or behind the camera along the light, in blocks. */
+    private static final float DEPTH_RADIUS = 192.0f;
+
     private final ShadowsInView view = new ShadowsInView();
     private final Matrix4f viewProjection = new Matrix4f();
     private final Vector3f toLight = new Vector3f();
@@ -55,7 +59,7 @@ public final class UnseenCasters {
             return false;
         }
         AABB box = entity.getInterpolatedBoundingBox(partialTick).inflate(0.5);
-        if (frustum.isVisible(box) || !isInMap(box, camera, toLight, mapReach) || !view.seesSunShadow(box, toLight, MobShadowMap.DEPTH_RADIUS)
+        if (frustum.isVisible(box) || !isInMap(box, camera, toLight, mapReach) || !view.seesSunShadow(box, toLight, DEPTH_RADIUS)
             || !isUnderSky(entity)) {
             return false;
         }
@@ -68,7 +72,7 @@ public final class UnseenCasters {
         Vec3 way = box.getCenter().subtract(camera);
         double alongLight = way.x * toLight.x() + way.y * toLight.y() + way.z * toLight.z();
         double reach = mapReach + Math.sqrt(box.getXsize() * box.getXsize() + box.getYsize() * box.getYsize() + box.getZsize() * box.getZsize()) / 2.0;
-        return way.lengthSqr() - alongLight * alongLight <= reach * reach && Math.abs(alongLight) <= MobShadowMap.DEPTH_RADIUS + reach;
+        return way.lengthSqr() - alongLight * alongLight <= reach * reach && Math.abs(alongLight) <= DEPTH_RADIUS + reach;
     }
 
     /** In a cave there may be a hundred of them that no sun ever gets to. */

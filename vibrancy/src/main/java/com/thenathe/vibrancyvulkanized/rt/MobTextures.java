@@ -18,11 +18,14 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.headroom.vulkan.DeviceCopies;
 import com.thenathe.headroom.vulkan.DeviceMemory;
 import com.thenathe.vibrancyvulkanized.render.LightPipelines;
-import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.Util;
 import net.typho.vibrancy.Vibrancy;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
@@ -38,6 +41,11 @@ final class MobTextures {
     private static final int MAX_SIZE = 2048;
     private static final int READS_PER_FRAME = 4;
     private static final int KEPT_FRAMES = 600;
+    /**
+     * How many pixels go over to the graphics card in one frame, a megabyte of them. A mob's texture is a few kilobytes, but
+     * whatever carries or is made of blocks comes with the atlas of all blocks, which is sixteen megabytes and more.
+     */
+    private static final int PIXELS_PER_FRAME = 1 << 18;
 
     private static final RenderPassLayout LAYOUT = RenderPassLayout.simple("Vibrancy mob texture", GpuFormat.RGBA8_UNORM);
     private static final RenderPipeline PIPELINE = RenderPipeline.builder()
@@ -56,8 +64,9 @@ final class MobTextures {
         private boolean isRequested;
         private boolean isClosed;
         private @Nullable MobTexels texels;
-        /** What the shader gets, only here until it is on its way. */
+        /** What the shader gets, only here until all of it is on its way. */
         private int @Nullable [] colors;
+        private int sent;
         private DeviceMemory.@Nullable Buffer buffer;
         private long lastUsed;
 
@@ -67,11 +76,15 @@ final class MobTextures {
 
         /** Null until the shader can read them as well. */
         @Nullable MobTexels texels() {
-            return buffer == null ? null : texels;
+            return isThere() ? texels : null;
         }
 
         long address() {
-            return buffer == null ? 0L : buffer.address;
+            return isThere() ? buffer.address : 0L;
+        }
+
+        private boolean isThere() {
+            return buffer != null && colors == null;
         }
 
         private void close() {
@@ -136,17 +149,29 @@ final class MobTextures {
         }
 
         RenderSystem.queueFencedTask(() -> {
-            if (!entry.isClosed) {
-                int[] colors = new int[width * height];
-                try (GpuBufferSlice.MappedView mapped = result.map(true, false)) {
-                    ByteBuffer data = mapped.data().order(ByteOrder.LITTLE_ENDIAN);
-                    data.asIntBuffer().get(colors);
-                }
-                entry.texels = new MobTexels(width, height, colors);
-                entry.colors = colors;
+            if (entry.isClosed) {
+                result.close();
+                return;
             }
-            result.close();
+            // going through the millions of pixels of an atlas would hold up the frame
+            GpuBufferSlice.MappedView mapped = result.map(true, false);
+            IntBuffer data = mapped.data().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+            CompletableFuture.supplyAsync(() -> {
+                int[] colors = new int[width * height];
+                data.get(colors);
+                return new Contents(colors, new MobTexels(width, height, colors));
+            }, Util.backgroundExecutor()).whenCompleteAsync((contents, problem) -> {
+                mapped.close();
+                result.close();
+                if (contents != null && !entry.isClosed) {
+                    entry.texels = contents.texels;
+                    entry.colors = contents.colors;
+                }
+            }, Minecraft.getInstance());
         });
+    }
+
+    private record Contents(int[] colors, MobTexels texels) {
     }
 
     boolean hasArrived() {
@@ -158,13 +183,25 @@ final class MobTextures {
         return false;
     }
 
-    /** Copies what has been read to where the shader can. */
+    /** Copies what has been read to where the shader can, a large one over several frames. */
     void upload(VkCommandBuffer commands) {
+        int room = PIXELS_PER_FRAME;
         for (Entry entry : entries.values()) {
             int[] colors = entry.colors;
-            if (colors != null) {
+            if (colors == null || room == 0) {
+                continue;
+            }
+            if (entry.buffer == null) {
                 entry.buffer = memory.deviceLocal((long) colors.length * Integer.BYTES, DeviceMemory.STORAGE | DeviceCopies.TARGET);
-                DeviceCopies.write(commands, memory, entry.buffer, target -> MemoryUtil.memIntBuffer(target, colors.length).put(colors));
+                entry.sent = 0;
+            }
+            int first = entry.sent;
+            int count = Math.min(colors.length - first, room);
+            DeviceCopies.write(commands, memory, entry.buffer, (long) first * Integer.BYTES, (long) count * Integer.BYTES,
+                    target -> MemoryUtil.memIntBuffer(target, count).put(colors, first, count));
+            entry.sent += count;
+            room -= count;
+            if (entry.sent == colors.length) {
                 entry.colors = null;
             }
         }

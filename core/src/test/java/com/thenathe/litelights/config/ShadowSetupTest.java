@@ -36,7 +36,7 @@ import org.junit.jupiter.api.io.TempDir;
 /** The tables of the shadows setup, what applying them changes, and which step the settings are at. */
 class ShadowSetupTest {
     /** Rows that wait for the lamps' renderer, which there is none of in a unit test. */
-    private static final List<Option<?>> LATE_ROWS = List.of(LightOptions.BOUNCE_RAYS, LightOptions.BOUNCES, LightOptions.MOBS_TRACED, LightOptions.RAYS);
+    private static final List<Option<?>> LATE_ROWS = List.of(LightOptions.BOUNCE_RAYS, LightOptions.BOUNCES);
 
     @TempDir
     static Path folder;
@@ -150,11 +150,12 @@ class ShadowSetupTest {
     }
 
     @Test
-    void rayTracedLowIsASingleRayForEverything() {
+    void rayTracedLowHasAGridRayFirst() {
         ShadowSetup.apply(new Answers(Type.RAY_TRACED, Quality.LOW, Intensity.NORMAL, Distance.NORMAL));
         assertEquals(LightingMode.RAY_TRACED, LiteLightsOptions.LIGHTING_MODE.get());
         assertEquals(LightOptions.TracedSun.RAY_TRACED, LightOptions.TRACED_SUN.get());
-        assertEquals(1, LightOptions.RAYS.get().count());
+        assertTrue(LightingPlan.gridFirst(OptionValues.LIVE));
+        assertFalse(LightOptions.GRID_ONLY.get());
         assertEquals(LightOptions.BouncedLight.OFF, LightOptions.BOUNCE.get());
     }
 
@@ -193,7 +194,7 @@ class ShadowSetupTest {
         Map<String, JsonElement> before = values();
         ShadowSetup.apply(new Answers(Type.REALTIME, null, null, Distance.FAR));
         Map<String, JsonElement> after = values();
-        Set<String> moved = new HashSet<>(Set.of("lighting.mode", "general.enabled"));
+        Set<String> moved = new HashSet<>(Set.of("lighting.mode", "lighting.grid_sunlight", "general.enabled"));
         ShadowSetup.distanceRows(Type.REALTIME).forEach(row -> moved.add(row.optionId()));
         before.forEach((id, value) -> assertTrue(moved.contains(id) || value.equals(after.get(id)), id + " is kept"));
         assertEquals(320, LiteLightsOptions.SHADOW_REACH.value());
@@ -201,7 +202,11 @@ class ShadowSetupTest {
 
     private static void assertAppliesExactly(Answers answers) {
         Map<String, JsonElement> expected = values();
-        expected.put("lighting.mode", LiteLightsOptions.LIGHTING_MODE.write(LightingMode.valueOf(answers.type().name())));
+        boolean isGrid = answers.type() != Type.RAY_TRACED;
+        expected.put("lighting.mode", LiteLightsOptions.LIGHTING_MODE.write(isGrid ? LightingMode.LITE : LightingMode.RAY_TRACED));
+        if (isGrid) {
+            expected.put("lighting.grid_sunlight", new JsonPrimitive(answers.type() == Type.REALTIME));
+        }
         expected.put("general.enabled", new JsonPrimitive(true));
         expect(expected, ShadowSetup.qualityRows(answers.type()), answers.quality());
         expect(expected, ShadowSetup.intensityRows(answers.type()), answers.intensity());
@@ -241,9 +246,8 @@ class ShadowSetupTest {
             LiteLightsOptions.LIGHTING_MODE.set(LightingMode.RAY_TRACED);
             LightOptions.ADDED_LIGHTS.set(false);
             LightOptions.TRACED_SUN.set(LightOptions.TracedSun.LITE);
-            LightOptions.LIGHT_SIZE.set(0.4F);
             LightOptions.TORCH_SHADOWS.set(false);
-            LightOptions.MOB_DISTANCE_TORCHES.set(16);
+            LightOptions.MOB_DISTANCE.set(16);
             LightOptions.FLICKER.set(0.5F);
             LightOptions.BRIGHTNESS.set(0.35F);
             LightOptions.SHINE.set(LightOptions.Shine.FULL);
@@ -257,12 +261,13 @@ class ShadowSetupTest {
 
     @Test
     void whatLightworkComesWithIsLiteOnMedium() {
-        assertEquals(new Answers(Type.LITE, Quality.MEDIUM, Intensity.NORMAL, Distance.NORMAL), ShadowSetup.startingWith(ShadowSetup.currentType()));
+        // Shadows come as far as the land goes, which is none of the distances the setup has.
+        assertEquals(new Answers(Type.LITE, Quality.MEDIUM, Intensity.NORMAL, null), ShadowSetup.startingWith(ShadowSetup.currentType()));
     }
 
     @Test
     void anotherTypeStartsAtItsUsualQuality() {
-        LiteLightsOptions.SHADOW_DETAIL.set(LiteLightsOptions.ShadowDetail.FASTEST);
+        LightOptions.MOST_LIGHTS.set(75);
         assertEquals(Quality.MEDIUM, ShadowSetup.startingWith(Type.REALTIME).quality());
         assertEquals(Quality.LOW, ShadowSetup.startingWith(Type.RAY_TRACED).quality());
         assertNull(ShadowSetup.startingWith(Type.LITE).quality(), "tuned by hand");
@@ -273,7 +278,7 @@ class ShadowSetupTest {
         for (Type type : Type.values()) {
             for (Quality quality : Quality.values()) {
                 ShadowSetup.apply(new Answers(type, quality, Intensity.STRONG, Distance.FAR));
-                LightOptions.MOB_TORCHES.set(77);
+                LightOptions.MOST_LIGHTS.set(75);
                 LightOptions.BRIGHTNESS.set(0.35F);
                 LiteLightsOptions.SHADOW_REACH.set(400);
                 assertEquals(new ShadowSetup.Match<>(quality, 1), ShadowSetup.matchingQuality(type));
@@ -320,7 +325,7 @@ class ShadowSetupTest {
     void theSummaryCountsWhatChanges() {
         Answers asItIs = ShadowSetup.startingWith(Type.LITE);
         assertEquals(Map.of(), ShadowSetup.changesByGroup(asItIs));
-        Map<Group, Integer> counts = ShadowSetup.changesByGroup(new Answers(Type.LITE, Quality.HIGH, Intensity.NORMAL, Distance.NORMAL));
+        Map<Group, Integer> counts = ShadowSetup.changesByGroup(new Answers(Type.LITE, Quality.HIGH, Intensity.NORMAL, asItIs.distance()));
         assertEquals(new HashMap<>(Map.of(Group.BOUNCED_LIGHT, 1, Group.SUNBEAMS, 1, Group.REFLECTIONS, 1)), counts);
     }
 

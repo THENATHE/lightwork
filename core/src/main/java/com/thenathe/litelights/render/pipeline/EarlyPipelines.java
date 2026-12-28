@@ -6,10 +6,11 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.ShaderSource;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
+import com.thenathe.headroom.client.StartupRows;
+import com.thenathe.headroom.vulkan.SafeStart;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.litelights.api.WorldPipelines;
-import com.thenathe.litelights.config.LiteLightsOptions;
 import com.thenathe.litelights.mixin.render.PipelineCacheAccessor;
 import com.thenathe.litelights.render.feature.clouds.LayeredClouds;
 import com.thenathe.litelights.render.feature.lightpost.LightPost;
@@ -164,7 +165,7 @@ public final class EarlyPipelines {
 
     private static void start() {
         PipelineCache current = cache;
-        if (current == null || VulkanOnly.switchedOff() || !LiteLightsOptions.EARLY_PIPELINES.get()) {
+        if (current == null || VulkanOnly.switchedOff() || SafeStart.isOn() || !StartupRows.EARLY_SHADERS.isActive()) {
             return;
         }
         PipelineCacheAccessor parts = (PipelineCacheAccessor) current;
@@ -243,7 +244,7 @@ public final class EarlyPipelines {
      */
     static boolean isReady(RenderPipeline pipeline, RenderPassLayout.Subpass subpass) {
         PipelineCache current = cache;
-        if (current == null || isCompiled(pipeline, subpass) || !LiteLightsOptions.EARLY_PIPELINES.get()) {
+        if (current == null || isCompiled(pipeline, subpass) || !StartupRows.EARLY_SHADERS.isActive()) {
             return true;
         }
         PipelineCache.Key key = new PipelineCache.Key(pipeline, subpass);

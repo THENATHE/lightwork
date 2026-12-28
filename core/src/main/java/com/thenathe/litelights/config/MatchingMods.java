@@ -18,7 +18,8 @@ public final class MatchingMods {
         new Match("snow", "Snow", List.of(LiteLightsOptions.SNOWY_LEAVES)),
         new Match("snowrealmagic", "Snow! Real Magic", List.of(LiteLightsOptions.SNOW_ON_BLOCKS, LiteLightsOptions.SNOW_DRIPS)),
         new Match("squall", "Squall", List.of(LiteLightsOptions.CLOUD_LIGHTNING)),
-        new Match("tempestra", "Tempestra", List.of(LiteLightsOptions.BRANCHING_LIGHTNING)));
+        new Match("tempestra", "Tempestra", List.of(LiteLightsOptions.BRANCHING_LIGHTNING)),
+        new Match("skinlayers3d", "3D Skin Layers", List.of(LiteLightsOptions.SHAPED_PLAYER_SKINS)));
 
     private MatchingMods() {
     }
@@ -26,7 +27,6 @@ public final class MatchingMods {
     /** Called once, as the client starts. */
     public static void findInstalled() {
         leaveRowsTo(FabricLoader.getInstance()::isModLoaded);
-        SpeedUpChoice.showHandlers();
     }
 
     static void leaveRowsTo(Predicate<String> isInstalled) {

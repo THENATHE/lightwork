@@ -94,6 +94,7 @@ final class FluidColumnMap implements AutoCloseable {
 
     private final FluidColumnGrid grid = new FluidColumnGrid();
     private final RainTopGrid rainTops = new RainTopGrid();
+    private final RainGaps rainGaps = new RainGaps();
     private final FluidFlowGrid flows = new FluidFlowGrid();
     private final OceanColumns oceanColumns = new OceanColumns();
     private final GroundLeavesGrid groundLeaves = new GroundLeavesGrid();
@@ -885,7 +886,7 @@ final class FluidColumnMap implements AutoCloseable {
                 } else if (recordWaves && isDeck(chunk, state, worldX, top, worldZ)) {
                     ocean = OceanColumns.DECK;
                 }
-                rainTops.set(worldX, worldZ, RainTopGrid.pack(rainTop, minY));
+                rainTops.set(worldX, worldZ, RainTopGrid.pack(rainTop, minY, rainGaps.groundBelow(chunk, probeCursor, worldX, rainTop, worldZ, minY)));
                 flows.set(worldX, worldZ, flow);
                 oceanColumns.set(worldX, worldZ, ocean);
                 int surface = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
@@ -1338,11 +1339,11 @@ final class FluidColumnMap implements AutoCloseable {
         }
     }
 
-    private static int slotOf(int chunkX, int chunkZ) {
+    static int slotOf(int chunkX, int chunkZ) {
         return Math.floorMod(chunkX, CHUNKS) + Math.floorMod(chunkZ, CHUNKS) * CHUNKS;
     }
 
-    private static long chunkKey(int chunkX, int chunkZ) {
+    static long chunkKey(int chunkX, int chunkZ) {
         return ((long) chunkX << 32) | (chunkZ & 0xFFFFFFFFL);
     }
 
@@ -1354,7 +1355,7 @@ final class FluidColumnMap implements AutoCloseable {
         return (int) key;
     }
 
-    private static int[][] offsetsNearestFirst() {
+    static int[][] offsetsNearestFirst() {
         int[][] offsets = new int[SLOT_COUNT][];
         int index = 0;
         for (int dz = -CHUNKS / 2; dz < CHUNKS / 2; dz++) {

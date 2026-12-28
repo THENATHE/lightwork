@@ -15,7 +15,7 @@ public final class TracedLightShafts implements LightShafts.Source {
             return;
         }
         if (sun) {
-            RayTracing.placeSun();
+            RayTracing.placeSunForShafts();
         }
         if (lamps) {
             RayTracing.placeShaftLamps();

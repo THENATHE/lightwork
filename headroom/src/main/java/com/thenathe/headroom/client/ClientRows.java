@@ -22,31 +22,37 @@ public final class ClientRows {
             .in(OptimizationGroup.RENDERING)
             .givesWay(AFTERBURNER)
             .mixins("client.SignTextMixin")
+            .alwaysOn()
             .build();
-    public static final Optimization FRIENDS_CACHE = Optimization.automatic("client.friends_cache")
-            .in(OptimizationGroup.INTERFACE)
-            .givesWay(BLINDSPOT)
-            .mixins("client.FriendsListMixin")
-            .build();
-    public static final Optimization BOAT_CACHE = Optimization.automatic("client.boat_cache")
-            .in(OptimizationGroup.ENTITIES)
-            .givesWay(BLINDSPOT)
-            .mixins("client.BoatStatusMixin", "client.ChunkBlocksMixin", "client.ClientChunksMixin", "client.ClientLevelBlocksMixin")
-            .build();
+    /** The one row for what menus, the HUD and text remember from frame to frame, each of which gives way to other mods by itself. */
     public static final Optimization SIDEBAR_CACHE = Optimization.automatic("client.sidebar_cache")
             .in(OptimizationGroup.INTERFACE)
             .givesWay(BLINDSPOT)
             .mixins("client.ScoreboardMixin", "client.SidebarMixin")
             .build();
+    public static final Optimization FRIENDS_CACHE = Optimization.automatic("client.friends_cache")
+            .in(OptimizationGroup.INTERFACE)
+            .givesWay(BLINDSPOT)
+            .mixins("client.FriendsListMixin")
+            .partOf(SIDEBAR_CACHE)
+            .build();
+    public static final Optimization BOAT_CACHE = Optimization.automatic("client.boat_cache")
+            .in(OptimizationGroup.ENTITIES)
+            .givesWay(BLINDSPOT)
+            .mixins("client.BoatStatusMixin", "client.ChunkBlocksMixin", "client.ClientChunksMixin", "client.ClientLevelBlocksMixin")
+            .alwaysOn()
+            .build();
     public static final Optimization TAB_LIST_CACHE = Optimization.automatic("client.tab_list_cache")
             .in(OptimizationGroup.INTERFACE)
             .givesWay(BLINDSPOT)
             .mixins("client.PlayerListMixin")
+            .partOf(SIDEBAR_CACHE)
             .build();
     public static final Optimization TEXT_CACHE = Optimization.automatic("client.text_cache")
             .in(OptimizationGroup.INTERFACE)
             .givesWay(StandDown.to("polydium", "Polydium"))
             .mixins("client.FontMixin", "client.FontSetMixin", "client.GlyphStateMixin")
+            .partOf(SIDEBAR_CACHE)
             .build();
     /**
      * The game puts the letters of all signs in order by their distance in every frame, though the signs are in order already,
@@ -56,6 +62,7 @@ public final class ClientRows {
             .in(OptimizationGroup.RENDERING)
             .givesWay(IMMEDIATELY_FAST)
             .mixins("client.SignOrderMixin", "client.LetterOrderMixin", "client.SignOutlineMixin", "client.SignFontsMixin")
+            .alwaysOn()
             .build();
     /** Only what is drawn for the player's eyes. Shadows and lights that draw entities again keep every part. */
     public static final Optimization TINY_LAYERS = Optimization.onOff("entities.tiny_layers", true)
@@ -68,6 +75,7 @@ public final class ClientRows {
             .in(OptimizationGroup.INTERFACE)
             .givesWay(AFTERBURNER)
             .mixins("client.ExplosionTrackerMixin")
+            .alwaysOn()
             .build();
     public static final Setting<Integer> EXPLOSION_SOUNDS_PER_TICK = Setting.whole("client.explosion_sound_cap.per_tick", 4, 1, 32, 1);
     public static final Optimization EXPLOSION_SOUND_CAP = Optimization.onOff("client.explosion_sound_cap", false)
@@ -86,6 +94,7 @@ public final class ClientRows {
             .in(OptimizationGroup.INTERFACE)
             .givesWay(IMMEDIATELY_FAST, AFTERBURNER)
             .mixins("client.GuiLayersMixin", "client.GuiNodeMixin")
+            .partOf(SIDEBAR_CACHE)
             .build();
     public static final Setting<Integer> UNFOCUSED_LIMIT = Setting.whole("client.unfocused_fps.limit", 30, 5, 120, 5);
     public static final Optimization UNFOCUSED_FPS = Optimization.automatic("client.unfocused_fps")
@@ -123,6 +132,31 @@ public final class ClientRows {
             .in(OptimizationGroup.RENDERING)
             .mixins("client.GuiDepthMixin")
             .awaitingNumber()
+            .partOf(LOWRES_BLUR)
+            .build();
+
+    // The work of these four is in Lightwork's core, which had rows for them as "general.speed_ups".
+    /** The ambient particles of a biome are worked out once a tick in place of once for every block that is picked. */
+    public static final Optimization AMBIENT_PARTICLE_CACHE = Optimization.automatic("client.ambient_particle_cache")
+            .in(OptimizationGroup.INTERFACE)
+            .givesWay(StandDown.to("lithium", "Lithium"))
+            .alwaysOn()
+            .build();
+    /** A block entity's type remembers what draws it. */
+    public static final Optimization RENDERER_LOOKUP = Optimization.automatic("client.renderer_lookup")
+            .in(OptimizationGroup.ENTITIES)
+            .givesWay(StandDown.to("badoptimizations", "BadOptimizations"))
+            .alwaysOn()
+            .build();
+    /** The sound system only hears where the camera is when that has changed. */
+    public static final Optimization STILL_SOUND_LISTENER = Optimization.onOff("client.still_sound_listener", true)
+            .in(OptimizationGroup.INTERFACE)
+            .alwaysOn()
+            .build();
+    /** Layered clouds outside the view aren't drawn. */
+    public static final Optimization CLOUDS_IN_VIEW = Optimization.onOff("client.clouds_in_view", true)
+            .in(OptimizationGroup.RENDERING)
+            .alwaysOn()
             .build();
 
     /** Rows that change what is drawn, which this mod does on Vulkan only. */
@@ -133,8 +167,9 @@ public final class ClientRows {
 
     public static void register(HeadroomCore core) {
         core.register(SIGN_EMPTY_LINES, SIGN_LETTERS, TINY_LAYERS, HALF_OUTLINE, LOWRES_BLUR, MENU_FREEZE, SINGLE_CLEAR, UNFOCUSED_FPS, LIGHT_BUDGET);
-        core.register(BOAT_CACHE, FRIENDS_CACHE, SIDEBAR_CACHE, TAB_LIST_CACHE, TEXT_CACHE, FAST_GUI, EXPLOSION_PARTICLES, EXPLOSION_SOUND_CAP);
+        core.register(SIDEBAR_CACHE, TAB_LIST_CACHE, FRIENDS_CACHE, TEXT_CACHE, FAST_GUI, BOAT_CACHE, EXPLOSION_PARTICLES, EXPLOSION_SOUND_CAP);
         core.register(FAST_FILTERING);
+        core.register(AMBIENT_PARTICLE_CACHE, RENDERER_LOOKUP, STILL_SOUND_LISTENER, CLOUDS_IN_VIEW);
     }
 
     /** Called once the graphics device is known. */

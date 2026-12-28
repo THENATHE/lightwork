@@ -4,7 +4,11 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.mojang.logging.LogUtils;
+import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.resources.BlockLightFiles;
+import com.thenathe.vibrancyvulkanized.resources.LightShadowList;
+import com.thenathe.vibrancyvulkanized.resources.ShadowCasters;
+import com.thenathe.vibrancyvulkanized.resources.ShadowGroup;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +33,8 @@ public final class BlockLightInfoLoader implements ResourceManagerReloadListener
 
     public static final Map<Identifier, BlockLightType> registry = new LinkedHashMap<>();
     private static BlockLightFiles files = BlockLightFiles.EMPTY;
+    private static LightShadowList shadowExceptions = LightShadowList.EMPTY;
+    private static Map<ShadowGroup, Boolean> shadowRows = Map.of();
 
     static {
         registry.put(BlockLightType.Raytraced.id, BlockLightType.Raytraced.INSTANCE);
@@ -41,26 +47,43 @@ public final class BlockLightInfoLoader implements ResourceManagerReloadListener
     @Override
     public void onResourceManagerReload(ResourceManager manager) {
         files = BlockLightFiles.read(manager);
+        shadowExceptions = LightShadowList.read(manager);
         load();
+        loadShadows();
     }
 
-    /** Tags belong to the world, so files for them can only be used once one is joined. */
+    /** Tags belong to the world, so files for them can only be used once one is joined. What is an ore is only known then, too. */
     public static void onTagsLoaded() {
-        if (!files.usesTags()) {
-            return;
-        }
+        boolean isChanged = files.usesTags() && reload();
 
-        var raytraced = BlockLightType.Raytraced.registry;
-        var subtle = BlockLightType.Subtle.registry;
-        load();
-
-        if (!isSame(raytraced, BlockLightType.Raytraced.registry) || !isSame(subtle, BlockLightType.Subtle.registry)) {
+        // not the other way around, as it has to be loaded either way
+        if (loadShadows() || isChanged) {
             var minecraft = Minecraft.getInstance();
 
             if (minecraft.level != null) {
                 minecraft.levelExtractor.allChanged();
             }
         }
+    }
+
+    /** Returns whether any light is different. */
+    private static boolean reload() {
+        var raytraced = BlockLightType.Raytraced.registry;
+        var subtle = BlockLightType.Subtle.registry;
+        load();
+        return !isSame(raytraced, BlockLightType.Raytraced.registry) || !isSame(subtle, BlockLightType.Subtle.registry);
+    }
+
+    /** Every tick, for when the player changed which lights cast shadows. Nothing has to be meshed again for that. */
+    public static void followShadowRows() {
+        if (!VibrancySettings.castingGroups.equals(shadowRows) && loadShadows()) {
+            Vibrancy.updateLightsEverywhere();
+        }
+    }
+
+    private static boolean loadShadows() {
+        shadowRows = Map.copyOf(VibrancySettings.castingGroups);
+        return ShadowCasters.load(shadowExceptions, VibrancySettings.castingGroups::get, BlockLightType.Raytraced.registry.keySet());
     }
 
     // the maps themselves would compare their values by identity

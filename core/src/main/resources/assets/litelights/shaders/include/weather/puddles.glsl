@@ -23,7 +23,7 @@
 // and from the water stream's column map, the rain tops (RainTopGrid): a face holds a puddle only
 // if rain, not snow or nothing, is what falls there (asked of the game for every column), and if it
 // is the top of the highest block rain stops on in its column, so none forms under a roof,
-// an overhang or a tree's leaves, and none under water; and only on level ground, drawing back from
+// an overhang or a tree's leaves, and none under water, but it runs on under a fence; and only on level ground, drawing back from
 // any of the eight columns around it that is lower (lite_puddle_to_drop).
 
 // The noise the puddles lie in: low where it is small. Its cells are 4, 2 and 1 blocks, and each
@@ -70,7 +70,19 @@ bool lite_puddle_rains(int texelG) {
     return texelG >= 128 || LitePuddles.w > 0.5;
 }
 
-// Rain reaches this face: it is the top of the highest block in its column that rain stops on, and
+// The rain's top in a column's texel: 12 bits, 0 where the map doesn't know it (RainTopGrid).
+bool lite_puddle_top_unknown(ivec4 texel) {
+    return texel.r + (texel.g & 15) * 256 == 0;
+}
+
+// The world height of the block that rain wets in a column: the highest, or the ground under the fences,
+// panes, chains and signs that stand there, which rain falls past.
+int lite_puddle_ground_block(ivec4 texel) {
+    // The map holds the height of the highest block itself (the heightmap's first free height, less one).
+    return texel.r + (texel.g & 15) * 256 - 1 + LiteWaterFlags.w - ((texel.g >> 4) & 7);
+}
+
+// Rain reaches this face: it is the top of the block that rain wets in its column, and
 // at least half a block above that block's floor (slabs, paths, full blocks; not carpets or snow
 // layers). worldY is the face's height in the world.
 bool lite_puddle_open_to_rain(ivec2 column, float worldY) {
@@ -78,18 +90,14 @@ bool lite_puddle_open_to_rain(ivec2 column, float worldY) {
         return false;
     }
     ivec4 texel = ivec4(texelFetch(LiteFluidData, (column & 255) + ivec2(0, 256), 0) * 255.0 + 0.5);
-    // The height is 15 bits (RainTopGrid); G's top bit says that rain is what falls there.
-    int packed = texel.r + (texel.g & 127) * 256;
-    if (packed == 0 || !lite_puddle_rains(texel.g)) {
+    if (lite_puddle_top_unknown(texel) || !lite_puddle_rains(texel.g)) {
         return false;
     }
-    // The map holds the height of that block itself (the heightmap's first free height, less one).
-    int rainTop = packed - 1 + LiteWaterFlags.w;
     int block = int(floor(worldY - 0.02));
-    return block == rainTop && worldY - float(block) > 0.49;
+    return block == lite_puddle_ground_block(texel) && worldY - float(block) > 0.49;
 }
 
-// The height of the highest block rain stops on in a column, or a very high value where the map
+// The height of the block rain wets in a column, or a very high value where the map
 // doesn't say (outside it, or nothing there to stop the rain). A column it doesn't rain on counts as
 // the lowest, so a puddle ends in its own curved outline at the edge of rainy land too.
 int lite_puddle_rain_top(ivec2 column) {
@@ -97,11 +105,10 @@ int lite_puddle_rain_top(ivec2 column) {
         return 1000000;
     }
     ivec4 texel = ivec4(texelFetch(LiteFluidData, (column & 255) + ivec2(0, 256), 0) * 255.0 + 0.5);
-    int packed = texel.r + (texel.g & 127) * 256;
-    if (packed == 0) {
+    if (lite_puddle_top_unknown(texel)) {
         return 1000000;
     }
-    return lite_puddle_rains(texel.g) ? packed - 1 + LiteWaterFlags.w : -1000000;
+    return lite_puddle_rains(texel.g) ? lite_puddle_ground_block(texel) : -1000000;
 }
 
 // Water only pools on level ground: a block with lower ground beside it, on any of its eight sides,
@@ -204,7 +211,7 @@ LitePuddle lite_find_puddle(vec3 position, vec3 normal, int material, vec2 light
         return puddle;
     }
 
-    vec2 centre = lite_water_anchored(position + lite_toTexelCentre);
+    vec2 centre = lite_water_anchored(position + lite_to_texel_centre());
     puddle.centre = centre;
     float depth = lite_puddle_level(LitePuddles.x) - lite_puddle_ground(centre);
     if (depth < -0.03) {
@@ -281,7 +288,7 @@ void lite_puddle_surface(inout vec4 color, LiteSurface surface, vec3 dpdx, vec3 
     float reflectance = lite_puddle_mirror(surface.position, sheet, direction);
     lite_asked_mirror = LiteMirror(direction, reflectance, vec4(0.0));
 #else
-    float reflectance = lite_puddle_mirror(surface.position + lite_toTexelCentre, sheet, direction);
+    float reflectance = lite_puddle_mirror(surface.position + lite_to_texel_centre(), sheet, direction);
     vec3 sky = lite_water_shaded_sky(direction, lite_mirror_shade(surface.shadow, surface.facing))
         * lite_water_sky_visibility(surface.lightCoord);
     seen = mix(seen, sky, reflectance);

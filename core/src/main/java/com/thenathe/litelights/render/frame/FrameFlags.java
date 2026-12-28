@@ -44,12 +44,13 @@ public final class FrameFlags {
     public static final int FEATURE_END_TINT = 1 << 30;         // sky-fog
 
     public static final int LOCK_SHADOWS = 1;
-    /** Soften shadow edges. */
-    public static final int SOFT_EDGES = 2;
-    /** Softer with distance. */
-    public static final int SOFT_DISTANCE = 4;
-    /** Blur and texels is at "Texels, then blur", shadows are locked and one of the two blurs is on. */
-    public static final int BLUR_OVER_TEXELS = 8;
+    /** Beside the locks, as in frame.glsl: last frame's shadows of the sun are bound. */
+    public static final int REUSED_SHADOWS = 4;
+    /** Hardware rays had their say in them where a mob was in the way. */
+    public static final int REUSED_MOB_SHADOWS = 8;
+    /** For measuring where the time of grid rays goes: no ray takes a step, or every block that isn't empty is a whole cube. */
+    public static final int TEST_NO_RAYS = 64;
+    public static final int TEST_CUBES = 128;
     public static final int LOCK_LIGHT_RAYS = 16;
 
     public static final int PASS_NEUTRAL = 0;

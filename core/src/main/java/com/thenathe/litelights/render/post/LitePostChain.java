@@ -2,10 +2,13 @@ package com.thenathe.litelights.render.post;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.thenathe.litelights.LiteLightsClient;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.render.RenderSettingsAccess;
 import com.thenathe.litelights.render.api.LiteRenderEvents;
 import com.thenathe.litelights.render.frame.FrameState;
 import com.thenathe.litelights.render.timing.AbTiming;
+import net.minecraft.util.profiling.Zone;
+import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -23,6 +26,8 @@ public final class LitePostChain {
     private static final PostSlot[] SLOTS = PostSlot.values();
     private static final PostContext CONTEXT = new PostContext();
     private static boolean worldStageRan;
+    /** The slot whose passes already ran this frame, before the world stage. */
+    private static @Nullable PostSlot ranEarly;
     private static long lastErrorMillis;
 
     private LitePostChain() {
@@ -47,7 +52,21 @@ public final class LitePostChain {
     public static void runWorldStage(RenderTarget mainTarget, FrameState frame) {
         PostTimings.startFrame();
         run(PostSlot.Stage.WORLD, mainTarget, frame);
+        ranEarly = null;
         worldStageRan = true;
+    }
+
+    /**
+     * Runs a world slot's passes now, with the level finished but its prepared draws not yet let go, and not again in this frame's
+     * world stage: for what of the level has to be drawn over them ({@code ParticlesOverMist}).
+     */
+    public static void runEarly(PostSlot slot, RenderTarget mainTarget, FrameState frame) {
+        if (mainTarget.getColorTexture() == null) {
+            return;
+        }
+        CONTEXT.begin(mainTarget, frame, RenderSettingsAccess.current(), slot.stage());
+        WorkNames.run("Lightwork", () -> runSlot(slot));
+        ranEarly = slot;
     }
 
     /** The hand and the screen overlays are drawn; the HUD is next. Only after a world stage. */
@@ -56,7 +75,7 @@ public final class LitePostChain {
             return;
         }
         worldStageRan = false;
-        run(PostSlot.Stage.FINAL, mainTarget, frame);
+        WorkNames.run("Lightwork", () -> run(PostSlot.Stage.FINAL, mainTarget, frame));
         AbTiming.afterFinalStage();
     }
 
@@ -66,25 +85,31 @@ public final class LitePostChain {
         }
         CONTEXT.begin(mainTarget, frame, RenderSettingsAccess.current(), stage);
         for (PostSlot slot : SLOTS) {
-            List<PostPass> passes = PASSES.get(slot);
-            if (slot.stage() != stage || passes == null) {
-                continue;
+            if (slot.stage() == stage && slot != ranEarly) {
+                runSlot(slot);
             }
-            PostTimings.begin(slot.ordinal());
-            for (PostPass pass : passes) {
-                try {
-                    pass.draw(CONTEXT);
-                } catch (RuntimeException error) {
-                    // Passes report their own failures on their settings rows; this only keeps one
-                    // broken pass from stopping the rest of the chain, and the log readable.
-                    long now = System.currentTimeMillis();
-                    if (now - lastErrorMillis > 5_000L) {
-                        lastErrorMillis = now;
-                        LiteLightsClient.LOG.error("Post pass in {} failed", slot, error);
-                    }
+        }
+    }
+
+    private static void runSlot(PostSlot slot) {
+        List<PostPass> passes = PASSES.get(slot);
+        if (passes == null) {
+            return;
+        }
+        PostTimings.begin(slot.ordinal());
+        for (PostPass pass : passes) {
+            try (Zone ignored = WorkNames.zone(slot.workName())) {
+                pass.draw(CONTEXT);
+            } catch (RuntimeException error) {
+                // Passes report their own failures on their settings rows; this only keeps one
+                // broken pass from stopping the rest of the chain, and the log readable.
+                long now = System.currentTimeMillis();
+                if (now - lastErrorMillis > 5_000L) {
+                    lastErrorMillis = now;
+                    LiteLightsClient.LOG.error("Post pass in {} failed", slot, error);
                 }
             }
-            PostTimings.end(slot.ordinal());
         }
+        PostTimings.end(slot.ordinal());
     }
 }

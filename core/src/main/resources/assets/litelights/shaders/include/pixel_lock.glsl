@@ -12,12 +12,11 @@
 // All positions are camera-relative.
 
 // The texel under this fragment, set by lite_find_texel (every
-// host that locks to it asks through lite_shadow_position): its place in the bound texture, the
-// fragment's own place there in texels, the way from the fragment to the texel's centre, the world distance one texel covers along u and along v, and how
-// many texels a screen pixel spans in the direction it spans fewest.
-ivec2 lite_texel = ivec2(0);
+// host that locks to it asks through lite_shadow_position): the fragment's own place in the bound texture in
+// texels, the world distance one texel covers along u and along v, and how many texels a screen pixel spans in
+// the direction it spans fewest. What follows from these is worked out where it is asked for, as whatever is kept here
+// takes registers from the first call to the last in every shader that draws the land.
 vec2 lite_texelPlace = vec2(0.0);
-vec3 lite_toTexelCentre = vec3(0.0);
 vec3 lite_texelU = vec3(0.0);
 vec3 lite_texelV = vec3(0.0);
 float lite_texelsPerPixel = 0.0;
@@ -27,7 +26,6 @@ float lite_texelsPerPixel = 0.0;
 // in alignPixel (vibrancy:pixel_alignment.glsl), without the limit on the move and for one position at
 // a time.
 void lite_find_texel(vec2 texel, vec2 uvDx, vec2 uvDy, vec3 posDx, vec3 posDy) {
-    lite_texel = ivec2(floor(texel));
     lite_texelPlace = texel;
     lite_texelsPerPixel = min(length(uvDx), length(uvDy));
     float determinant = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
@@ -35,15 +33,23 @@ void lite_find_texel(vec2 texel, vec2 uvDx, vec2 uvDy, vec3 posDx, vec3 posDy) {
         // One texel all over, or a face seen exactly edge on.
         lite_texelU = vec3(0.0);
         lite_texelV = vec3(0.0);
-        lite_toTexelCentre = vec3(0.0);
         return;
     }
     lite_texelU = (posDx * uvDy.y - posDy * uvDx.y) / determinant;
     lite_texelV = (posDy * uvDx.x - posDx * uvDy.x) / determinant;
-    vec2 toCentre = vec2(lite_texel) + 0.5 - texel;
+}
+
+// The texel's place in the bound texture.
+ivec2 lite_texel() {
+    return ivec2(floor(lite_texelPlace));
+}
+
+// The way from the fragment to the texel's centre.
+vec3 lite_to_texel_centre() {
+    vec2 toCentre = floor(lite_texelPlace) + 0.5 - lite_texelPlace;
     vec3 move = lite_texelU * toCentre.x + lite_texelV * toCentre.y;
     // Derivatives lose their meaning on faces seen almost edge on; no texel's centre is a block away.
-    lite_toTexelCentre = move / max(1.0, length(move));
+    return move / max(1.0, length(move));
 }
 
 // Texels to a block of the texture under this fragment, for patterns that count texels across blocks.

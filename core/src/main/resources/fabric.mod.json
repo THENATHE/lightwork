@@ -65,6 +65,7 @@
         "litelights-farterrain.mixins.json",
         "litelights-farterrain-sodium.mixins.json",
         "litelights-overlays-sodium.mixins.json",
+        "litelights-shapes.mixins.json",
         "litelights-speedups.mixins.json",
         "headroom-server.mixins.json",
         {
@@ -81,6 +82,10 @@
         },
         {
             "config": "headroom-profiler.mixins.json",
+            "environment": "client"
+        },
+        {
+            "config": "headroom-charts.mixins.json",
             "environment": "client"
         },
         {
@@ -118,6 +123,7 @@
         "asynclocator": "*",
         "badoptimizations": "*",
         "bellows": "*",
+        "betterf3": "*",
         "bigwater": "*",
         "blindspot": "*",
         "crankshaft": "*",
@@ -135,6 +141,7 @@
         "polymer-core": "*",
         "snow": "*",
         "snowrealmagic": "*",
+        "skinlayers3d": "*",
         "squall": "*",
         "streamsreflowing": "*",
         "structure_layout_optimizer": "*",

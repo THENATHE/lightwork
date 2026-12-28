@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
@@ -56,9 +57,11 @@ final class SurfaceAtlas implements AutoCloseable {
     /** Null without depth. */
     private final @Nullable GpuTexture depthTexture;
     private final @Nullable GpuTextureView depthView;
+    /** Whether a texture with holes has relief, which only comes from a resource pack ({@link SurfaceHeights} gives it none). */
+    private final boolean hasReliefInHoles;
 
     /** Of the whole atlas, {@code depth} is null if there is to be none. */
-    private record Texels(byte[] surfaces, byte @Nullable [] depth) {
+    private record Texels(byte[] surfaces, byte @Nullable [] depth, boolean hasReliefInHoles) {
     }
 
     /** {@code softness} is how much slopes come from the shapes a texture shows, see {@link SurfaceTexels.Model}. */
@@ -69,6 +72,7 @@ final class SurfaceAtlas implements AutoCloseable {
         int levels = blockTexture.getMipLevels();
         Texels drawn = draw(atlas, width, height, softness, withDepth);
         byte[] texels = drawn.surfaces;
+        hasReliefInHoles = drawn.hasReliefInHoles;
 
         texture = createTexture("Block surfaces", GpuFormat.RGBA8_UNORM, width, height, levels);
 
@@ -110,6 +114,10 @@ final class SurfaceAtlas implements AutoCloseable {
         return depthView;
     }
 
+    boolean hasReliefInHoles() {
+        return hasReliefInHoles;
+    }
+
     GpuTextureView view() {
         return view;
     }
@@ -147,6 +155,7 @@ final class SurfaceAtlas implements AutoCloseable {
         Map<Identifier, Integer> edges = new HashMap<>();
         Map<Identifier, Usage> usages = findUsages(edges);
         ResourceManager resources = Minecraft.getInstance().getResourceManager();
+        var hasReliefInHoles = new AtomicBoolean();
         TextureAtlas shineAtlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(Vibrancy.materialAtlasId);
 
         // finding the shapes in a texture takes a while, and no two sprites share a texel
@@ -166,6 +175,10 @@ final class SurfaceAtlas implements AutoCloseable {
 
             if (heights != null) {
                 material = material.withGivenHeights();
+
+                if (withDepth && hasHoles(contents, width, height)) {
+                    hasReliefInHoles.set(true);
+                }
             } else if (withRelief) {
                 heights = SurfaceHeights.of(width, height, colors(contents, width, height), material);
             }
@@ -191,13 +204,23 @@ final class SurfaceAtlas implements AutoCloseable {
             }
         });
 
-        return new Texels(texels, depth);
+        return new Texels(texels, depth, hasReliefInHoles.get());
     }
 
     /** What a resource pack says, null if it says nothing. */
     private static float @Nullable [] givenHeights(int width, int height, Usage usage, SurfaceMaps maps, ResourceManager resources) {
         float[] given = usage.heights == null ? null : SurfaceMaps.readHeights(resources, usage.heights, width, height);
         return given == null ? maps.heights() : given;
+    }
+
+    private static boolean hasHoles(SpriteContents contents, int width, int height) {
+        for (float opacity : average(contents, width, height, color -> ARGB.alpha(color) / 255.0F)) {
+            if (opacity < 1.0F) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** Red, green and blue of each texel, NaN where there is a hole. */

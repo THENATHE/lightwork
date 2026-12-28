@@ -127,6 +127,8 @@ final class OldSettings {
         ConfigMigrations.realtimeUpdates(copy);
         ConfigMigrations.pixelLockSwitches(copy);
         ConfigMigrations.keepShadowDetail(copy);
+        ConfigMigrations.gridRays(copy);
+        ConfigMigrations.mergedRows(copy);
         return copy;
     }
 

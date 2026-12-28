@@ -1,4 +1,4 @@
-#version 330
+#version 460
 #extension GL_ARB_separate_shader_objects : require
 
 // LiteLights' own far terrain, shaded as near terrain is: the block atlas's own sprites (mip level
@@ -147,11 +147,6 @@ vec4 lite_far_ice(vec4 iceTexel, vec3 waterTint, vec3 light, LiteSurface surface
     return color;
 #endif
     vec3 reflection = lite_water_shaded_sky(direction, shade) * lite_water_sky_visibility(surface.lightCoord);
-    if (steps > 0 && lite_scene_copy_valid() && !lite_feature(LITE_FEATURE_CAMERA_UNDERWATER)) {
-        vec4 hit = lite_water_trace(surface.position, direction, 0.5, steps, 2);
-        hit.a *= LITE_WATER_TRACE_FADE(surface.position);
-        reflection = mix(reflection, hit.rgb, hit.a);
-    }
     color.rgb = mix(color.rgb, reflection, clamp(fresnel * LiteWaterParams.x * 0.8, 0.0, 1.0));
     return color;
 }
@@ -517,8 +512,8 @@ void main() {
     // Past the shadow distance the sun map's shadows have faded out to nothing (lite_sun_shadow ends
     // in a full fade there), and most far land lies past it: its texel fetches are left out
     // (far-perf-120). Far shadows fall on it after, in their own pass.
-    vec3 shadowPosition = lite_shadows_at_texels() ? cameraRelative + lite_toTexelCentre : cameraRelative;
-    surface.shadow = lite_world_pass() && length(cameraRelative.xz) < LiteShadowParams.w ? lite_sun_shadow(shadowPosition, normal, true) : 1.0;
+    vec3 shadowPosition = lite_locked(LITE_LOCK_SHADOWS) ? cameraRelative + lite_to_texel_centre() : cameraRelative;
+    surface.shadow = lite_world_pass() && length(cameraRelative.xz) < LiteShadowParams.w ? lite_sun_shadow(shadowPosition, normal) : 1.0;
 
     vec4 worldLight = lite_world_light(FarLightmap, lightCoord, surface.shadow, surface.facing);
     vec3 albedo = color.rgb;

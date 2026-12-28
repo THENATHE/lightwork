@@ -39,8 +39,9 @@ class SettingsMergeTest {
             JsonObject merged = both("\"shadows.world_shadows\": " + liteSun, "{\"skyLights.enabled\": " + realtimeSun
                     + ", \"blockLights.raytraced.enabled\": " + torches + ", \"rayTracing.enabled\": " + rays + "}");
             String name = "Lite " + liteSun + ", Realtime " + realtimeSun + ", torches " + torches + ", rays " + rays;
-            String mode = rays && torches ? "ray_traced" : realtimeSun ? "realtime" : liteSun ? "lite" : "vanilla";
+            String mode = rays && torches ? "ray_traced" : realtimeSun || liteSun ? "lite" : "vanilla";
             assertEquals(mode, text(merged.get("lighting.mode")), name);
+            assertEquals(realtimeSun && !(rays && torches), merged.get("lighting.grid_sunlight").getAsBoolean(), name);
             assertEquals(rays && torches ? realtimeSun ? "realtime" : liteSun ? "lite" : "off" : "default", text(merged.get("lighting.traced_sun")), name);
             assertFalse(merged.has("lighting.lite_shade"), name);
             assertEquals(torches, merged.get("lights.torch_shadows").getAsBoolean(), name);
@@ -69,15 +70,6 @@ class SettingsMergeTest {
         assertEquals("keep", text(both("\"shadows.entities\": false", "{\"entityShadows.hideVanillaShadows\": false}").get("shadows.round")));
         assertEquals("keep", text(vibrancy("\"entityShadows.hideVanillaShadows\": false").get("shadows.round")));
         assertEquals("hide_where_real", text(vibrancy("\"entityShadows.hideVanillaShadows\": true").get("shadows.round")));
-    }
-
-    @Test
-    void theMapOfTheSunThatWasDrawnCounts() {
-        String noSky = "{\"skyLights.enabled\": false, \"skyLights.resolution\": 1024}";
-        assertEquals("fast", text(both("\"shadows.world_shadows\": true, \"shadows.detail\": \"fast\"", noSky).get("shadows.detail")));
-        assertEquals("fast", text(both("\"shadows.world_shadows\": false, \"shadows.detail\": \"fast\"", noSky).get("shadows.detail")), "both chosen");
-        assertEquals("fastest", text(both("\"shadows.world_shadows\": false, \"shadows.detail\": \"sharpest\"", noSky).get("shadows.detail")), "one chosen");
-        assertEquals("sharpest", text(both("\"shadows.world_shadows\": false, \"shadows.detail\": \"fast\"", "{}").get("shadows.detail")));
     }
 
     @Test
@@ -116,7 +108,7 @@ class SettingsMergeTest {
     void theLogNamesWhatTheTwoDisagreeAbout() {
         JsonObject lite = UnifiedConfig.json("{\"schema\": 7, \"options\": {\"shadows.reach\": 128, \"shadows.entities\": false, \"shadows.detail\": \"ultra\"}}");
         List<String> lines = SettingsMerge.merge(lite, UnifiedConfig.json("{}"), false).disagreements();
-        assertEquals(3, lines.size(), lines.toString());
+        assertEquals(2, lines.size(), lines.toString());
         assertTrue(lines.getFirst().contains("128") && lines.getFirst().contains("256"));
         assertFalse(SettingsMerge.merge(lite, null, false).disagreements().stream().findAny().isPresent());
     }

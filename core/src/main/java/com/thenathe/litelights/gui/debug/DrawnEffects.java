@@ -3,7 +3,6 @@ package com.thenathe.litelights.gui.debug;
 import com.thenathe.litelights.api.LiteLightsApi;
 import com.thenathe.litelights.config.DimensionOptions.Aspect;
 import com.thenathe.litelights.config.RequiredMod;
-import com.thenathe.litelights.config.ShadowMapSizes;
 import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.RenderSettingsAccess;
@@ -18,6 +17,7 @@ import com.thenathe.litelights.render.feature.water.WaterRenderer;
 import com.thenathe.litelights.render.frame.DimensionGate;
 import com.thenathe.litelights.render.frame.FrameFlags;
 import com.thenathe.litelights.render.frame.FrameState;
+import com.thenathe.litelights.render.gridrays.BlockGrid;
 import com.thenathe.litelights.render.hdr.HdrOutput;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.ARGB;
@@ -30,22 +30,23 @@ import org.jspecify.annotations.Nullable;
  * {@link com.thenathe.litelights.api.LightReport}.
  *
  * @param hasSodium     whether Sodium is there in a version that can be used
- * @param mobMap        whether mobs are drawn into a shadow map for the sun or moon
+ * @param mobBoxes      whether mobs stand in the block grid as boxes, which is where their shadows come from without rays
  * @param farDistance   how far far terrain is drawn, in blocks, or 0 while it isn't
  * @param cloudsDrawn   whether the chosen clouds are drawn here
  */
-record DrawnEffects(boolean hasSodium, Sun sun, boolean mobMap, int mobReach, Mirrors mirrors, Sunbeams sunbeams,
+record DrawnEffects(boolean hasSodium, Sun sun, boolean mobBoxes, int mobReach, Mirrors mirrors, Sunbeams sunbeams,
                     float farDistance, boolean cloudsDrawn, Picture picture) {
     /** Why the sun and moon cast no shadows although they are to. */
     enum SunObstacle { NONE, NO_SUN, DIMENSION, UNDERWATER, FAILED }
 
     /**
-     * @param map       whether the shadow map is drawn and read
-     * @param rays      whether rays were asked for, which there may be nothing to send through yet
-     * @param keepsPace whether the map follows the light, instead of being kept for a while
-     * @param perSecond how often it is drawn then, 0 for every frame
+     * @param grid      whether grid rays find the shadows, all of them or the ones hardware rays leave over
+     * @param rays      whether hardware rays were asked for, which there may be nothing to send through yet
+     * @param reach     how far shadows are asked for, in blocks
+     * @param gridReach how far the block grid goes from the camera, in blocks
+     * @param softened  whether the shadows are blurred before they are drawn
      */
-    record Sun(boolean map, boolean rays, boolean keepsPace, boolean glides, int perSecond, int mapSize, int reach, SunObstacle obstacle) {
+    record Sun(boolean grid, boolean rays, int reach, int gridReach, boolean softened, SunObstacle obstacle) {
     }
 
     enum MirrorKind { NONE, CURRENT, SCREEN_SPACE, RAY_TRACED }
@@ -73,18 +74,18 @@ record DrawnEffects(boolean hasSodium, Sun sun, boolean mobMap, int mobReach, Mi
         FrameState frame = renderer.frame();
         boolean isUnderwater = (frame.featureFlags & FrameFlags.FEATURE_CAMERA_UNDERWATER) != 0;
         return new DrawnEffects(RequiredMod.SODIUM.installed(), sun(renderer, settings.shadows(), level, isUnderwater),
-            renderer.drawsCreatureShadows() && !renderer.raysReplaceMaps(), settings.shadows().mobReach(), mirrors(settings.water()),
+            renderer.drawsCreatureShadows(), settings.shadows().mobReach(), mirrors(settings.water()),
             sunbeams(settings, isUnderwater), LiteLightsApi.farTerrain().farDistance(), cloudsDrawn(settings), picture(settings, frame));
     }
 
     /**
-     * The one place that says which kinds of shadows the sun has. Without the map while rays do all of it, {@code map} is
-     * false and {@code rays} true, and the line leaves out what is about the map.
+     * The one place that says which kinds of shadows the sun has. While hardware rays do all of it, {@code grid} is false
+     * and {@code rays} true.
      */
     private static Sun sun(LiteLightsRenderer renderer, RenderSettings.Shadows shadows, @Nullable Level level, boolean isUnderwater) {
-        boolean keepsPace = shadows.redraw() == RenderSettings.ShadowRedraw.EVERY_FRAME;
-        return new Sun(renderer.shadowsActive() && !renderer.raysReplaceMaps(), renderer.sunHasRays(), keepsPace, keepsPace && shadows.glide(), shadows.redrawsPerSecond(),
-            ShadowMapSizes.inUse(), shadows.reach(), obstacle(renderer, shadows, level, isUnderwater));
+        BlockGrid.Stats grid = renderer.gridStats();
+        return new Sun(renderer.shadowsActive() && !renderer.raysReplaceMaps(), renderer.sunHasRays(), shadows.reach(),
+            grid == null ? 0 : grid.reachInBlocks(), renderer.shadowsSoftened(), obstacle(renderer, shadows, level, isUnderwater));
     }
 
     /** What LiteLightsRenderer.beforeLevel stops at, in the same order. */

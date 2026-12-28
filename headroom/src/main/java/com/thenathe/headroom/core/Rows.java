@@ -1,5 +1,6 @@
 package com.thenathe.headroom.core;
 
+import com.thenathe.headroom.charts.ChartRows;
 import com.thenathe.headroom.client.ClientRows;
 import com.thenathe.headroom.client.StartupRows;
 import com.thenathe.headroom.culling.CullingRows;
@@ -29,5 +30,6 @@ final class Rows {
         NetworkRows.register(core);
         WorldRows.register(core);
         ProfilerRows.register(core);
+        ChartRows.register(core);
     }
 }

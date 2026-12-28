@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -86,6 +87,12 @@ public final class SettingsScreen extends Screen {
     private Object described;
     private int describeScroll;
     private boolean previewLabelShown;
+    /** The button whose text was copied last, the name it goes back to, and when ({@code System.nanoTime}). */
+    private LiteButton copied;
+    private Component copiedName;
+    private long copiedUntil;
+    private CopyButton copyAll;
+    private final long openedAt = System.nanoTime();
     private List<Object> builtLayout = List.of();
     /** The pointer while the list draws (-1 outside it), and the compact row tag under it, if any. */
     private int listPointerX = -1;
@@ -284,7 +291,7 @@ public final class SettingsScreen extends Screen {
         // The three preview buttons get their names when there's room, otherwise only their pictures.
         // Each is as wide as its longest name, so clicking through its choices never moves anything.
         PreviewControls[] controls = PreviewControls.values();
-        int room = right - doneW - 60 - left;
+        int room = addCopyButtons(right - doneW - FRAME_TIME_W, left + controls.length * (PREVIEW_GLYPH_W + 2) + 6) - 6 - left;
         Component previewLabel = Component.translatable("litelights.preview");
         int labelW = font.width(previewLabel) + 6;
         int[] namedW = new int[controls.length];
@@ -308,6 +315,91 @@ public final class SettingsScreen extends Screen {
     }
 
     private static final int PREVIEW_GLYPH_W = 22;
+    /** The room the frame time has beside Done. */
+    private static final int FRAME_TIME_W = 60;
+    private static final long COPIED_SHOWN_NANOS = 1_500_000_000L;
+
+    /**
+     * "Copy this page" and "Copy all" (SettingsReport), right-aligned at {@code right}, with shorter names where the
+     * full ones would reach left of {@code leastLeft}. Returns where they start.
+     */
+    private int addCopyButtons(int right, int leastLeft) {
+        Component page = Component.translatable("litelights.report.copy_page");
+        Component all = Component.translatable("litelights.report.copy_all");
+        if (right - buttonW(page) - 2 - buttonW(all) < leastLeft) {
+            page = Component.translatable("litelights.report.copy_page.short");
+            all = Component.translatable("litelights.report.copy_all.short");
+        }
+        int y = layout.footerY();
+        int allX = right - buttonW(all);
+        int pageX = allX - 2 - buttonW(page);
+        addCopyButton(pageX, y, page, "litelights.report.copy_page.tooltip", button -> {
+            SettingsReport.copy(reportOfPage());
+            showCopied(button, button.name);
+        });
+        copyAll = addCopyButton(allX, y, all, "litelights.report.copy_all.tooltip", button -> {
+            // for as long as it takes, which is mostly no time at all
+            button.setMessage(Component.translatable("litelights.report.measuring"));
+            SettingsReport.copyAll(openedAt, () -> showCopied(button, button.name));
+        });
+        return pageX;
+    }
+
+    private int buttonW(Component name) {
+        return font.width(name) + 12;
+    }
+
+    private CopyButton addCopyButton(int x, int y, Component name, String tooltipKey, Consumer<CopyButton> copy) {
+        CopyButton button = new CopyButton(x, y, buttonW(name), name, copy);
+        button.setTooltip(Tooltip.create(Component.translatable(tooltipKey)));
+        return addRenderableWidget(button);
+    }
+
+    private static final class CopyButton extends LiteButton {
+        private final Component name;
+        private final Consumer<CopyButton> copy;
+
+        CopyButton(int x, int y, int w, Component name, Consumer<CopyButton> copy) {
+            super(x, y, w, ScreenLayout.FOOTER_H, name, () -> { });
+            this.name = name;
+            this.copy = copy;
+        }
+
+        @Override
+        public void onPress(InputWithModifiers input) {
+            copy.accept(this);
+        }
+    }
+
+    /** The button says "Copied" for a moment, which is all the answer a click on it gets. */
+    private void showCopied(LiteButton button, Component name) {
+        restoreCopied();
+        copied = button;
+        copiedName = name;
+        copiedUntil = System.nanoTime() + COPIED_SHOWN_NANOS;
+        button.setMessage(Component.translatable("litelights.report.copied"));
+    }
+
+    private void restoreCopied() {
+        if (copied != null) {
+            copied.setMessage(copiedName);
+            copied = null;
+        }
+    }
+
+    private Component pageName() {
+        Pages.PageInfo info = Pages.find(page);
+        return Component.translatable(info != null ? info.labelKey() : "litelights.page.credits");
+    }
+
+    /** For QA: what "Copy this page" and "Copy all" would put on the clipboard now. */
+    public String reportOfPage() {
+        return SettingsReport.ofPage(pageName(), models.get(page), openedAt);
+    }
+
+    public String reportOfAllPages() {
+        return SettingsReport.ofAllPages(openedAt);
+    }
 
     /** A preview button: shows its current choice and steps to the next one on each click. */
     private static final class PreviewButton extends LiteButton {
@@ -1078,6 +1170,12 @@ public final class SettingsScreen extends Screen {
         int mouseX = graphics.mouseX();
         int mouseY = graphics.mouseY();
         frameTimer.tick();
+        if (copied != null && System.nanoTime() - copiedUntil > 0) {
+            restoreCopied();
+        }
+        if (copyAll != null && copyAll.isHovered()) {
+            SettingsReport.prepare();
+        }
         rebuildIfLayoutChanged();
         refreshActive();
         // While the popup is open, nothing under it reacts to the pointer.

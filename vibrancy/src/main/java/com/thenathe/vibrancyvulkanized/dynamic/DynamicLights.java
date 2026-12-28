@@ -3,6 +3,7 @@ package com.thenathe.vibrancyvulkanized.dynamic;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
+import com.thenathe.litelights.api.FrameWork;
 import com.thenathe.litelights.api.LightReport;
 import com.thenathe.vibrancyvulkanized.VanillaLightMode;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
@@ -37,6 +39,7 @@ import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.HitResult;
@@ -59,11 +62,19 @@ public final class DynamicLights {
     public static final int MOST = 16;
     /** How far from the camera, in blocks, they are looked for. */
     private static final double DISTANCE = 48.0;
-    /** The same for those that are drawn here, whose light would be gone further away. */
+    /** The same for those that are drawn here. Further away they still glow, without shadows. */
     private static final double OWN_DISTANCE = 64.0;
-    /** Lights that are weaker than this are hardly there. */
+    /** Lights that are weaker than this are hardly there, and cast no shadow. */
     private static final int LEAST_LUMINANCE = 4;
     private static final int BRIGHTEST = 15;
+
+    /** Things that have been where they are for this many ticks are drawn as one light with all others in the same block. */
+    private static final int HEAP_TICKS = 10;
+    /** Faster than this, in blocks a tick, and what is worked out for a place is of no use once it is known. */
+    private static final double FAST = 0.35;
+    /** For how many lights the walls around them are looked up in a frame, and how many are looked for from the camera in a tick. */
+    private static final int WALLS_PER_FRAME = 4;
+    private static final int SIGHTS_PER_TICK = 24;
 
     /** How much darker than it says, in levels, a light can be at its center and still count as drawn. */
     private static final int DRAWN_SLACK = 3;
@@ -108,6 +119,12 @@ public final class DynamicLights {
         @Nullable Vec3 wayToHand;
         /** How far on that way the light is, from 0 to 1. */
         double reach;
+        /** How it is drawn where that is done here. */
+        @Nullable Shiner shiner;
+        /** What it is drawn as one with, or null if it is by itself. */
+        @Nullable Shiner heap;
+        Vec3 lastPlace = Vec3.ZERO;
+        int stillTicks;
 
         Source(Entity entity) {
             this.entity = entity;
@@ -131,6 +148,15 @@ public final class DynamicLights {
     /** Whether the other mod draws its lights, as far as is known. */
     private static boolean isOtherDrawing = true;
     private static int ticksWithoutOther;
+
+    private record Heap(BlockPos pos, BlockLightType.Raytraced.Info info, int luminance) {
+    }
+
+    /** What lies in the same block and glows in the same way, however many that are. */
+    private static Map<Heap, Shiner> heaps = Map.of();
+    private static int mostCasting = MOST;
+    private static int nextWalls;
+    private static int nextSight;
 
     // debug info
     private static int moved;
@@ -197,6 +223,12 @@ public final class DynamicLights {
         lookForOtherLight(current);
         choose(minecraft.gameRenderer.mainCamera().position());
         fillFloors(current);
+
+        if (isOwn) {
+            findHeaps();
+            lookForShiners(current, minecraft.gameRenderer.mainCamera().position());
+        }
+
         OwnLights.tick(current);
     }
 
@@ -207,7 +239,8 @@ public final class DynamicLights {
             isOwn = isWanted;
             sources.values().forEach(DynamicLights::release);
             lights = List.of();
-            OwnLights.show(List.of());
+            heaps = Map.of();
+            OwnLights.show(List.of(), List.of());
         }
     }
 
@@ -237,10 +270,10 @@ public final class DynamicLights {
 
     private static void findSources(ClientLevel level, Vec3 camera) {
         Map<Integer, Source> found = new HashMap<>();
-        double distance = isOwn ? OWN_DISTANCE : DISTANCE;
 
         for (Entity entity : level.entitiesForRendering()) {
-            if (entity.isSpectator() || entity.distanceToSqr(camera) > distance * distance) {
+            // nobody else draws the light of one that is drawn here, so none is too far or too faint to be one
+            if (entity.isSpectator() || !isOwn && entity.distanceToSqr(camera) > DISTANCE * DISTANCE) {
                 continue;
             }
 
@@ -256,7 +289,7 @@ public final class DynamicLights {
                 measure(level, source);
             }
 
-            if (source.luminance >= LEAST_LUMINANCE) {
+            if (source.luminance >= (isOwn ? 1 : LEAST_LUMINANCE)) {
                 source.undrawnTicks = isDrawn(level, source) ? 0 : source.undrawnTicks + 1;
                 found.put(entity.getId(), source);
             }
@@ -402,8 +435,10 @@ public final class DynamicLights {
         List<Candidate> candidates = new ArrayList<>();
 
         for (Source source : sources.values()) {
-            if (source.isDrawn()) {
-                candidates.add(new Candidate(source.entity.getId(), glowOf(source, 1.0F), Math.sqrt(source.entity.distanceToSqr(camera)), source.isChosen));
+            double distance = Math.sqrt(source.entity.distanceToSqr(camera));
+
+            if (source.isDrawn() && source.luminance >= LEAST_LUMINANCE && distance <= (isOwn ? OWN_DISTANCE : DISTANCE)) {
+                candidates.add(new Candidate(source.entity.getId(), glowOf(source, 1.0F), distance, source.isChosen));
             }
 
             source.isChosen = false;
@@ -411,7 +446,7 @@ public final class DynamicLights {
 
         List<DynamicLight> chosen = new ArrayList<>();
 
-        for (Candidate candidate : LightChoice.choose(candidates, MOST)) {
+        for (Candidate candidate : LightChoice.choose(candidates, mostCasting)) {
             Source source = sources.get(candidate.id());
             source.isChosen = true;
 
@@ -585,17 +620,21 @@ public final class DynamicLights {
         for (DynamicLight light : lights) {
             light.floor.onChanged(minX, minY, minZ, maxX, maxY, maxZ);
         }
+
+        for (Shiner shiner : OwnLights.shiners()) {
+            shiner.onChanged(minX, minY, minZ, maxX, maxY, maxZ);
+        }
     }
 
     private static boolean isInFloor(DynamicLight light) {
         return light.floor.isAround(light.glow().x(), light.glow().y(), light.glow().z());
     }
 
-    private static final class LevelBlocks implements LightFloor.Blocks {
-        private final ClientLevel level;
+    static final class LevelBlocks implements LightFloor.Blocks {
+        private final Level level;
         private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
-        LevelBlocks(ClientLevel level) {
+        LevelBlocks(Level level) {
             this.level = level;
         }
 
@@ -621,7 +660,7 @@ public final class DynamicLights {
         if (sources.isEmpty()) {
             if (isOwn) {
                 // or what the last of them was held by stays lit
-                OwnLights.show(List.of());
+                OwnLights.show(List.of(), List.of());
             }
 
             return;
@@ -654,19 +693,136 @@ public final class DynamicLights {
         }
 
         if (isOwn) {
-            OwnLights.show(casting());
+            List<Shiner> shiners = shiners(seconds);
+            lookForWalls(shiners);
+            OwnLights.show(casting(), shiners);
         }
     }
 
-    /** Once it is known which lights are on screen, and where their shadows are. */
-    public static void prepareOwn(List<RaytracedLight> visible, LightFrame frame) {
-        if (isOwn) {
-            OwnLights.upload(visible.stream().filter(DynamicLights::isOwn).map(DynamicLight.class::cast).toList(), frame);
+    /**
+     * Everything that glows, as it is drawn here: first what casts shadows, or did until now. All of it shines in the same
+     * way, so nothing but its shadow changes for a light that becomes one of those or is one no longer.
+     */
+    private static List<Shiner> shiners(float seconds) {
+        Minecraft minecraft = Minecraft.getInstance();
+        List<Shiner> casting = new ArrayList<>();
+        List<Shiner> others = new ArrayList<>();
+
+        for (Source source : sources.values()) {
+            if (source.light == null && source.heap != null) {
+                continue;
+            }
+
+            boolean isFrozen = level.tickRateManager().isEntityFrozen(source.entity);
+            Glow glow = source.light == null
+                    ? glowOf(source, minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(!isFrozen))
+                    : source.light.glow();
+            Shiner shiner = source.shiner == null ? shinerOf(source) : source.shiner;
+            shiner.light = source.light;
+            shiner.place(glow.fromX(), glow.fromY(), glow.fromZ(), source.luminance);
+            (source.light == null ? others : casting).add(shiner);
         }
+
+        casting.addAll(others);
+        casting.addAll(heaps.values());
+        casting.forEach(shiner -> shiner.fade(seconds));
+        return casting;
+    }
+
+    private static Shiner shinerOf(Source source) {
+        BlockLightType.Raytraced.Info info = source.light == null
+                ? GlowInfo.of(source.entity, source.stack, source.luminance)
+                : source.light.info;
+
+        if (source.shiner == null) {
+            source.shiner = new Shiner(info, source.entity.getId());
+        }
+
+        source.shiner.info = info;
+        return source.shiner;
+    }
+
+    /**
+     * Draws what lies in one block as one light, such as a bundle of arrows that hit the same spot. They are as bright
+     * together as each by itself, and a pixel has less to go through.
+     */
+    private static void findHeaps() {
+        Map<Heap, List<Source>> found = new LinkedHashMap<>();
+
+        for (Source source : sources.values()) {
+            Glow glow = glowOf(source, 1.0F);
+            Vec3 place = new Vec3(glow.fromX(), glow.fromY(), glow.fromZ());
+            double moved = place.distanceToSqr(source.lastPlace);
+            source.stillTicks = moved < 1.0E-6 ? source.stillTicks + 1 : 0;
+            source.lastPlace = place;
+            source.heap = null;
+            shinerOf(source).isFast = moved > FAST * FAST;
+
+            if (source.light == null && source.stillTicks >= HEAP_TICKS) {
+                found.computeIfAbsent(new Heap(BlockPos.containing(place), source.shiner.info, source.luminance), heap -> new ArrayList<>()).add(source);
+            }
+        }
+
+        Map<Heap, Shiner> next = new LinkedHashMap<>();
+
+        found.forEach((heap, members) -> {
+            if (members.size() < 2) {
+                return;
+            }
+
+            Shiner before = heaps.get(heap);
+            Shiner shiner = before == null ? new Shiner(heap.info, heap.pos.hashCode()) : before;
+            Vec3 middle = members.stream().map(source -> source.lastPlace).reduce(Vec3.ZERO, Vec3::add).scale(1.0 / members.size());
+            shiner.count = members.size();
+            shiner.place(middle.x, middle.y, middle.z, heap.luminance);
+            members.forEach(source -> source.heap = shiner);
+            next.put(heap, shiner);
+        });
+
+        heaps = next;
+    }
+
+    /** What light that isn't seen itself does on the other side of a wall. A few of those without shadows in turn. */
+    private static void lookForShiners(ClientLevel level, Vec3 camera) {
+        List<Shiner> shiners = OwnLights.shiners();
+        LevelBlocks blocks = new LevelBlocks(level);
+
+        for (int turn = 0; turn < Math.min(SIGHTS_PER_TICK, shiners.size()); turn++) {
+            nextSight = (nextSight + 1) % shiners.size();
+            Shiner shiner = shiners.get(nextSight);
+
+            if (shiner.light == null) {
+                Vec3 from = new Vec3(shiner.x, shiner.y, shiner.z);
+                shiner.isInSight = LampWalls.isOpen(from, camera, blocks::isSolid);
+            }
+        }
+    }
+
+    /** The walls around lights that send no rays, for a few of them in each frame. */
+    private static void lookForWalls(List<Shiner> shiners) {
+        LevelBlocks blocks = new LevelBlocks(level);
+        int measured = 0;
+
+        for (int turn = 0; turn < shiners.size() && measured < WALLS_PER_FRAME; turn++) {
+            nextWalls = (nextWalls + 1) % shiners.size();
+            Shiner shiner = shiners.get(nextWalls);
+
+            if (shiner.needsWalls()) {
+                shiner.measureWalls(blocks::isSolid);
+                measured++;
+            }
+        }
+
+        FrameWork.count(FrameWork.Kind.LAMP_WALLS_MEASURED, measured);
     }
 
     public static boolean isOwn(RaytracedLight light) {
         return light instanceof DynamicLight dynamic && dynamic.isOwn();
+    }
+
+    /** For tests: how many may cast shadows from the next tick on, up to {@link #MOST}. */
+    public static void castAtMost(int count) {
+        mostCasting = Math.min(count, MOST);
     }
 
     /** For the debug screen. */
@@ -762,6 +918,7 @@ public final class DynamicLights {
 
         sources.values().forEach(DynamicLights::release);
         sources.clear();
+        heaps = Map.of();
         lights = List.of();
         level = null;
         isOwn = false;
@@ -781,6 +938,6 @@ public final class DynamicLights {
 
     /** For the debug screen and for tests: how many things glow, how many of them cast shadows, and what they cost. */
     public static String describe() {
-        return "sources=" + sources.size() + " casting=" + casting().size() + " moved=" + moved + " filled=" + filled;
+        return "sources=" + sources.size() + " casting=" + casting().size() + " moved=" + moved + " filled=" + filled + " shiners=" + OwnLights.shiners().size();
     }
 }

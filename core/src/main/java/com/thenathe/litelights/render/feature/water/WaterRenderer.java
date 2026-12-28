@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.config.DimensionOptions.Aspect;
 import com.thenathe.litelights.config.Feature;
 import com.thenathe.litelights.render.LiteLightsRenderer;
@@ -58,6 +59,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.data.AtlasIds;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.material.Fluid;
@@ -87,6 +89,7 @@ public final class WaterRenderer {
     private final boolean bigWaterLoaded = FabricLoader.getInstance().isModLoaded("bigwater");
     private final boolean wakesLoaded = FabricLoader.getInstance().isModLoaded("wakes");
     private final FluidColumnMap columns = new FluidColumnMap();
+    private final LavaSurfaceMap lavaSurfaces = new LavaSurfaceMap();
     private final GlassWindowMap glassWindows = new GlassWindowMap();
     private final LargeFluidTextures largeTextures = new LargeFluidTextures();
     private final SceneCopy sceneCopy = new SceneCopy();
@@ -142,14 +145,14 @@ public final class WaterRenderer {
         PipelineOwners.claim(RenderFeature.UNDERWATER_BLUR, UnderwaterBlur.PIPELINE);
         PipelineOwners.claim(RenderFeature.CAMERA_WATER_FOG, CameraWaterFog.PIPELINE);
         Reflections.register();
-        LiteRenderEvents.FRAME_UPDATE.register(this::onFrameUpdate);
+        LiteRenderEvents.FRAME_UPDATE.register((frame, settings) -> WorkNames.run("water", () -> onFrameUpdate(frame, settings)));
         LiteRenderEvents.AFTER_LEVEL.register((target, frame) -> afterLevel());
         // Reflections are traced in the water shader itself; only the depth blur and the water of a
         // small body the camera is in are post passes.
         LitePostChain.register(PostSlot.UNDERWATER, this::drawUnderwater);
         ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> onChunkChanged(chunk.getPos().x(), chunk.getPos().z()));
         ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> onChunkChanged(chunk.getPos().x(), chunk.getPos().z()));
-        ClientTickEvents.END_CLIENT_TICK.register(this::clientTick);
+        ClientTickEvents.END_CLIENT_TICK.register(client -> WorkNames.run("Lightwork water", () -> clientTick(client)));
         ClientTickEvents.END_CLIENT_TICK.register(CameraWaterBody.get()::tick);
         markCompatibility();
     }
@@ -288,6 +291,9 @@ public final class WaterRenderer {
             if (columns.hasOrigin()) {
                 flags |= WaterFlags.COLUMN_MAP;
             }
+            if ((flags & WaterFlags.LAVA_CRUST) != 0) {
+                lavaSurfaces.update(level, cameraX, cameraZ, water.lavaCrustUnderground() || inNether(), fluidData);
+            }
             // The waves read the shore field, which takes a moment to work out after they're turned on.
             if (!columns.hasShoreField()) {
                 flags &= ~WaterFlags.OCEAN_WAVES;
@@ -346,7 +352,7 @@ public final class WaterRenderer {
         if (water.edgeFoam()) {
             flags |= WaterFlags.SHORE_FOAM;
         }
-        if (water.lavaCrust()) {
+        if (crustHere(water)) {
             flags |= WaterFlags.LAVA_CRUST;
         }
         if (water.floatingLeaves()) {
@@ -385,6 +391,16 @@ public final class WaterRenderer {
         return flags;
     }
 
+    /** Lava crust is on, and in the Nether its own switch as well, which stands for all of the lava there. */
+    private static boolean crustHere(RenderSettings.Water water) {
+        return water.lavaCrust() && (water.netherLavaCrust() || !inNether());
+    }
+
+    private static boolean inNether() {
+        ClientLevel level = Minecraft.getInstance().level;
+        return level != null && level.dimension() == Level.NETHER;
+    }
+
     /** Wakes are on, not handled by Wakes (the mod), allowed in this dimension and not waiting for a retry. */
     private boolean wakesWanted(RenderSettings settings) {
         return settings.water().wakes() && !wakesLoaded && DimensionGate.allows(Aspect.EFFECTS) && RenderFeatureStatus.mayRun(RenderFeature.WAKES);
@@ -401,11 +417,10 @@ public final class WaterRenderer {
         Vector4f fog = levelState.cameraRenderState.fogData.color;
         uniforms.horizonColor.set(fog.x, fog.y, fog.z, 1.0f);
 
-        int waterTile = water.largeWaterScale();
-        int lavaTile = water.largeLavaScale();
+        int tile = water.largeTextureScale();
         FluidStripLayout layout = fluidData.strip();
-        int waterFlowTile = waterTile * 2;
-        int lavaFlowTile = lavaTile * 2;
+        int waterFlowTile = tile * 2;
+        int lavaFlowTile = tile * 2;
         if (layout != null) {
             uniforms.stripLayout.set(fluidData.u(layout.stillSize()), fluidData.u(layout.flowSize()),
                 fluidData.v(layout.stillSize()), fluidData.v(layout.flowSize()));
@@ -416,10 +431,10 @@ public final class WaterRenderer {
                 layout.waterStill().frames(), layout.waterFlow().frames());
             uniforms.lavaFrames.set(layout.lavaStill().frameAt(ticks), layout.lavaFlow().frameAt(ticks),
                 layout.lavaStill().frames(), layout.lavaFlow().frames());
-            waterFlowTile = layout.flowTileBlocks(waterTile);
-            lavaFlowTile = layout.flowTileBlocks(lavaTile);
+            waterFlowTile = layout.flowTileBlocks(tile);
+            lavaFlowTile = layout.flowTileBlocks(tile);
         }
-        uniforms.params.set(water.mirrorStrength(), water.mirrorDetail().reflectionSteps(), waterTile, lavaTile);
+        uniforms.params.set(water.mirrorStrength(), 0.0f, tile, tile);
 
         // Device depth = A + B / view depth, from the level's projection (see lite_water_view_depth).
         Matrix4fc projection = LiteLightsRenderer.get().projection().unjittered();
@@ -437,9 +452,9 @@ public final class WaterRenderer {
             uniforms.alternateFluidSprites[3], uniforms.lavaStillSprite, uniforms.lavaFlowSprite,
             uniforms.iceSprites[0], uniforms.iceSprites[1], uniforms.iceSprites[2]);
         uniforms.fluidExtent.set(columns.highestSurface(), columns.anyPlantInSnow() ? 1 : 0, (int) spriteCells, (int) (spriteCells >>> 32));
-        uniforms.waterTileOrigin.set(Math.floorMod(blockX, waterTile), Math.floorMod(blockZ, waterTile),
+        uniforms.waterTileOrigin.set(Math.floorMod(blockX, tile), Math.floorMod(blockZ, tile),
             Math.floorMod(blockX, waterFlowTile), Math.floorMod(blockZ, waterFlowTile));
-        uniforms.lavaTileOrigin.set(Math.floorMod(blockX, lavaTile), Math.floorMod(blockZ, lavaTile),
+        uniforms.lavaTileOrigin.set(Math.floorMod(blockX, tile), Math.floorMod(blockZ, tile),
             Math.floorMod(blockX, lavaFlowTile), Math.floorMod(blockZ, lavaFlowTile));
         uniforms.anchor.set(Math.floorMod(blockX, ANCHOR_PERIOD), Math.floorMod(blockZ, ANCHOR_PERIOD),
             Math.floorMod(blockY, waterFlowTile), Math.floorMod(blockY, lavaFlowTile));
@@ -659,6 +674,7 @@ public final class WaterRenderer {
 
     public void onBlockChanged(BlockPos pos, BlockState oldState, BlockState newState) {
         columns.markBlock(pos.getX(), pos.getZ());
+        lavaSurfaces.markBlock(pos, oldState, newState);
         if (WindowGlass.isGlass(oldState) || WindowGlass.isGlass(newState)) {
             glassWindows.markChunk(pos.getX() >> 4, pos.getZ() >> 4);
         }
@@ -669,6 +685,7 @@ public final class WaterRenderer {
             return;
         }
         columns.markChunk(chunkX, chunkZ);
+        lavaSurfaces.markChunk(chunkX, chunkZ);
         glassWindows.markChunk(chunkX, chunkZ);
     }
 
@@ -803,6 +820,7 @@ public final class WaterRenderer {
     public void onWorldLeft() {
         otherWaterModels = null;
         columns.reset();
+        lavaSurfaces.reset();
         glassWindows.forget();
         swell.reset();
         lastShaderSeconds = Float.NaN;
@@ -1005,6 +1023,11 @@ public final class WaterRenderer {
     /** The column map's raw column and shader texel at a world column, for the edge foam QA. */
     public int[] fluidColumnForQa(int x, int z) {
         return columns.columnForQa(x, z);
+    }
+
+    /** QA: how many lava surfaces with a crust a world column holds, once every chunk around has been read; until then -1. */
+    public int lavaSurfacesForQa(int x, int z) {
+        return lavaSurfaces.isComplete() ? lavaSurfaces.surfacesForQa(x, z) : -1;
     }
 
     /**

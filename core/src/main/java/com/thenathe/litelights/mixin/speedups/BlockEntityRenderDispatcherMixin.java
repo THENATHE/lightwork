@@ -2,8 +2,8 @@ package com.thenathe.litelights.mixin.speedups;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.thenathe.headroom.client.ClientRows;
 import com.thenathe.litelights.api.VulkanOnly;
-import com.thenathe.litelights.config.SpeedUpChoice;
 import com.thenathe.litelights.speedups.RendererSlot;
 import com.thenathe.litelights.speedups.SpeedUpCounters;
 import java.util.Map;
@@ -20,7 +20,7 @@ abstract class BlockEntityRenderDispatcherMixin {
         },
         at = @At(value = "INVOKE", target = "Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;"))
     private Object litelights$rememberedRenderer(Map<?, ?> renderers, Object type, Operation<Object> original) {
-        if (VulkanOnly.switchedOff() || !(type instanceof RendererSlot slot) || !SpeedUpChoice.remembersRenderers()
+        if (VulkanOnly.switchedOff() || !(type instanceof RendererSlot slot) || !ClientRows.RENDERER_LOOKUP.isActive()
             || !RendererSlot.rememberable(renderers)) {
             return original.call(renderers, type);
         }

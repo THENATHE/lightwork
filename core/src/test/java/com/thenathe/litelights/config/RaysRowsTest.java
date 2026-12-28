@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import com.thenathe.litelights.config.LightOptions.BouncedLight;
-import com.thenathe.litelights.config.LightOptions.RaysPerShadow;
 import com.thenathe.litelights.config.LightOptions.TracedSun;
 import com.thenathe.litelights.config.LiteLightsOptions.LightingMode;
 import com.thenathe.litelights.config.LiteLightsOptions.ReflectionKind;
@@ -30,8 +29,8 @@ class RaysRowsTest {
     private static final RowState NO_RAYS = new RowState.Unavailable("no ray tracing");
     private static final List<String> PARTS = List.of(LightOptions.RAY_TRACING_FEATURE, LightOptions.TRACED_SUN_FEATURE,
         LightOptions.TRACED_MOBS_FEATURE, LightOptions.TRACED_BOUNCES_FEATURE);
-    private static final List<Option<?>> OF_RAY_TRACED_MODE = List.of(LightOptions.RAYS, LightOptions.LIGHT_SIZE,
-        LightOptions.MOBS_TRACED, LightOptions.TRACED_MOST, LightOptions.TRACED_DISTANCE, LightOptions.RAYS_AT_EDGES, LightOptions.SUN_RAYS_AT_EDGES);
+    private static final List<Option<?>> OF_RAY_TRACED_MODE = List.of(LightOptions.GRID_ONLY, LightOptions.GRID_FIRST,
+        LightOptions.TRACED_MOST, LightOptions.TRACED_DISTANCE);
 
     @TempDir
     static Path folder;
@@ -48,12 +47,10 @@ class RaysRowsTest {
     void chooseRaysEverywhere() throws ReflectiveOperationException {
         RequiredMod.pretend(id -> true);
         LiteLightsConfig.registry().resetAll();
-        for (Option<?> option : List.of(LightOptions.RAYS, LightOptions.LIGHT_SIZE, LightOptions.MOBS_TRACED,
-            LightOptions.BOUNCE_RAYS, LightOptions.BOUNCES)) {
+        for (Option<?> option : List.of(LightOptions.BOUNCE_RAYS, LightOptions.BOUNCES)) {
             wasBuilt.put(option, (boolean) built().get(option));
             built().set(option, true);
         }
-        LightOptions.RAYS.set(RaysPerShadow.RAYS_4);
         LightOptions.TRACED_SUN.set(TracedSun.RAY_TRACED);
         LightOptions.BOUNCE.set(BouncedLight.RAY_TRACED);
         LiteLightsOptions.REFLECTION_KIND.set(ReflectionKind.RAY_TRACED);

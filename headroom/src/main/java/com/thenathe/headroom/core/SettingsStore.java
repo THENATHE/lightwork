@@ -104,6 +104,29 @@ public final class SettingsStore {
         LOGGER.info("Took over the settings in {}: {}", source, values);
     }
 
+    /**
+     * What somebody chose for an optimization while it had a row goes to the row it is part of now, the first time only and
+     * only if nothing was chosen there: off if this had been switched off, on if it had been switched on. The old value stays.
+     */
+    synchronized void takeOver(String id, Optimization row) {
+        JsonElement stored = unclaimed.get(id);
+        JsonArray done = root.get("joined") instanceof JsonArray list ? list : new JsonArray();
+        if (stored == null || done.contains(new JsonPrimitive(id))) {
+            return;
+        }
+        done.add(id);
+        root.add("joined", done);
+        hasUnsaved = true;
+        if (row.setting().isChosen() || !(row.setting().defaultValue() instanceof Switch usual)) {
+            return;
+        }
+        Switch other = usual == Switch.OFF ? Switch.ON : Switch.OFF;
+        if (stored.equals(new JsonPrimitive(Setting.storedName(other)))) {
+            LOGGER.info("{} is part of {} now, which is {} as {} was", id, row.id(), Setting.storedName(other), id);
+            row.setting().load(stored);
+        }
+    }
+
     private synchronized void markUnsaved() {
         hasUnsaved = true;
     }

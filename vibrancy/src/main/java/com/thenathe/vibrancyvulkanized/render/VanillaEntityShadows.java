@@ -1,5 +1,6 @@
 package com.thenathe.vibrancyvulkanized.render;
 
+import com.thenathe.litelights.api.GridRays;
 import com.thenathe.litelights.api.RealShadows;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.rt.RayTracing;
@@ -21,7 +22,7 @@ public final class VanillaEntityShadows implements RealShadows {
     @Override
     public float strengthFor(EntityRenderState state) {
         if (!VibrancySettings.enabled || !VibrancySettings.hideVanillaEntityShadows || !VibrancySettings.entityShadowsEnabled
-                || EntityGeometry.isLeftOut(state.entityType)) {
+                || EntityGeometry.isLeftOut(state.entityType) || GridRays.inUse() && !GridRays.boxes(state.entityType)) {
             return 0.0F;
         }
 

@@ -17,10 +17,11 @@ import org.lwjgl.system.MemoryUtil;
  * {@link RainTopGrid}), the glass windows under those (256 x 128 from y 512,
  * {@link GlassWindowGrid}), the shore field for the ocean waves under them (256 x 256 from y 640,
  * {@link ShoreField}), the wakes under that (256 x 256 from y 896, {@link WakeField}) and where leaves
- * lie under trees under those (256 x 256 from y 1152, {@link GroundLeavesGrid}) and where snow gathers
- * on leaves and under trees at the bottom (256 x 256 from y 1408, {@link SnowCoverGrid}); the large
- * textures' frame strip sits to their right, mipmapped. Until the large textures are wanted the
- * texture is just the seven maps.
+ * lie under trees under those (256 x 256 from y 1152, {@link GroundLeavesGrid}), where snow gathers
+ * on leaves and under trees under those (256 x 256 from y 1408, {@link SnowCoverGrid}) and the lava
+ * surfaces at the bottom (256 x 1024 from y 1664, {@link LavaSurfaceGrid}); the large textures' frame
+ * strip sits to their right, mipmapped. Until the large textures are wanted the texture is just the
+ * eight maps.
  */
 final class FluidDataTexture implements AutoCloseable {
     static final int COLUMN_REGION = FluidColumnGrid.SIZE;
@@ -36,7 +37,9 @@ final class FluidDataTexture implements AutoCloseable {
     static final int GROUND_LEAVES_Y = WAKE_FIELD_Y + WakeField.SIZE;
     /** Where snow gathers on leaves and under trees starts this many texels down, below the ground leaves. */
     static final int SNOW_COVER_Y = GROUND_LEAVES_Y + GroundLeavesGrid.SIZE;
-    private static final int MAPS_HEIGHT = SNOW_COVER_Y + SnowCoverGrid.SIZE;
+    /** The lava surfaces start this many texels down, below where snow gathers. */
+    static final int LAVA_SURFACES_Y = SNOW_COVER_Y + SnowCoverGrid.SIZE;
+    private static final int MAPS_HEIGHT = LAVA_SURFACES_Y + LavaSurfaceGrid.ROWS;
 
     private @Nullable GpuTexture texture;
     private @Nullable GpuTextureView view;
@@ -91,6 +94,18 @@ final class FluidDataTexture implements AutoCloseable {
     /** Writes one chunk's 16 x 16 texels of where snow gathers on leaves and under trees. */
     void writeSnowCover(int x, int z, ByteBuffer texels) {
         RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, texels, 0, 0, x, SNOW_COVER_Y + z, 16, 16);
+    }
+
+    /** Writes one chunk's lava surfaces, 16 texels wide and {@link LavaSurfaceGrid#LAYERS} rows for each row of columns. */
+    void writeLavaSurfaces(int x, int z, ByteBuffer texels) {
+        RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, texels, 0, 0, x, LAVA_SURFACES_Y + z * LavaSurfaceGrid.LAYERS,
+            16, 16 * LavaSurfaceGrid.LAYERS);
+    }
+
+    /** Writes the lava surfaces of the whole window, in the texture's own (wrapped) order. */
+    void writeAllLavaSurfaces(ByteBuffer texels) {
+        RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, texels, 0, 0, 0, LAVA_SURFACES_Y,
+            LavaSurfaceGrid.SIZE, LavaSurfaceGrid.ROWS);
     }
 
     /** Writes the whole shore field, its texels in the texture's own (wrapped) order. */

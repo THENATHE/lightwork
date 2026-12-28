@@ -42,7 +42,6 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
     private static final float PREVIEW_THUNDER_EASE_SECONDS = 0.3f;
 
     /** How far around a sunlit spot ray landing looks for shade, in blocks. */
-    private static final float LANDING_REACH = 1.75f;
 
     private final BlockPos.MutableBlockPos cameraBlock = new BlockPos.MutableBlockPos();
     private boolean surfaceRowsReady;
@@ -60,7 +59,8 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
     public void onFrameUpdate(FrameState frame, RenderSettings settings) {
         RenderSettings.Lighting lighting = settings.lighting();
         underwater = (frame.featureFlags & FrameFlags.FEATURE_CAMERA_UNDERWATER) != 0;
-        sunShadows = (frame.featureFlags & FrameFlags.FEATURE_SUN_MAP) != 0 || frame.sunHasOnlyRays;
+        boolean gridCasts = frame.gridRays != 0L && (frame.featureFlags & FrameFlags.FEATURE_SHADOWS) != 0;
+        sunShadows = frame.sunHasOnlyRays || gridCasts;
         overworldSky = frame.dimensionKind == FrameFlags.DIMENSION_OVERWORLD;
         float aboveHorizon = LiteMath.smoothstep(0.0f, 0.12f, frame.sunDirection.w);
         sunPower = frame.sunColor.w * aboveHorizon * (1.0f - 0.85f * frame.weather.x);
@@ -85,7 +85,6 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
             landing = rayLandingStrength(lighting);
             if (landing > 0.0f) {
                 flags |= FrameFlags.FEATURE_RAY_LANDING;
-                setLandingSteps(frame.sunShadowMatrix, frame.shadowLightDirection, frame.rayLanding);
             }
         } else {
             frame.featureFlags &= ~FrameFlags.FEATURE_ENHANCED_LIGHT;
@@ -126,20 +125,6 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
     static float waterGlintTuning(RenderSettings.Lighting lighting) {
         return GlintScale.pack(GlintScale.waterSoftness(lighting.glintWaterSoftness()),
             GlintScale.waterIntensity(lighting.glintWaterIntensity()));
-    }
-
-    /**
-     * The steps ray landing takes across the light to see whether a sunlit spot has shade around it, as
-     * the sun map sees them. They are the same for every pixel, so the shader looks a spot up once and
-     * adds these instead of putting four more points through the matrix.
-     */
-    static void setLandingSteps(Matrix4fc toMap, Vector4fc light, Vector4f[] steps) {
-        Vector3f along = new Vector3f(light.x(), light.y(), light.z());
-        Vector3f side = along.cross(Math.abs(along.y) < 0.95f ? new Vector3f(0.0f, 1.0f, 0.0f) : new Vector3f(1.0f, 0.0f, 0.0f),
-            new Vector3f()).normalize();
-        Vector3f across = along.cross(side, new Vector3f());
-        steps[0].set(toMap.transformDirection(side.mul(LANDING_REACH)), 0.0f);
-        steps[1].set(toMap.transformDirection(across.mul(LANDING_REACH)), 0.0f);
     }
 
     /** Rays are sent through a scene that is brought up to date with the level, so it has to be asked for before. */

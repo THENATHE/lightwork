@@ -114,6 +114,7 @@ These projects had the idea first. Lightwork's version of each is its own. If yo
 ### Plants and particles
 
 - **Falling leaves** (from every kind of tree, drifting on the wind): idea by Fourmisain (Falling Leaves). Written from its public description only; Lightwork's falling leaves are vanilla's own leaf particles, steered by Lightwork's wind. Thank you.
+- **Layers with thickness** (3D Details: a skin's second layer, armour, saddles and clothes standing out from the body): idea by tr7zw (3D Skin Layers). Written from scratch from its public description; no code used. Thank you.
 - **Swaying lanterns** (hanging lanterns, their chains and hanging signs swinging in the wind): idea by Rilith (Swinging Lanterns). Written from scratch from its public description; no code used. Thank you.
 - **Splashes with boxes as large as they are drawn, and particle amounts that follow the game's own Particles setting:** ideas by fzzyhmstrs (Particle Core), from a study of how the mod works. No code used. Thank you.
 - **Falling leaves that are safe on other threads, and fewer particle groups for fire:** ideas by Harvey_Husky (AsyncParticles), from a study of how the mod works. No code used. Thank you.
@@ -172,6 +173,7 @@ Code likeness audits compare the mod with the projects it took ideas from: names
 | Falling Leaves | Fourmisain | Idea (falling leaves on the wind) | MIT | https://modrinth.com/mod/fallingleaves |
 | You Must Have The Rain | AppleNButter | Idea (rainbows after rain) | MIT | https://modrinth.com/mod/you-must-have-the-rain |
 | Snow | IMB11 | Idea (snowy leaves, snow under trees) | All Rights Reserved | https://modrinth.com/mod/snow |
+| 3D Skin Layers | tr7zw | Idea (a skin's second layer with thickness) | Its own licence | https://modrinth.com/mod/3dskinlayers |
 | Swinging Lanterns | Rilith | Idea (swinging lanterns and chains) | All Rights Reserved | https://modrinth.com/mod/swinging-lanterns |
 | Lava Particles \| More | stepqq | Idea (heat shimmer) | LGPL-3.0-only | https://www.curseforge.com/minecraft/mc-mods/lava-particles-more |
 | Snow! Real Magic | Snownee | Idea (snow over edges) | MIT | https://modrinth.com/mod/snow-real-magic |

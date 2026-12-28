@@ -1,6 +1,5 @@
 package com.thenathe.litelights.render.pipeline;
 
-import com.thenathe.headroom.client.PackedGlyphs;
 import com.thenathe.headroom.client.StartupRows;
 import com.thenathe.headroom.client.TextureCap;
 import com.thenathe.litelights.api.VulkanOnly;
@@ -35,8 +34,6 @@ public final class MenuReload {
         INSTANCE.watch(TextureCap::isOutdated);
         StartupRows.TEXTURE_CAP.setting().onChange(MenuReload::changed);
         StartupRows.TEXTURE_SIZE.onChange(MenuReload::changed);
-        INSTANCE.watch(PackedGlyphs::isOutdated);
-        StartupRows.PACKED_UNIFONT.setting().onChange(MenuReload::changed);
         INSTANCE.watch(ReloadDefines::isOutdated);
         ClientTickEvents.END_CLIENT_TICK.register(INSTANCE::onTick);
     }

@@ -6,6 +6,7 @@ import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.thenathe.headroom.vulkan.DeviceMemory;
+import com.thenathe.litelights.api.GridRays;
 import com.thenathe.litelights.api.ShadowMethod;
 import com.thenathe.vibrancyvulkanized.EntityShadowMethod;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
@@ -14,7 +15,6 @@ import com.thenathe.vibrancyvulkanized.render.EntityGeometry;
 import com.thenathe.vibrancyvulkanized.render.LightFrame;
 import com.thenathe.vibrancyvulkanized.render.LightShadowProvider;
 import com.thenathe.vibrancyvulkanized.render.PushConstants;
-import com.thenathe.vibrancyvulkanized.render.ShadowMapProvider;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,23 +25,19 @@ import net.typho.vibrancy.storage.RaytracedLight;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Terrain shadows from one or more rays per pixel and light, through the structure in a {@link TracedScene}. With
+ * Terrain shadows from a ray per pixel and light, through the structure in a {@link TracedScene}. With
  * {@link EntityShadowMethod#RAY_TRACED} the shadows of mobs near the closest lights as well, through a {@link MobScene}.
+ * Where a grid ray goes first, that is all its rays are for, and the structure has no terrain in it.
  *
  * <p>The game can't bind acceleration structures or storage buffers, so the shader gets their addresses as push constants.
  */
 final class RayQueryProvider implements LightShadowProvider {
     // same as in ray_query_term.glsl
-    private static final int FLAG_ONLY_EDGES = 8;
+    static final int FLAG_ONLY_EDGES = 8;
     private static final int FLAG_MOBS = 16;
-    private static final int FLAG_SOFT = 32;
-    private static final int FLAG_SHARED = 64;
-
-    /** How large a lamp is, in blocks, for a single ray where shadows are softer with distance. The flame of a torch is about as wide. */
-    private static final float SMALL_LAMP = 0.07F;
+    private static final int FLAG_CASTS_ONLY = 128;
 
     private final TracedScene scene;
-    private final ShadowMapProvider maps;
     private final SunRays sun;
     private final ShaftLamps shaftLamps;
     private DeviceMemory.@Nullable Buffer lightTable;
@@ -51,17 +47,12 @@ final class RayQueryProvider implements LightShadowProvider {
     private int generation;
     /** Null unless mobs are ray traced. */
     private @Nullable MobScene mobs;
-    private int raysPerShadow = VibrancySettings.raysPerShadow;
-    private float lightSize = wantedLightSize();
     private final BindGroupLayout bindGroupLayout = BindGroupLayout.builder()
             .withUniform("u_TransmissionTex", UniformType.COMBINED_IMAGE_SAMPLER)
-            .withUniform("u_ShadowTex", UniformType.COMBINED_IMAGE_SAMPLER)
-            .withUniform("u_TranslucentDepthTex", UniformType.COMBINED_IMAGE_SAMPLER)
             .build();
 
-    RayQueryProvider(TracedScene scene, ShadowMapProvider maps) {
+    RayQueryProvider(TracedScene scene) {
         this.scene = scene;
-        this.maps = maps;
         this.generation = scene.generation();
         sun = new SunRays(scene);
         shaftLamps = new ShaftLamps(scene);
@@ -74,7 +65,7 @@ final class RayQueryProvider implements LightShadowProvider {
 
     @Override
     public String getFragmentShader() {
-        return "raytraced_light/render_ray_query";
+        return "dynamic_light/render_ray_query";
     }
 
     @Override
@@ -99,19 +90,15 @@ final class RayQueryProvider implements LightShadowProvider {
 
     @Override
     public void update(List<RaytracedLight> lights, List<RaytracedLight> visible, LightFrame frame) {
-        boolean haveChanged = scene.update(lights, sun.isPlaced(), sun.farReach(), frame);
+        boolean haveChanged = scene.update(lights, lampsMeetBlocks() || sun.meetsBlocks(), sun.isPlaced(), sun.farReach(), frame);
         if (scene.generation() != generation) {
             generation = scene.generation();
             lightAddresses.clear();
         }
         updateMobs(visible, frame);
-        boolean isShapeNew = raysPerShadow != VibrancySettings.raysPerShadow || lightSize != wantedLightSize();
-        raysPerShadow = VibrancySettings.raysPerShadow;
-        lightSize = wantedLightSize();
         // where the scene of mobs is can be different in every frame
-        TracedTerrain terrain = scene.terrain();
-        List<RaytracedLight> chosen = terrain == null ? List.of() : terrain.chosenLights();
-        if (haveChanged || isShapeNew || mobs != null || hasMoved(chosen)) {
+        List<RaytracedLight> chosen = scene.chosenLights();
+        if (haveChanged || mobs != null || hasMoved(chosen)) {
             uploadLights(chosen, scene.origin());
         }
         updateSun(frame);
@@ -127,9 +114,13 @@ final class RayQueryProvider implements LightShadowProvider {
         }
     }
 
-    /** The setting for the size is for more than one ray. */
-    private static float wantedLightSize() {
-        return VibrancySettings.raysPerShadow > 1 ? VibrancySettings.shadowLightSize : SMALL_LAMP;
+    /**
+     * Whether a ray to a lamp can meet a block in this frame, which then has to be in the scene. With a grid ray first it
+     * can't: only the mob whose box that one met is left to ask about. The rays of the light shafts have no grid ray before them.
+     */
+    private boolean lampsMeetBlocks() {
+        boolean isGridFirst = VibrancySettings.raysOnlyAtShadowEdges && GridRays.inUse() && !RayTracing.replacesMaps();
+        return !isGridFirst || shaftLamps.isPlaced();
     }
 
     boolean hasMobs() {
@@ -144,8 +135,17 @@ final class RayQueryProvider implements LightShadowProvider {
         return shaftLamps;
     }
 
-    static int flags(boolean hasMobs, boolean isSoft, boolean isShared) {
-        return (hasMobs ? FLAG_MOBS : 0) | (isSoft ? FLAG_SOFT : 0) | (isShared ? FLAG_SHARED : 0);
+    /** With {@link #FLAG_ONLY_EDGES} there is a grid ray first, and a hardware ray only where the box of a mob is in its way. */
+    static int flags(boolean hasMobs) {
+        return (hasMobs ? FLAG_MOBS : 0) | (VibrancySettings.raysOnlyAtShadowEdges ? FLAG_ONLY_EDGES : 0);
+    }
+
+    /**
+     * For a lamp that adds no light. The block grid always answers for blocks, as many such lights are in the middle of
+     * a hollow block, whose inner sides a hardware ray would meet.
+     */
+    static int flagsCastingOnly(boolean hasMobs) {
+        return FLAG_CASTS_ONLY | FLAG_ONLY_EDGES | (hasMobs ? FLAG_MOBS : 0);
     }
 
     private boolean hasMoved(List<RaytracedLight> lights) {
@@ -159,7 +159,6 @@ final class RayQueryProvider implements LightShadowProvider {
 
     /** Follows the setting. A failure costs only the rays for mobs, whose shadows then come from shadow maps again. */
     private void updateMobs(List<RaytracedLight> visible, LightFrame frame) {
-        TracedTerrain terrain = scene.terrain();
         if (!RayTracing.wantsMobs()) {
             closeMobs();
             return;
@@ -174,7 +173,7 @@ final class RayQueryProvider implements LightShadowProvider {
                 // what is drawn in this frame was read before there was anyone to read it
                 return;
             }
-            mobs.update(visible, light -> terrain != null && terrain.isReady(light), scene.origin(), frame);
+            mobs.update(visible, scene::isReady, scene.origin(), frame);
         } catch (Throwable problem) {
             RayTracing.failMobs(problem);
             closeMobs();
@@ -213,7 +212,7 @@ final class RayQueryProvider implements LightShadowProvider {
             RaytracedLight light = lights.get(i);
             long offset = (long) i * LightRecord.BYTES;
             LightRecord.write(table.mapped + offset, (float) (light.x - origin.getX()), (float) (light.y - origin.getY()),
-                    (float) (light.z - origin.getZ()), scene.structures.sectionTableAddress(), lightSize, raysPerShadow,
+                    (float) (light.z - origin.getZ()), scene.structures.sectionTableAddress(),
                     mobs == null ? 0L : mobs.sceneAddress(), mobs == null ? 0L : mobs.tableAddress(),
                     mobs == null ? AccelerationStructures.MASK_ENTITIES : mobs.maskFor(light));
             movesByLight.put(light, light.getMoves());
@@ -241,8 +240,7 @@ final class RayQueryProvider implements LightShadowProvider {
 
     @Override
     public boolean isReady(RaytracedLight light) {
-        TracedTerrain terrain = scene.terrain();
-        return terrain != null && terrain.isReady(light) && lightAddresses.containsKey(light);
+        return scene.isReady(light) && lightAddresses.containsKey(light);
     }
 
     @Override
@@ -255,18 +253,7 @@ final class RayQueryProvider implements LightShadowProvider {
         pass.setUniform("u_TransmissionTex",
                 Minecraft.getInstance().getTextureManager().getTexture(Vibrancy.transmissionAtlasLocation).textureView(),
                 RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-        int flags = maps.bindDepths(pass, light);
-        if (hasEntityShadows(light)) {
-            flags |= FLAG_MOBS;
-        }
-        if (raysPerShadow > 1) {
-            flags |= FLAG_SOFT;
-        }
-        if (VibrancySettings.smoothRays) {
-            flags |= FLAG_SHARED;
-        }
-        // a map that is waiting to be redrawn could be wrong about what changed
-        return VibrancySettings.raysOnlyAtShadowEdges && !maps.isDirty(light) ? flags | FLAG_ONLY_EDGES : flags;
+        return flags(hasEntityShadows(light));
     }
 
     @Override

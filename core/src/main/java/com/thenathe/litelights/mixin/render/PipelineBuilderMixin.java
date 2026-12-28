@@ -7,6 +7,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.ShaderSource;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
+import com.thenathe.headroom.vulkan.SlowBuilds;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.litelights.render.api.RenderFeature;
@@ -53,7 +54,10 @@ abstract class PipelineBuilderMixin {
             return original.call(vanilla != null ? vanilla : pipeline, subpass, shaderSource);
         }
         long requested = System.nanoTime();
-        CompiledRenderPipeline.Pending pending = original.call(pipeline, subpass, shaderSource);
+        CompiledRenderPipeline.Pending pending;
+        try (SlowBuilds.Build _ = SlowBuilds.start(pipeline.getLocation().toString())) {
+            pending = original.call(pipeline, subpass, shaderSource);
+        }
         if (pending != CompiledRenderPipeline.Pending.NULL) {
             return StartupTrace.timed(pipeline, pending, requested);
         }

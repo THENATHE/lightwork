@@ -14,9 +14,11 @@ import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.UniformType;
-import com.thenathe.vibrancyvulkanized.dynamic.OwnLights;
-import com.thenathe.vibrancyvulkanized.surface.SurfaceShading;
+import com.thenathe.headroom.vulkan.CoarseShading;
+import com.thenathe.litelights.api.GridRays;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
+import com.thenathe.vibrancyvulkanized.ambient.AmbientTerrain;
+import com.thenathe.vibrancyvulkanized.surface.SurfaceShading;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -62,6 +64,12 @@ public final class LightPipelines {
     // Terrain is moved in the same way as when it was drawn, so its depth is the same but for rounding. Overlays lie a hair above
     // the block they are on, and with more room than this the block would be lit through them.
     private static final DepthStencilState TERRAIN_LIGHT_DEPTH = new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false, 0.0F, 4.0F);
+    /**
+     * Only what is on screen of the terrain, for shaders that put it exactly where it was drawn ({@link AmbientTerrain#hasKnownPlaces}).
+     * With the one above, the holes in leaves and grass pass as well where something further away is seen through them, and
+     * the whole shader runs for light that ends up nowhere.
+     */
+    private static final DepthStencilState SAME_TERRAIN_DEPTH = new DepthStencilState(CompareOp.EQUAL, false);
     private static final ColorTargetState ADDITIVE = new ColorTargetState(new BlendFunction(BlendFactor.ONE, BlendFactor.ONE));
     /** Light on top of what is there, of which the alpha says how much is left. */
     private static final ColorTargetState ADDITIVE_WITH_SHADE = new ColorTargetState(new BlendFunction(BlendFactor.ONE, BlendFactor.SRC_ALPHA, BlendFactor.ZERO, BlendFactor.ONE));
@@ -174,6 +182,11 @@ public final class LightPipelines {
         }
     }
 
+    /** Whether a draw with {@code lamps_together/render.vsh} can go by {@link #SAME_TERRAIN_DEPTH}. */
+    private static boolean hasSameDepth(@Nullable VertexFormat format, boolean translucent) {
+        return format == null && !translucent && AmbientTerrain.hasKnownPlaces();
+    }
+
     private static void matchTerrain(RenderPipeline.Builder builder, boolean translucent) {
         builder.withBindGroupLayout(SECTION_TIMES);
 
@@ -198,62 +211,14 @@ public final class LightPipelines {
         return format == null ? SurfaceShading.variant(translucent) : "";
     }
 
-    public static RenderPipeline blockLight(LightShadowProvider shadows, @Nullable VertexFormat format, boolean translucent) {
-        return blockLight(shadows, format, translucent, false);
-    }
-
-    /** The same on terrain for a lamp that moves, which the game's own light has nothing of. See {@link OwnLights}. */
-    public static RenderPipeline heldLight(LightShadowProvider shadows, boolean translucent) {
-        return blockLight(shadows, null, translucent, true);
-    }
-
-    private static RenderPipeline blockLight(LightShadowProvider shadows, @Nullable VertexFormat format, boolean translucent, boolean isHeld) {
-        String type = isHeld ? shadows.getShaderDefine() + "_HELD" : shadows.getShaderDefine();
-        Variant variant = surfaceVariant("raytraced_light/render", type, translucent, shading(format, translucent));
-        VertexFormat vertexFormat = orTerrain(format);
-        RenderPipeline existing = find(variant, vertexFormat);
-
-        if (existing != null) {
-            return existing;
-        }
-
-        RenderPipeline.Builder builder = start(variant, vertexFormat);
-        matchSurface(builder, translucent);
-        leaveOutCovered(builder, translucent);
-
-        if (format == null) {
-            matchTerrain(builder, translucent);
-        }
-
-        castShadows(builder, shadows);
-
-        if (isHeld) {
-            builder.withShaderDefine("HELD");
-            builder.withBindGroupLayout(LIGHT_TEXTURE);
-            builder.withBindGroupLayout(OwnLights.getBindGroupLayout());
-            builder.withPushConstantSize((shadows.hasShadowData() ? 6 : 5) * PushConstants.VEC4);
-        }
-
-        // the game draws many entity models without culling
-        builder.withCull(format == null);
-        builder.withColorTargetState(ADDITIVE);
-
-        if (format == null) {
-            SurfaceShading.configure(builder, translucent, BlendFactor.ONE);
-        } else {
-            leaveOutLayersBelow(builder, translucent);
-        }
-
-        return add(variant, vertexFormat, builder);
-    }
-
     /**
-     * All lamps with shadow maps at once, see {@link LampsTogether}. {@code isEightBits} is whether the picture is stored that
-     * way, so that every lamp has to be rounded like that. {@code hasShade} is for doing the work of {@link #lampShade} along
-     * with it.
+     * The light of all lamps at once, see {@link LampsTogether}. {@code isEightBits} is whether the picture is stored that way, so
+     * that the light has to be rounded like that. {@code hasShade} is for taking from the game's own light what the shadows of the
+     * lamps do along with it, which only terrain can. With {@code isCoarse} it runs once for two by two pixels, see {@link CoarseShading}.
      */
-    static RenderPipeline lampsTogether(@Nullable VertexFormat format, boolean translucent, boolean isEightBits, boolean hasShade) {
-        String type = (isEightBits ? "eight_bits" : "default") + (hasShade ? "_shades" : "");
+    static RenderPipeline lampsTogether(@Nullable VertexFormat format, boolean translucent, boolean isEightBits, boolean hasShade, LampShadows shadows, boolean isCoarse) {
+        String type = (isEightBits ? "eight_bits" : "default") + (hasShade ? "_shades" : "") + shadows.suffix + (isCoarse ? "_coarse" : "")
+                + (hasSameDepth(format, translucent) ? "_same_depth" : "");
         Variant variant = surfaceVariant("lamps_together/render", type, translucent, shading(format, translucent));
         VertexFormat vertexFormat = orTerrain(format);
         RenderPipeline existing = find(variant, vertexFormat);
@@ -262,43 +227,35 @@ public final class LightPipelines {
             return existing;
         }
 
-        RenderPipeline.Builder builder = start(variant, vertexFormat);
-        matchSurface(builder, translucent);
-        leaveOutCovered(builder, translucent);
-        castShadowsOfAll(builder);
+        RenderPipeline.Builder builder = startLamps(variant, format, translucent, shadows);
 
         if (isEightBits) {
             builder.withShaderDefine("EIGHT_BITS");
         }
 
-        builder.withCull(format == null);
-        builder.withColorTargetState(ADDITIVE);
-
-        if (format == null) {
-            matchTerrain(builder, translucent);
-            SurfaceShading.configure(builder, translucent, BlendFactor.ONE);
-            builder.withPushConstantSize(5 * PushConstants.VEC4);
-
-            if (hasShade) {
-                builder.withShaderDefine("SHADES");
-                builder.withBindGroupLayout(LIGHT_TEXTURE);
-                builder.withColorTargetState(ADDITIVE_WITH_SHADE);
-            }
-        } else {
-            leaveOutLayersBelow(builder, translucent);
-            builder.withPushConstantSize(3 * PushConstants.VEC4);
+        if (hasShade) {
+            builder.withShaderDefine("SHADES");
+            builder.withBindGroupLayout(LIGHT_TEXTURE);
+            builder.withColorTargetState(ADDITIVE_WITH_SHADE);
         }
 
-        return add(variant, vertexFormat, builder);
+        if (isCoarse) {
+            builder.withShaderDefine("COARSE");
+        }
+
+        RenderPipeline pipeline = add(variant, vertexFormat, builder);
+
+        if (isCoarse) {
+            CoarseShading.use(pipeline.getLocation().toString());
+        }
+
+        return pipeline;
     }
 
-    /**
-     * What the shadows of lamps take from the game's own light, on what isn't translucent. Its alpha is what is left of the
-     * colour that is there. Formats of entities have to have the game's light in them. {@code isTraced} is for shadows from rays,
-     * where lamps have no maps.
-     */
-    static RenderPipeline lampShade(@Nullable VertexFormat format, boolean isTraced) {
-        Variant variant = surfaceVariant("lamps_together/render", isTraced ? "shade_only_traced" : "shade_only", false, "");
+    /** The same for all lamps that move, see {@link MovingLamps}. */
+    static RenderPipeline movingLamps(@Nullable VertexFormat format, boolean translucent, LampShadows shadows) {
+        String type = "moving" + shadows.suffix + (hasSameDepth(format, translucent) ? "_same_depth" : "");
+        Variant variant = surfaceVariant("lamps_together/render", type, translucent, shading(format, translucent));
         VertexFormat vertexFormat = orTerrain(format);
         RenderPipeline existing = find(variant, vertexFormat);
 
@@ -306,33 +263,67 @@ public final class LightPipelines {
             return existing;
         }
 
-        RenderPipeline.Builder builder = start(variant, vertexFormat);
-        matchSurface(builder, false);
-        leaveOutCovered(builder, false);
-        int constants = format == null ? 5 : 3;
+        RenderPipeline.Builder builder = startLamps(variant, format, translucent, shadows);
+        builder.withShaderDefine("MOVING");
+        builder.withBindGroupLayout(LIGHT_TEXTURE);
+        return add(variant, vertexFormat, builder);
+    }
 
-        if (isTraced) {
-            traceShadowsOfAll(builder);
-            constants++;
+    /** What the light of lamps on a surface always needs. */
+    private static RenderPipeline.Builder startLamps(Variant variant, @Nullable VertexFormat format, boolean translucent, LampShadows shadows) {
+        RenderPipeline.Builder builder = start(variant, orTerrain(format));
+        matchSurface(builder, translucent);
+        leaveOutCovered(builder, translucent);
+        findLamps(builder, shadows);
+        // the game draws many entity models without culling
+        builder.withCull(format == null);
+        builder.withColorTargetState(ADDITIVE);
+        builder.withPushConstantSize(lampConstants(format, shadows));
+
+        if (format == null) {
+            matchTerrain(builder, translucent);
+
+            if (hasSameDepth(format, translucent)) {
+                builder.withDepthStencilState(SAME_TERRAIN_DEPTH);
+            }
+
+            SurfaceShading.configure(builder, translucent, BlendFactor.ONE);
         } else {
-            castShadowsOfAll(builder);
+            leaveOutLayersBelow(builder, translucent);
         }
 
+        return builder;
+    }
+
+    /**
+     * What the shadows of lamps take from the game's own light on mobs. Its alpha is what is left of the colour that is there.
+     * The format has to have the game's light in it.
+     */
+    static RenderPipeline lampShade(VertexFormat format, LampShadows shadows) {
+        Variant variant = surfaceVariant("lamps_together/render", "shade_only" + shadows.suffix, false, "");
+        RenderPipeline existing = find(variant, format);
+
+        if (existing != null) {
+            return existing;
+        }
+
+        RenderPipeline.Builder builder = start(variant, format);
+        matchSurface(builder, false);
+        leaveOutCovered(builder, false);
+        findLamps(builder, shadows);
         builder.withShaderDefine("SHADE_ONLY");
         builder.withBindGroupLayout(LIGHT_TEXTURE);
         // hidden sides of a model must not reach past its outline, they would draw a dark line there
         builder.withCull(true);
         builder.withColorTargetState(DARKENING);
+        builder.withDepthStencilState(EVEN_LIGHT_DEPTH);
+        leaveOutLayersBelow(builder, false);
+        builder.withPushConstantSize(lampConstants(format, shadows));
+        return add(variant, format, builder);
+    }
 
-        if (format == null) {
-            matchTerrain(builder, false);
-        } else {
-            builder.withDepthStencilState(EVEN_LIGHT_DEPTH);
-            leaveOutLayersBelow(builder, false);
-        }
-
-        builder.withPushConstantSize(constants * PushConstants.VEC4);
-        return add(variant, vertexFormat, builder);
+    private static int lampConstants(@Nullable VertexFormat format, LampShadows shadows) {
+        return ((format == null ? 5 : 3) + (shadows == LampShadows.HARDWARE_RAYS ? 1 : 0)) * PushConstants.VEC4;
     }
 
     /**
@@ -359,7 +350,6 @@ public final class LightPipelines {
         }
 
         castShadows(builder, shadows);
-        builder.withFragmentShader(Vibrancy.id(shadows.getFragmentShader().replace("raytraced_light", "dynamic_light")));
         builder.withBindGroupLayout(LIGHT_TEXTURE);
         builder.withBindGroupLayout(FLOOR_TEXTURE);
         builder.withPushConstantSize((shadows.hasShadowData() ? 6 : 5) * PushConstants.VEC4);
@@ -368,36 +358,39 @@ public final class LightPipelines {
         return add(variant, vertexFormat, builder);
     }
 
-    /** For shaders that look up all lamps at once. */
-    private static void castShadowsOfAll(RenderPipeline.Builder builder) {
-        builder.withShaderDefine("SHADOW_PAGES");
+    /** For shaders that look up all lamps at once, and whether each of them is seen. */
+    private static void findLamps(RenderPipeline.Builder builder, LampShadows shadows) {
         builder.withBindGroupLayout(MATERIAL_TEXTURE);
-        builder.withBindGroupLayout(EntityShadowMaps.getBindGroupLayout());
-        builder.withBindGroupLayout(LampsTogether.getBindGroupLayout());
+
+        switch (shadows) {
+            case ANSWERS, SOFTENED_ANSWERS -> {
+                builder.withShaderDefine("LAMP_ANSWERS");
+
+                if (shadows == LampShadows.SOFTENED_ANSWERS) {
+                    builder.withShaderDefine("LAMP_SOFT");
+                }
+
+                builder.withBindGroupLayout(LampsTogether.getAnswersLayout());
+            }
+            case GRID_RAYS -> builder.withBindGroupLayout(LampsTogether.getListsLayout());
+            case HARDWARE_RAYS -> {
+                builder.withFragmentShader(Vibrancy.id("lamps_together/render_ray_query"));
+                builder.withShaderDefine("RAY_QUERY");
+                builder.withBindGroupLayout(LampsTogether.getTracedLayout());
+            }
+        }
     }
 
-    /** The same with rays instead of maps. */
-    private static void traceShadowsOfAll(RenderPipeline.Builder builder) {
-        builder.withFragmentShader(Vibrancy.id("lamps_together/render_ray_query"));
-        builder.withShaderDefine("RAY_QUERY");
-        builder.withBindGroupLayout(MATERIAL_TEXTURE);
-        builder.withBindGroupLayout(EntityShadowMaps.getBindGroupLayout());
-        builder.withBindGroupLayout(LampsTogether.getTracedLayout());
-    }
-
-    /** What a block light needs to know about its shadows. */
+    /** What a light that is drawn by itself needs to know about its shadows. */
     private static void castShadows(RenderPipeline.Builder builder, LightShadowProvider shadows) {
         builder.withFragmentShader(Vibrancy.id(shadows.getFragmentShader()));
         builder.withShaderDefine(shadows.getShaderDefine());
-        builder.withBindGroupLayout(MATERIAL_TEXTURE);
         builder.withBindGroupLayout(EntityShadowMaps.getBindGroupLayout());
         builder.withBindGroupLayout(shadows.getBindGroupLayout());
 
         if (shadows.hasShadowData()) {
             builder.withShaderDefine("SHADOW_DATA");
         }
-
-        builder.withPushConstantSize((shadows.hasShadowData() ? 5 : 4) * PushConstants.VEC4);
     }
 
     public static RenderPipeline blockLightShadowMap(boolean writeColor, @Nullable VertexFormat format) {
@@ -618,9 +611,12 @@ public final class LightPipelines {
             usual.add(subtleLight(true));
         }
 
-        if (VibrancySettings.enabled && VibrancySettings.raytracedLightsEnabled && VibrancySettings.lampsTogether) {
-            usual.add(lampsTogether(null, false, true, true));
-            usual.add(lampsTogether(null, true, true, false));
+        if (VibrancySettings.enabled && VibrancySettings.raytracedLightsEnabled) {
+            GridRays.TorchShadows chosen = GridRays.torchShadows();
+            boolean isCoarse = chosen.coarseLight() && CoarseShading.isAvailable();
+            usual.add(lampsTogether(null, false, true, true, LampShadows.answers(chosen.softEdges()), isCoarse));
+            usual.add(lampsTogether(null, false, true, true, LampShadows.GRID_RAYS, false));
+            usual.add(lampsTogether(null, true, true, false, LampShadows.GRID_RAYS, false));
         }
 
         return usual;
@@ -652,5 +648,6 @@ public final class LightPipelines {
     public static void retry() {
         failed.clear();
         LampsTogether.retry();
+        MovingLamps.retry();
     }
 }
