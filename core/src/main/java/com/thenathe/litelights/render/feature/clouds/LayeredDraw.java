@@ -15,7 +15,6 @@ import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
@@ -25,6 +24,7 @@ import com.thenathe.layeredclouds.LayeredBuild;
 import com.thenathe.layeredclouds.LayeredFaces;
 import com.thenathe.layeredclouds.LayeredLevels;
 import com.thenathe.litelights.LiteLightsClient;
+import com.thenathe.litelights.config.LiteLightsOptions;
 import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.pipeline.GuardedRenderPass;
 import com.thenathe.litelights.render.pipeline.PassLayouts;
@@ -36,6 +36,7 @@ import java.util.OptionalDouble;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.MappableRingBuffer;
 import org.joml.Matrix4fc;
+import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -52,8 +53,11 @@ import org.lwjgl.system.MemoryUtil;
  * exactly that face over the picture. That is how vanilla's Fancy clouds look (one translucent
  * surface, the far side of a cloud never showing through its near side) without having to sort
  * every face, and boxes of different levels that overlap still show only their outer surface.
- * Back faces are culled unless the camera is among the clouds' heights, where the inside of the
- * cloud it is in has to show. Render thread only.
+ * Back faces are always culled.
+ *
+ * <p>Round the camera a cloud is something to be in ({@link NearClouds}): faces close to the eye are left out of both passes
+ * and drawn by a third, in which they give way to the depth of cloud behind them, and while the camera is in a cloud a last
+ * full-screen draw lays the cloud between the eye and each pixel over the picture. Render thread only.
  */
 final class LayeredDraw implements AutoCloseable {
     /** How much of a build goes up in one frame. */
@@ -70,10 +74,22 @@ final class LayeredDraw implements AutoCloseable {
         .withUniform("LayeredCloudInfo", UniformType.UNIFORM_BUFFER)
         .withUniform("LayeredCloudFaces", UniformType.TEXEL_BUFFER, GpuFormat.RG32_UINT)
         .build();
-    static final RenderPipeline DEPTH = pipeline("depth", true, true);
-    static final RenderPipeline DEPTH_BOTH_SIDES = pipeline("depth_both_sides", true, false);
-    static final RenderPipeline COLOUR = pipeline("colour", false, true);
-    static final RenderPipeline COLOUR_BOTH_SIDES = pipeline("colour_both_sides", false, false);
+    private static final ColorTargetState NO_COLOUR = new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_NONE);
+    static final RenderPipeline DEPTH = pipeline("depth", NO_COLOUR, DepthStencilState.DEFAULT).build();
+    // Only the face that the depth pass kept: reversed depth, so nearer is greater.
+    private static final DepthStencilState KEPT_FACE = new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false);
+    private static final ColorTargetState OVER_THE_PICTURE = new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), ColorTargetState.WRITE_COLOR);
+    static final RenderPipeline COLOUR = pipeline("colour", OVER_THE_PICTURE, KEPT_FACE).build();
+    /** The faces close to the eye, which those two leave out: first the depth of the ones with thick cloud behind them. */
+    static final RenderPipeline NEAR_DEPTH = pipeline("near_depth", NO_COLOUR, DepthStencilState.DEFAULT).withShaderDefine("LITE_CLOUD_NEAR")
+        .withShaderDefine("LITE_CLOUD_DEPTH").withBindGroupLayout(NearClouds.LAYOUT).build();
+    static final RenderPipeline NEAR = pipeline("near", OVER_THE_PICTURE, KEPT_FACE).withShaderDefine("LITE_CLOUD_NEAR")
+        .withBindGroupLayout(NearClouds.LAYOUT).build();
+    /** The cloud that the camera is in. */
+    static final RenderPipeline INSIDE = PostPipelines.fullScreen("layered_clouds_inside", LiteLightsClient.id("clouds/layered_inside"),
+            PostPipelines.samplers("SceneDepth"), new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), PostPipelines.WRITE_RGB), 0)
+        .withBindGroupLayout(NearClouds.LAYOUT)
+        .build();
     // Vanilla's fog block: where vanilla's fog stands in for LiteLights', the fogged share of a pixel takes no shadow.
     static final RenderPipeline SHADOWS = PostPipelines.fullScreen("layered_cloud_shadows", LiteLightsClient.id("clouds/layered_shadow"),
             PostPipelines.samplers("SceneDepth", "ShadowMap"),
@@ -94,7 +110,7 @@ final class LayeredDraw implements AutoCloseable {
         .build();
     private static final int RAIN_INFO_SIZE = 16 * (1 + RainCurtains.MOST * 2);
     private static final int INFO_SIZE = new Std140SizeCalculator().putVec4().putVec4().putVec4().putVec4().putVec4().putVec4().putVec4()
-        .get();
+        .putVec4().get();
 
     private final MappableRingBuffer info = new MappableRingBuffer(() -> "LiteLights layered clouds info",
         GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_MAP_WRITE, INFO_SIZE);
@@ -112,10 +128,16 @@ final class LayeredDraw implements AutoCloseable {
     private int uploadedFaces;
     private final LayeredView frontView = new LayeredView();
     private final LayeredView leavingView = new LayeredView();
+    private final LayeredView frontNearView = new LayeredView();
+    private final LayeredView leavingNearView = new LayeredView();
+    private final NearClouds near = new NearClouds();
     /** This frame's, from {@link #prepare} to {@link #drawClouds}. */
     private IntList frontRuns = IntList.of();
     private IntList leavingRuns = IntList.of();
-    private boolean bothSides;
+    /** Of those, the ones that may have faces close to the eye. */
+    private IntList frontNearRuns = IntList.of();
+    private IntList leavingNearRuns = IntList.of();
+    private boolean isInside;
     private @Nullable GpuBuffer indexBuffer;
     private @Nullable GpuTexture shadowTexture;
     private @Nullable GpuTextureView shadowView;
@@ -123,12 +145,7 @@ final class LayeredDraw implements AutoCloseable {
     private @Nullable GpuTexture shadeTexture;
     private @Nullable GpuTextureView shadeView;
 
-    private static RenderPipeline pipeline(String name, boolean depthPass, boolean cull) {
-        ColorTargetState target = depthPass
-            ? new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_NONE)
-            : new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), ColorTargetState.WRITE_COLOR);
-        // The colour pass draws only the face the depth pass kept: reversed depth, so nearer is greater.
-        DepthStencilState depth = depthPass ? DepthStencilState.DEFAULT : new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false);
+    private static RenderPipeline.Builder pipeline(String name, ColorTargetState target, DepthStencilState depth) {
         return RenderPipeline.builder()
             .withLocation(LiteLightsClient.id("pipeline/layered_clouds_" + name))
             .withBindGroupLayout(BindGroupLayouts.PROJECTION)
@@ -139,10 +156,9 @@ final class LayeredDraw implements AutoCloseable {
             .withVertexShader(LiteLightsClient.id("clouds/layered"))
             .withFragmentShader(LiteLightsClient.id("clouds/layered"))
             .withPrimitiveTopology(PrimitiveTopology.QUADS)
-            .withCull(cull)
+            .withCull(true)
             .withColorTargetState(target)
-            .withDepthStencilState(depth)
-            .build();
+            .withDepthStencilState(depth);
     }
 
     /** Starts uploading a build's faces into the back buffer; a build still fading out there is let go. */
@@ -279,7 +295,7 @@ final class LayeredDraw implements AutoCloseable {
      * @param shownFrom  and at or over this (0: all of them)
      */
     record Frame(double originX, double floorY, double originZ, float red, float green, float blue, float moonlight, float progress,
-                 float fadeFrom, float fadeTo, boolean bothSides, float shownUnder, float shownFrom) {
+                 float fadeFrom, float fadeTo, float shownUnder, float shownFrom) {
     }
 
     /**
@@ -290,9 +306,11 @@ final class LayeredDraw implements AutoCloseable {
      * @param viewProjection to leave out the faces that aren't in view, or null to draw them all
      * @param waterOverEye  how far the water's surface lies over the eye while the camera is under
      *                      water (CameraWaterBody.waterOverEye), 0 in the air
+     * @param eye           where the picture is seen from, camera-relative: view bobbing moves it
      */
     boolean prepare(RenderTarget mainTarget, LayeredBuild shown, Frame frame, @Nullable LayeredBuild old, @Nullable Frame leaving,
-                    @Nullable ShadowPlace shadows, @Nullable Matrix4fc viewProjection, float waterOverEye) {
+                    @Nullable ShadowPlace shadows, @Nullable Matrix4fc viewProjection, float waterOverEye, Vector3fc eye) {
+        isInside = false;
         if (front == null || frontFaces == 0 || mainTarget.getDepthTextureView() == null) {
             return false;
         }
@@ -300,13 +318,20 @@ final class LayeredDraw implements AutoCloseable {
             drawShadows(mainTarget, shadows);
             drawShadeMap(shadows);
         }
-        bothSides = frame.bothSides();
-        writeInfo(info, frame, waterOverEye);
+        boolean givesWay = near.isNear() && waterOverEye <= 0.0f;
+        float givesWayWithin = givesWay ? NearClouds.FACES_GIVE_WAY : 0.0f;
+        isInside = givesWay && near.isAround();
+        writeInfo(info, frame, waterOverEye, eye, givesWayWithin);
         frontRuns = runs(frontView, shown, frame, viewProjection, frontFaces);
+        frontNearRuns = givesWay ? frontNearView.near(shown, frame.originX(), frame.floorY(), frame.originZ(), NearClouds.FACES_REACH) : IntList.of();
         leavingRuns = IntList.of();
+        leavingNearRuns = IntList.of();
         if (old != null && leaving != null && leavingFaces > 0 && back != null) {
-            writeInfo(leavingInfo, leaving, waterOverEye);
+            writeInfo(leavingInfo, leaving, waterOverEye, eye, givesWayWithin);
             leavingRuns = runs(leavingView, old, leaving, viewProjection, leavingFaces);
+            if (givesWay) {
+                leavingNearRuns = leavingNearView.near(old, leaving.originX(), leaving.floorY(), leaving.originZ(), NearClouds.FACES_REACH);
+            }
         }
         // Large enough since begin; this makes sure of it before a pass opens, as a buffer can't be replaced in one.
         indexBuffer = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).getBuffer(indexCount(Math.max(frontFaces, leavingFaces)));
@@ -329,43 +354,85 @@ final class LayeredDraw implements AutoCloseable {
 
     /** The same in a pass that is open already, which has the picture and its depth. */
     void drawClouds(RenderPass pass) {
+        pass.pushDebugGroup(() -> "LiteLights layered clouds");
         LiteLightsRenderer.get().bindWorldUniforms(pass);
         GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy());
         // The two builds show on complementary pixels, so neither covers the other and the order doesn't matter.
-        drawFaces(pass, transforms, leavingInfo, back, leavingRuns);
-        drawFaces(pass, transforms, info, front, frontRuns);
+        drawBuilds(pass, DEPTH, transforms, leavingRuns, frontRuns);
+        drawBuilds(pass, NEAR_DEPTH, transforms, leavingNearRuns, frontNearRuns);
+        drawBuilds(pass, COLOUR, transforms, leavingRuns, frontRuns);
+        drawBuilds(pass, NEAR, transforms, leavingNearRuns, frontNearRuns);
+        pass.popDebugGroup();
     }
 
-    private void writeInfo(MappableRingBuffer ring, Frame frame, float waterOverEye) {
+    private void drawBuilds(RenderPass pass, RenderPipeline pipeline, GpuBufferSlice transforms, IntList ofLeaving, IntList ofFront) {
+        drawFaces(pass, pipeline, transforms, leavingInfo, back, ofLeaving);
+        drawFaces(pass, pipeline, transforms, info, front, ofFront);
+    }
+
+    /** Whether {@link #drawInside} is still to come, once the clouds are drawn. */
+    boolean isInside() {
+        return isInside;
+    }
+
+    /** The cloud that the camera is in, over everything that {@link #drawClouds} and the passes before it have drawn. */
+    void drawInside(RenderTarget mainTarget) {
+        GpuTextureView depthView = mainTarget.getDepthTextureView();
+        GpuTextureView colourView = mainTarget.getColorTextureView();
+        if (!isInside || depthView == null || colourView == null) {
+            return;
+        }
+        isInside = false;
+        try (RenderPass pass = GuardedRenderPass.open(() -> "LiteLights inside a layered cloud", colourView, Optional.empty())) {
+            RenderSystem.bindDefaultUniforms(pass);
+            LiteLightsRenderer.get().bindWorldUniforms(pass);
+            pass.setPipeline(RenderSystem.getCompiledPipeline(INSIDE, pass.activeSubpass()));
+            pass.setUniform("SceneDepth", depthView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            near.bind(pass);
+            pass.draw(3, 1, 0, 0);
+        }
+    }
+
+    /** The clouds round the camera, to be updated before {@link #prepare}. */
+    NearClouds near() {
+        return near;
+    }
+
+    private void writeInfo(MappableRingBuffer ring, Frame frame, float waterOverEye, Vector3fc eye, float givesWayWithin) {
         ring.rotate();
         try (GpuBufferSlice.MappedView view = ring.currentBuffer().map(false, true)) {
             Std140Builder builder = Std140Builder.intoBuffer(view.data())
                 .putVec4((float) frame.originX(), (float) frame.floorY(), (float) frame.originZ(), LayeredLevels.STEP);
             builder.putVec4(cell(0), cell(1), cell(2), cell(3));
             builder.putVec4(bottom(0), bottom(1), bottom(2), bottom(3));
-            builder.putVec4(OPACITY[0], OPACITY[1], OPACITY[2], OPACITY[3]);
+            builder.putVec4(opacity(0), opacity(1), opacity(2), opacity(3));
             builder.putVec4(frame.red(), frame.green(), frame.blue(), frame.moonlight());
             builder.putVec4(frame.progress(), frame.fadeFrom(), frame.fadeTo(), waterOverEye);
             builder.putVec4(frame.shownUnder(), frame.shownFrom(), 0.0f, 0.0f);
+            builder.putVec4(eye.x(), eye.y(), eye.z(), givesWayWithin);
         }
     }
 
-    private void drawFaces(RenderPass pass, GpuBufferSlice transforms, MappableRingBuffer ring, @Nullable GpuBuffer faces, IntList runs) {
+    private static float opacity(int level) {
+        return Math.min(OPACITY[level] * LiteLightsOptions.CLOUD_OPACITY.value(), 1.0f);
+    }
+
+    private void drawFaces(RenderPass pass, RenderPipeline pipeline, GpuBufferSlice transforms, MappableRingBuffer ring, @Nullable GpuBuffer faces,
+                           IntList runs) {
         if (faces == null || indexBuffer == null || runs.isEmpty()) {
             return;
         }
-        IndexType indexType = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).type();
-        for (RenderPipeline pipeline : bothSides ? new RenderPipeline[] {DEPTH_BOTH_SIDES, COLOUR_BOTH_SIDES}
-                : new RenderPipeline[] {DEPTH, COLOUR}) {
-            pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
-            pass.setUniform("DynamicTransforms", transforms);
-            pass.setIndexBuffer(indexBuffer, indexType);
-            pass.setVertexBuffer(0, null);
-            pass.setUniform("LayeredCloudInfo", ring.currentBuffer());
-            pass.setUniform("LayeredCloudFaces", faces);
-            for (int run = 0; run < runs.size(); run += 2) {
-                pass.drawIndexed(indexCount(runs.getInt(run + 1)), 1, indexCount(runs.getInt(run)), 0, 0);
-            }
+        pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
+        pass.setUniform("DynamicTransforms", transforms);
+        pass.setIndexBuffer(indexBuffer, RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).type());
+        pass.setVertexBuffer(0, null);
+        pass.setUniform("LayeredCloudInfo", ring.currentBuffer());
+        pass.setUniform("LayeredCloudFaces", faces);
+        if (pipeline == NEAR || pipeline == NEAR_DEPTH) {
+            near.bind(pass);
+        }
+        for (int run = 0; run < runs.size(); run += 2) {
+            pass.drawIndexed(indexCount(runs.getInt(run + 1)), 1, indexCount(runs.getInt(run)), 0, 0);
         }
     }
 
@@ -488,6 +555,7 @@ final class LayeredDraw implements AutoCloseable {
         info.close();
         leavingInfo.close();
         rainInfo.close();
+        near.close();
         if (front != null) {
             front.close();
         }

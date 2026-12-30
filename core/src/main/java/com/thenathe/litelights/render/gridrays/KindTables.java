@@ -14,6 +14,9 @@ import java.util.Set;
  * ({@link GridFormat}): each kind is a list of flat faces, taken from the block's model, or of boxes. A face has a
  * mask of the holes in its texture. Kinds with the same shapes and holes that the wind moves alike are one kind, whatever
  * block they belong to, and so are masks with the same bits.
+ *
+ * <p>Tables can go on from the end of others, for kinds that are only known once a world has them ({@link SharedKinds}):
+ * the numbers they give out are those of both as if they were one, and the words they have are only their own.
  */
 public final class KindTables {
     /** A flat face with four corners, of which three are given: it spans from {@code corner} along both edges. */
@@ -40,10 +43,28 @@ public final class KindTables {
     private final IntArrayList masks = new IntArrayList();
     private final Map<List<Integer>, Integer> kindByShapes = new HashMap<>();
     private final Map<List<Integer>, Integer> maskByBits = new HashMap<>();
+    private final int mostShapes;
+    /** How much the tables before these have: kinds, shapes, and words of masks. */
+    private final int kindsBefore;
+    private final int shapesBefore;
+    private final int maskWordsBefore;
 
     public KindTables() {
+        this(GridFormat.MOST_SHAPES_PER_KIND, 0, 0, 0);
         // a face without holes names mask 0
         masks.add(0);
+    }
+
+    private KindTables(int mostShapes, int kindsBefore, int shapesBefore, int maskWordsBefore) {
+        this.mostShapes = mostShapes;
+        this.kindsBefore = kindsBefore;
+        this.shapesBefore = shapesBefore;
+        this.maskWordsBefore = maskWordsBefore;
+    }
+
+    /** Tables that go on from the end of others with these words, for kinds of up to {@code mostShapes} shapes. */
+    static KindTables after(int[] kindWords, int[] shapeWords, int[] maskWords, int mostShapes) {
+        return new KindTables(mostShapes, kindWords.length / GridFormat.KIND_WORDS, shapeWords.length / GridFormat.SHAPE_WORDS, maskWords.length);
     }
 
     /**
@@ -69,8 +90,8 @@ public final class KindTables {
         if (known != null) {
             return known;
         }
-        int at = masks.size();
-        masks.addElements(at, words);
+        int at = maskWordsBefore + masks.size();
+        masks.addElements(masks.size(), words);
         maskByBits.put(key, at);
         return at;
     }
@@ -149,7 +170,7 @@ public final class KindTables {
             }
         }
         int count = kept.size() + boxes.size();
-        if (count == 0 || count > GridFormat.MOST_SHAPES_PER_KIND) {
+        if (count == 0 || count > mostShapes) {
             return -1;
         }
         List<Integer> key = new ArrayList<>(words);
@@ -158,11 +179,11 @@ public final class KindTables {
         if (known != null) {
             return known;
         }
-        int kind = kinds.size() / GridFormat.KIND_WORDS;
-        if (kind == GridFormat.MOST_KINDS) {
+        int kind = kindsBefore + kinds.size() / GridFormat.KIND_WORDS;
+        if (kind >= GridFormat.MOST_KINDS) {
             return -1;
         }
-        kinds.add(shapes.size() / GridFormat.SHAPE_WORDS);
+        kinds.add(shapesBefore + shapes.size() / GridFormat.SHAPE_WORDS);
         kinds.add(count | (isCube ? GridFormat.KIND_IS_CUBE : 0) | (hasHoles ? GridFormat.KIND_HAS_HOLES : 0) | sway);
         // outwards, so that rounding never cuts a shape
         float margin = 1.0f / GridFormat.BOUNDS_SCALE;
@@ -318,20 +339,61 @@ public final class KindTables {
     void check() {
         int shapeCount = shapes.size() / GridFormat.SHAPE_WORDS;
         for (int at = 0; at < kinds.size(); at += GridFormat.KIND_WORDS) {
-            int first = kinds.getInt(at);
+            int first = kinds.getInt(at) - shapesBefore;
             int count = kinds.getInt(at + 1) & GridFormat.KIND_COUNT_MASK;
-            if (first < 0 || count > GridFormat.MOST_SHAPES_PER_KIND || first + count > shapeCount) {
+            if (first < 0 || count > mostShapes || first + count > shapeCount) {
                 throw new IllegalStateException("Kind " + at / GridFormat.KIND_WORDS + " has shapes " + first + " to " + (first + count) + " of " + shapeCount);
             }
         }
         for (int shape = 0; shape < shapeCount; shape++) {
-            int mask = shapes.getInt(shape * GridFormat.SHAPE_WORDS + MASK_IN_SHAPE);
+            int named = shapes.getInt(shape * GridFormat.SHAPE_WORDS + MASK_IN_SHAPE);
+            int mask = named - maskWordsBefore;
             int size = mask < 0 || mask >= masks.size() ? 0 : masks.getInt(mask);
             int words = 1 + ((size & 0xFFFF) * (size >>> 16) + 31) / 32;
-            if (mask != 0 && (size == 0 || mask + words > masks.size())) {
+            if (named != 0 && (size == 0 || mask + words > masks.size())) {
                 throw new IllegalStateException("Shape " + shape + " has its holes at word " + mask + " of " + masks.size());
             }
         }
+    }
+
+    /** Whether faces and boxes are more than one kind can have. Faces that lie on each other count once. */
+    boolean isTooMuch(List<Face> faces, List<Box> boxes) {
+        return faces.stream().filter(KindTables::hasArea).map(KindTables::placeOf).distinct().count() + boxes.size() > mostShapes;
+    }
+
+    /** The words that came after those of an earlier call, or after the {@link #beginning}. */
+    Added addedSince(Added from) {
+        return new Added(from.kindsEnd(), wordsFrom(kinds, from.kindsEnd() - kindsBefore * GridFormat.KIND_WORDS),
+            from.shapesEnd(), wordsFrom(shapes, from.shapesEnd() - shapesBefore * GridFormat.SHAPE_WORDS),
+            from.masksEnd(), wordsFrom(masks, from.masksEnd() - maskWordsBefore));
+    }
+
+    /** No words, where the first of these tables go. */
+    Added beginning() {
+        return new Added(kindsBefore * GridFormat.KIND_WORDS, new int[0], shapesBefore * GridFormat.SHAPE_WORDS, new int[0], maskWordsBefore, new int[0]);
+    }
+
+    private static int[] wordsFrom(IntArrayList words, int from) {
+        return Arrays.copyOfRange(words.elements(), from, words.size());
+    }
+
+    /** Words for the graphics card's copy of the tables, each sort of them with the place of its first. */
+    record Added(int kindsAt, int[] kinds, int shapesAt, int[] shapes, int masksAt, int[] masks) {
+        int kindsEnd() {
+            return kindsAt + kinds.length;
+        }
+
+        int shapesEnd() {
+            return shapesAt + shapes.length;
+        }
+
+        int masksEnd() {
+            return masksAt + masks.length;
+        }
+    }
+
+    int shapeWordCount() {
+        return shapes.size();
     }
 
     public int kindCount() {

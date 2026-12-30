@@ -44,7 +44,7 @@ class LiteLightsOptionsTest {
         assertEquals(LiteLightsOptions.SkyPalette.COMPUTED, LiteLightsOptions.SKY_PALETTE.get());
         assertEquals(LiteLightsOptions.FogLook.HAZE, LiteLightsOptions.FOG_LOOK.get());
         assertEquals(2.0F, LiteLightsOptions.SUNBEAM_STRENGTH.value());
-        assertEquals(LiteLightsOptions.SunbeamQuality.MEDIUM, LiteLightsOptions.SUNBEAM_QUALITY.get());
+        assertEquals(LiteLightsOptions.SunbeamQuality.LOW, LiteLightsOptions.SUNBEAM_QUALITY.get());
         assertTrue(LiteLightsOptions.GLINT_WATER.on());
         assertEquals(LiteLightsOptions.WaterSparkle.GENTLE, LiteLightsOptions.WATER_SPARKLE.get());
         assertTrue(LiteLightsOptions.GLINT_ICE_SNOW.on());

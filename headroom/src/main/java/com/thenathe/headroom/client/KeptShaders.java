@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Collectors;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.renderer.ShaderDefines;
 import net.minecraft.resources.Identifier;
@@ -23,8 +22,9 @@ import org.lwjgl.system.MemoryUtil;
  * only once. The driver's own part of the work is not touched.
  *
  * <p>A shader is found again by everything its translation is made from: its text, its defines, the files it includes, the
- * driver, and the version of the game and of every mod, as any of them may change the compiler. If one of them is another, it
- * is translated anew.
+ * driver, the version of the game, and the mods that change its compiler ({@link CompilerMods}). If one of them is another, it
+ * is translated anew. What other mods do to a shader is in its text by then, so an update of a mod costs only the shaders it
+ * changes.
  */
 public final class KeptShaders {
     private static final Counter READ = Counter.of("client.kept_shaders.read");
@@ -69,7 +69,7 @@ public final class KeptShaders {
             synchronized (KeptShaders.class) {
                 known = files;
                 if (known == null) {
-                    known = ShaderFiles.open(FOLDER, ShaderFiles.key(mods(), device.backendName(), device.name(), device.vendorName(), device.driverInfo(),
+                    known = ShaderFiles.open(FOLDER, ShaderFiles.key(CompilerMods.describe(), device.backendName(), device.name(), device.vendorName(), device.driverInfo(),
                             // what the game's compiler looks at
                             String.valueOf(device.isZZeroToOne()), device.hintsAndWorkarounds().toString(), device.features().toString()));
                     files = known;
@@ -77,13 +77,6 @@ public final class KeptShaders {
             }
         }
         return known;
-    }
-
-    /** With the game, the loader and Java among them. */
-    private static String mods() {
-        return FabricLoader.getInstance().getAllMods().stream()
-                .map(mod -> mod.getMetadata().getId() + " " + mod.getMetadata().getVersion().getFriendlyString())
-                .sorted().collect(Collectors.joining("\n"));
     }
 
     /** Null for a file that isn't there. */

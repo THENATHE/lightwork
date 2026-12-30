@@ -16,7 +16,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Why the light of a block casts shadows, or why it doesn't. Every light block does unless it is dim, a plant one can see
- * through, a part of redstone, an ore or lava. It goes by what a block is and how bright it is and not by its name, so it
+ * through, a part of redstone, an ore or lava that flows. It goes by what a block is and how bright it is and not by its name, so it
  * holds for the blocks of other mods; single blocks that are to be different are in {@link LightShadowList}, and those the
  * player decides about in {@link ShadowGroup}.
  *
@@ -27,7 +27,7 @@ public enum LightShadowRule {
     SWITCHED_OFF(false, "own row, starts off"),
     LISTED(true, "exception"),
     LISTED_AS_NONE(false, "exception"),
-    LIQUID(false, "lava"),
+    FLOWING(false, "flowing lava"),
     REDSTONE(false, "redstone part"),
     ORE(false, "ore"),
     SEE_THROUGH(false, "see-through or plant"),
@@ -48,6 +48,10 @@ public enum LightShadowRule {
 
     /** {@code isOn} is what the player's rows say. Tags have to be loaded to tell an ore. */
     public static LightShadowRule of(BlockState state, LightShadowList exceptions, Predicate<ShadowGroup> isOn) {
+        if (state.getBlock() instanceof LiquidBlock && !state.getFluidState().isSource()) {
+            return FLOWING;
+        }
+
         ShadowGroup group = ShadowGroup.of(state);
 
         if (group != null) {
@@ -58,10 +62,6 @@ public enum LightShadowRule {
 
         if (listed != null) {
             return listed ? LISTED : LISTED_AS_NONE;
-        }
-
-        if (state.getBlock() instanceof LiquidBlock) {
-            return LIQUID;
         }
 
         if (state.isSignalSource()) {

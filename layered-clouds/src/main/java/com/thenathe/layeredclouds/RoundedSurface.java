@@ -13,7 +13,8 @@ package com.thenathe.layeredclouds;
  *   into small rounded heads rather than one terrace. Thin columns near the outline take less of it.</li>
  *   <li><b>Small steps</b>: a column stands at most {@link #MOST_RISER_STEPS} over a neighbour, or over open sky at the
  *   outline, as far as lowering it by {@link #MOST_LOWERED_STEPS} allows, so the skirt of wall round a tall cloud's rim
- *   and the foot of each wall turn into stairs of boxes, while the steep, bulging sides above stay as they were.</li>
+ *   and the foot of each wall turn into stairs of boxes, while the steep, bulging sides above stay as they were. No
+ *   column stands alone two steps over all of its neighbours (since 1.8.0).</li>
  *   <li><b>The underside</b> (the tall clouds fully, the middling bodies {@link #MIDDLING_RELIEF} as much, the clumps
  *   not at all): level and lowest under the thick middle, rising a step at a time toward the rim where the cloud thins,
  *   raggedly, with broad, shallow hollows here and there away from the thickest part. Each column keeps about half its
@@ -85,6 +86,7 @@ final class RoundedSurface {
         }
         int[] billowed = billow(tops, width, minX, minZ, peak, LayeredNoise.hash(seed, 0xB111));
         int[] stepped = smallSteps(billowed, width, depth, peak);
+        shoulderLoneTops(stepped, width, depth);
         int[] bottoms = relief > 0.0 ? undersides(stepped, width, depth, minX, minZ, relief, radius, seed) : new int[tops.length];
         for (int index = 0; index < tops.length; index++) {
             if (stepped[index] == OPEN) {
@@ -170,6 +172,30 @@ final class RoundedSurface {
             stepped[index] = Math.min(stepped[index], Math.min(east, south) + most);
         }
         return stepped;
+    }
+
+    /**
+     * Gives a column that stands two steps or more over every side neighbour a shoulder a step under it. Keeping the body's
+     * height puts its highest columns back after the columns round them were lowered, which left a summit of one column
+     * standing up like a post.
+     */
+    private static void shoulderLoneTops(int[] tops, int width, int depth) {
+        int[] before = tops.clone();
+        for (int index = 0; index < before.length; index++) {
+            int[] neighbours = beside(index, index % width, index / width, width, depth);
+            int highest = OPEN;
+            for (int next : neighbours) {
+                highest = next >= 0 ? Math.max(highest, before[next]) : highest;
+            }
+            if (highest == OPEN || before[index] - highest < 2) {
+                continue;
+            }
+            for (int next : neighbours) {
+                if (next >= 0 && before[next] != OPEN) {
+                    tops[next] = Math.max(tops[next], before[index] - 1);
+                }
+            }
+        }
     }
 
     /** Each column's underside step, 0 on the floor. */

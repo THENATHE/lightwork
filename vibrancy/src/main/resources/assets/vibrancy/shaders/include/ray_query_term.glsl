@@ -1,5 +1,5 @@
 // Shadows of terrain and mobs from hardware ray queries, see docs/RT-DESIGN.md. The extensions are enabled at the top of
-// lamps_together/render_ray_query.fsh and dynamic_light/render_ray_query.fsh. u_ShadowData and grid_light.glsl come before this.
+// lamps_together/render_ray_query.fsh, dynamic_light/render_ray_query.fsh and lamp_rays/answers.fsh. u_ShadowData and grid_light.glsl come before this.
 #include <vibrancy:traced_terrain.glsl>
 #include <vibrancy:traced_mobs.glsl>
 
@@ -20,7 +20,7 @@ const int FLAG_CASTS_ONLY = 128; // the lamp adds no light, only its shadows are
 // a ray ends this far before the lamp, in blocks
 const float LEAST_RAY = 0.05;
 // light that adds less than this to the screen isn't worth a hardware ray for a mob
-const float FAINT = 3.0 / 255.0;
+const float FAINT_FOR_MOBS = 3.0 / 255.0;
 
 // One hard ray to the light in u_ShadowData. brightness is what the light adds to the screen where nothing is in its way.
 vec3 tracedShadow(vec3 lightToFrag, vec3 normal, float brightness, int flags) {
@@ -36,7 +36,7 @@ vec3 tracedShadow(vec3 lightToFrag, vec3 normal, float brightness, int flags) {
             return vec3(1.0);
         }
 
-        bool tracesMobs = (flags & FLAG_MOBS) != 0 && (brightness >= FAINT || (flags & FLAG_CASTS_ONLY) != 0);
+        bool tracesMobs = (flags & FLAG_MOBS) != 0 && (brightness >= FAINT_FOR_MOBS || (flags & FLAG_CASTS_ONLY) != 0);
         lite_gridSkipsMovers = tracesMobs;
         float seen = gridLightSeen(lightToFrag, normal);
         lite_gridSkipsMovers = false;

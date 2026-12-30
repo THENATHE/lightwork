@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.weather.snow;
 
+import com.thenathe.litelights.render.compat.SharedSpaces;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.model.loading.v1.wrapper.WrapperBlockStateModel;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
@@ -19,6 +20,9 @@ import org.jspecify.annotations.Nullable;
  * published state per such block per mesh.
  */
 final class VisualSnowModel extends WrapperBlockStateModel {
+    /** The shared space whose model this thread is in ({@link SharedSpaces}). That draws each piece through a model like this one. */
+    private static final ThreadLocal<@Nullable SharedSnow> SPACE = new ThreadLocal<>();
+
     private final SnowHosts.Host host;
     /** Whether the block stands on a wider one, so snow can lie on the ledge round its foot (SnowLedges). */
     private final boolean ledge;
@@ -32,13 +36,26 @@ final class VisualSnowModel extends WrapperBlockStateModel {
     @Override
     public void emitQuads(QuadEmitter emitter, BlockAndTintGetter region, BlockPos pos, BlockState state, RandomSource random,
                           Predicate<@Nullable Direction> cullTest) {
-        super.emitQuads(emitter, region, pos, state, random, cullTest);
         SnowState snow = VisualSnow.state();
-        if (!snow.drawsAny()) {
+        if (!snow.drawsAny() || SharedSpaces.isReadingShapes()) {
+            super.emitQuads(emitter, region, pos, state, random, cullTest);
             return;
         }
+        SharedSnow around = SPACE.get();
+        boolean isPiece = around != null;
+        SharedSnow space = isPiece ? around : SharedSnow.at(snow.level(), pos, state);
+        if (space != null && !isPiece) {
+            SPACE.set(space);
+        }
         try {
-            SnowGeometry.emit(snow, host, ledge, emitter, region, pos, state, random, cullTest);
+            super.emitQuads(emitter, region, pos, state, random, cullTest);
+        } finally {
+            if (space != null && !isPiece) {
+                SPACE.remove();
+            }
+        }
+        try {
+            SnowGeometry.emit(snow, host, ledge, space, isPiece, emitter, region, pos, state, random, cullTest);
         } catch (RuntimeException failure) {
             VisualSnow.meshFailed(failure);
         }

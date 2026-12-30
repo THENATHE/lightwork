@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.shapes;
 
+import com.thenathe.litelights.render.compat.SharedSpaces;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -11,6 +12,7 @@ import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
@@ -60,6 +62,12 @@ final class ThickBlockModel extends WrapperBlockStateModel {
         Predicate<@Nullable Direction> isHidden = direction -> cullTest.test(direction)
             || direction != null && region.getBlockState(pos.relative(direction)) == state;
         for (BlockStateModelPart part : chosen) {
+            if (part instanceof ThickPart thick && SharedSpaces.isReadingShapes()) {
+                for (BakedQuad quad : thick.shadowFaces()) {
+                    emitter.fromBakedQuad(quad).emit();
+                }
+                continue;
+            }
             part.emitQuads(emitter, part instanceof ThickPart ? isHidden : cullTest);
         }
     }

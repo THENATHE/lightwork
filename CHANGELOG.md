@@ -1,5 +1,78 @@
 # Changelog
 
+## 2.2.1+26.4
+
+**Sunbeams at a capped rate, shadows from lava, and coarser land in the dark (branch `wp/pass13-beams-lava`).** Milliseconds are from the GPU breakdown; no whole frame was timed.
+
+- **Sunbeam updates (new, 60 a second).** Sunbeams cost the same in every frame, so the more frames you had the more you paid for them. Now they are worked out at most 60 times a second, and the frames in between show the last ones, moved along with the camera. In testing, somewhere above 100 frames a second, that took a fifth to three fifths off them, and it is more the more frames you have. They are worked out at once when you fly fast, look around quickly, teleport or jump in time, so nothing smears or lags. It works with every quality, Ray traced as well, and with TAA and FSR. The other choices are 120, 30 and Every frame, which is exactly as before.
+- **Lava casts shadows (new, On).** Pillars, walls, mobs and you cast shadows in the light of still lava, soft ones by a lake and clear ones by a small pool. Ground around a pool that lies deep in a hole is in shadow now. It takes 0.1 to 0.6 ms while such lava is in view and next to nothing in the Nether. Lava lights as much and as far as before. Only the nearest part of a sea casts, about 25 blocks around you, and it takes nothing from "Most torch shadows". Lava that flows casts none. The row is under Which lights cast shadows.
+- **Coarser land in the dark (new, On).** Blocks in the dark or deep in the fog show next to nothing of their texture, so they are worked out once for every two by two pixels. That takes a quarter to two fifths off solid blocks at night and in dark rooms, less in the Nether, and nothing by day. Up close in a dark cave the relief of a wall is a little softer. Outlines stay sharp, everything lit stays as it was, and ores, metal, ice and whatever glows keep every pixel. It needs Sodium and a graphics card that can do it; on others the row is grey.
+- **Smooth torch light costs a little less** for the same picture. It no longer works on land that is too far away for it to show, or that no lamp lights.
+
+**Torches in Ray Traced, sunbeams in bad weather, and what is on from the start (branch `wp/pass12-traced-lamps`).** Milliseconds are from the GPU breakdown; no whole frame was timed.
+
+- **Torches in Ray Traced take a tenth of the time or less.** Their rays are now sent for the whole screen in one go, as in Grid. Fifty torches among forty mobs took 10 to 23 ms at 1720 by 688, with Grid rays first a little more than without; now it is 0.7 to 1.7 ms, about what Grid takes. Torch shadow resolution, Torch light resolution, Share torch shadows, Mobs share torch rays and the other torch rows had no effect in Ray Traced, and do now. Mobs still cast the shadow of their real shape, and stained glass still colours the light with Grid rays first off. What it looks like: as in Grid with the same rows, so lit bricks have edges in steps of two pixels unless Torch light resolution is on Full.
+- **Faster torch rays (new, On)** is the row for that, under Ray traced. With only a few lamps in sight it takes about 0.1 ms more than Off. Off is exactly as before: every pixel sends its own rays to every torch.
+- **The text of Grid rays first was wrong.** It said that Off costs much more. Off is usually slower for the shadows of the sun and among leaves, and faster for torches with many mobs around them.
+- **Sunbeams in rain take about half of what they did, and in a thunderstorm soon nothing.** They are weak in the rain and all but gone in a storm, and cost as much as in the sun. Now they get less work as they fade, without a step, and are left out once not even one of 255 shades of them could be seen. In clear weather nothing changes.
+- **Sunbeam quality starts on Low.** Low looks nearly like Medium since 2.2.0 and takes less. If you have played with Lightwork before, yours stays as it is, on Medium too: your settings file has every row in it, also those you never touched. The text of the row now says that Ray traced is drawn as Ultra, the dearest, while Lighting and shadows isn't on Ray Traced.
+- **Fix: land that hasn't arrived yet no longer counts as plains, cold or a bottomless hole.** In the first moments of a world and at the edge of the loaded land, rain and snow at the border of two biomes could stay wrong until the chunk was left, the shimmer over lava came up to a few seconds late, and mist was missing.
+
+**Worlds open without the long stop at the start (branch `wp/pass11-worldload`).** docs/QA.md has the numbers. No frame rate was timed.
+
+- **Block surfaces no longer hold up the first picture of a world.** What Relief, Shine and Surface relief need to know about every block texture is worked out beside the game while a world loads. It is kept for the next world as long as the resource packs and the rows it depends on are the same, so going back into a world or to another one doesn't do it again. The picture is the same.
+- **Shaders stay ready after an update of a mod.** Translated shaders and the list of those your last worlds needed were thrown away whenever any mod changed its version. Now only those whose text has changed are done again. The list is also saved while you play and not only when you leave a world, so closing the game from inside one, or a crash, no longer loses it.
+- **Open worlds when they are ready (new, Off).** Switched on, the loading screen stays until the shaders and block surfaces are there and the picture runs evenly, for 2.5 seconds at most, so that the first moments in a world do not stop and start. It is under Optimizations, Memory and loading.
+- **What you set is known before the first world.** With rows on that give blocks another shape, such as Ladders or Rails under 3D Details, shadows and the land around you were made twice on the way into the first world. Far terrain could be opened twice as well.
+- **Fix: sharpening no longer turns lone dark specks black.** A single pixel darker than all those around it, as in gravel, deepslate or a far tree, became a black dot. The correction is from AMD's own later version of the filter.
+- The log says step by step what the first frames of a world spend their time on, and what the loading screen waited for.
+
+**Clouds (branch `wp/pass11-cloud-fade`).** All of it is for the Layered clouds, except Cloud opacity, which every kind has. Milliseconds are from the GPU breakdown; no whole frame was timed.
+
+- **Flying into a cloud and out of it follows its shape.** What you see is how much cloud there is in front of you in each direction. Just inside a side you look out into clear air one way and into white the other, a thin cloud never turns all white, and the deeper you are the whiter it gets. Nothing jumps as you go through a face any more: a wall you come close to gives way to the cloud behind it. Before, one number for every direction switched from clear to white within six blocks, and the walls of the cloud showed from inside. By a cloud or in one this takes about 0.1 ms more at 960 by 540; anywhere else nothing.
+- **Clouds follow the climate (new, 50 %).** Fewer clouds over deserts, savannas and badlands, more over jungles and swamps, with a slow change in between. Over plains and forests nothing changes. At 0 % the land makes no difference.
+- **Clearer nights (new, 30 %).** Some of the clouds go at night, so that more of the stars, falling stars and the aurora shows. At 0 % nights are as cloudy as before, at 100 % only storms and rain bring clouds.
+- **Cloud opacity (new, 100 %).** From 50 % to 120 %. At 100 % clouds are as solid as they were.
+- **Fix: a single column no longer stands up from the top of a tall cloud.**
+
+**New cloud shapes (branch `wp/pass12-cloud-shapes`).** All of it is for the Layered clouds. No whole frame was timed.
+
+- **Clouds are heaped from many rounded puffs** in place of domes on one flat floor. They have several uneven heads, bays, shelves and overhangs with open air under them, undersides that rise and fall, and they lean with the wind. No two look alike, and each keeps its shape for good. Storm clouds are built the same way, and their anvils taper downwind.
+- **Many kinds of cloud in one sky.** Small heaps, small towers and streaks; middling heaps, twin heads, rows of turrets and long rolls; and tall heaps, high towers with several heads, great stepped masses and anvils. The last three are a storm's shapes in fair weather: they are dry, no darker than other clouds, and about half of the tall clouds. In most skies one or two of them stand within 1,500 blocks.
+- **The flat clouds of the lower two levels are lumpy patches** with a crown and a belly and no more slabs of one step.
+- **Your cloud rows stay as they are and mean the same.** The sky is as cloudy as before. With Largest clouds at 50 % it is about two points cloudier.
+- A clear sky has about 1.4 times the faces it had, by estimate 0.02 ms more a frame.
+- `-Dlightwork.off=sky.cloud_puffs` brings back the shapes of 2.2.0.
+
+**Ironing out after the two above (branch `wp/pass12-ironing`).** Nothing in it was timed.
+
+- **Fix: shaders really stay ready after an update of a mod.** Every shader was still translated again when any mod had changed its version, Lightwork as well.
+- **Fix: a possible crash when resource packs are changed, or a world is left, while the block surfaces are being worked out.**
+- **Fix: the last world no longer stays in memory** at the title screen, with Layered clouds or the sea in view.
+- **Fix: changing resource packs at the title gives back the graphics memory of the old block surfaces** at once, up to 256 MB with high-resolution packs.
+- **Fix: the first clouds of another world or dimension no longer go by the climate of the last one.**
+- **"Open worlds when they are ready" waits for the shadows near you as well.** Until the blocks around you had been read, torches and the sun cast none.
+
+**Clouds ironed out (branch `wp/pass13-cloud-ironing`).** All of it is for the Layered clouds. No whole frame was timed.
+
+- **Fix: rising into a cloud no longer goes from grey to white at once.** Just over its underside a cloud is as grey inside as the underside itself, and it clears to white over the next 24 blocks. In rain and storms the same. By its sides and its top hardly anything changes.
+- **Fix: the pale lines on the underside of rain clouds are gone.** The low walls of a rain deck were much lighter than its base, so that each step in it was drawn as a bright line. 2.2.0 had them as well.
+- **Fix: a cloud beside you could be missing for a moment after a very quick change of the wind.**
+- Clouds have about 2 % fewer faces with the defaults and look the same.
+
+**Shadows in Joinery's shared spaces (branch `wp/pass13-joinery-shadows`).** Needs Joinery 0.2.0 or newer; nothing changes in Joinery or without it. Nothing was timed as a whole frame.
+
+- **Every piece in a shared space casts its own shadow, from where you see it.** Four posts in the corners cast four shadows and none from the empty middle, a lantern on a slab and a slab over another slab cast theirs, and the rails and joints Joinery draws between pieces count too. This works for the sun, the moon, torches and lamps, dropped and held lights, in Grid, Grid with Sunlight and moonlight, and Ray Traced. Since the shadows come from rays, only the one block the world stores there had cast a shadow, and always from its normal place.
+- **Placing or mining one piece changes the shadow at once.**
+- **A torch or lantern that shares its space shines from where it stands,** and the pieces beside it cast shadows in its light. Before, light went right through them, and a lamp that wasn't the first piece had no colored light and no shadows of its own.
+- Smooth torch light goes by the brightest piece of a space.
+
+**Ironed out after the three above (branch `wp/pass13-ironing`).** No whole frame was timed.
+
+- **Fix: Visual snow in Joinery's shared spaces.** With Sodium, snow failed on them as soon as it was drawn, and all of Visual snow kept going out and coming back. Now it lies on each piece where you see it: on the posts in the corners, on a lantern's slab, on the upper of two slabs and not through it. Snow on the ground of such a space lies there once and in its place.
+- **Fix: dark specks along the edges of thin things with Torch light resolution on Half.** Flower pots, planks and the like had dark lines a pixel wide by torches. 2.2.0 has them as well.
+- **Debug screen:** the points of lava that cast shadows are counted among the lights.
+
 ## 2.2.0+26.4
 
 **Many torches and many mobs cost the graphics card less (branch `wp/pass6-torchcost`).** Measured with the GPU breakdown in a fenced pen with fifty torches and forty wolves and armadillos; docs/QA.md has the numbers. No whole frame was timed.

@@ -32,7 +32,7 @@ public final class ShadowSpots {
     static final double OUTSIDE = 0.95;
 
     /** Shadows start about a block away from a light, and one of less than this has nothing left there for them to take. */
-    private static final float LEAST_LEVEL = 2.0F;
+    public static final float LEAST_LEVEL = 2.0F;
 
     // west, east, down, up, north, south: the two of an axis beside each other
     static final int[][] SIDES = {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
@@ -100,8 +100,12 @@ public final class ShadowSpots {
     }
 
     static void add(Map<Patch, List<Glowing>> patches, Glowing light, Shift shift) {
-        Patch patch = new Patch(light.state.getBlock(), shift, Math.floorDiv(light.pos.getX(), TILE), Math.floorDiv(light.pos.getY(), TILE),
-                Math.floorDiv(light.pos.getZ(), TILE));
+        add(patches, light, shift, TILE);
+    }
+
+    static void add(Map<Patch, List<Glowing>> patches, Glowing light, Shift shift, int tile) {
+        Patch patch = new Patch(light.state.getBlock(), shift, Math.floorDiv(light.pos.getX(), tile), Math.floorDiv(light.pos.getY(), tile),
+                Math.floorDiv(light.pos.getZ(), tile));
         patches.computeIfAbsent(patch, unknown -> new ArrayList<>()).add(light);
     }
 

@@ -4,7 +4,7 @@
 
 Lightwork is a Fabric mod for Minecraft 26.4 that adds shadows, coloured light, better water, sky, weather and far terrain while keeping the look of vanilla, together with a large set of optimizations. Every effect has its own setting, so you can use all of it or only the parts you like. It replaces two older mods, LiteLights and Vibrancy: Vulkanized, and includes a third, Headroom, that was never released on its own.
 
-**This is version `2.2.0+26.4`.** Every shadow now comes from a ray through a copy of the world's blocks that the graphics card holds, so there are no shadow maps any more: shadows are sharp at any distance, reach as far as the land, and need no ray tracing hardware. Glowstone and other glowing blocks cast shadows, torches among many mobs cost a fraction of what they did, and there is a new page of 3D details. It has been tried on one graphics card only, and parts of it were looked at in a scene or two, not across the board. Back up worlds you care about, and see [Known faults and limits](#known-faults-and-limits) before you install it.
+**This is version `2.2.1+26.4`.** Clouds are heaped from rounded puffs in eleven kinds, and flying through one follows its shape. Torches in Ray Traced take a tenth of the time they did, still lava casts shadows, sunbeams are worked out at most 60 times a second, and land in the dark costs less. Worlds open without the long stop at the start, and every piece in one of Joinery's shared spaces casts its own shadow. Since 2.2.0 every shadow comes from a ray through a copy of the world's blocks that the graphics card holds, so there are no shadow maps. It has been tried on one graphics card only, and parts of it were looked at in a scene or two, not across the board. Back up worlds you care about, and see [Known faults and limits](#known-faults-and-limits) before you install it.
 
 ## Contents
 
@@ -101,8 +101,9 @@ Lite and Realtime have become Grid, and the shadow maps they drew are gone. Shad
 
 **Light**
 
-- **Torch shadows:** torches, lanterns and other lamps give coloured light with real shadows. Glowstone, candles, fire and other blocks that only glowed before cast shadows too. Very dim lights, plants, ores, redstone parts and lava cast none. They work in Grid and Ray Traced and need Sodium.
+- **Torch shadows:** torches, lanterns and other lamps give coloured light with real shadows. Glowstone, candles, fire and other blocks that only glowed before cast shadows too. Very dim lights, plants, ores and redstone parts cast none. They work in Grid and Ray Traced and need Sodium.
 - **Which lights cast shadows:** ender chests and brewing stands, respawn anchors, vaults and trial spawners, amethyst, end rods, lava cauldrons and sea pickles each have a row.
+- **Lava casts shadows:** pillars, walls, mobs and you cast shadows in the light of still lava, soft by a lake and clear by a small pool. The nearest 32 patches of lava cast them, about 25 blocks around you on an open sea, and flowing lava casts none. Lava's light itself is the same at any distance. *On by default*, with a row under Which lights cast shadows.
 - **No light is ever left out.** Past "Most torch shadows" (400 by default) a lamp still shines as brightly as the others, on everything in its reach, only without a shadow.
 - **Walls of lamps:** redstone lamps and copper bulbs that touch share their shadows, so a lit ceiling or a wall of them costs little more than one.
 - **Placing or breaking a block** no longer makes the lamps around it blink.
@@ -144,8 +145,9 @@ Relief and shine are worked out once for all torches, lamps and held lights toge
 **Ray tracing.** *Off until you choose Ray Traced.*
 
 - **Sun and moon shadows** in Ray Traced: Grid with sunlight, Ray Traced, Grid, or Off.
-- **Grid rays first** (default): a grid ray answers first, and a hardware ray is only sent where a mob is in the way, so mobs cast the shadow of their real shape for little work. Off sends a hardware ray for every shadow near you, which costs much more and lets stained glass colour the light.
-- **Grid rays for all shadows:** no hardware ray is sent for shadows at all. The cheapest. *Off by default.*
+- **Faster torch rays** (default): the rays to torches and lamps are sent for the whole screen in one go before their light is drawn, as in Grid. Every torch row (Torch shadow resolution, Torch light resolution, Share torch shadows and the others) works in Ray Traced with it, and among dozens of torches their light takes a tenth of the time or less. Mobs still cast the shadow of their real shape. Off: every pixel sends its own rays to every torch around it, which is very slow among many torches and has the sharpest edges.
+- **Grid rays first** (default): a grid ray answers first, and a hardware ray is only sent where a mob is in the way, so mobs cast the shadow of their real shape. Off sends a hardware ray for every shadow near you, and stained glass colours the light. On is usually faster for the shadows of the sun and among leaves, Off for torches with many mobs around them.
+- **Grid rays for all shadows:** no hardware ray is sent for shadows at all. Usually the cheapest. *Off by default.*
 - **Grid rays beyond hardware rays** (default): with "Grid rays first" off, hardware rays answer near you and grid rays further away. Off sends hardware rays as far as Shadow distance goes, which is expected to be VERY performance heavy.
 - **Most lamps with hardware rays** and **Hardware ray distance for lamps** limit how many lamps send them and how far away.
 - If the game doesn't reach its first picture with the graphics card prepared for ray tracing, the next start leaves ray tracing out and says so on the Lighting and shadows row. After two such starts it stays off until you press Retry or update the driver. A crash of another mod while loading counts as such a start too.
@@ -162,7 +164,8 @@ Relief and shine are worked out once for all torches, lamps and held lights toge
 - **Bloom** with a strength setting, and **glow heat**, which makes glowing blocks look hot and keeps the dark parts of their textures dark.
 - **Night colour tone:** cool blue nights with warm torches.
 - **Heat shimmer** over lava, fire, campfires, lit furnaces, magma blocks and hot biomes at midday.
-- **Sunbeams** through the air, leaves and past hills, and **underwater sunbeams**. Strength and four quality steps for both. Beams fade in the shade of a cloud, under water too, and the glow where they land has a switch of its own. In 2.2.0 the beams have smooth edges on every quality and cost less, up to about half on Low, which now looks nearly like Medium. The dearest view is a low sun over open land on High or Ultra.
+- **Sunbeams** through the air, leaves and past hills, and **underwater sunbeams**. Strength and four quality steps for both. Beams fade in the shade of a cloud, under water too, and the glow where they land has a switch of its own. In 2.2.0 the beams have smooth edges on every quality and cost less, up to about half on Low, which now looks nearly like Medium. The dearest view is a low sun over open land on High or Ultra. New players start on Low. In rain the beams take about half the work, and once a storm has set in none.
+- **Sunbeam updates:** Every frame, 120, 60 or 30 a second. *60 by default.* The beams are worked out that often and carried along with the camera in between, so they no longer cost more the more frames you have. After a quick turn, fast flight or a teleport they are worked out at once.
 - **Ray traced sunbeams:** a fifth quality step above Ultra. Sunlight falls through leaves and bars in beams with sharp edges, takes the colour of stained glass and shows more in haze and mist. It needs the Ray Traced lighting mode; without it you get the Ultra beams. *Medium by default.*
 - **Sunbeam spread:** ray traced sunbeams are spread over 1 to 10 frames. Each frame sends a part of the rays and the picture is put together from the last frames. Higher numbers are cheaper, but beams get grainier and can trail when you move fast. *2 by default; at 1 every frame sends all of them.*
 - **Lamp shafts:** with ray traced sunbeams, torches and lanterns light up the air around them too, with the shadows of whatever stands in the way.
@@ -204,8 +207,10 @@ Relief and shine are worked out once for all torches, lamps and held lights toge
 - **Sky colours** worked out from the height of the sun with a light tint for each biome, or vanilla's. Lightwork's own sun, moon and stars.
 - **Sun and moon size:** Vanilla, which counts as 5x, or 4x down to 1x for a smaller sun and moon. Light and shadows stay as they are.
 - **Falling stars** at night.
-- **Clouds:** Off, Flat, Fancy or Layered. *Layered is the default and is Experimental.* Layered clouds fill up to four levels of sky with clumps and tall, billowing clouds, close in under dark storm clouds when it rains, cast shadows on the land and reach up to 8 km or more. Moonlight on them follows the moon's phase.
-- Settings for the clouds' height, reach, levels, detail, density, largest size, variation, tall clouds and clear patches.
+- **Clouds:** Off, Flat, Fancy or Layered. *Layered is the default and is Experimental.* Layered clouds fill up to four levels of sky with clouds heaped from rounded puffs, with uneven heads, overhangs, shelves and undersides that rise and fall. One sky holds small heaps and streaks, twin heads, rows of turrets, long rolls, high towers, great stepped masses and anvils; the storm-like ones stand in fair weather too, and stay dry. No two are alike, and each keeps its shape as it drifts. They close in under dark storm clouds when it rains, cast shadows on the land and reach up to 8 km or more. Moonlight on them follows the moon's phase.
+- Settings for the clouds' height, reach, levels, detail, density, largest size, variation, tall clouds, clear patches and opacity.
+- **Flying through a cloud follows its shape:** how white it gets depends on how much cloud lies in front of you in each direction, from the side, the top and the base alike.
+- **Clouds follow the climate** (50 %): fewer over deserts, savannas and badlands, more over jungles and swamps. **Clearer nights** (30 %): some clouds go at night, so more of the stars and the aurora shows.
 
 </details>
 
@@ -333,7 +338,10 @@ The rows for torches and for the sun's rays are listed under Lighting and shadow
 |---|---|---|
 | Torch shadow resolution, Torch light resolution, Share torch shadows | See Lighting and shadows | Quarter, Half, 5 x 5 |
 | Mobs share torch rays | See Lighting and shadows | On |
-| Grid rays first | In Ray Traced, hardware rays are only sent where a mob is in the way | On |
+| Faster torch rays | In Ray Traced, torch and lamp rays are sent for the whole screen in one go, as in Grid | On |
+| Grid rays first | In Ray Traced, hardware rays are only sent where a mob is in the way. See Ray tracing for when Off is faster | On |
+| Coarser land in the dark | Blocks in the dark or deep in the fog are worked out once for every two by two pixels, which takes about a third off them. Outlines stay sharp, and so does everything in the light; up close in a dark cave textures are a little softer. Needs Sodium and a card that supports it | On |
+| Sunbeam updates | Sunbeams are worked out up to 60 times a second and carried with the camera in between | 60 a second |
 | Quick sunbeam edges | See Glow and sunbeams | Off |
 | Light updates in small portions | Spreads the light of new land over several frames | Off, no gain measured |
 
@@ -384,7 +392,9 @@ The rows for torches and for the sun's rays are listed under Lighting and shadow
 
 | Optimization | What it does | Default |
 |---|---|---|
-| Keep and prepare shaders | Shaders are translated for the graphics driver once and kept between starts, and the ones your last worlds needed are ready when the world is, so the picture no longer stops the first time you turn around | Automatic |
+| Keep and prepare shaders | Shaders are translated for the graphics driver once and kept between starts, and the ones your last worlds needed are ready when the world is, so the picture no longer stops the first time you turn around. They stay ready after an update of any mod | Automatic |
+| Block surfaces prepared while loading | What Relief, Shine and Surface relief need to know about every block texture is worked out beside the game while a world loads, and kept for the next world as long as the resource packs are the same. The first picture of a world no longer waits for it | Always on, no row |
+| Open worlds when they are ready | The loading screen stays until the shaders, block surfaces and nearby shadows are there and the picture runs evenly, for about 2.5 seconds at most | Off |
 | Load models later | The title shows before block and item models are ready, and they go on loading behind it. Joining a world waits for them | Automatic |
 | Close the shader compiler when idle | Frees its memory after half a minute | Automatic (on with little memory) |
 | Free idle graphics memory | Large pictures of menus and creatures leave the graphics card when they haven't been drawn for five minutes | On |
@@ -454,6 +464,8 @@ These also work on a dedicated server.
 When another mod does the same thing as a part of Lightwork, that part steps aside, and its row in the settings says which mod it was left to. You don't have to change anything. The About page lists the mods it found.
 
 **Run together with Lightwork 2.0.0 on 26.4:** Sodium 0.9.4, Lithium, ScalableLux, FerriteCore, C2ME, Better Block Entities, Joinery, Vanilla+ Features, LambDynamicLights, LambdaBetterGrass and Entity Culling. A larger folder of 29 mods, with BadOptimizations and Particle Core among them, started without trouble on 26.4.1. Sodium Extra and Reese's Sodium Options ran beside the last versions of LiteLights.
+
+**[Joinery](https://github.com/THENATHE/joinery)** (0.2.0 or newer, optional): every piece in a shared block space casts its own shadow from where you see it, such as a lantern on a slab or four posts in the corners of one block. Torches and lanterns that share a space shine from where they stand, and the pieces beside them cast shadows in their light. Visual snow lies on each piece where it is drawn.
 
 **The game won't start with these.** Fabric Loader shows a window that names the mod.
 
@@ -526,8 +538,8 @@ Lithium, ScalableLux and C2ME also take over a few rows. Weather Glass is looked
 - At most 16 moving lights (held, dropped or burning) have shadows at once, and the light of a fast arrow can show through a wall for a moment.
 - Very dim lights such as a brewing stand cast shadows too faint to see.
 - In a new world the first frames have no torch shadows, until the graphics card has its copy of the blocks.
-- In Ray Traced, the torch speed rows (Torch light resolution, Share torch shadows and the others) do nothing for lamps whose shadows come from hardware rays, and Soften torch shadow edges leaves those hard.
-- In Ray Traced with a hardware ray for the sun, the terrain shader is larger than a Radeon card shades at full speed, so that choice costs more than its rays alone.
+- In Ray Traced with "Faster torch rays" off, the torch speed rows (Torch light resolution, Share torch shadows and the others) do nothing for lamps whose shadows come from hardware rays, and Soften torch shadow edges leaves those hard.
+- In Ray Traced with a hardware ray for the sun, the terrain shader is larger than a Radeon card shades at full speed, so that choice costs more than its rays alone. With "Faster torch rays" off, so is the light of lamps.
 - With a hardware ray for the sun and Soften shadow edges off, tall grass is a little darker below the full Sun shadow resolution.
 - Ray traced reflections don't mirror mobs, chests or block models within the rays' reach, and only Sodium's nearby terrain is traced. Clear glass doesn't reflect, and there are no reflections inside reflections.
 - Screen-space and Ray Traced reflections with "Reflections on smooth blocks" on take a copy of the picture in every frame, also when nothing in view reflects.
@@ -634,6 +646,9 @@ These mods had the idea first, and Lightwork has its own version of each. **For 
 | Clouds and weather in step | [ProtoManly's Weather](https://modrinth.com/mod/protomanlys-weather) | ProtoManly | All Rights Reserved |
 | No rain over the clouds, drifting cloud shadows | [Create: Sky](https://www.curseforge.com/minecraft/mc-mods/create-sky) | LockBoss | All Rights Reserved |
 | How the Layered clouds' storms ripen and thin out | [Dynamic Clouds](https://modrinth.com/mod/dynamic-clouds) | Möbius | All Rights Reserved |
+| Fewer clouds over dry land, more over wet, and fewer at night | [SuperFancyClouds: Refabricated](https://modrinth.com/mod/superfancyclouds-refabricated) | Rivmun, after ami-wishes | MIT |
+| Layers with thickness in 3D Details | [3D Skin Layers](https://modrinth.com/mod/3dskinlayers) | tr7zw | Its own licence |
+| Shaders kept through updates, a world that opens when its parts are ready | [DashLoader](https://modrinth.com/mod/dashloader) | alphaqu | LGPL-3.0 |
 | The clouds of earlier versions, since removed | [Simple Clouds](https://www.curseforge.com/minecraft/mc-mods/simple-clouds) | nonamecrackers2 | PolyForm Perimeter 1.0.1 |
 | Far terrain | [Voxy](https://modrinth.com/mod/voxy) | MCRcortex | All Rights Reserved |
 | Far terrain | [Distant Horizons](https://modrinth.com/mod/distanthorizons) | the Distant Horizons team | LGPL-3.0 |
@@ -662,6 +677,7 @@ None of the people named here is involved in Lightwork or has endorsed it. Pleas
 
 A likeness audit compares the mod with the projects it took ideas from, to catch anything that might have been copied by accident: names, structure, shaders, tables of numbers, texts and pictures. Whatever stands out is read by hand.
 
+- **Lightwork 2.2.1+26.4**, with Layered Clouds 1.9.1, was compared with 79 other projects on 2026-12-30. No code copied from a mod whose licence forbids it was found, and everything the audit before had asked for was in place but one pair of numbers. A few low likenesses and two missing credits were noted, and the credits are added. Projects under MIT and similar licences were checked for their notices only.
 - **Lightwork 2.0.0-alpha.1+26.4**, with Vibrancy: Vulkanized and Headroom in it, was compared with 71 other projects on 2026-12-23. No code copied from a mod whose licence forbids it was found. Two published pieces of MIT code, the AgX tone curve and a texture filter used by anti-aliasing, were missing their notices. Density culling followed ol1v3's MIT mod more closely than the credits said, and eleven option descriptions were worded too much like ImmersiveVFX's. All of this is put right from the version after that one: the notices and credits are there, and the descriptions are written anew.
 - **LiteLights 1.3.0+26.4** was compared with 33 other mods on 2026-12-09. No copied code was found. A few low likenesses were noted; the largest, low to medium, was the stand-in for Sodium's terrain shader, which has to fit the same place.
 

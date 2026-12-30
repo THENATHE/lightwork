@@ -58,6 +58,8 @@ public final class Credits {
                     "https://www.curseforge.com/minecraft/mc-mods/simple-clouds", "CurseForge"),
             new Project("protomanlys_weather", "ProtoManly's Weather", "ProtoManly",
                     "https://modrinth.com/mod/protomanlys-weather", "Modrinth"),
+            new Project("superfancyclouds", "SuperFancyClouds: Refabricated", "Rivmun, after ami-wishes",
+                "https://modrinth.com/mod/superfancyclouds-refabricated", "Modrinth"),
             new Project("create_sky", "Create: Sky", "LockBoss", "https://www.curseforge.com/minecraft/mc-mods/create-sky", "CurseForge"),
             new Project("dynamic_clouds", "Dynamic Clouds", "Möbius", "https://modrinth.com/mod/dynamic-clouds", "Modrinth"),
             new Project("voxy", "Voxy", "MCRcortex", "https://modrinth.com/mod/voxy", "Modrinth"),

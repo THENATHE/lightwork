@@ -51,6 +51,7 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
     private boolean overworldSky;
     private int cameraSkyLight;
     private float sunPower;
+    private float sunInWeather = 1.0f;
     private double dayTime;
     private float thunderClear = 1.0f;
     private boolean thunderEased;
@@ -63,8 +64,10 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
         sunShadows = frame.sunHasOnlyRays || gridCasts;
         overworldSky = frame.dimensionKind == FrameFlags.DIMENSION_OVERWORLD;
         float aboveHorizon = LiteMath.smoothstep(0.0f, 0.12f, frame.sunDirection.w);
-        sunPower = frame.sunColor.w * aboveHorizon * (1.0f - 0.85f * frame.weather.x);
+        float sunInRain = 1.0f - 0.85f * frame.weather.x;
+        sunPower = frame.sunColor.w * aboveHorizon * sunInRain;
         easeThunder(frame.weather.y);
+        sunInWeather = sunInRain * thunderClear;
         dayTime = ColourGradeMath.dayTimeFromSunTurns(frame.time.x);
         ClientLevel level = Minecraft.getInstance().level;
         cameraBlock.set(frame.cameraBlockX, frame.cameraBlockY, frame.cameraBlockZ);
@@ -193,6 +196,11 @@ final class LightPostFrame implements LiteRenderEvents.FrameUpdate {
     /** 1 in clear weather, easing to 0 in thunder (storms, blizzards, sandstorms): sunbeams fade with it. */
     float thunderClear() {
         return thunderClear;
+    }
+
+    /** How much of the sunbeams the weather leaves: all of them in clear weather, 0.15 in full rain, and next to nothing deep in a storm. */
+    float sunInWeather() {
+        return sunInWeather;
     }
 
     /** 0..1: daylight, the sun above the horizon and not hidden by rain. */

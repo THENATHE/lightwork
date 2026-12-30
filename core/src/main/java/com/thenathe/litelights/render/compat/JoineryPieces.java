@@ -6,6 +6,8 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Joinery's API, through which {@link SharedSpaces} asks what shares a block space. The only class
@@ -28,5 +30,10 @@ final class JoineryPieces implements SharedSpaces.Lookup {
             visitor.piece(piece.state(), piece.x(), piece.y(), piece.z());
         }
         return pieces.size();
+    }
+
+    @Override
+    public @Nullable VoxelShape outlineAt(Level level, BlockPos pos, BlockState host) {
+        return JoineryApi.outlineAt(level, pos, host);
     }
 }

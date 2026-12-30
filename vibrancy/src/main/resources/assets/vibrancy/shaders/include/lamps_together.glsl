@@ -15,13 +15,5 @@ layout(push_constant) uniform LampsTogether {
 };
 
 #ifdef RAY_QUERY
-// Of the lamp that is looked at, which shaders for a single one have as a push constant.
-uvec4 u_ShadowData;
-
-// place is which of the TracedLights is the lamp's.
-uvec4 rayDataOf(int place) {
-    const uint LIGHT_BYTES = 48u; // same as in LightRecord
-    uint low = u_TracedLamps.z + uint(place) * LIGHT_BYTES;
-    return uvec4(u_TracedLamps.xy, low, u_TracedLamps.w + uint(low < u_TracedLamps.z));
-}
+#include <vibrancy:traced_lamps.glsl>
 #endif

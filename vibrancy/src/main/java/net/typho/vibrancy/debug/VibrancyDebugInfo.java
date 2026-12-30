@@ -86,6 +86,7 @@ public final class VibrancyDebugInfo implements DebugScreenEntry {
         for (BlockLightStorage storage : Vibrancy.allBlockLightStorages()) {
             lights.addAll(storage.raytracedLights.values());
             lights.addAll(storage.shadowLights.values());
+            lights.addAll(storage.lavaShadows.values());
             lights.addAll(storage.sharedShadows.values());
         }
 

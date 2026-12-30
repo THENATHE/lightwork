@@ -4,7 +4,7 @@ import com.thenathe.headroom.core.SystemLists;
 import java.util.Set;
 
 /**
- * What had a row until 2.2.0 and has none any more: it is on for everybody, or goes by the row that took it in. A value the
+ * What had a row until 2.2.0 and has none any more, and what never got one: it is on for everybody, or goes by the row that took it in. A value the
  * settings file has for one stays there, unread.
  *
  * <p>Each can still be turned off for a start, by the id its row had, to find the one behind a fault or to do without it:
@@ -22,7 +22,9 @@ public enum AlwaysOn {
     /** render.feature.particles.DropGroups */
     GROUPED_DROPS("weather.grouped_drops"),
     /** Cloud density is that of the whole sky, not of each level. */
-    SHARED_CLOUD_DENSITY("sky.cloud_density_shared");
+    SHARED_CLOUD_DENSITY("sky.cloud_density_shared"),
+    /** Never had a row: Layered Clouds 1.9.0's puffed shapes, in place of the rounded ones the clouds had until 2.2.0. */
+    PUFFED_CLOUDS("sky.cloud_puffs");
 
     public static final String OFF_PROPERTY = "lightwork.off";
 

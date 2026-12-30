@@ -820,6 +820,7 @@ public final class WaterRenderer {
     public void onWorldLeft() {
         otherWaterModels = null;
         columns.reset();
+        tintLevel = null;
         lavaSurfaces.reset();
         glassWindows.forget();
         swell.reset();

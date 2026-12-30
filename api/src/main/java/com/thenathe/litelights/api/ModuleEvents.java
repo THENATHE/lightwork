@@ -18,6 +18,17 @@ public final class ModuleEvents {
     }
 
     /**
+     * First thing in every frame, before anything is drawn or uploaded, also in menus and while a
+     * world loads. No render pass is open.
+     */
+    public static final Event<FrameStarting> FRAME_STARTING = EventFactory.createArrayBacked(FrameStarting.class,
+        listeners -> () -> {
+            for (FrameStarting listener : listeners) {
+                listener.onFrameStarting();
+            }
+        });
+
+    /**
      * Once a frame, before the LiteFrame block is uploaded: after every core stream has filled its
      * values and bits, and before the per-dimension switches clear theirs. No render pass is
      * open, so GPU uploads are allowed. If a listener throws, core logs it (at most every 5 s) and
@@ -155,6 +166,11 @@ public final class ModuleEvents {
                 throw first;
             }
         });
+
+    @FunctionalInterface
+    public interface FrameStarting {
+        void onFrameStarting();
+    }
 
     @FunctionalInterface
     public interface FrameUpdate {

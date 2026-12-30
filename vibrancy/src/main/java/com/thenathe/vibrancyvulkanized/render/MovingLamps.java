@@ -50,6 +50,8 @@ final class MovingLamps {
     private static final int NOT_LIT = -1;
     /** How many lamps an entity can be out of sight for, the first ones ({@code moving_lamps.glsl}). */
     private static final int HIDDEN_LAMPS = 16;
+    /** Where the bits for those are, above {@link #answersHalvings}. */
+    private static final int HIDDEN_LAMPS_SHIFT = 2;
     /** Models of blocks can reach out of their section by this much. */
     private static final double MODEL_SLACK = 1.0;
 
@@ -119,7 +121,7 @@ final class MovingLamps {
         traced = isAnyTraced ? RayTracing.lampTable() : null;
         writeLamps(frame);
         isActive = true;
-        waitsForRays = traced == null && casting > 0 && rays.canDraw();
+        waitsForRays = casting > 0 && rays.canDraw(traced);
     }
 
     private void writeLamps(LightFrame frame) {
@@ -154,9 +156,9 @@ final class MovingLamps {
             GridRays.Movers movers = hasShadows ? GridRays.moversSeenFrom(lamp.x(), lamp.y(), lamp.z(), RayTracing.isActive()) : LampsTogether.NO_MOVERS;
             int slot = hasShadows ? slotOf(lamp, light, movers) : 0;
             int carried = lamp.count() << 2 | (hasShadows ? light.carried() : 0);
-            LampsTogether.putLight(data, color, lamp.level(), lamp.around(), slot);
+            LampsTogether.putLight(data, color, 0.0F, lamp.level(), lamp.around(), slot & LampsTogether.SLOT_AND_SHADOWS);
             boolean hasRays = hasShadows && traced != null && traced.numbers().containsKey(light) && BlockLightRenderer.isTraced(light);
-            data.putInt(hasRays ? LampsTogether.raysOf(light, traced) : RayTracing.lampFlagsWithoutRays()).putInt(places).putInt(carried).putInt(0);
+            data.putInt(hasRays ? LampsTogether.raysOf(light, traced, false) : RayTracing.lampFlagsWithoutRays()).putInt(places).putInt(carried).putInt(0);
             data.putInt(carried).putInt(slot).putInt((int) movers.directions()).putInt((int) (movers.directions() >>> 32));
         }
 
@@ -210,13 +212,18 @@ final class MovingLamps {
         return waitsForRays;
     }
 
+    /** See {@link LampsTogether#litMobsWait}. */
+    boolean litMobsWait() {
+        return waitsForRays && GridRays.torchShadows().mobsRead();
+    }
+
     /** Outside of render passes, once the solid world is in {@code target}. */
     void sendRays(RenderTarget target, LightFrame frame) {
         if (!waitsForRays || lampData == null || cells == null || lists == null) {
             return;
         }
 
-        answers = rays.draw(target, frame, lampData, cells, lists, OwnLights.shown().grid().getShift(), casting, SurfaceShading.variant(false).isEmpty());
+        answers = rays.draw(target, frame, lampData, cells, lists, OwnLights.shown().grid().getShift(), casting, traced, SurfaceShading.variant(false).isEmpty());
         answersHalvings = answers == null ? 0 : GridRays.torchShadows().halvings();
         hadRays.clear();
         hadRays.putAll(sending);
@@ -232,8 +239,7 @@ final class MovingLamps {
             return;
         }
 
-        LampShadows shadows = traced != null ? LampShadows.HARDWARE_RAYS
-                : answers != null && !translucent ? LampShadows.answers(GridRays.torchShadows().softEdges()) : LampShadows.GRID_RAYS;
+        LampShadows shadows = shadowsOn(translucent, true);
         RenderPipeline pipeline = LightPipelines.movingLamps(null, translucent, shadows);
 
         if (!LightPipelines.use(pass, pipeline)) {
@@ -265,6 +271,15 @@ final class MovingLamps {
         });
     }
 
+    /** See {@link LampsTogether#shadowsOn}. */
+    private LampShadows shadowsOn(boolean translucent, boolean waitsForAnswers) {
+        if (answers != null && !translucent && waitsForAnswers) {
+            return LampShadows.answers(GridRays.torchShadows().softEdges(), traced != null);
+        }
+
+        return traced != null ? LampShadows.HARDWARE_RAYS : LampShadows.GRID_RAYS;
+    }
+
     /** The driver doesn't take a shader. It may still take the one without hardware rays, or without relief and shine in the next frame. */
     private void fail(RenderPipeline pipeline) {
         if (traced != null) {
@@ -275,13 +290,13 @@ final class MovingLamps {
         }
     }
 
-    /** The same for mobs, which send their own rays. {@link EntityLayers} have to be bound. */
+    /** The same for mobs. {@link EntityLayers} have to be bound. */
     void renderEntities(RenderPass pass, LightFrame frame, boolean translucent) {
         if (!isActive) {
             return;
         }
 
-        LampShadows shadows = traced != null ? LampShadows.HARDWARE_RAYS : LampShadows.GRID_RAYS;
+        LampShadows shadows = shadowsOn(translucent, litMobsWait());
         int[] hidden = findHidden(translucent);
         VertexFormat format = null;
 
@@ -322,7 +337,7 @@ final class MovingLamps {
                         (float) (frame.camera.x - frame.camera.intX),
                         (float) (frame.camera.y - frame.camera.intY),
                         (float) (frame.camera.z - frame.camera.intZ),
-                        lampsLeftOut,
+                        lampsLeftOut << HIDDEN_LAMPS_SHIFT | (shadows.areAnswers() ? answersHalvings : 0),
                         0.0F,
                         batch.getLayers(),
                         frame);

@@ -222,7 +222,8 @@ public final class ColumnGrid implements Simulation.Ground {
     }
 
     private void readColumn(ClientLevel level, int index, int blockX, int blockZ) {
-        if (!level.hasChunk(blockX >> 4, blockZ >> 4)) {
+        // Not the level's own hasChunk: on the client that is true everywhere, and the ground would be the bottom of the world.
+        if (!level.getChunkSource().hasChunk(blockX >> 4, blockZ >> 4)) {
             heights[index] = UNLOADED;
             return;
         }
@@ -249,7 +250,7 @@ public final class ColumnGrid implements Simulation.Ground {
         int blockX = originX + cellX * CELL + CELL / 2;
         int blockZ = originZ + cellZ * CELL + CELL / 2;
         int height = heights[(cellZ * CELL + CELL / 2) * size + cellX * CELL + CELL / 2];
-        if (!known(height) || !level.hasChunk(blockX >> 4, blockZ >> 4)) {
+        if (!known(height) || !level.getChunkSource().hasChunk(blockX >> 4, blockZ >> 4)) {
             precipitation[cellIndex] = PRECIPITATION_NONE;
             climate[cellIndex] = (byte) BiomeClimate.TEMPERATE.ordinal();
             return;

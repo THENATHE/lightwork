@@ -138,7 +138,7 @@ public record RenderSettings(
         int sunbeamFrames
     ) {
         public static final Lighting DEFAULTS = new Lighting(
-            true, 1.0f, true, true, 2.0f, true, 1.5f, SunbeamQuality.MEDIUM, true, WaterSparkle.GENTLE, true, true, false, true,
+            true, 1.0f, true, true, 2.0f, true, 1.5f, SunbeamQuality.LOW, true, WaterSparkle.GENTLE, true, true, false, true,
             0.5f, 0.5f, 0.5f, 0.5f, true, true, true, OreSparkle.GENTLE, false, false, true, true, 2);
 
         /** Whether anything glints above water. */

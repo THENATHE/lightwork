@@ -62,6 +62,7 @@ public final class CameraWaterBody {
         if (level == null || !camera.isInitialized() || camera.getFogType() != FogType.WATER
             || !DimensionGate.allows(Aspect.EFFECTS) || !RenderFeatureStatus.mayRun(RenderFeature.CAMERA_WATER_FOG)) {
             small = false;
+            checkedLevel = null;
             checkedBlock = null;
             return;
         }

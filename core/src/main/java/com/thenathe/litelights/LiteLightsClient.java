@@ -2,6 +2,7 @@ package com.thenathe.litelights;
 
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.thenathe.headroom.HeadroomClient;
+import com.thenathe.headroom.client.WorldOpening;
 import com.thenathe.headroom.vulkan.CoarseShading;
 import com.thenathe.litelights.api.LiteLightsMod;
 import com.thenathe.litelights.api.ModuleEvents;
@@ -15,6 +16,7 @@ import com.thenathe.litelights.gui.VulkanOnlyNotice;
 import com.thenathe.litelights.gui.debug.EffectsDebugEntry;
 import com.thenathe.litelights.overlays.OverlaysModule;
 import com.thenathe.litelights.render.LiteLightsRenderer;
+import com.thenathe.litelights.render.RenderSettingsFeed;
 import com.thenathe.litelights.render.feature.clouds.LayeredClouds;
 import com.thenathe.litelights.render.feature.clouds.SharedCloudChoice;
 import com.thenathe.litelights.render.api.LiteRenderEvents;
@@ -44,10 +46,12 @@ import com.thenathe.litelights.render.modules.ModuleHost;
 import com.thenathe.litelights.render.post.LitePostChain;
 import com.thenathe.litelights.render.post.PostTexture;
 import com.thenathe.litelights.render.pipeline.EarlyPipelines;
+import com.thenathe.litelights.render.pipeline.LandShading;
 import com.thenathe.litelights.render.pipeline.MenuReload;
 import com.thenathe.litelights.render.pipeline.ShaderLoopCaps;
 import com.thenathe.litelights.render.pipeline.TerrainParts;
 import com.thenathe.litelights.render.startup.StartupTrace;
+import com.thenathe.litelights.render.startup.WorldEntryLog;
 import com.thenathe.litelights.render.timing.AbTiming;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -75,6 +79,13 @@ public final class LiteLightsClient implements ClientModInitializer {
     public void onInitializeClient() {
         LOG.info("Starting");
         ModuleHost.installApi();
+        // Frames of a world do this too, but what is worked out for a world before its first frame needs
+        // the saved settings as well, or it is worked out again for them.
+        ClientTickEvents.START_CLIENT_TICK.register(client -> {
+            if (!VulkanOnly.switchedOff()) {
+                RenderSettingsFeed.refresh();
+            }
+        });
         // The order the streams' own entrypoints used to run in, so listeners keep their order.
         LiteLightsRenderer.get().registerEvents();
         LocalClimate.register();
@@ -89,12 +100,15 @@ public final class LiteLightsClient implements ClientModInitializer {
         TerrainParts.register();
         MenuReload.registerEvents();
         EarlyPipelines.register();
+        WorldOpening.expect("even frames", WorldEntryLog::isRunningEvenly);
         LitePostChain.install();
         LightPost.get().register();
         Upscaler.get().register();
         HdrOutput.register();
         BlockGrid.register();
+        WorldOpening.expect("shadows", () -> LiteLightsRenderer.get().isGridReady());
         ReloadDefines.register(id("grid_rays.glsl"), "LITE_GRID_RAYS", BlockGrid::isAvailable);
+        LandShading.register();
         WaterRenderer.get().register();
         GlassWeather.get().register();
         Puddles.get().register();
@@ -106,6 +120,11 @@ public final class LiteLightsClient implements ClientModInitializer {
         SkyFogFeature.register();
         // After sky-fog: the in-cloud fog joins the storm fog sky-fog has just worked out.
         LayeredClouds.register();
+        // Joining a world and changing dimension both bring a new level object. Checked at the start
+        // of the tick and before each frame (a frame can come first), so a module hears of the new
+        // level before it draws.
+        ClientTickEvents.START_CLIENT_TICK.register(client -> noticeLevel(client.level));
+        LiteRenderEvents.FRAME_UPDATE.register((frame, settings) -> noticeLevel(Minecraft.getInstance().level));
         // The modules' frame update goes last among the streams', where far terrain's always was;
         // the modules themselves start once the graphics backend is known (deviceCreated).
         ModuleHost.placeFrameUpdate();
@@ -130,10 +149,6 @@ public final class LiteLightsClient implements ClientModInitializer {
             }
             wasInWorld = inWorld;
         });
-        // Joining a world and changing dimension both bring a new level object. Checked at the start
-        // of the tick and before each frame, so a module hears of the new level before it draws.
-        ClientTickEvents.START_CLIENT_TICK.register(client -> noticeLevel(client.level));
-        LiteRenderEvents.FRAME_UPDATE.register((frame, settings) -> noticeLevel(Minecraft.getInstance().level));
     }
 
     /**

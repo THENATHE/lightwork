@@ -48,6 +48,27 @@ final class LayeredView {
             (float) (minX + width) + MARGIN, (float) (floorY + grid.topBlocks()) + MARGIN, (float) (minZ + width) + MARGIN);
     }
 
+    /** The runs of faces of the chunks within some blocks of the camera, as {@link #inView} gives them, wherever it looks. */
+    IntList near(LayeredBuild build, double originX, double floorY, double originZ, double blocks) {
+        runs.clear();
+        for (LayeredBuild.Chunk chunk : build.chunks()) {
+            ChunkKey key = chunk.key();
+            LayeredLevels.Grid grid = LayeredLevels.grid(key.grid());
+            double x = key.minX() + originX - build.originX();
+            double z = key.minZ() + originZ - build.originZ();
+            boolean isNear = isWithin(x, key.widthBlocks(), blocks) && isWithin(z, key.widthBlocks(), blocks)
+                && isWithin(floorY + grid.bottom(), grid.topBlocks() - grid.bottom(), blocks);
+            if (isNear && chunk.faceCount() > 0) {
+                add(chunk.firstFace(), chunk.faceCount());
+            }
+        }
+        return runs;
+    }
+
+    private static boolean isWithin(double start, double length, double blocks) {
+        return start <= blocks && start + length >= -blocks;
+    }
+
     private void add(int firstFace, int faceCount) {
         int last = runs.size() - 2;
         if (last >= 0) {

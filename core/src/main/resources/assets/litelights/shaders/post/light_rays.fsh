@@ -35,7 +35,7 @@
 uniform sampler2D DepthSampler;
 
 layout(push_constant) uniform LightRays {
-    vec4 Slices;   // x most slices, y first slice distance, z how short they may get, w farthest distance
+    vec4 Slices;   // x most slices, of which the last can be a part of one, y first slice distance, z how short they may get, w farthest distance
     vec4 Light;    // x strength of the scattered light, y texels along a side of the square the dither fills (3 or 5), w phase asymmetry g
     vec4 Medium;   // x density per block, y absorption per block (under water), z underwater (0 or 1), w isotropic share
     vec4 Target;   // xy one texel of this texture in texture units, z 1 to interleave the slices (Ultra), w the frame's parity
@@ -67,8 +67,8 @@ float dither5(ivec2 pixel) {
 }
 
 // Where a slice begins, as a share of the way: they get longer with the distance, but slowly.
-float lite_rays_slice_at(int slice, int count) {
-    float share = float(slice) / float(count);
+float lite_rays_slice_at(int slice, float parts) {
+    float share = min(float(slice) / parts, 1.0);
     return share * sqrt(share);
 }
 
@@ -135,21 +135,23 @@ void main() {
     vec3 sums = vec3(0.0);
     if (way > 0.0) {
         // Close surfaces need fewer.
-        int count = min(lite_loop_count(Slices.x, LITE_RAYS_MAX_SLICES), int(way / Slices.z) + 1);
+        int count = min(lite_loop_count(ceil(Slices.x), LITE_RAYS_MAX_SLICES), int(way / Slices.z) + 1);
         bool interleaved = Target.z > 0.5;
         // Interleaved, for light_rays_gather.fsh to put together: of each pair of slices this pixel takes the
         // even or the odd one at twice its weight, the pixels beside it and the next frame the other, so
         // two frames' sums together are the full walk's.
         int apart = interleaved ? 2 : 1;
         count += interleaved ? count & 1 : 0;
+        // In bad weather there are fewer, by parts of one: the farthest gets shorter until it is gone.
+        float parts = min(float(count), Slices.x);
         int first = interleaved ? (int(gl_FragCoord.x) + int(gl_FragCoord.y) + int(Target.w)) & 1 : 0;
         for (int taken = 0; taken < LITE_RAYS_MAX_SLICES; taken++) {
             int slice = first + taken * apart;
             if (slice >= count) {
                 break;
             }
-            sums += lite_rays_slice(line, Slices.y + way * lite_rays_slice_at(slice, count),
-                Slices.y + way * lite_rays_slice_at(slice + 1, count), float(apart));
+            sums += lite_rays_slice(line, Slices.y + way * lite_rays_slice_at(slice, parts),
+                Slices.y + way * lite_rays_slice_at(slice + 1, parts), float(apart));
         }
     }
     vec3 travel = lite_lp_ray_direction(line.underwater);

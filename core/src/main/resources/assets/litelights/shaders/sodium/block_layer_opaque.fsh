@@ -8,6 +8,7 @@
 #if defined(LITE_TRACED_SUN) || defined(LITE_REFLECTIONS_TRACED)
 #extension GL_EXT_ray_query : require
 #endif
+#extension GL_EXT_fragment_shading_rate : enable
 
 #include <sodium:globals.glsl>
 #include <sodium:fog.glsl>
@@ -20,6 +21,8 @@
 #include <litelights:shadow.glsl>
 #include <litelights:lighting.glsl>
 #include <litelights:corner_shade.glsl>
+#include <litelights:shading_rate.glsl>
+#include <litelights:shading_rate_place.glsl>
 #endif
 // The water hook reads the block atlas through this shader's own sampler rather than binding the
 // atlas a second time.
@@ -113,9 +116,7 @@ vec4 lite_apply_fog(vec4 color, LiteSurface surface) {
 // crosses it within half a pixel, where the sampler's bilinear filter blends the two texels. With
 // Sodium's RGSS setting on, surfaces far enough away that a pixel spans more than a texel fade into
 // the average of four rotated-grid taps, so distant pixel art doesn't shimmer.
-vec4 lite_sample_atlas(sampler2D atlas, vec2 uv, vec2 texelSize, bool supersample) {
-    vec2 alongX = dFdx(uv);
-    vec2 alongY = dFdy(uv);
+vec4 lite_sample_atlas(sampler2D atlas, vec2 uv, vec2 alongX, vec2 alongY, vec2 texelSize, bool supersample) {
     // How far across the atlas one screen pixel reaches, in u and in v.
     vec2 pixelReach = sqrt(alongX * alongX + alongY * alongY);
 
@@ -153,6 +154,10 @@ vec4 lite_sample_atlas(sampler2D atlas, vec2 uv, vec2 texelSize, bool supersampl
     return mix(color, average, supersampleWeight);
 }
 
+vec4 lite_sample_atlas(sampler2D atlas, vec2 uv, vec2 texelSize, bool supersample) {
+    return lite_sample_atlas(atlas, uv, dFdx(uv), dFdy(uv), texelSize, supersample);
+}
+
 #ifdef LITE_CUTOUT_DEPTH_KNOWN
 // Another shader has left out the holes of the texture by then (LITE_CUTOUT_DEPTH_FIRST). They are only left out here where
 // something else lies in the very same place, and with a little room so that no rounding takes away what is known to be there.
@@ -185,20 +190,25 @@ void main() {
 #elif defined(LITE_TERRAIN_LITELIGHTS)
 
 void main() {
-    vec4 faceColor = lite_ease_corner_shade(lite_vertexColor);
-    vec4 color = lite_sample_atlas(u_BlockTex, lite_atlasUv, u_TexelSize, u_UseRGSS) * faceColor;
+    vec2 atlasUv = lite_atlasUv;
+    vec4 vertexColor = lite_vertexColor;
+    vec4 cornerShare = lite_cornerShare;
+    vec4 cornerShade = lite_cornerShade;
+    lite_stay_on_face(atlasUv, vertexColor, cornerShare, cornerShade);
+    vec4 faceColor = lite_ease_corner_shade(vertexColor, cornerShare, cornerShade);
+    vec4 color = lite_sample_atlas(u_BlockTex, atlasUv, dFdx(lite_atlasUv), dFdy(lite_atlasUv), u_TexelSize, u_UseRGSS) * faceColor;
     vec2 atlasTexels = 1.0 / u_TexelSize;
     vec3 normal = lite_still_normal(lite_stillPosition, lite_cameraRelative);
-    lite_relief_surface(color, u_BlockTex, lite_atlasUv, faceColor, lite_stillPosition, normal);
+    lite_relief_surface(color, u_BlockTex, atlasUv, faceColor, lite_stillPosition, normal);
     lite_relief_to_light(normal, LiteShadowLightDirection.xyz);
     #ifdef LITE_TERRAIN_SHADOWS
-    lite_read_sun_surface(lite_atlasUv, lite_stillPosition, normal);
+    lite_read_sun_surface(atlasUv, lite_stillPosition, normal);
     #endif
-    lite_find_texel(lite_atlasUv * atlasTexels, dFdx(lite_atlasUv) * atlasTexels, dFdy(lite_atlasUv) * atlasTexels,
+    lite_find_texel(atlasUv * atlasTexels, dFdx(lite_atlasUv) * atlasTexels, dFdy(lite_atlasUv) * atlasTexels,
         dFdx(lite_stillPosition), dFdy(lite_stillPosition));
-    int material = lite_material(lite_atlasUv);
+    int material = lite_material(atlasUv);
     #ifdef LITE_TERRAIN_GLASS
-    lite_glass_surface(color, lite_stillPosition, normal, lite_atlasUv, lite_lightCoord, material);
+    lite_glass_surface(color, lite_stillPosition, normal, atlasUv, lite_lightCoord, material);
     #endif
 
 #ifdef ALPHA_CUTOUT
@@ -224,7 +234,7 @@ void main() {
     LiteSurface surface;
     surface.position = lite_stillPosition;
     surface.normal = normal;
-    surface.uv = lite_atlasUv;
+    surface.uv = atlasUv;
     surface.textureTexels = atlasTexels;
     surface.lightCoord = lite_lightCoord;
     surface.material = material;
@@ -233,7 +243,7 @@ void main() {
     #ifdef LITE_TERRAIN_SHADOWS
     // With no sky light a shadow takes nothing from the light, and glint, caustics and the sunbeams'
     // landing draw nothing there; only the mirrors of water and ice still read it.
-    bool shadowShows = lightCoord.y > 0.0 || lite_water_reads_shadow(lite_atlasUv, material) || lite_feature(LITE_FEATURE_DEBUG_SHADOWS);
+    bool shadowShows = lightCoord.y > 0.0 || lite_water_reads_shadow(atlasUv, material) || lite_feature(LITE_FEATURE_DEBUG_SHADOWS);
     // The sun glints on water that is seen from below as well, and shines through glass (isGlass below, which what glows
     // counts as once its share of the glow is in its alpha).
     bool isLitFromBehind = material == LITE_MATERIAL_WATER || lite_material_is_emissive(material) || lite_reads_shadow_behind(surface);

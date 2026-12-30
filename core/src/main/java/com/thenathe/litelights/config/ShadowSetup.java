@@ -98,8 +98,8 @@ public final class ShadowSetup {
                     quality(Group.BOUNCED_LIGHT, "lighting.bounce",          "off",            "off",         "on",          "on"),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounce_rays",     1.0,              1.0,           1.0,           2.0),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounces",         "automatic",      "automatic",   "automatic",   4),
-                    quality(Group.SUNBEAMS, "lighting.sunbeam_quality",      "low",            "medium",      "high",        "ultra"),
-                    // Medium is what Lightwork comes with, whose reflections stay as they were.
+                    quality(Group.SUNBEAMS, "lighting.sunbeam_quality",      "low",            "low",         "high",        "ultra"),
+                    // Medium is what Lightwork comes with, whose sunbeams are on Low and whose reflections stay as they were.
                     quality(Group.REFLECTIONS, "water.reflection_kind",      "current",        "current",     "screen_space", "screen_space"),
                     quality(Group.REFLECTIONS, "water.mirror_detail",        "balanced",       "balanced",    "balanced",    "fine")),
             Type.REALTIME, List.of(
@@ -110,8 +110,8 @@ public final class ShadowSetup {
                     quality(Group.BOUNCED_LIGHT, "lighting.bounce",          "off",            "off",         "on",          "on"),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounce_rays",     1.0,              1.0,           1.0,           2.0),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounces",         "automatic",      "automatic",   "automatic",   4),
-                    quality(Group.SUNBEAMS, "lighting.sunbeam_quality",      "low",            "medium",      "high",        "ultra"),
-                    // Medium is what Lightwork comes with, whose reflections stay as they were.
+                    quality(Group.SUNBEAMS, "lighting.sunbeam_quality",      "low",            "low",         "high",        "ultra"),
+                    // Medium is what Lightwork comes with, whose sunbeams are on Low and whose reflections stay as they were.
                     quality(Group.REFLECTIONS, "water.reflection_kind",      "current",        "current",     "screen_space", "screen_space"),
                     quality(Group.REFLECTIONS, "water.mirror_detail",        "balanced",       "balanced",    "balanced",    "fine")),
             // Low is what players are pointed to: one ray, everything else as it comes.
@@ -128,7 +128,7 @@ public final class ShadowSetup {
                     quality(Group.BOUNCED_LIGHT, "lighting.bounce",          "off",            "ray_traced",  "ray_traced",  "ray_traced"),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounce_rays",     1.0,              1.0,           1.0,           2.0),
                     quality(Group.BOUNCED_LIGHT, "lighting.bounces",         "automatic",      "automatic",   "automatic",   4),
-                    quality(Group.SUNBEAMS, "lighting.sunbeam_quality",      "medium",         "medium",      "high",        "ray_traced"),
+                    quality(Group.SUNBEAMS, "lighting.sunbeam_quality",      "low",            "medium",      "high",        "ray_traced"),
                     quality(Group.REFLECTIONS, "water.reflection_kind",      "current",        "ray_traced",  "ray_traced",  "ray_traced"),
                     quality(Group.REFLECTIONS, "water.mirror_detail",        "balanced",       "balanced",    "balanced",    "fine")));
 

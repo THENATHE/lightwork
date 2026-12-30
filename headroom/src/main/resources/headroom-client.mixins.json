@@ -30,6 +30,7 @@
         "GuiNodeMixin",
         "HeldItemMixin",
         "KeptShadersMixin",
+        "LevelLoadTrackerMixin",
         "LevelModelsMixin",
         "LightQueueMixin",
         "LoadingLimitMixin",

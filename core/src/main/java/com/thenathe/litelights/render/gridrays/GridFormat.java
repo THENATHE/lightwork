@@ -95,6 +95,8 @@ public final class GridFormat {
     public static final int SHAPE_IS_BOX = 1;
     /** A kind with more faces than this is tested as the boxes of its outline. */
     public static final int MOST_SHAPES_PER_KIND = 48;
+    /** The same for a space that several small blocks share, which has the faces of them all. No kind has more than this. */
+    public static final int MOST_SHAPES_PER_SPACE = 128;
     /** A kind's bounds are kept as (position + 1) * 256 in ten bits each, so they reach from one block below the block to two above. */
     public static final float BOUNDS_SCALE = 256.0f;
 

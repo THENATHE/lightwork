@@ -37,9 +37,11 @@ layout(push_constant) uniform LightShafts {
     uvec4 Scene;   // xy the address of the TracedSun, 0 while the scene around the camera isn't there; zw that of the ShaftLamps, 0 for none
     vec4 Slices;   // x slice count, 0 for no sunbeams, y first slice distance, z distance ratio between slices, w farthest distance
     vec4 Light;    // x strength of the sunbeams, y strength of the lamp shafts, z phase asymmetry g, w isotropic share
-    vec4 Target;   // xy one texel of this texture in texture units, z the frame's place in the noise, w 1 when the histories can be used
+    vec4 Target;   // xy the most frames that are joined, x where the picture stands still, y where it moves, z the frame's place in the noise, w 1 when the histories can be used
     vec4 Spread;   // x frames the steps are spread over, y how much further a row of pixels is than the one below it, z the frame's turn, w the round's place in the noise
-    vec4 Joined;   // the most frames that are joined, x where the picture stands still, y where it moves
+    vec4 KeptAcross;   // the first three columns of what light_post/rays_composite.glsl calls kept, the camera of the last time
+    vec4 KeptUp;
+    vec4 KeptAhead;
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -340,7 +342,7 @@ vec3 lampShafts(vec3 eye, vec3 direction, float surface) {
 // The shaded share of the line of sight as the last frames had it, and how many of them count. None do
 // where the pixel was off the screen or behind another surface.
 vec2 shadeBefore(vec3 air, float distance) {
-    vec3 found = lite_rays_before(air, textureSize(HistorySampler, 0));
+    vec3 found = lite_rays_before(mat4(KeptAcross, KeptUp, KeptAhead, vec4(0.0)), air, textureSize(HistorySampler, 0));
     if (found.z < 0.0) {
         return vec2(0.0);
     }
@@ -348,13 +350,13 @@ vec2 shadeBefore(vec3 air, float distance) {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     vec2 before = still ? texelFetch(ShadeHistorySampler, pixel, 0).xy : texture(ShadeHistorySampler, found.xy).xy;
     float distanceBefore = still ? texelFetch(HistorySampler, pixel, 0).a : texture(HistorySampler, found.xy).a;
-    float most = still ? Joined.x : Joined.y;
+    float most = still ? Target.x : Target.y;
     return vec2(before.x, min(before.y, most - 1.0) * lite_rays_same_surface(distanceBefore, distance));
 }
 
 void main() {
     // The distance the upsample compares with, as in light_rays.fsh.
-    vec2 centre = (vec2(ivec2(gl_FragCoord.xy)) + 0.5) * Target.xy;
+    vec2 centre = (vec2(ivec2(gl_FragCoord.xy)) + 0.5) / vec2(textureSize(HistorySampler, 0));
     float depth = texture(DepthSampler, centre).r;
     vec3 eye = lite_view_origin();
     vec3 direction = lite_view_direction(centre);

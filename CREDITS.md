@@ -43,7 +43,7 @@ The original author is not involved in this fork and has not endorsed it. Its fa
 ## Code and assets by others
 
 - **Vibrancy** by The Typhothanian: MIT. Version 6 at commit `b71936c5`, and parts of 4.3.8 at `2429b5dc` and `b8ea42a3`: code (rewritten from Kotlin to Java), shaders, light data, textures and option texts. Those of its textures that were made from Minecraft's are not included: the mod makes them from the player's own game when it loads (`vibrancy/docs/changes/generated-textures.md`). See above.
-- **FSR 1 and FSR 3 upscaling** (Upscaling on the General page, Experimental): ported from AMD's FidelityFX SDK 1.1.4, FSR 1 (EASU and RCAS) and the FSR 3.1 upscaler (not its frame generation), MIT licensed, Copyright (C) 2024 Advanced Micro Devices, Inc. The compute passes are rewritten as fragment passes for the game's render API; AMD's licence text ships in the jar as `META-INF/AMD-FidelityFX-LICENSE.txt`. Nothing was taken from any other FSR port. Thank you.
+- **FSR 1 and FSR 3 upscaling** (Upscaling on the General page, Experimental): ported from AMD's FidelityFX SDK 1.1.4, FSR 1 (EASU and RCAS) and the FSR 3.1 upscaler (not its frame generation), MIT licensed, Copyright (C) 2024 Advanced Micro Devices, Inc., with one correction of RCAS from version 2.4.0, Copyright (C) 2026 Advanced Micro Devices, Inc. The compute passes are rewritten as fragment passes for the game's render API; AMD's licence text ships in the jar as `META-INF/AMD-FidelityFX-LICENSE.txt`. Nothing was taken from any other FSR port. Thank you.
 - **Two small pieces of Vectors** by xsoras: MIT, version 1.6.0. See "What came from Vectors" below. Thank you.
 - **"Hash without Sine"** by Dave Hoskins (MIT, Copyright (c)2014 David Hoskins, https://www.shadertoy.com/view/4djSRW): the three small hash functions in `shaders/include/noise.glsl` and `shaders/include/particle/haze.glsl` are his widely shared snippet. Thank you.
 - **"Minimal AgX Implementation"** by Benjamin Wrensch (MIT, Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch), https://iolite-engine.com/blog_posts/minimal_agx_implementation): the matrices, range and polynomial of the AgX-style tone curve, in `shaders/post/tonemap.fsh` and `ColourGradeMath.java`. He took their values from Troy Sobotka's AgX (https://github.com/sobotka/AgX). In the mod since November 2026, without this credit until the likeness audit of 2026-12-23 found it. Thank you.
@@ -76,6 +76,7 @@ These projects had the idea first. Lightwork's version of each is its own. If yo
 - **Heat shimmer** (the air wavering over lava, fire and hot ground): idea by stepqq (Lava Particles | More), from its heat waves over lava geysers. Thank you.
 - **The sidebar, player list, friends list and boat checks remembered instead of worked out every frame:** ideas by Cheter0410 (Blindspot). Written from its public description only; no code used. When Blindspot is installed, Lightwork leaves these to it. Thank you.
 - **Quicker starting and loading, less memory, and small savings on the screen** (remembered text, shaders built when they are used, smaller texture sizes made on every thread, a packed fallback font, a limit for texture sizes, idle shader compilers let go, quicker screen layers and explosions, half size outline and menu blur, frame limits, more servers asked at once): ideas by HamdanProfessional (Afterburner). Written from the names and descriptions of its settings; no code used. Thank you.
+- **Shaders that stay ready through updates, and a world that opens when its parts are there:** the study of DashLoader by alphaqu led to these. Its ideas only, read from its LGPL-3.0 source to learn how it caches; no code used, and what Lightwork keeps (translated shaders, the list of those a world needs, block surfaces) is its own. Thank you.
 - **Mobs built on the graphics card all at once, and slower animation far away:** ideas by movblock (CrankShaft) and Jozufozu (Flywheel). Written from the ideas only, in another way (a compute shader that fills the game's own vertex buffer, and the last pose of a far mob used again); no code used. When CrankShaft is installed, Lightwork leaves mobs to it. Thank you.
 
 ### World and server
@@ -100,6 +101,7 @@ These projects had the idea first. Lightwork's version of each is its own. If yo
 - **The sky's clouds and weather in step** (the drawn clouds, and the rain and thunder shown under them, worked out from one shared description of the sky that every player's game works out alike): idea by ProtoManly (ProtoManly's Weather). No code, shaders, data or wording used. Thank you.
 - **No rain over the clouds' tops, and cloud shadows drifting over the land:** ideas by LockBoss (Create: Sky). No code, shaders, data or wording used. Thank you.
 - **Storm maturity, thinning toward the horizon and the cloud height wave** (Layered clouds): ideas by Möbius (Dynamic Clouds). Written as new code from a description of the ideas only; none of that mod's code, data or wording was used. Thank you.
+- **Fewer clouds over dry land, more over wet, and fewer at night** (Layered clouds): ideas by Rivmun (SuperFancyClouds: Refabricated, after SuperFancyClouds by ami-wishes). Its code was read, which its MIT licence allows, but none was used: how the climate is read, spread past the loaded land and applied is new, and so are the steps from day to night. Thank you.
 - **Dynamic clouds, in earlier versions** (big voxel clouds of real height, in formations that grow and shrink, with wider cubes far away): idea by nonamecrackers2 (Simple Clouds), the mod the cloud idea came from. Simple Clouds was studied for the idea. Those clouds and their cloud field were Lightwork's own; the layout of cube sizes by distance (8-block cubes that double in rings, the near ring's radius and the cloud shadow map's size) had the same values as Simple Clouds', which Lightwork then checked against its own measurements. No code, shaders, data or wording were copied. The Dynamic clouds were retired in 1.3.0; the current build has nothing of them. Thank you.
 
 ### Weather and snow
@@ -132,6 +134,15 @@ These projects had the idea first. Lightwork's version of each is its own. If yo
 - **A quick near estimate before the exact search, and a check of the prediction against the world's own generator** (seed generation): ideas by Möbius (Distant Horizons SeedGen). No code, data or wording used. Thank you.
 - **Accuracy readings only where they are needed** (seed generation): idea by Pocky-l (Turbo for Distant Horizons). No code used. Thank you.
 
+### Published formulas
+
+Used as their authors published them, and named in the code where they are used. None comes from another mod.
+
+- **PCG3D hash** (`pixel_lock.glsl`): Mark Jarzynski and Marc Olano, "Hash Functions for GPU Rendering", Journal of Computer Graphics Techniques, 2020.
+- **ACES filmic fit** and **filmic curve** (`tonemap.fsh`): Krzysztof Narkowicz, and John Hable.
+- **OKLab colour space** (`NaturalFoliageColors`): Björn Ottosson.
+- **Interleaved gradient noise** (`smooth_gradients.glsl`, the mist, the HDR output and the sunbeams): Jorge Jimenez.
+
 ## How likeness is checked
 
 Code likeness audits compare the mod with the projects it took ideas from: names, code structure, shaders, tables of numbers, texts and images, with everything that belongs to Minecraft itself left out. Unrelated mods are measured the same way, to see how much two mods look alike by chance, and whatever stands out is read by hand. Projects whose code is used here on purpose are not compared. The README says when the last audit was and what it found.
@@ -149,6 +160,7 @@ Code likeness audits compare the mod with the projects it took ideas from: names
 ## Which of them were opened
 
 - **Squall**, **Tempestra**, **Weather Glass**, **Particle Rain** and **Wakes** (with its port Wakes Reforged): none of their code, shaders or textures were opened by whoever built those features. They were read once, on 2026-12-23, for the likeness audit, after everything here was written. Lightning in the clouds, branching bolts, weather on glass, drips, wall streaks and wakes were written from their public descriptions (for Wakes also its changelog and pictures) only.
+- **3D Skin Layers** was opened once, on 2026-12-30, for a likeness audit, after 3D Details was written.
 - Others were studied to learn how they work, or to run well beside them. Where an entry above says so, that is how the idea came here. Studying never meant copying.
 
 ## Links
@@ -174,12 +186,14 @@ Code likeness audits compare the mod with the projects it took ideas from: names
 | You Must Have The Rain | AppleNButter | Idea (rainbows after rain) | MIT | https://modrinth.com/mod/you-must-have-the-rain |
 | Snow | IMB11 | Idea (snowy leaves, snow under trees) | All Rights Reserved | https://modrinth.com/mod/snow |
 | 3D Skin Layers | tr7zw | Idea (a skin's second layer with thickness) | Its own licence | https://modrinth.com/mod/3dskinlayers |
+| DashLoader | alphaqu | Ideas (shaders kept through updates, a world that opens when its parts are ready) | LGPL-3.0 | https://modrinth.com/mod/dashloader |
 | Swinging Lanterns | Rilith | Idea (swinging lanterns and chains) | All Rights Reserved | https://modrinth.com/mod/swinging-lanterns |
 | Lava Particles \| More | stepqq | Idea (heat shimmer) | LGPL-3.0-only | https://www.curseforge.com/minecraft/mc-mods/lava-particles-more |
 | Snow! Real Magic | Snownee | Idea (snow over edges) | MIT | https://modrinth.com/mod/snow-real-magic |
 | Simple Clouds | nonamecrackers2 | Idea (the Dynamic clouds, retired in 1.3.0) | PolyForm Perimeter 1.0.1 | https://www.curseforge.com/minecraft/mc-mods/simple-clouds |
 | ProtoManly's Weather | ProtoManly | Idea (the clouds and the weather shown in step) | All Rights Reserved | https://modrinth.com/mod/protomanlys-weather |
 | Create: Sky | LockBoss | Ideas (no rain over the clouds' tops, drifting cloud shadows) | All Rights Reserved | https://www.curseforge.com/minecraft/mc-mods/create-sky |
+| SuperFancyClouds: Refabricated | Rivmun, after SuperFancyClouds by ami-wishes | Ideas (clouds by climate and time of day) | MIT | https://modrinth.com/mod/superfancyclouds-refabricated |
 | Dynamic Clouds | Möbius | Ideas (storm maturity, thinning toward the horizon, cloud height wave) | All Rights Reserved | https://modrinth.com/mod/dynamic-clouds |
 | Voxy | MCRcortex | Idea (far terrain) | All Rights Reserved | https://modrinth.com/mod/voxy |
 | Distant Horizons | the Distant Horizons team | Idea (far terrain) | LGPL-3.0-only | https://modrinth.com/mod/distanthorizons |

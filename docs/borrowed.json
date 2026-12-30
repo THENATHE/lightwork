@@ -19,7 +19,7 @@
         "name": "FidelityFX SDK",
         "author": "Advanced Micro Devices, Inc.",
         "source": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK",
-        "version": "1.1.4",
+        "version": "1.1.4 (RCAS's limit for dark texels: 2.4.0)",
         "licence": "MIT",
         "copyright": "Copyright (C) 2024 Advanced Micro Devices, Inc.",
         "licenceFile": "META-INF/AMD-FidelityFX-LICENSE.txt",

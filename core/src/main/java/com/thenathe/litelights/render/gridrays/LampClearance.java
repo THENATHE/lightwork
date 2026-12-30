@@ -1,6 +1,7 @@
 package com.thenathe.litelights.render.gridrays;
 
 import com.thenathe.litelights.api.FrameWork;
+import com.thenathe.litelights.render.compat.SharedSpaces;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -54,9 +55,12 @@ public final class LampClearance {
         return box & ~KNOWN;
     }
 
-    /** Works out the boxes that were asked for, a few layers in a frame. */
-    public void update(ClientLevel level, BlockKinds kinds) {
-        update((x, y, z) -> casts(level, kinds, x, y, z));
+    /**
+     * Works out the boxes that were asked for, a few layers in a frame. {@code reachedInto} knows the blocks that something of a
+     * shared block space beside them reaches into, which is in a ray's way there as well.
+     */
+    public void update(ClientLevel level, BlockKinds kinds, Casts reachedInto) {
+        update((x, y, z) -> casts(level, kinds, x, y, z) || reachedInto.test(x, y, z));
         if (++framesSinceSweep >= FRAMES_BETWEEN_SWEEPS) {
             // lamps that are gone, or far away
             framesSinceSweep = 0;
@@ -91,11 +95,9 @@ public final class LampClearance {
     }
 
     private boolean casts(ClientLevel level, BlockKinds kinds, int blockX, int blockY, int blockZ) {
-        if (!level.hasChunk(blockX >> 4, blockZ >> 4)) {
-            return true;
-        }
+        // Land that isn't loaded reads as air, and the grid has nothing there either. Once it arrives the box is measured anew (columnChanged).
         BlockState state = level.getBlockState(position.set(blockX, blockY, blockZ));
-        return !state.isAir() && kinds.codeOf(state) != GridFormat.CODE_NOTHING;
+        return !state.isAir() && (kinds.codeOf(state) != GridFormat.CODE_NOTHING || SharedSpaces.get().isShared(level, position, state));
     }
 
     /**

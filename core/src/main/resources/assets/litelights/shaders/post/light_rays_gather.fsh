@@ -14,13 +14,12 @@ uniform sampler2D HistorySampler;
 
 layout(push_constant) uniform Gather {
     vec4 Target;   // x 1 when the history can be used, y weight of the new frame
+    mat4 Kept;     // the camera of the last time (light_post/rays_composite.glsl)
 };
 
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-// Where along the line of sight the lit air counts as being when the camera moves: most of what is seen of it is near.
-const float LIGHT_DISTANCE = 24.0;
 // How far past what the texels around it hold the history may be, as a share of their spread.
 const float HISTORY_SLACK = 1.0;
 
@@ -40,20 +39,17 @@ void main() {
     vec3 sums = matches > 0.05 ? (here.rgb + beside / matches) * 0.5 : here.rgb;
 
     if (Target.x > 0.5) {
-        vec3 position = lite_view_origin() + lite_view_direction(texCoord) * min(here.a, LIGHT_DISTANCE);
-        vec4 before = LiteViewProjectionPrev * vec4(position, 1.0);
-        vec2 uv = before.xy / max(before.w, 1.0e-4) * 0.5 + 0.5;
-        if (before.w > 0.0 && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
-            // Held still, the history is the texel's own: reading between texels would soften it frame by frame.
-            vec2 moved = uv * vec2(last + 1) - gl_FragCoord.xy;
-            bool still = dot(moved, moved) < 0.75;
-            vec4 history = still ? texelFetch(HistorySampler, pixel, 0) : texture(HistorySampler, uv);
+        vec3 position = lite_view_origin() + lite_view_direction(texCoord) * min(here.a, LITE_RAYS_AIR_DISTANCE);
+        vec3 before = lite_rays_before(Kept, position, last + 1);
+        if (before.z >= 0.0) {
+            bool still = before.z > 0.5;
+            vec4 history = still ? texelFetch(HistorySampler, pixel, 0) : texture(HistorySampler, before.xy);
             vec3 low = min(min(min(left.rgb, right.rgb), min(below.rgb, above.rgb)), here.rgb);
             vec3 high = max(max(max(left.rgb, right.rgb), max(below.rgb, above.rgb)), here.rgb);
             vec3 slack = (high - low) * HISTORY_SLACK;
             // Light that changes while the camera is still catches up within a few frames by itself.
             vec3 held = still ? history.rgb : clamp(history.rgb, low - slack, high + slack);
-            float sameSurface = exp(-max(abs(history.a - here.a) - tolerance, 0.0) / tolerance);
+            float sameSurface = lite_rays_same_surface(history.a, here.a);
             sums = mix(sums, mix(held, here.rgb, Target.y), sameSurface);
         }
     }

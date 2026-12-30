@@ -143,20 +143,24 @@ class HiddenRowsTest {
         assertTrue(onPage(LiteLightsOptions.CLOUD_LAYERS), "Flat and Fancy keep Cloud layers");
         for (Option<?> layeredOnly : List.of(LiteLightsOptions.CLOUD_REACH, LiteLightsOptions.CLOUD_SHADOWS, LiteLightsOptions.CLOUD_LEVELS, LiteLightsOptions.CLOUD_DENSITY,
                 LiteLightsOptions.CLOUD_LARGEST, LiteLightsOptions.CLOUD_SIZE_VARIATION, LiteLightsOptions.CLOUD_TALL,
-                LiteLightsOptions.CLOUD_CLEAR_PATCHES, LiteLightsOptions.CLOUD_DETAIL)) {
+                LiteLightsOptions.CLOUD_CLEAR_PATCHES, LiteLightsOptions.CLOUD_DETAIL, LiteLightsOptions.CLOUD_CLIMATE,
+                LiteLightsOptions.CLOUD_CLEAR_NIGHTS)) {
             assertFalse(onPage(layeredOnly), layeredOnly.id() + " is off the page under Fancy");
         }
         assertTrue(onPage(LiteLightsOptions.CLOUD_HEIGHT));
+        assertTrue(onPage(LiteLightsOptions.CLOUD_OPACITY), "every kind of cloud has an opacity");
         LiteLightsOptions.CLOUDS.set(LiteLightsOptions.Clouds.LAYERED);
         for (Option<?> shown : List.of(LiteLightsOptions.CLOUD_REACH, LiteLightsOptions.CLOUD_SHADOWS, LiteLightsOptions.CLOUD_LEVELS,
                 LiteLightsOptions.CLOUD_HEIGHT, LiteLightsOptions.CLOUD_DENSITY,
                 LiteLightsOptions.CLOUD_LARGEST, LiteLightsOptions.CLOUD_SIZE_VARIATION, LiteLightsOptions.CLOUD_TALL,
-                LiteLightsOptions.CLOUD_CLEAR_PATCHES, LiteLightsOptions.CLOUD_DETAIL)) {
+                LiteLightsOptions.CLOUD_CLEAR_PATCHES, LiteLightsOptions.CLOUD_DETAIL, LiteLightsOptions.CLOUD_CLIMATE,
+                LiteLightsOptions.CLOUD_CLEAR_NIGHTS)) {
             assertTrue(onPage(shown), shown.id() + " shows with the Layered clouds");
         }
         assertFalse(onPage(LiteLightsOptions.CLOUD_LAYERS), "Layered clouds have levels, not Fancy's layers");
         LiteLightsOptions.CLOUDS.set(LiteLightsOptions.Clouds.OFF);
         assertFalse(onPage(LiteLightsOptions.CLOUD_HEIGHT), "Cloud height goes with the clouds off");
+        assertFalse(onPage(LiteLightsOptions.CLOUD_OPACITY), "and so does Cloud opacity");
         assertTrue(onPage(LiteLightsOptions.CLOUDS), "the Clouds choice itself always stays");
     }
 

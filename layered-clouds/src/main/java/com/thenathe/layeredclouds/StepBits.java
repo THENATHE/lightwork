@@ -43,6 +43,59 @@ final class StepBits {
         return 63 - Long.numberOfLeadingZeros(low);
     }
 
+    /** The low long's unset steps between two set ones that lie {@code most} steps or fewer apart. */
+    static long gapsUpTo(long low, long high, int most) {
+        long gaps = 0L;
+        for (int size = 1; size <= most; size++) {
+            // A set step under and one over an unset stretch this long, then every step of the stretch.
+            long over = low >>> size + 1 | high << 63 - size;
+            long under = low & over;
+            for (int step = 1; step <= size; step++) {
+                gaps |= under << step;
+            }
+        }
+        return gaps & ~low;
+    }
+
+    /** The lowest set step, or -1 with none. */
+    static int lowest(long low, long high) {
+        if (low != 0L) {
+            return Long.numberOfTrailingZeros(low);
+        }
+        return high != 0L ? 64 + Long.numberOfTrailingZeros(high) : -1;
+    }
+
+    /** The first step of the run of set steps holding {@code step}, which is set. */
+    static int runBottom(long low, long high, int step) {
+        if (step >= 64) {
+            // The unset steps under it, moved up against the top bit: as many ones lead as the run has steps from here down.
+            int inHigh = Long.numberOfLeadingZeros(~(high << (127 - step)));
+            if (inHigh <= step - 64) {
+                return step + 1 - inHigh;
+            }
+            step = 63;
+            if (low >= 0L) {
+                return 64;
+            }
+        }
+        return step + 1 - Math.min(step + 1, Long.numberOfLeadingZeros(~(low << (63 - step))));
+    }
+
+    /** The step over the last of the run of set steps holding {@code step}, which is set. */
+    static int runTop(long low, long high, int step) {
+        if (step < 64) {
+            int inLow = Long.numberOfTrailingZeros(~(low >>> step));
+            if (step + inLow < 64) {
+                return step + inLow;
+            }
+            step = 64;
+            if ((high & 1L) == 0L) {
+                return 64;
+            }
+        }
+        return step + Math.min(STEPS - step, Long.numberOfTrailingZeros(~(high >>> (step - 64))));
+    }
+
     /** The top of the lowest run of set steps (the first unset step above the lowest set one), or -1 with none. */
     static int lowestRunTop(long low, long high) {
         if ((low | high) == 0L) {

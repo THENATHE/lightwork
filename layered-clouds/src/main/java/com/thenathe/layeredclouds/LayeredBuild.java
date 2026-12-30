@@ -1,5 +1,6 @@
 package com.thenathe.layeredclouds;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -25,8 +26,10 @@ public record LayeredBuild(int originX, int originZ, int[] faces, int faceCount,
     /**
      * Every grid's cells and steps split the sky into boxes this many blocks across and a step high, each wholly in or
      * out of each grid's cloud: the greatest common divisor of the grids' cell widths (their bottoms are whole steps).
+     *
+     * @since 1.8.0
      */
-    private static final int SHARED_COLUMN = LayeredLevels.GRIDS.stream().mapToInt(LayeredLevels.Grid::cell)
+    public static final int SHARED_COLUMN = LayeredLevels.GRIDS.stream().mapToInt(LayeredLevels.Grid::cell)
         .reduce(0, LayeredBuild::greatestCommonDivisor);
 
     /** A chunk's run of faces in the build's list, and its box in cloud space. */
@@ -94,6 +97,11 @@ public record LayeredBuild(int originX, int originZ, int[] faces, int faceCount,
      * cloud of any level), within {@code -farthest} to {@code farthest}. Where levels overlap it is the depth in all of
      * them together, so crossing from one level's box into another's doesn't count as reaching a face.
      *
+     * <p>This is the question to ask for anything that follows a cloud's own shape, such as a fade on the way in: it looks at
+     * the boxes themselves, so it holds under an overhang, in a hollow or in the open air between two parts of a cloud as
+     * well as at an outer wall, whatever the shapes ({@link FairClouds.Shapes#ONE_NINE}'s columns often hold several runs).
+     * {@link #cloudBaseAround} and {@link #rainCloudTopAround} only know each column's lowest part.
+     *
      * @since 1.4.0
      */
     public double faceDistance(double cloudX, double overFloor, double cloudZ, double farthest) {
@@ -123,6 +131,52 @@ public record LayeredBuild(int originX, int originZ, int[] faces, int faceCount,
             }
         }
         return inside ? nearest : -nearest;
+    }
+
+    /**
+     * Marks where every level's clouds are in a window of cloud space, for a renderer that follows a line of sight through
+     * the clouds round the camera: 1 where there is cloud and 0 where there is none, a byte for each box {@link #SHARED_COLUMN}
+     * blocks across and a step high, x first, then z, then height. Of the chunks drawn at their grid's own box size only.
+     *
+     * @param firstX    the window's first column, in {@link #SHARED_COLUMN}s of cloud space
+     * @param firstStep its lowest step over the floor, which may be below it
+     * @param columns   how many columns it has along x and along z
+     * @param steps     how many steps it is high
+     * @since 1.8.0
+     */
+    public void markClouds(long firstX, int firstStep, long firstZ, int columns, int steps, byte[] into) {
+        Arrays.fill(into, 0, columns * columns * steps, (byte) 0);
+        for (LayeredLevels.Grid grid : LayeredLevels.GRIDS) {
+            int gridStep = grid.bottom() / LayeredLevels.STEP;
+            int fromStep = Math.max(firstStep, gridStep);
+            int toStep = Math.min(firstStep + steps, gridStep + grid.steps());
+            if (fromStep >= toStep || !LayeredLevels.shown(grid.index(), levels)) {
+                continue;
+            }
+            Map<ChunkKey, ChunkVoxels> chunks = grid.index() == 0 ? nearLow : nearUpper;
+            ChunkKey key = null;
+            ChunkVoxels voxels = null;
+            for (int z = 0; z < columns; z++) {
+                long cellZ = Math.floorDiv((firstZ + z) * SHARED_COLUMN, grid.cell());
+                int chunkZ = (int) Math.floorDiv(cellZ, ChunkKey.CELLS);
+                for (int x = 0; x < columns; x++) {
+                    long cellX = Math.floorDiv((firstX + x) * SHARED_COLUMN, grid.cell());
+                    int chunkX = (int) Math.floorDiv(cellX, ChunkKey.CELLS);
+                    if (key == null || key.x() != chunkX || key.z() != chunkZ) {
+                        key = new ChunkKey(grid.index(), 0, chunkX, chunkZ);
+                        voxels = chunks.get(key);
+                    }
+                    if (voxels == null || !voxels.anyIn(local(cellX), local(cellZ))) {
+                        continue;
+                    }
+                    for (int step = fromStep; step < toStep; step++) {
+                        if (voxels.solid(local(cellX), step - gridStep, local(cellZ))) {
+                            into[x + (z + (step - firstStep) * columns) * columns] = 1;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /** The share of the low level's columns within {@code radius} blocks of a point that hold any cloud. */

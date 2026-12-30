@@ -52,6 +52,7 @@ class TorchShadowRowsTest {
         assertTrue(LiteLightsOptions.TORCH_MISC_OPTIMIZATIONS.get());
         assertEquals(TorchShadowCulling.LAMPS_32, LiteLightsOptions.TORCH_SHADOW_CULLING.get());
         assertTrue(LiteLightsOptions.MOBS_SHARE_TORCH_RAYS.get());
+        assertTrue(LightOptions.FAST_TRACED_TORCHES.get());
         assertEquals(LiteLightsOptions.ShadowEdges.OFF, LiteLightsOptions.TORCH_SHADOW_EDGES.get());
     }
 

@@ -148,6 +148,10 @@ public final class LightOptions {
             .at(Pages.SHADOWS, "ray_traced").feature(TRACED_SUN_FEATURE).cost(Cost.HIGH)
             .enabledWhen(values -> tracesShadows(values) && !values.on(GRID_FIRST))
             .lockedTag("litelights.tag.hardware_rays_everywhere_only").register();
+    /** The lamps' rays of Ray Traced go out in the pass that Grid sends its own in, and the torch rows hold for them. Off, whatever is drawn sends them. */
+    public static final BoolOption FAST_TRACED_TORCHES = onOff("shadows.fast_traced_torches", true)
+            .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).cost(Cost.LOW).enabledWhen(LightOptions::tracesShadows)
+            .lockedTag("litelights.tag.grid_rays_only").register();
     public static final IntOption TRACED_MOST = number("shadows.traced_most", 32, 8, 8, 400, 8)
             .at(Pages.SHADOWS, "ray_traced").feature(RAY_TRACING_FEATURE).cost(Cost.HIGH).enabledWhen(LightOptions::choosesLampsToTrace)
             .lockedTagWhen(LightingPlan::tracesEverything, "litelights.tag.all_ray_traced").register();

@@ -308,7 +308,8 @@ final class HeatSources implements AutoCloseable {
             int chunkX = centreChunkX + offset[0];
             int chunkZ = centreChunkZ + offset[1];
             int slot = slotOf(chunkX, chunkZ);
-            if (!needsScan[slot] || !currentLevel.hasChunk(chunkX, chunkZ)) {
+            // Not the level's own hasChunk: on the client that is true everywhere, and a chunk that isn't here has no heat.
+            if (!needsScan[slot] || !currentLevel.getChunkSource().hasChunk(chunkX, chunkZ)) {
                 continue;
             }
             needsScan[slot] = false;

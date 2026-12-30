@@ -2,6 +2,7 @@ package com.thenathe.litelights.render.feature.shapes;
 
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.RenderSettingsAccess;
+import com.thenathe.litelights.render.compat.SharedSpaces;
 import com.thenathe.litelights.render.feature.weather.snow.SnowOnGrowths;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +34,8 @@ final class GrowingModel extends WrapperBlockStateModel {
                           Predicate<@Nullable Direction> cullTest) {
         super.emitQuads(emitter, region, pos, state, random, cullTest);
         RenderSettings.Extras extras = RenderSettingsAccess.current().shapes().extras();
-        if (!extras.isAnyOn()) {
+        // the shadows have what grows from elsewhere
+        if (!extras.isAnyOn() || SharedSpaces.isReadingShapes()) {
             return;
         }
         ClientLevel level = Minecraft.getInstance().level;

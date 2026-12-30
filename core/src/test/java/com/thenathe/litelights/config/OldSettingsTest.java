@@ -361,4 +361,31 @@ class OldSettingsTest {
         assertEquals(ConfigMigrations.CURRENT_SCHEMA, game.root().get("schema").getAsInt());
         assertTrue(Files.exists(folder.resolve("lightwork.json.schema6.bak")));
     }
+
+    /** What 2.2.0 wrote: nothing in it changes, and rows that came after it have their defaults. */
+    @Test
+    void aFileOfThePublishedVersionLosesNothing() {
+        String written = """
+                {"schema": 15, "options": {"lighting.mode": "ray_traced", "shadows.grid_only": true, "shadows.grid_first": false,
+                 "lighting.sunbeam_quality": "medium", "sky.clouds": "fancy", "lights.casts.lava_cauldron": false, "lights.most": 250,
+                 "some.other_id": 3}}""";
+        game.write("lightwork.json", written).start();
+        assertEquals(LiteLightsOptions.SunbeamQuality.MEDIUM, LiteLightsOptions.SUNBEAM_QUALITY.get(), "though new players have Low now");
+        assertTrue(LightOptions.FAST_TRACED_TORCHES.get());
+        assertTrue(LiteLightsOptions.COARSE_LAND.get());
+        assertEquals(LiteLightsOptions.SunbeamRate.RATE_60, LiteLightsOptions.SUNBEAM_RATE.get());
+        assertTrue(casts("lava"));
+        assertFalse(casts("lava_cauldron"));
+
+        LiteLightsOptions.SUNBEAM_RATE.set(LiteLightsOptions.SunbeamRate.RATE_30);
+        game.file.save();
+        TestConfigFile.assertKept(UnifiedConfig.json(written).getAsJsonObject("options"), game.options(), "2.2.0");
+        game.start();
+        assertEquals(LiteLightsOptions.SunbeamRate.RATE_30, LiteLightsOptions.SUNBEAM_RATE.get());
+        assertEquals(250, LightOptions.MOST_LIGHTS.get());
+    }
+
+    private static boolean casts(String light) {
+        return LightOptions.CASTING_LIGHTS.stream().filter(row -> row.id().equals("lights.casts." + light)).findFirst().orElseThrow().get();
+    }
 }

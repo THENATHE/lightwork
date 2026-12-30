@@ -13,6 +13,7 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 /**
  * Draws vanilla's lightning bolt as a branching strike (storm099): the {@link BoltShape} grown from
@@ -266,16 +267,11 @@ public final class BranchingBolts {
 
         /** Whether the corners as they are go anticlockwise seen from the camera. */
         private boolean facesEye() {
-            float ax = corner[3] - corner[0];
-            float ay = corner[4] - corner[1];
-            float az = corner[5] - corner[2];
-            float bx = corner[9] - corner[0];
-            float by = corner[10] - corner[1];
-            float bz = corner[11] - corner[2];
-            float normalX = ay * bz - az * by;
-            float normalY = az * bx - ax * bz;
-            float normalZ = ax * by - ay * bx;
-            return normalX * (eyeX - corner[0]) + normalY * (eyeY - corner[1]) + normalZ * (eyeZ - corner[2]) > 0.0f;
+            Vector3f first = new Vector3f(corner[0], corner[1], corner[2]);
+            Vector3f alongFirstEdge = new Vector3f(corner[3], corner[4], corner[5]).sub(first);
+            Vector3f alongLastEdge = new Vector3f(corner[9], corner[10], corner[11]).sub(first);
+            Vector3f towardEye = new Vector3f(eyeX, eyeY, eyeZ).sub(first);
+            return alongFirstEdge.cross(alongLastEdge).dot(towardEye) > 0.0f;
         }
 
         private void emit(int index, float red, float green, float blue) {

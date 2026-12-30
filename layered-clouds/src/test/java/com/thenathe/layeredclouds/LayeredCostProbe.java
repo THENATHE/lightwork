@@ -46,6 +46,12 @@ class LayeredCostProbe {
         }
         probe("clear, 4 levels, every row at its most with 1.4.0's meaning", pool, LayeredWeather.CLEAR, 4,
             oneThreeLargest.withTall(FairClouds.MOST_TALL).withClearPatches(FairClouds.MOST_CLEAR_PATCHES).withShapes(FairClouds.Shapes.ONE_FOUR));
+        FairClouds puffed = FairClouds.ONE_NINE_DEFAULTS;
+        probe("clear, 4 levels, 1.9.0's defaults", pool, LayeredWeather.CLEAR, 4, puffed);
+        probe("thunderstorm 2 km, 4 levels, 1.9.0's defaults", pool, LayeredFieldTest.storm(600.0, 400.0, 2_000.0, true), 4, puffed);
+        probe("overcast, 4 levels, 1.9.0's defaults", pool, LayeredWeather.of(1.0f, 1.0f, List.of()), 4, puffed);
+        probe("clear, 4 levels, every row at its most with 1.9.0's meaning", pool, LayeredWeather.CLEAR, 4,
+            oneThreeLargest.withTall(FairClouds.MOST_TALL).withClearPatches(FairClouds.MOST_CLEAR_PATCHES).withShapes(FairClouds.Shapes.ONE_NINE));
         pool.shutdown();
     }
 

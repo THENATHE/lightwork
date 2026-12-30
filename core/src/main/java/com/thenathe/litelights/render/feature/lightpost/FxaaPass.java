@@ -20,7 +20,7 @@ import org.lwjgl.system.MemoryStack;
  */
 final class FxaaPass implements PostPass {
     private static final RenderPipeline PIPELINE = PostPipelines.fullScreen("fxaa", "fxaa",
-        PostPipelines.samplers("SceneSampler", "DepthSampler", "RaysSampler"), PostPipelines.MAIN_TARGET, 48).build();
+        PostPipelines.samplers("SceneSampler", "DepthSampler", "RaysSampler"), PostPipelines.MAIN_TARGET, 112).build();
 
     /**
      * A neighbour this much nearer or farther (relative) counts as a different surface. Small
@@ -56,7 +56,7 @@ final class FxaaPass implements PostPass {
                 pass.setUniform("SceneSampler", scene, PostContext.linearSampler());
                 pass.setUniform("DepthSampler", context.sceneDepth(), PostContext.nearestSampler());
                 pass.setUniform("RaysSampler", addRays ? rays.raysView() : scene, PostContext.nearestSampler());
-                ByteBuffer push = stack.malloc(48);
+                ByteBuffer push = stack.calloc(112);
                 push.putFloat(0, 1.0f / context.width());
                 push.putFloat(4, 1.0f / context.height());
                 push.putFloat(8, addRays ? 1.0f : 0.0f);
@@ -67,8 +67,7 @@ final class FxaaPass implements PostPass {
                 push.putFloat(28, addRays ? rays.filter() : 0.0f);
                 if (addRays) {
                     rays.lightColour().get(32, push);
-                } else {
-                    push.putFloat(32, 0.0f).putFloat(36, 0.0f).putFloat(40, 0.0f).putFloat(44, 0.0f);
+                    rays.writeKept(push, 48, context.frame());
                 }
                 pass.pushConstants(push);
                 pass.draw(3, 1, 0, 0);

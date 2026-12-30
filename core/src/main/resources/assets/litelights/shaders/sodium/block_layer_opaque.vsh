@@ -1,5 +1,6 @@
-#version 330
+#version 450 core
 #extension GL_ARB_separate_shader_objects : require
+#extension GL_EXT_fragment_shading_rate : enable
 
 // LiteLights' stand-in for Sodium's chunk vertex shader. Sodium's own includes unpack the vertex
 // format and supply the globals, so a change to Sodium's packing reaches this shader unchanged;
@@ -18,6 +19,8 @@
 #include <litelights:hooks/ambient_vertex.glsl>
 #ifdef LITE_TERRAIN_LITELIGHTS
 #include <litelights:corner_shade_vertex.glsl>
+#include <litelights:shading_rate.glsl>
+#include <litelights:shading_rate_vertex.glsl>
 #endif
 
 layout(location = 0) out vec4 lite_vertexColor;
@@ -100,5 +103,8 @@ void main() {
     lite_pass_ambient(regionToSection);
 #ifdef LITE_TERRAIN_FOG
     lite_mistWisps = lite_vertex_wisps(position);
+#endif
+#ifdef LITE_TERRAIN_LITELIGHTS
+    lite_pass_shading_rate(_vert_tex_diffuse_coord, _vert_tex_diffuse_coord_bias, lite_lightCoord, position);
 #endif
 }

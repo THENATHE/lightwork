@@ -39,7 +39,7 @@ THE SOFTWARE.
 ### FidelityFX SDK: FSR 1 and the FSR 3.1 upscaler
 
 - **By:** Advanced Micro Devices, Inc.
-- **From:** https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, version 1.1.4.
+- **From:** https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, version 1.1.4, and one correction of the sharpening pass (RCAS, its limit for dark texels) from version 2.4.0. That version's notice is the same but for its year: "Copyright (C) 2026 Advanced Micro Devices, Inc.".
 - **Used:** the EASU and RCAS shaders of FSR 1 and the FSR 3.1 upscaler's (not its frame generation), ported from compute to fragment passes, with the constants and jitter code beside them.
 - **Where:** `assets/litelights/shaders/post/upscale`, `assets/litelights/shaders/include/upscale` and the package `com.thenathe.litelights.render.feature.upscale`.
 - **Licence:** MIT. Also in the jar as `META-INF/AMD-FidelityFX-LICENSE.txt`.

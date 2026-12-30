@@ -74,7 +74,7 @@ public final class SettingsLayout {
                         "lights.dynamic_shadows", "lights.draw_held", "lights.hide_own_shadow")
                 // Right under the mode that brings it: all of its rows are off the page in every other mode.
                 .section("ray_traced", "shadows.grid_only", "shadows.grid_first", "shadows.grid_beyond_rays",
-                        "shadows.traced_most", "shadows.traced_distance")
+                        "shadows.fast_traced_torches", "shadows.traced_most", "shadows.traced_distance")
                 .section("shadows", "shadows.darkness", "shadows.sun_brightness", "shadows.reach",
                         "shadows.reach_render_distance", "shadows.far", "shadows.in_water", "shadows.edge_softening",
                         "shadows.torch_edge_softening", "shadows.reuse_last_frame", "shadows.refresh", "shadows.sun_resolution",
@@ -93,7 +93,7 @@ public final class SettingsLayout {
                 .section("bloom", "lighting.halo", "lighting.halo_strength")
                 .section("glow_and_heat", "lighting.glow_heat", "lighting.heat_shimmer", "lighting.night_tone")
                 .section("light_rays", "lighting.sunbeams", "lighting.underwater_sunbeams", "lighting.sunbeam_strength",
-                        "lighting.sunbeam_quality", "lighting.sunbeam_frames", "lighting.traced_sunbeam_resolution",
+                        "lighting.sunbeam_quality", "lighting.sunbeam_rate", "lighting.sunbeam_frames", "lighting.traced_sunbeam_resolution",
                         "lighting.lamp_shafts")
                 .folded("light_rays_more", "lighting.sunbeam_landing", "lighting.sunbeam_quick_edges", "lighting.sunbeam_quick_shadows",
                         "general.speed_ups.gathered_sunbeams", "general.pixel_lock.sunbeams");
@@ -114,10 +114,11 @@ public final class SettingsLayout {
                         "blue_hue"));
         plan(Pages.SKY)
                 .section("sky", "sky.palette", "sky.sun_and_moon_size", "sky.falling_stars")
-                .section("clouds", "sky.clouds", "sky.cloud_layers", "sky.cloud_height", "sky.cloud_reach", "sky.cloud_shadows",
+                .section("clouds", "sky.clouds", "sky.cloud_layers", "sky.cloud_height", "sky.cloud_opacity", "sky.cloud_reach", "sky.cloud_shadows",
                         "sky.cloud_levels")
                 .folded("cloud_shape", "sky.cloud_density", "sky.cloud_detail", "sky.cloud_largest", "sky.cloud_size_variation",
-                        "sky.cloud_tall", "sky.cloud_clear_patches");
+                        "sky.cloud_tall", "sky.cloud_clear_patches", "sky.cloud_climate",
+                        "sky.cloud_clear_nights");
         plan(Pages.FOG)
                 .section("fog", "fog.look", "fog.density", "fog.biome_haze_tint", "fog.sun_glow")
                 .section("mist", "fog.mist_banks", "weather.mist_distance", "weather.mist_layers", "fog.mist_wisps",
@@ -172,13 +173,14 @@ public final class SettingsLayout {
         // On the fields' pages the rows are where they always were, so this list only decides their order here.
         plan(Pages.OPTIMIZATIONS)
                 .folded("shadows_and_light",
-                        "lights.most", "shadows.grid_only", "shadows.grid_first",
-                        "shadows.traced_most", "shadows.traced_distance", "lighting.sunbeam_landing",
+                        "lights.most", "shadows.grid_only", "shadows.grid_first", "shadows.fast_traced_torches",
+                        "shadows.traced_most", "shadows.traced_distance", "lighting.sunbeam_rate", "lighting.sunbeam_landing",
                         "lighting.sunbeam_quick_edges",
                         "headroom.client.light_budget")
                 .folded("rendering",
                         "general.upscaling", "general.render_scale", "fog.mist_wisps", "headroom.client.fast_filtering",
                         "headroom.client.half_outline", "headroom.client.lowres_blur", "general.speed_ups.gathered_sunbeams",
+                        "general.speed_ups.coarse_land",
                         "headroom.client.menu_freeze", "headroom.client.unfocused_fps")
                 .folded("terrain_and_chunks",
                         "culling.leaves.mode", "far_terrain.threads", "far_terrain.video_memory",
@@ -192,6 +194,7 @@ public final class SettingsLayout {
                         "headroom.client.sidebar_cache", "headroom.client.explosion_sound_cap")
                 .folded("memory_and_loading",
                         "headroom.client.kept_shaders", "headroom.client.idle_shader_compiler", "headroom.client.late_models",
+                        "headroom.client.world_opening",
                         "headroom.client.gpu_idle_memory", "headroom.client.sprite_pixels_freed", "headroom.client.texture_cap")
                 .folded("world_and_server",
                         "headroom.server.locator_bar", "headroom.server.resting_items", "headroom.server.structure_search",
@@ -213,6 +216,7 @@ public final class SettingsLayout {
         }
         MOVED.put("weather.visual_snow.more_flakes", Pages.VISUAL_SNOW);
         MOVED.put("general.speed_ups.gathered_sunbeams", Pages.OPTIMIZATIONS);
+        MOVED.put("general.speed_ups.coarse_land", Pages.OPTIMIZATIONS);
     }
 
     private SettingsLayout() {

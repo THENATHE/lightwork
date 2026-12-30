@@ -14,8 +14,8 @@ float g_LightCarried = 0.0;
 // What a ray through the block grid finds between the surface and the light that is looked at.
 float gridLightSeen(vec3 lightToFrag, vec3 normal) {
     vec3 point = g_LightInGrid + lightToFrag + normal * GRID_LIFT;
-#ifndef TERRAIN
-    // a mob's own boxes in the grid don't shade it
+#if !defined(TERRAIN) && !defined(SURFACE_FROM_DEPTH)
+    // a mob's own boxes in the grid don't shade it. A pass that goes by the depth has found out by itself what is a mob.
     lite_gridOnMover = true;
 #endif
     return g_LightCarried > 0.5

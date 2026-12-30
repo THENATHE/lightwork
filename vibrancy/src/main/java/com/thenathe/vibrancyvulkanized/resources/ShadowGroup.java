@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.BrewingStandBlock;
 import net.minecraft.world.level.block.EndRodBlock;
 import net.minecraft.world.level.block.EnderChestBlock;
 import net.minecraft.world.level.block.LavaCauldronBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.RespawnAnchorBlock;
 import net.minecraft.world.level.block.SeaPickleBlock;
 import net.minecraft.world.level.block.TrialSpawnerBlock;
@@ -28,6 +29,7 @@ public enum ShadowGroup {
     VAULTS_AND_TRIAL_SPAWNERS("vaults_and_trial_spawners", true, VaultBlock.class, TrialSpawnerBlock.class),
     AMETHYST("amethyst", false, AmethystClusterBlock.class),
     END_ROD("end_rod", false, EndRodBlock.class),
+    LAVA("lava", true, LiquidBlock.class),
     LAVA_CAULDRON("lava_cauldron", false, LavaCauldronBlock.class),
     SEA_PICKLES("sea_pickles", false, SeaPickleBlock.class);
 

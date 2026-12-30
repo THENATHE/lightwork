@@ -12,6 +12,7 @@
     "atlas.AtlasManagerMixin",
     "atlas.SpriteContentsAccessor",
     "atlas.SpriteLoaderAccessor",
+    "atlas.TextureAtlasMixin",
     "atlas.TextureAtlasSpriteAccessor",
     "collection.AbstractBlockRenderContextMixin",
     "collection.BlockMixin",

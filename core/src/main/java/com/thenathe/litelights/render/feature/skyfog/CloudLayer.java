@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.thenathe.litelights.config.LiteLightsOptions;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import net.minecraft.client.CloudStatus;
@@ -234,8 +235,9 @@ final class CloudLayer implements AutoCloseable {
             }
             info.rotate();
             try (GpuBufferSlice.MappedView view = info.currentBuffer().map(false, true)) {
+                float alpha = Math.min(ARGB.alphaFloat(color) * opacity * LiteLightsOptions.CLOUD_OPACITY.value(), 1.0f);
                 Std140Builder.intoBuffer(view.data())
-                    .putVec4(ARGB.redFloat(color), ARGB.greenFloat(color), ARGB.blueFloat(color), ARGB.alphaFloat(color) * opacity)
+                    .putVec4(ARGB.redFloat(color), ARGB.greenFloat(color), ARGB.blueFloat(color), alpha)
                     .putVec3(-withinX, relativeBottom, -withinZ)
                     .putVec3(-drawnCellSize, status == CloudStatus.FANCY ? thickness : 0.0f, drawnCellSize);
             }

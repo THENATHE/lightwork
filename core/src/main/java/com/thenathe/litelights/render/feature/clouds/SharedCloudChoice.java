@@ -43,12 +43,13 @@ public final class SharedCloudChoice implements SharedCloudSettings.Holder {
 
     /**
      * The Layered clouds' fair-weather settings as the Sky page's rows have them, in whole percent, with Layered Clouds
-     * 1.4.0's meaning: 1.3.0's sizes drawn with rounded shapes.
+     * 1.9.0's meaning: the sizes and amounts they always had, drawn as heaps of puffs in many forms.
      */
     public static FairClouds fairCloudsNow() {
+        FairClouds.Shapes shapes = AlwaysOn.PUFFED_CLOUDS.isOn() ? FairClouds.Shapes.ONE_NINE : FairClouds.Shapes.ONE_FOUR;
         return new FairClouds(percent(LiteLightsOptions.CLOUD_DENSITY), AlwaysOn.SHARED_CLOUD_DENSITY.isOn(),
             percent(LiteLightsOptions.CLOUD_LARGEST), percent(LiteLightsOptions.CLOUD_SIZE_VARIATION), percent(LiteLightsOptions.CLOUD_TALL),
-            percent(LiteLightsOptions.CLOUD_CLEAR_PATCHES)).withShapes(FairClouds.Shapes.ONE_FOUR);
+            percent(LiteLightsOptions.CLOUD_CLEAR_PATCHES)).withShapes(shapes);
     }
 
     /** The Layered clouds' detail as the Sky page's row has it, in whole percent. */

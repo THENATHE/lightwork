@@ -38,6 +38,11 @@ import java.util.List;
  * <p>Since 1.7.0 a rounded body's underside may lie a few steps over the floor ({@link RoundedSurface}): no flat cloud
  * is drawn under such a body, and a storm's deck under one rises to meet it, so the deck stays one ceiling.
  *
+ * <p>Since 1.9.0 the puffed sky ({@link FairClouds#puffed}) keeps the levels, covers and sizes of the rounded one, and
+ * changes what the clouds are made of: the bodies ({@link PuffBody}) and the flat clouds of the low and middle levels
+ * ({@link PuffFlats}) are heaped from flattened puffs, so a column may hold several runs of cloud with open air between.
+ * Those flat clouds need no lanes in the height wave, as a puff has its own height, and may run into a body.
+ *
  * <p>Cells are in cloud space, which rides the wind: fair-weather clouds keep their shape and
  * only drift. Distant chunks sample one point per wider box and leave out noise finer than it.
  */
@@ -75,6 +80,7 @@ public final class LayeredField {
     private final double[] headingCos = new double[LayeredLevels.GRIDS.size()];
     private final double[] headingSin = new double[LayeredLevels.GRIDS.size()];
     private final HorizonThinning thinning;
+    private final CloudCover cover;
 
     /**
      * @param seed    the sky's seed (the world's hashed seed, salted)
@@ -88,21 +94,27 @@ public final class LayeredField {
 
     /** @param fair the fair-weather clouds' settings */
     LayeredField(long seed, int levels, LayeredWeather weather, LayeredBodies bodies, long build, FairClouds fair) {
-        this(seed, levels, weather, bodies, build, fair, FairAmounts.of(fair, levels), HorizonThinning.NONE);
+        this(seed, levels, weather, bodies, build, fair, FairAmounts.of(fair, levels), HorizonThinning.NONE, CloudCover.ALL);
     }
 
     /** @param thinning how the fair-weather clouds thin toward the horizon; only the rounded shapes thin */
     LayeredField(long seed, int levels, LayeredWeather weather, LayeredBodies bodies, long build, FairClouds fair, HorizonThinning thinning) {
-        this(seed, levels, weather, bodies, build, fair, FairAmounts.of(fair, levels), thinning);
+        this(seed, levels, weather, bodies, build, fair, thinning, CloudCover.ALL);
+    }
+
+    /** @param cover how much of its fair-weather cloud each place keeps */
+    LayeredField(long seed, int levels, LayeredWeather weather, LayeredBodies bodies, long build, FairClouds fair, HorizonThinning thinning,
+                 CloudCover cover) {
+        this(seed, levels, weather, bodies, build, fair, FairAmounts.of(fair, levels), thinning, cover);
     }
 
     /** With the amounts given, for tests that take one kind of cloud away. */
     LayeredField(long seed, int levels, LayeredWeather weather, LayeredBodies bodies, long build, FairClouds fair, FairAmounts amounts) {
-        this(seed, levels, weather, bodies, build, fair, amounts, HorizonThinning.NONE);
+        this(seed, levels, weather, bodies, build, fair, amounts, HorizonThinning.NONE, CloudCover.ALL);
     }
 
     private LayeredField(long seed, int levels, LayeredWeather weather, LayeredBodies bodies, long build, FairClouds fair,
-                         FairAmounts amounts, HorizonThinning thinning) {
+                         FairAmounts amounts, HorizonThinning thinning, CloudCover cover) {
         this.seed = seed;
         this.levels = Math.clamp(levels, 1, LayeredLevels.MOST_LEVELS);
         this.weather = weather;
@@ -113,6 +125,7 @@ public final class LayeredField {
         clearPatches = ClearPatches.of(seed, fair);
         rounded = fair.rounded();
         this.thinning = rounded ? thinning : HorizonThinning.NONE;
+        this.cover = cover;
         double variation = fair.variation() / 100.0;
         double largest = fair.largest() / 100.0;
         patchShare = variation * LARGE_PATCH_SHARE;
@@ -151,6 +164,12 @@ public final class LayeredField {
         return LayeredBodies.fairFarthest(fair);
     }
 
+    /** How far round a chunk its flat clouds read the sky, in blocks: 0 but for puffs, which reach in from outside. */
+    double flatReadsAround(ChunkKey key) {
+        LayeredLevels.Grid grid = LayeredLevels.grid(key.grid());
+        return fair.puffed() && PuffFlats.drawn(grid) ? PuffFlats.reach(grid) + (double) PuffFlats.AROUND * key.scale() * grid.cell() : 0.0;
+    }
+
     /** Fills a chunk's columns, apron included. Safe to call from many threads at once. */
     public void sample(ChunkKey key, ChunkVoxels into) {
         into.clear();
@@ -170,12 +189,14 @@ public final class LayeredField {
         int puffOctaves = flatOctaves(puffFeature[grid.index()], box);
         int patchOctaves = flatOctaves(patchFeature[grid.index()], box);
         int deckOctaves = LayeredNoise.octavesFor(DECK_FEATURE, box);
-        boolean waved = rounded && waves(grid);
+        boolean puffs = fair.puffed() && PuffFlats.drawn(grid);
+        boolean waved = rounded && !puffs && waves(grid);
         // A raised flat cloud keeps clear of the bodies by a box, so the bodies need finding a box further out.
         double bodyMargin = waved ? box : 0.0;
         List<LayeredBodies.Body> overlapping = key.grid() == 0
             ? bodiesOver(minX - bodyMargin, minZ - bodyMargin, maxX + bodyMargin, maxZ + bodyMargin, box, sample) : List.of();
-        RoundedColumns roundedColumns = rounded ? roundedFlat(key, grid, near, puffOctaves, patchOctaves, sample) : null;
+        PuffColumns puffColumns = puffs ? puffFlat(key, grid, puffOctaves, patchOctaves, sample) : null;
+        RoundedColumns roundedColumns = rounded && !puffs ? roundedFlat(key, grid, near, puffOctaves, patchOctaves, sample) : null;
         boolean[] besideBody = waved && !overlapping.isEmpty() ? besideBodies(key, overlapping) : null;
 
         for (int z = -1; z <= ChunkKey.CELLS; z++) {
@@ -214,8 +235,12 @@ public final class LayeredField {
                 // Since 1.7.0 a body's underside may lie over the floor: a flat cloud under it would fill in its relief box
                 // by box along the flat cloud's outline, so there the body's own underside is the cloud's.
                 int bodyBottom = Long.numberOfTrailingZeros(bodyLow);
-                boolean raisedBody = rounded && bodyBottom > 0 && bodyBottom <= RoundedSurface.HIGHEST_UNDERSIDE;
-                int flat = roundedColumns != null ? roundedColumns.flat[index]
+                boolean raisedBody = rounded && !puffs && bodyBottom > 0 && bodyBottom <= RoundedSurface.HIGHEST_UNDERSIDE;
+                if (puffColumns != null) {
+                    low = puffColumns.low[(x + PuffFlats.AROUND) + (z + PuffFlats.AROUND) * puffColumns.width];
+                    storm = low != 0L ? sample.storm * 0.5f : 0.0f;
+                }
+                int flat = puffColumns != null ? 0 : roundedColumns != null ? roundedColumns.flat[index]
                     : flatSteps(grid, pointX, pointZ, puffOctaves, patchOctaves, sample.deck);
                 if (flat > 0 && !raisedBody) {
                     int raised = waved ? wave(grid, pointX, pointZ).steps : 0;
@@ -244,8 +269,13 @@ public final class LayeredField {
                             low |= StepBits.lowRange(top, bodyBottom);
                         }
                     }
+                    boolean joined = puffs && low != 0L && (bodyLow | bodyHigh) != 0L;
                     low |= bodyLow;
                     high |= bodyHigh;
+                    if (joined) {
+                        // A flat cloud or a deck a step or two under a body joins it: a slit that thin would read as a crack.
+                        low |= StepBits.gapsUpTo(low, high, MOST_JOINED_GAP);
+                    }
                     storm = Math.max(storm, bodyStorm);
                 }
                 into.low[index] = low;
@@ -276,6 +306,38 @@ public final class LayeredField {
             }
         }
         return columns;
+    }
+
+    /** A chunk's flat clouds as puffs ({@link PuffFlats}), since 1.9.0 on the low and middle levels of the puffed sky. */
+    private PuffColumns puffFlat(ChunkKey key, LayeredLevels.Grid grid, int puffOctaves, int patchOctaves, LayeredWeather.Sample sample) {
+        double around = flatReadsAround(key);
+        LayeredWeather near = weather.within(key.minX() - around, key.minZ() - around, key.minX() + key.widthBlocks() + around,
+            key.minZ() + key.widthBlocks() + around);
+        return PuffFlats.columns(key, grid, gridSeed(grid.index()), headingCos[grid.index()], headingSin[grid.index()], room(grid), (x, z) -> {
+            near.sample(x, z, sample);
+            return patchDepth(grid, x, z, puffOctaves, patchOctaves, sample.deck);
+        });
+    }
+
+    /**
+     * How deep inside a patch of a level's flat cloud a point lies, 0 or less outside and up to 1 in the middle: the deeper
+     * of the level's two noises, the puffs' and the large patches', which between them have the sizes the settings ask for.
+     */
+    private double patchDepth(LayeredLevels.Grid grid, double x, double z, int puffOctaves, int patchOctaves, float deck) {
+        double most = PuffFlats.patchCover(grid, Math.min(fairAmount(grid, x, z, deck, 1.0) * MOST_CROWDING_GAIN, MOST_FLAT_COVER));
+        if (most <= 0.0) {
+            return 0.0;
+        }
+        long gridSeed = gridSeed(grid.index());
+        double puffNoise = flatNoise(grid, gridSeed, puffFeature[grid.index()], puffOctaves, x, z);
+        double patchNoise = patchShare == 0.0 ? 1.0 : flatNoise(grid, LayeredNoise.hash(gridSeed, 0xB16), patchFeature[grid.index()], patchOctaves, x, z);
+        if (puffNoise >= puffAmount(most) && patchNoise >= most * patchShare) {
+            return 0.0;
+        }
+        double amount = PuffFlats.patchCover(grid, Math.min(fairAmount(grid, x, z, deck, crowding(grid, x, z, deck)), MOST_FLAT_COVER));
+        double puffs = 1.0 - puffNoise / puffAmount(amount);
+        double patches = patchShare == 0.0 ? 0.0 : 1.0 - patchNoise / (amount * patchShare);
+        return Math.max(puffs, patches);
     }
 
     /** A chunk's rounded flat clouds and the weather read at each of its columns, apron included. */
@@ -448,11 +510,16 @@ public final class LayeredField {
         long gridSeed = gridSeed(grid.index());
         double region = LayeredNoise.value(LayeredNoise.hash(gridSeed, 0x2E61), x / REGION_SIZE, z / REGION_SIZE);
         // The density thins or thickens the fair-weather cover; as the overcast closes in it goes back to the weather's own.
-        double levelShare = (grid.index() == 0 ? amounts.lowFlat() : amounts.flat()) * clearPatches.keep(x, z)
+        double levelShare = (grid.index() == 0 ? amounts.lowFlat() : amounts.flat()) * keep(x, z)
             * thinning.keepFlat(grid.index(), x, z) * crowding;
         double fairShare = levelShare + (1.0 - levelShare) * deck;
         double amount = grid.cover() * fairShare * (0.25 + 1.5 * region);
         return amount * (1.0 + (grid.inRain() - 1.0) * deck);
+    }
+
+    /** The share of its fair-weather cloud a point keeps, for the sky's clear patches and the cover asked for. */
+    private double keep(double x, double z) {
+        return clearPatches.keep(x, z) * cover.keep(x, z);
     }
 
     /**
@@ -623,10 +690,18 @@ public final class LayeredField {
     private static final double MOST_CROWDING_GAIN = 1.0 / (1.0 - CROWDING * MOST_FLAT_COVER);
     /** How many columns round itself a rounded flat cloud's column looks at to round its outline. */
     private static final int ROUNDING_REACH = 2;
+    /** How many boxes outside a chunk its flat clouds are read at the most: past the apron and the ring that is rounded over. */
+    static final int FLAT_READS_AROUND = ROUNDING_REACH + 3;
+
+    /** How many steps of a level the flat clouds older than the puffs keep to, whatever the grid holds since. */
+    private static final int LAYER_ROOM = 4;
 
     /** How many steps a level's flat clouds may stand up to over its floor: the low level's own share of its tall grid. */
-    private static int room(LayeredLevels.Grid grid) {
-        return grid.index() == 0 ? LayeredLevels.LOW_LEVEL_STEPS : grid.steps();
+    private int room(LayeredLevels.Grid grid) {
+        if (grid.index() == 0) {
+            return LayeredLevels.LOW_LEVEL_STEPS;
+        }
+        return fair.puffed() ? grid.steps() : Math.min(grid.steps(), LAYER_ROOM);
     }
 
     /** Whether a level's flat clouds ride the height wave: the low and middle levels; the high levels' wisps stay as they are. */
@@ -710,6 +785,9 @@ public final class LayeredField {
      */
     private static final double[] WAVE_COVER_GAIN = {1.17, 1.09};
 
+    /** Since 1.9.0, a gap of this many steps or fewer between a puffed body and the flat cloud or deck under it is filled. */
+    private static final int MOST_JOINED_GAP = 2;
+
     /** The size of a deck's underside pockets, in blocks. */
     private static final double DECK_UNDERSIDE = 72.0;
 
@@ -737,7 +815,7 @@ public final class LayeredField {
         for (int latticeZ = fromZ; latticeZ <= toZ; latticeZ++) {
             for (int latticeX = fromX; latticeX <= toX; latticeX++) {
                 LayeredBodies.Body body = bodies.get(seed, storm, latticeX, latticeZ, weather, levels, build, scratch, fair,
-                    amounts, clearPatches, thinning, this::bodyCrowding);
+                    amounts, this::keep, thinning, this::bodyCrowding);
                 if (body == null || body.radiusBlocks() < smallest) {
                     continue;
                 }

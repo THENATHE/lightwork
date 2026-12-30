@@ -129,6 +129,21 @@ public final class LiteLightsOptions {
 
     public enum TorchLightResolution { FULL, HALF }
 
+    /** How often sunbeams are worked out at most. The frames in between show the last ones, moved with the camera. */
+    public enum SunbeamRate {
+        EVERY_FRAME(Integer.MAX_VALUE), RATE_120(120), RATE_60(60), RATE_30(30);
+
+        private final int perSecond;
+
+        SunbeamRate(int perSecond) {
+            this.perSecond = perSecond;
+        }
+
+        public int perSecond() {
+            return perSecond;
+        }
+    }
+
     /**
      * How large the cubes are whose torches send one shadow ray for all of them, to ground that is further away than
      * the cube is wide. The cubes are a fixed grid in the world.
@@ -285,6 +300,10 @@ public final class LiteLightsOptions {
     public static final BoolOption GATHERED_SUNBEAMS = BoolOption.builder("general.speed_ups.gathered_sunbeams", true)
             .at(Pages.GENERAL, "speed_ups").register();
 
+    /** Land that shows next to nothing of its texture is shaded for two by two pixels at once ({@code render.pipeline.LandShading}). */
+    public static final BoolOption COARSE_LAND = BoolOption.builder("general.speed_ups.coarse_land", true)
+            .at(Pages.GENERAL, "speed_ups").feature("coarse_land").needsMod(RequiredMod.SODIUM).register();
+
     // The Mac troubleshooting rows (general.mac.*), hidden and read by nothing since 1.0.4, went in
     // 1.3.7; a value an old file saved for them is left unread there (DECISIONS, generalpass-137).
 
@@ -340,8 +359,8 @@ public final class LiteLightsOptions {
      * the ordinary clouds cover, shared between the levels, how large the largest grow, how much
      * sizes vary, how much of the low level is tall clouds and (fair-125) how often the sky opens into clear patches.
      * Storms keep their own clouds. A settings file without them loads the defaults, which are
-     * FairClouds.ONE_THREE_DEFAULTS' values; the rows are read with Layered Clouds 1.4.0's meaning (clouds-124: the
-     * same sizes, drawn with rounded shapes), so a file saved at 1.2.2's defaults gets 1.3.0's larger largest clouds
+     * FairClouds.ONE_THREE_DEFAULTS' values; the rows are read with Layered Clouds 1.9.0's meaning (the same sizes
+     * and amounts, drawn as heaps of puffs in many forms), so a file saved at 1.2.2's defaults gets 1.3.0's larger largest clouds
      * without being rewritten, and 1.2.1's sizes still give 1.2.1's sky.
      */
     public static final FloatOption CLOUD_DENSITY = layeredCloudsRow(FloatOption.builder("sky.cloud_density", 1.0F, 0.1F, 2.0F, 0.05F));
@@ -352,6 +371,16 @@ public final class LiteLightsOptions {
     public static final FloatOption CLOUD_CLEAR_PATCHES = layeredCloudsRow(
             FloatOption.builder("sky.cloud_clear_patches", 0.3F, 0.0F, 1.0F, 0.05F));
     /**
+     * How much the climate of the land counts for the Layered clouds over it: fewer over land without rain, more over
+     * jungles and swamps (render.feature.clouds.ClimateCover). Lightwork's own: a mod that shares the clouds' settings
+     * doesn't see it.
+     */
+    public static final FloatOption CLOUD_CLIMATE = layeredCloudsRow(
+            FloatOption.builder("sky.cloud_climate", 0.5F, 0.0F, 1.0F, 0.05F).credit());
+    /** How many of the Layered clouds are gone at night, so more of the stars, the aurora and the meteors shows. */
+    public static final FloatOption CLOUD_CLEAR_NIGHTS = layeredCloudsRow(
+            FloatOption.builder("sky.cloud_clear_nights", 0.3F, 0.0F, 1.0F, 0.05F).credit());
+    /**
      * How high the clouds float, as vanilla's 192 moved up or down: the dimension's own height shifts
      * by the difference. Hidden while Sodium Extra is installed, whose cloud height the Sky page's row
      * then sets instead (gui.CloudRows).
@@ -360,6 +389,10 @@ public final class LiteLightsOptions {
             .at(Pages.SKY, "clouds").format(ValueFormat.BLOCKS).lockedTag("litelights.tag.clouds_off")
             .enabledWhen(values -> values.get(LiteLightsOptions.CLOUDS) != Clouds.OFF)
             .shownWhen(() -> !com.thenathe.litelights.gui.CloudRows.sodiumExtraOwnsHeight()).register();
+    /** How solid the clouds are, against how each kind has always been drawn. */
+    public static final FloatOption CLOUD_OPACITY = FloatOption.builder("sky.cloud_opacity", 1.0F, 0.5F, 1.2F, 0.05F)
+            .at(Pages.SKY, "clouds").lockedTag("litelights.tag.clouds_off")
+            .enabledWhen(values -> values.get(LiteLightsOptions.CLOUDS) != Clouds.OFF).register();
 
     // Fog
 
@@ -421,13 +454,17 @@ public final class LiteLightsOptions {
     /** Under water the strength had a row of its own until 2.2.0, at 1.5 where the other was at 2. */
     public static final float UNDERWATER_SUNBEAM_SHARE = 0.75F;
     public static final EnumOption<SunbeamQuality> SUNBEAM_QUALITY = EnumOption.builder("lighting.sunbeam_quality",
-                    SunbeamQuality.class, SunbeamQuality.MEDIUM)
+                    SunbeamQuality.class, SunbeamQuality.LOW)
             .at(Pages.LIGHTING, "light_rays").feature("light_rays").cost(Cost.LOW)
             .choiceCost(SunbeamQuality.HIGH, Cost.MEDIUM).choiceCost(SunbeamQuality.ULTRA, Cost.HIGH)
             .choiceCost(SunbeamQuality.RAY_TRACED, Cost.HIGH).choiceNeedsMod(SunbeamQuality.RAY_TRACED, RequiredMod.SODIUM)
             .choiceFeature(SunbeamQuality.RAY_TRACED, LightOptions.TRACED_SUNBEAMS_FEATURE).detail(LightDetails::sunbeamQuality)
             .enabledWhen(values -> anySunbeams(values) || lampShaftsPossible(values))
             .forcedWhen(LightingPlan::tracesEverything, SunbeamQuality.RAY_TRACED, "litelights.tag.all_ray_traced").register();
+    /** Sunbeams cost the same in every frame, so without this they take most from whoever has the most frames. */
+    public static final EnumOption<SunbeamRate> SUNBEAM_RATE = EnumOption.builder("lighting.sunbeam_rate", SunbeamRate.class, SunbeamRate.RATE_60)
+            .at(Pages.LIGHTING, "light_rays").feature("light_rays").cost(Cost.LOW).choiceCost(SunbeamRate.EVERY_FRAME, Cost.MEDIUM)
+            .enabledWhen(values -> anySunbeams(values) || lampShaftsPossible(values)).register();
     /** Light in the air around ray traced lamps, a part of the Ray traced quality with a switch of its own. */
     public static final BoolOption LAMP_SHAFTS = BoolOption.builder("lighting.lamp_shafts", true)
             .at(Pages.LIGHTING, "light_rays").feature(LightOptions.TRACED_SUNBEAMS_FEATURE).cost(Cost.MEDIUM).needsMod(RequiredMod.SODIUM)

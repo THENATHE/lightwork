@@ -773,7 +773,8 @@ final class FluidColumnMap implements AutoCloseable {
     private static boolean loadedAllRound(ClientLevel level, int chunkX, int chunkZ) {
         for (int dz = -1; dz <= 1; dz++) {
             for (int dx = -1; dx <= 1; dx++) {
-                if (!level.hasChunk(chunkX + dx, chunkZ + dz)) {
+                // Not the level's own hasChunk: on the client that is true everywhere, and a chunk that isn't here is plains.
+                if (!level.getChunkSource().hasChunk(chunkX + dx, chunkZ + dz)) {
                     return false;
                 }
             }

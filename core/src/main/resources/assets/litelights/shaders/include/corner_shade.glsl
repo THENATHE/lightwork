@@ -15,19 +15,23 @@ layout(location = 12) in vec4 lite_cornerShade; // the brightness of each times 
 // Reads the shade at smoothstep of the place on the face, along both sides, which stays in the same
 // triangle. Each factor is the share a corner has there divided by its share here, worked out so that
 // nothing is divided by 0.
-vec4 lite_ease_corner_shade(vec4 color) {
-    float straight = dot(lite_cornerShade, vec4(1.0));
+vec4 lite_ease_corner_shade(vec4 color, vec4 cornerShare, vec4 cornerShade) {
+    float straight = dot(cornerShade, vec4(1.0));
     if (straight <= 0.0) {
         return color;
     }
-    vec4 share = clamp(lite_cornerShare, 0.0, 1.0);
+    vec4 share = clamp(cornerShare, 0.0, 1.0);
     // The corners at the ends of the diagonal, and the one between them, which has none opposite it.
     vec4 atEnds = share * (3.0 - 2.0 * share);
     vec4 along = share.yzwx;
     vec4 across = 1.0 - share.wxyz;
     vec4 between = 3.0 * (along + across) - 2.0 * (along * along + along * across + across * across);
     vec4 factors = mix(atEnds, between, vec4(lessThanEqual(share.zwxy, vec4(0.0))));
-    return vec4(color.rgb * (dot(lite_cornerShade, factors) / straight), color.a);
+    return vec4(color.rgb * (dot(cornerShade, factors) / straight), color.a);
+}
+
+vec4 lite_ease_corner_shade(vec4 color) {
+    return lite_ease_corner_shade(color, lite_cornerShare, lite_cornerShade);
 }
 
 #endif

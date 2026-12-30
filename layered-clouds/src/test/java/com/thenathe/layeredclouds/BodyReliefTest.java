@@ -138,6 +138,26 @@ class BodyReliefTest {
     }
 
     @Test
+    void noColumnStandsAloneOverItsNeighbours() {
+        for (FairClouds fair : List.of(ROUNDED, LARGEST)) {
+            for (BodySurfaces.Kind kind : BodySurfaces.Kind.values()) {
+                int lone = 0;
+                for (LayeredBodies.Body body : BodySurfaces.bodies(fair, kind)) {
+                    int[] tops = BodySurfaces.tops(body);
+                    int width = body.width();
+                    for (int column = 0; column < tops.length; column++) {
+                        int x = column % width;
+                        int highest = Math.max(Math.max(x > 0 ? tops[column - 1] : 0, x + 1 < width ? tops[column + 1] : 0),
+                            Math.max(column >= width ? tops[column - width] : 0, column + width < tops.length ? tops[column + width] : 0));
+                        lone += highest > 0 && tops[column] - highest >= 2 ? 1 : 0;
+                    }
+                }
+                assertEquals(0, lone, kind + " at " + fair);
+            }
+        }
+    }
+
+    @Test
     void theSurfaceIsInSmallSteps() {
         BodySurfaces.Reading tall = BodySurfaces.read(BodySurfaces.bodies(ROUNDED, BodySurfaces.Kind.TALL));
         BodySurfaces.Reading middling = BodySurfaces.read(BodySurfaces.bodies(ROUNDED, BodySurfaces.Kind.MIDDLING));

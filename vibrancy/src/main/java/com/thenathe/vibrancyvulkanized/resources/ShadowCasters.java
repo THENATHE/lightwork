@@ -8,6 +8,7 @@ import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -25,9 +26,13 @@ public final class ShadowCasters {
 
     /**
      * A light that is no lamp and casts shadows. {@code isFullBlock} is whether it fills its block and so is only seen from the
-     * sides that are free.
+     * sides that are free. {@code isLiquid} is for lava, which has its shadows from its surface ({@code LavaSpots}).
      */
-    public record Caster(int level, boolean isFullBlock) {
+    public record Caster(int level, boolean isFullBlock, boolean isLiquid) {
+        public Caster(int level, boolean isFullBlock) {
+            this(level, isFullBlock, false);
+        }
+
     }
 
     /** {@code lamps} are the states that are lamps. Returns whether anything is different from before. */
@@ -52,7 +57,8 @@ public final class ShadowCasters {
     }
 
     private static Caster casterOf(BlockState state) {
-        return new Caster(state.getLightEmission(), state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
+        boolean isFullBlock = state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+        return new Caster(state.getLightEmission(), isFullBlock, state.getBlock() instanceof LiquidBlock);
     }
 
     /** By block state: every light that casts shadows and is no lamp. */

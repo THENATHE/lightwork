@@ -48,10 +48,7 @@ public final class ChunkVoxels {
      */
     public int lowest(int x, int z) {
         int index = index(x, z);
-        if (low[index] != 0L) {
-            return Long.numberOfTrailingZeros(low[index]);
-        }
-        return high[index] != 0L ? 64 + Long.numberOfTrailingZeros(high[index]) : -1;
+        return StepBits.lowest(low[index], high[index]);
     }
 
     /** The top of the lowest run of cloud in a column, in steps, or -1 with none. */

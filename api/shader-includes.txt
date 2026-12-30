@@ -32,6 +32,8 @@ surface_colour.glsl
 # The shade of Smooth Lighting, for everything that multiplies by the colour of terrain's vertices
 corner_shade.glsl
 corner_shade_vertex.glsl
+# Back onto the edge of a face, for what runs once for two by two pixels
+shading_rate_place.glsl
 # Which parts the terrain shader was built with
 terrain_parts.glsl
 # The surface hooks near terrain calls, for far terrain's forward shading (light post, the air)

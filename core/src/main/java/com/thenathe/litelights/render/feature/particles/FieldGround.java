@@ -193,7 +193,8 @@ final class FieldGround implements AutoCloseable {
     private void read(ClientLevel level, int index, int cellX, int cellZ, int minY) {
         int blockX = cellX * CELL;
         int blockZ = cellZ * CELL;
-        if (!level.hasChunk(blockX >> 4, blockZ >> 4)) {
+        // Not the level's own hasChunk: on the client that is true everywhere, and land that isn't loaded would be a void.
+        if (!level.getChunkSource().hasChunk(blockX >> 4, blockZ >> 4)) {
             known[index] = false;
             return;
         }

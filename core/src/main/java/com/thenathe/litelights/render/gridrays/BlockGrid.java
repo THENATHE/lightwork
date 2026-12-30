@@ -31,9 +31,12 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -70,18 +73,29 @@ public final class BlockGrid implements AutoCloseable {
     /** Sections whose blocks are copied for the workers in one frame, and the time that may take. */
     private static final int MOST_STARTS_PER_FRAME = 384;
     private static final long START_BUDGET_NANOS = 400_000L;
+    /** The same while a loading screen is up, which waits for the blocks near the player ({@link #isReadyAround}). */
+    private static final long LOADING_START_BUDGET_NANOS = 4_000_000L;
     private static final int MOST_IN_FLIGHT = 768;
     /** Words of finished records sent to the graphics card in one frame, a megabyte. */
     private static final int MOST_WORDS_PER_FRAME = 1 << 18;
-    /** {@code -Dlitelights.gridrays.moverDirections=false} has every lamp ray near a mob look at the boxes, for comparing. */
     /** What a mob's box counts for past its sides where rays stop at the box itself: rounding, and no more. */
     private static final float MOVER_EDGE = 0.1f;
+    /** {@code -Dlitelights.gridrays.moverDirections=false} has every lamp ray near a mob look at the boxes, for comparing. */
     private static final boolean MOVER_DIRECTIONS = !"false".equals(System.getProperty("litelights.gridrays.moverDirections"));
     private static final int MOST_SECTIONS_IN_HEIGHT = 64;
+    /** Room behind the kinds, the shapes and the holes for those of shared block spaces, once there are any. */
+    private static final int SPARE_WORDS = 1 << 14;
+    /** The kinds are worked out again at most this often for being too many. */
+    private static final long FULL_KINDS_LAST_NANOS = 300_000_000_000L;
     private static final long NO_COLUMN = Long.MIN_VALUE;
+    /** How many chunks around the camera's have to be in the grid for {@link #isReadyAround}. Few torches further off are told apart. */
+    private static final int READY_CHUNKS = 3;
 
-    /** A worker's record, which sides of the section have blocks, and the generation its build started in; only the render thread decides whether it is stale. */
-    private record Built(long sectionKey, int[] record, int sides, long generation) {
+    /**
+     * A worker's record, which sides of the section have blocks, whether it has block spaces that Joinery shares and what sticks
+     * out of those, and the generation its build started in; only the render thread decides whether it is stale.
+     */
+    private record Built(long sectionKey, int[] record, int sides, boolean hasSharedSpaces, List<SpacesOfSection.Overhang> overhangs, long generation) {
     }
 
     /**
@@ -166,6 +180,8 @@ public final class BlockGrid implements AutoCloseable {
     private DeviceMemory.@Nullable Buffer kindBuffer;
     private DeviceMemory.@Nullable Buffer shapeBuffer;
     private DeviceMemory.@Nullable Buffer maskBuffer;
+    private final SharedSpacesInGrid sharedSpaces = new SharedSpacesInGrid();
+    private long kindsMadeAt;
 
     private List<MoverBoxes.Body> moverBoxes = List.of();
     private final MoversLately moversLately = new MoversLately();
@@ -244,6 +260,7 @@ public final class BlockGrid implements AutoCloseable {
         writes.removeIf(write -> pages.contains(write.target()) || write.target() == table);
         pool.clear();
         lampClearance.clear();
+        sharedSpaces.clear();
         moversLately.clear();
         bodiesAtRest.clear();
         Arrays.fill(occupiedAtHeight, 0);
@@ -308,14 +325,54 @@ public final class BlockGrid implements AutoCloseable {
         dirtyColumns.remove(column);
         dropColumn(column);
         columns.remove(column);
+        for (int height = 0; height < sectionsInHeight && !sharedSpaces.isEmpty(); height++) {
+            noteSharedSpaces(SectionPos.asLong(chunkX, lowestSection + height, chunkZ), false, List.of());
+        }
     }
 
     public void markBlockDirty(int blockX, int blockY, int blockZ) {
         long key = SectionPos.asLong(SectionPos.blockToSectionCoord(blockX), SectionPos.blockToSectionCoord(blockY), SectionPos.blockToSectionCoord(blockZ));
-        if (columns.containsKey(columnKey(SectionPos.x(key), SectionPos.z(key))) && !urgent.contains(key)) {
-            urgent.add(key);
+        markUrgent(key);
+        if (!sharedSpaces.isEmpty()) {
+            markSharedSpacesBeside(key, blockX, blockY, blockZ);
         }
         lampClearance.blockChanged(blockX, blockY, blockZ);
+    }
+
+    private void markUrgent(long sectionKey) {
+        if (columns.containsKey(columnKey(SectionPos.x(sectionKey), SectionPos.z(sectionKey))) && !urgent.contains(sectionKey)) {
+            urgent.add(sectionKey);
+        }
+    }
+
+    /**
+     * Joinery draws a shared space by what stands around it, such as a rail to a fence next to it. So a change at the edge of a
+     * section has the one beyond that edge built again as well, if either has such spaces.
+     */
+    private void markSharedSpacesBeside(long sectionKey, int blockX, int blockY, int blockZ) {
+        for (int stepY = -1; stepY <= 1; stepY++) {
+            for (int stepZ = -1; stepZ <= 1; stepZ++) {
+                for (int stepX = -1; stepX <= 1; stepX++) {
+                    long beside = SectionPos.asLong(blockX + stepX >> 4, blockY + stepY >> 4, blockZ + stepZ >> 4);
+                    if (beside != sectionKey && (sharedSpaces.has(sectionKey) || sharedSpaces.has(beside))) {
+                        markUrgent(beside);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Keeps what was built of a section's shared spaces, and has the sections built again that something reaches into. */
+    private void noteSharedSpaces(long sectionKey, boolean hasSpaces, List<SpacesOfSection.Overhang> overhangs) {
+        if (!hasSpaces && !sharedSpaces.has(sectionKey)) {
+            return;
+        }
+        // before the blocks around a lamp are looked at again, which may have found the place empty
+        lampClearance.sectionChanged(SectionPos.x(sectionKey), SectionPos.y(sectionKey), SectionPos.z(sectionKey));
+        for (long changed : sharedSpaces.update(sectionKey, hasSpaces, overhangs)) {
+            markUrgent(changed);
+            lampClearance.sectionChanged(SectionPos.x(changed), SectionPos.y(changed), SectionPos.z(changed));
+        }
     }
 
     public void markSectionDirty(int sectionX, int sectionY, int sectionZ) {
@@ -365,9 +422,11 @@ public final class BlockGrid implements AutoCloseable {
         if (kinds == null) {
             return null;
         }
-        lampClearance.update(current, kinds);
+        lampClearance.update(current, kinds, sharedSpaces::reachesInto);
         fitTable(renderDistance);
         WorkNames.run("finished sections", this::collectFinished);
+        // before a section is started with these kinds: nothing of them may be on its way twice in one frame
+        sendSharedKinds();
         WorkNames.run("changed sections", () -> startBuilds(current));
         writeStaleColumns();
         BlockPos corner = BlockPos.containing(cameraX, cameraY, cameraZ);
@@ -389,7 +448,43 @@ public final class BlockGrid implements AutoCloseable {
         }
     }
 
+    /** Whether every chunk near the camera that has come is in the grid as it is now. Also if the blocks' shapes can't be read, as then none ever will be. */
+    public boolean isReadyAround(double cameraX, double cameraZ) {
+        if (kinds == null || kindsOutdated || kindsInTheMaking != null) {
+            return kinds == null && !kindsOutdated && kindsInTheMaking == null;
+        }
+        int middleX = SectionPos.blockToSectionCoord(cameraX);
+        int middleZ = SectionPos.blockToSectionCoord(cameraZ);
+        for (int chunkX = middleX - READY_CHUNKS; chunkX <= middleX + READY_CHUNKS; chunkX++) {
+            for (int chunkZ = middleZ - READY_CHUNKS; chunkZ <= middleZ + READY_CHUNKS; chunkZ++) {
+                if (!isColumnReady(chunkX, chunkZ)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean isColumnReady(int chunkX, int chunkZ) {
+        long column = columnKey(chunkX, chunkZ);
+        if (dirtyColumns.containsKey(column) || staleColumns.contains(column)) {
+            return false;
+        }
+        if (columns.containsKey(column)) {
+            for (int height = 0; height < sectionsInHeight; height++) {
+                if (inFlight.contains(SectionPos.asLong(chunkX, lowestSection + height, chunkZ))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private void followKinds() {
+        SharedKinds shared = kinds == null ? null : kinds.shared();
+        if (shared != null && shared.isFull() && System.nanoTime() - kindsMadeAt > FULL_KINDS_LAST_NANOS) {
+            invalidateKinds();
+        }
         if (kindsOutdated && kindsInTheMaking == null) {
             kindsOutdated = false;
             kindsInTheMaking = CompletableFuture.supplyAsync(BlockKinds::build, workers);
@@ -408,6 +503,8 @@ public final class BlockGrid implements AutoCloseable {
         release(kindBuffer);
         release(shapeBuffer);
         release(maskBuffer);
+        kindsMadeAt = System.nanoTime();
+        sharedSpaces.clear();
         mostKinds = Math.max(mostKinds, kinds.kindCount());
         kindBuffer = filled(KindTables.padded(kinds.kindWords(), mostKinds));
         shapeBuffer = filled(kinds.shapeWords());
@@ -422,6 +519,46 @@ public final class BlockGrid implements AutoCloseable {
         for (long column : columns.keySet()) {
             dirtyColumns.put(column, -1L);
         }
+    }
+
+    /** What the workers found of shared block spaces that has no kind on the graphics card yet. It goes behind the kinds of all blocks. */
+    private void sendSharedKinds() {
+        SharedKinds shared = kinds.shared();
+        KindTables.Added added = shared == null ? null : shared.takeNew();
+        if (added == null) {
+            return;
+        }
+        mostKinds = Math.max(mostKinds, added.kindsEnd() / GridFormat.KIND_WORDS);
+        if (fits(kindBuffer, added.kindsEnd()) && fits(shapeBuffer, added.shapesEnd()) && fits(maskBuffer, added.masksEnd())) {
+            addWords(kindBuffer, added.kindsAt(), added.kinds());
+            addWords(shapeBuffer, added.shapesAt(), added.shapes());
+            addWords(maskBuffer, added.masksAt(), added.masks());
+            return;
+        }
+        KindTables.Added all = shared.all();
+        mostKinds = Math.max(mostKinds, all.kindsEnd() / GridFormat.KIND_WORDS);
+        kindBuffer = refilled(kindBuffer, kinds.kindWords(), all.kinds(), mostKinds * GridFormat.KIND_WORDS);
+        shapeBuffer = refilled(shapeBuffer, kinds.shapeWords(), all.shapes(), 0);
+        maskBuffer = refilled(maskBuffer, kinds.maskWords(), all.masks(), 0);
+    }
+
+    private static boolean fits(DeviceMemory.Buffer buffer, int words) {
+        return (long) words * Integer.BYTES <= buffer.size;
+    }
+
+    private void addWords(DeviceMemory.Buffer buffer, int at, int[] words) {
+        if (words.length > 0) {
+            writes.add(new Write(buffer, at, words));
+        }
+    }
+
+    /** A new buffer in place of one that got too small, with room for as much again of what is added. */
+    private DeviceMemory.Buffer refilled(DeviceMemory.Buffer before, int[] words, int[] added, int least) {
+        writes.removeIf(write -> write.target() == before);
+        before.release();
+        int[] all = Arrays.copyOf(words, Math.max(words.length + added.length * 2 + SPARE_WORDS, least));
+        System.arraycopy(added, 0, all, words.length, added.length);
+        return filled(all);
     }
 
     private static void release(DeviceMemory.@Nullable Buffer buffer) {
@@ -512,6 +649,7 @@ public final class BlockGrid implements AutoCloseable {
             if (owner != null && height >= 0 && height < owner.entries.length) {
                 claimColumn(column);
                 store(column, owner, height, built.record(), built.sides());
+                noteSharedSpaces(built.sectionKey(), built.hasSharedSpaces(), built.overhangs());
                 words += built.record().length;
             }
         }
@@ -650,7 +788,8 @@ public final class BlockGrid implements AutoCloseable {
 
     private void startBuilds(ClientLevel current) {
         BlockKinds builtWith = kinds;
-        long deadline = System.nanoTime() + START_BUDGET_NANOS;
+        boolean isLoading = Minecraft.getInstance().gui.screen() instanceof LevelLoadingScreen;
+        long deadline = System.nanoTime() + (isLoading ? LOADING_START_BUDGET_NANOS : START_BUDGET_NANOS);
         int started = 0;
         while (!urgent.isEmpty() && inFlight.size() < MOST_IN_FLIGHT) {
             start(current, urgent.removeLong(urgent.size() - 1), builtWith);
@@ -673,19 +812,21 @@ public final class BlockGrid implements AutoCloseable {
             return;
         }
         PalettedContainer<BlockState> states = copySection(current, sectionKey);
-        if (states == null && !canGrowInto(current, sectionKey)) {
+        List<SpacesOfSection.Overhang> reachingIn = sharedSpaces.isEmpty() ? List.of() : sharedSpaces.into(sectionKey);
+        if (states == null && reachingIn.isEmpty() && !canGrowInto(current, sectionKey)) {
             long column = columnKey(SectionPos.x(sectionKey), SectionPos.z(sectionKey));
             Column owner = columns.get(column);
             int height = SectionPos.y(sectionKey) - lowestSection;
             if (owner != null && height >= 0 && height < owner.entries.length) {
                 store(column, owner, height, SectionEncoder.ALL_EMPTY, 0);
+                noteSharedSpaces(sectionKey, false, List.of());
             }
             return;
         }
         inFlight.add(sectionKey);
         FrameWork.count(FrameWork.Kind.GRID_SECTIONS_COPIED, 1);
         long startedIn = generation;
-        workers.execute(() -> finished.add(encode(states, current, sectionKey, builtWith, startedIn)));
+        workers.execute(() -> finished.add(encode(states, current, sectionKey, builtWith, reachingIn, startedIn)));
     }
 
     private static @Nullable PalettedContainer<BlockState> copySection(ClientLevel level, long sectionKey) {
@@ -739,7 +880,8 @@ public final class BlockGrid implements AutoCloseable {
         }
     }
 
-    private Built encode(@Nullable PalettedContainer<BlockState> states, ClientLevel level, long sectionKey, BlockKinds builtWith, long startedIn) {
+    private Built encode(@Nullable PalettedContainer<BlockState> states, ClientLevel level, long sectionKey, BlockKinds builtWith,
+                         List<SpacesOfSection.Overhang> reachingIn, long startedIn) {
         try {
             SectionEncoder encoder = encoders.get();
             encoder.start();
@@ -747,6 +889,8 @@ public final class BlockGrid implements AutoCloseable {
             int originX = SectionPos.sectionToBlockCoord(SectionPos.x(sectionKey));
             int originY = SectionPos.sectionToBlockCoord(SectionPos.y(sectionKey));
             int originZ = SectionPos.sectionToBlockCoord(SectionPos.z(sectionKey));
+            SharedKinds shared = builtWith.shared();
+            SpacesOfSection spaces = shared == null ? null : new SpacesOfSection(shared.around(originX, originY, originZ), sectionKey, reachingIn);
             for (int y = 0; y < 16 && states != null; y++) {
                 for (int z = 0; z < 16; z++) {
                     for (int x = 0; x < 16; x++) {
@@ -754,7 +898,16 @@ public final class BlockGrid implements AutoCloseable {
                         int code = state.isAir() ? GridFormat.CODE_NOTHING : builtWith.codeOf(state);
                         if (code == GridFormat.CODE_SOLID) {
                             encoder.putSolid(x, y, z);
-                        } else if (code != GridFormat.CODE_NOTHING) {
+                            continue;
+                        }
+                        if (shared != null && !state.isAir()) {
+                            SharedKinds.Space space = shared.at(level, position.set(originX + x, originY + y, originZ + z), state);
+                            if (space != null) {
+                                spaces.add(GridFormat.blockIndex(x, y, z), space);
+                                continue;
+                            }
+                        }
+                        if (code != GridFormat.CODE_NOTHING) {
                             // grass and flowers are drawn moved by an amount that goes by where they stand
                             Vec3 shift = state.hasOffsetFunction() ? state.getOffset(position.set(originX + x, originY + y, originZ + z)) : Vec3.ZERO;
                             int entry = GridFormat.specialEntry(code - GridFormat.FIRST_KIND_CODE, (float) shift.x, (float) shift.y, (float) shift.z);
@@ -764,10 +917,15 @@ public final class BlockGrid implements AutoCloseable {
                 }
             }
             putGrowths(level, builtWith, encoder, new BlockPos(originX, originY, originZ));
-            return new Built(sectionKey, encoder.finish(), encoder.sides(), startedIn);
+            if (spaces == null) {
+                return new Built(sectionKey, encoder.finish(), encoder.sides(), false, List.of(), startedIn);
+            }
+            spaces.put(block -> states == null ? Blocks.AIR.defaultBlockState() : states.get(block & 15, block >> 8, block >> 4 & 15),
+                (block, code, sort) -> encoder.putSpecial(block & 15, block >> 8, block >> 4 & 15, GridFormat.specialEntry(code - GridFormat.FIRST_KIND_CODE, 0.0f, 0.0f, 0.0f), sort));
+            return new Built(sectionKey, encoder.finish(), encoder.sides(), !spaces.isEmpty(), spaces.overhangs(), startedIn);
         } catch (RuntimeException error) {
             LiteLightsClient.LOG.warn("Grid rays: couldn't read section {}", SectionPos.of(sectionKey), error);
-            return new Built(sectionKey, SectionEncoder.ALL_EMPTY, 0, startedIn);
+            return new Built(sectionKey, SectionEncoder.ALL_EMPTY, 0, false, List.of(), startedIn);
         }
     }
 

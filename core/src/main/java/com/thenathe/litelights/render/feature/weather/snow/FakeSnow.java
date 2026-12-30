@@ -72,7 +72,7 @@ public final class FakeSnow {
         if (level == null) {
             return 0;
         }
-        if (world.getBrightness(LightLayer.SKY, openTo) < FULL_SKY) {
+        if (SnowLight.at(world, LightLayer.SKY, openTo) < FULL_SKY) {
             // No season brings snow here, and a change of its light builds the section again anyway.
             return 0;
         }
@@ -125,7 +125,7 @@ public final class FakeSnow {
      * Only where the sky is open over it, as all of the season's snow.
      */
     static int meetNeighbours(int layers, BlockAndLightGetter world, BlockPos pos) {
-        if (world.getBrightness(LightLayer.SKY, pos) < FULL_SKY) {
+        if (SnowLight.at(world, LightLayer.SKY, pos) < FULL_SKY) {
             return layers;
         }
         return Math.min(Math.max(layers, RealSnow.shallowestOfTwoOrMoreBeside(world, pos)), SnowLayerRule.MOST_LAYERS);

@@ -11,7 +11,8 @@ import org.jspecify.annotations.Nullable;
  * look are joined into one longer face (tops, bottoms and the north and south sides along x, the
  * west and east sides along z), up to {@link LayeredFaces#LONGEST_RUN} boxes; tops and bottoms
  * that match the ones in the rows before are then joined across rows too, up to
- * {@link LayeredFaces#DEEPEST_RUN} rows, so a deck's flat underside is a few big faces, and
+ * {@link LayeredFaces#DEEPEST_RUN} rows, so a deck's flat underside is a few big faces (since 1.9.1 also where the cloud
+ * over it differs by less than can be seen, {@link LayeredFaces#asSeen}), and
  * walls that match the ones under them are joined up the wall, as many steps, lit flat with the
  * shade of their middle step.
  *
@@ -82,12 +83,13 @@ public final class LayeredMesher {
                     }
                     int state = state(now, was, index, step);
                     int shade = StepBits.countFrom(low, high, step + 1);
+                    int flatShade = LayeredFaces.asSeen(shade);
                     int change = state == APPEARING ? LayeredFaces.APPEARING : state == GOING ? LayeredFaces.GOING : LayeredFaces.STEADY;
                     if (shows(state, state(now, was, index, step - 1))) {
-                        emit(x, z, step, LayeredFaces.DOWN, shift, grid, change, shade, storm);
+                        emit(x, z, step, LayeredFaces.DOWN, shift, grid, change, flatShade, storm);
                     }
                     if (shows(state, state(now, was, index, step + 1))) {
-                        emit(x, z, step, LayeredFaces.UP, shift, grid, change, shade, storm);
+                        emit(x, z, step, LayeredFaces.UP, shift, grid, change, flatShade, storm);
                     }
                     if (shows(state, beside(now, was, x, z - 1, step, openSides))) {
                         emit(x, z, step, LayeredFaces.NORTH, shift, grid, change, shade, storm);

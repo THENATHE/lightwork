@@ -95,9 +95,7 @@ final class DimensionAmbience {
     private static double endGround(Surroundings s) {
         int x = (int) Math.floor(s.cameraX);
         int z = (int) Math.floor(s.cameraZ);
-        if (!s.level.hasChunk(x >> 4, z >> 4)) {
-            return s.cameraY;
-        }
+        // the bottom of the world over the void, and where the land isn't loaded
         int ground = s.level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
         return ground <= s.level.getMinY() ? s.cameraY : ground;
     }

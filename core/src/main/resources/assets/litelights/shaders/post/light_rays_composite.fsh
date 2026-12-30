@@ -13,12 +13,14 @@ uniform sampler2D DepthSampler;
 layout(push_constant) uniform Composite {
     vec4 Source;    // xy one rays texel in texture units, z 1 to show air rays only along shaded view lines, w how they are filtered (LITE_RAYS_*)
     vec4 Light;     // rgb colour of the scattered light
+    mat4 Kept;      // the camera the beams were worked out for (light_post/rays_composite.glsl)
 };
 
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
 void main() {
-    vec3 added = lite_rays_to_add(RaysSampler, DepthSampler, texCoord, Source.xy, Light.rgb, Source.z > 0.5, Source.w);
+    LiteRaysPlace place = lite_rays_place(Kept, texCoord, texture(DepthSampler, texCoord).r);
+    vec3 added = lite_rays_to_add(RaysSampler, place, Source.xy, Light.rgb, Source.z > 0.5, Source.w);
     fragColor = vec4(lite_smooth_gradient(added), 0.0);
 }

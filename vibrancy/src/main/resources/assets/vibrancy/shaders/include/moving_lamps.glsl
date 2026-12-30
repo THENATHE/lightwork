@@ -8,6 +8,8 @@ const float FALLOFF = 15.0 / 7.75; // same as in Glow
 
 // This many of them can cast shadows and be out of sight for what glows, the first of all
 const int HIDDEN_LAMPS = 16;
+// where u_Origin.w has a bit for each of those, above how often the size of the pass was halved
+const int HIDDEN_LAMPS_SHIFT = 2;
 
 struct MovingLamp {
     float count; // how many lamps in a heap it stands for

@@ -68,14 +68,20 @@ public final class SectionEncoder {
         putSpecial(x, y, z, entry, GridFormat.BLOCK_SPECIAL);
     }
 
-    /** {@code sort} is what the block's four bits say: {@link GridFormat#BLOCK_SPECIAL}, or leaves or a plant. */
+    /**
+     * {@code sort} is what the block's four bits say: {@link GridFormat#BLOCK_SPECIAL}, or leaves or a plant. Another one at the
+     * same place takes the place of the first.
+     */
     public void putSpecial(int x, int y, int z, int entry, int sort) {
         occupy(x, y, z);
         int block = GridFormat.blockIndex(x, y, z);
-        special[block >> 5] |= 1 << (block & 31);
+        int bit = 1 << (block & 31);
+        if ((special[block >> 5] & bit) == 0) {
+            special[block >> 5] |= bit;
+            specialCount++;
+        }
         entries[block] = entry;
         sorts[block] = (byte) sort;
-        specialCount++;
     }
 
     private void occupy(int x, int y, int z) {

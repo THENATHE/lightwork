@@ -11,8 +11,12 @@ import com.mojang.blaze3d.pipeline.ShaderSource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import net.minecraft.resources.Identifier;
@@ -78,13 +82,51 @@ class ShaderFilesTest {
     }
 
     @Test
-    @DisplayName("what was made with another driver or other mods is deleted")
+    @DisplayName("what was made with another driver isn't read, and stays for the way back")
     void otherFolders(@TempDir Path folder) {
         ShaderFiles.open(folder, "a").write("terrain", INCLUDES, TRANSLATED);
-        ShaderFiles other = ShaderFiles.open(folder, "b");
-        assertNull(other.read("terrain", INCLUDES::get));
-        assertFalse(Files.exists(folder.resolve("a")));
-        assertTrue(Files.isDirectory(folder.resolve("b")));
+        assertNull(ShaderFiles.open(folder, "b").read("terrain", INCLUDES::get));
+        assertArrayEquals(TRANSLATED, ShaderFiles.open(folder, "a").read("terrain", INCLUDES::get));
+    }
+
+    @Test
+    @DisplayName("the folder that hasn't been used for the longest goes first")
+    void tooManyFolders(@TempDir Path folder) throws IOException {
+        for (int i = 0; i < ShaderFiles.MOST_FOLDERS; i++) {
+            ShaderFiles.open(folder, "" + i).write("terrain", INCLUDES, TRANSLATED);
+            Files.setLastModifiedTime(folder.resolve("" + i), daysAgo(10 - i));
+        }
+        ShaderFiles.open(folder, "0");
+        ShaderFiles.open(folder, "new");
+        assertTrue(Files.isDirectory(folder.resolve("0")));
+        assertFalse(Files.exists(folder.resolve("1")));
+        assertTrue(Files.isDirectory(folder.resolve("2")));
+        assertTrue(Files.isDirectory(folder.resolve("new")));
+    }
+
+    @Test
+    @DisplayName("of too many files the ones that were read last stay")
+    void tooManyFiles(@TempDir Path folder) throws IOException {
+        ShaderFiles files = ShaderFiles.open(folder, "a");
+        files.write("terrain", INCLUDES, TRANSLATED);
+        files.write("old", INCLUDES, TRANSLATED);
+        for (String name : List.of("terrain", "old")) {
+            Files.setLastModifiedTime(folder.resolve("a").resolve(name), daysAgo(30));
+        }
+        for (int i = 0; i < ShaderFiles.MOST_FILES; i++) {
+            Files.setLastModifiedTime(Files.createFile(folder.resolve("a").resolve("" + i)), daysAgo(20));
+        }
+        assertArrayEquals(TRANSLATED, files.read("terrain", INCLUDES::get));
+        ShaderFiles again = ShaderFiles.open(folder, "a");
+        assertArrayEquals(TRANSLATED, again.read("terrain", INCLUDES::get));
+        assertNull(again.read("old", INCLUDES::get));
+        try (var left = Files.list(folder.resolve("a"))) {
+            assertTrue(left.count() < ShaderFiles.MOST_FILES);
+        }
+    }
+
+    private static FileTime daysAgo(int days) {
+        return FileTime.from(Instant.now().minus(Duration.ofDays(days)));
     }
 
     @Test

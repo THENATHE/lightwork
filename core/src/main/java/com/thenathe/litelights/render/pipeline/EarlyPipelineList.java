@@ -5,75 +5,96 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The pipelines ({@link PipelineRecipe} lines) that worlds were drawn with, kept from session to session in the order they
  * were first needed. One that no world has needed for {@link #FORGET_AFTER} sessions is left out, such as those of a
  * feature that was switched off.
  *
- * <p>The first line of the file says which mods it is for. With others, or a file that can't be read, it starts empty.
+ * <p>Each has a hash of what its shaders said ({@link ShaderTexts}), and is only of use while they still say the same: what
+ * is compiled is then what worked before, and not an old description with a new shader. So the list outlives updates. The
+ * first line of the file says which mods it is for, as what only others needed is soon forgotten. A line that can't be read
+ * counts as none.
  */
 final class EarlyPipelineList {
     static final int FORGET_AFTER = 8;
+    /** How many sessions the pipelines of other mods get to prove that they are needed with these. */
+    static final int SESSIONS_WITH_OTHERS = 2;
     /** Far more than the game has. */
     private static final int MOST = 1000;
+    private static final Pattern LINE = Pattern.compile("(\\d{1,6}) ([0-9a-f]+) (\\{.*)");
 
     private final Path file;
     private final String madeFor;
-    /** To how many sessions ago each was needed, 0 for this one. */
-    private final Map<String, Integer> sessionsAgo = new LinkedHashMap<>();
+    private final Map<String, Entry> entries = new LinkedHashMap<>();
     private boolean changed;
+
+    /**
+     * @param sessionsAgo when it was needed, 0 for this session
+     * @param shaders the hash of what its shaders said then
+     */
+    record Entry(int sessionsAgo, String shaders) {
+    }
 
     EarlyPipelineList(Path file, String madeFor) {
         this.file = file;
         this.madeFor = madeFor;
         try {
             List<String> lines = Files.exists(file) ? Files.readAllLines(file) : List.of();
-            if (!lines.isEmpty() && lines.getFirst().equals(madeFor)) {
-                lines.stream().skip(1).limit(MOST).forEach(this::readLine);
+            if (!lines.isEmpty()) {
+                boolean isOfOthers = !lines.getFirst().equals(madeFor);
+                lines.stream().skip(1).limit(MOST).forEach(line -> readLine(line, isOfOthers));
             }
         } catch (IOException | UncheckedIOException problem) {
             LiteLightsClient.LOG.warn("Couldn't read which pipelines earlier worlds were drawn with", problem);
         }
     }
 
-    private void readLine(String line) {
-        int space = line.indexOf(' ');
-        try {
-            sessionsAgo.put(line.substring(space + 1), Integer.parseInt(line.substring(0, Math.max(space, 0))) + 1);
-        } catch (NumberFormatException damaged) {
-            // Left out: it is noted again when it is needed.
+    private void readLine(String line, boolean isOfOthers) {
+        Matcher parts = LINE.matcher(line);
+        // Left out if it is damaged: it is noted again when it is needed.
+        if (parts.matches()) {
+            int sessionsAgo = Integer.parseInt(parts.group(1)) + 1;
+            int leastAge = isOfOthers ? FORGET_AFTER - SESSIONS_WITH_OTHERS + 1 : 0;
+            entries.put(parts.group(3), new Entry(Math.max(sessionsAgo, leastAge), parts.group(2)));
         }
     }
 
-    List<String> lines() {
-        return List.copyOf(sessionsAgo.keySet());
+    /** By the line of the pipeline. */
+    Map<String, Entry> entries() {
+        return Collections.unmodifiableMap(entries);
     }
 
-    void needed(String line) {
-        Integer before = sessionsAgo.put(line, 0);
-        changed |= before == null || before > 0;
+    void needed(String line, String shaders) {
+        Entry before = entries.put(line, new Entry(0, shaders));
+        changed |= before == null || before.sessionsAgo > 0 || !before.shaders.equals(shaders);
     }
 
-    /** After a session in a world. */
+    /** What was needed so far. Also while a world is still there, as not every session ends well. */
     void save() {
         if (!changed) {
             return;
         }
         changed = false;
         List<String> lines = new ArrayList<>(List.of(madeFor));
-        sessionsAgo.forEach((line, sessions) -> {
-            if (sessions < FORGET_AFTER && lines.size() <= MOST) {
-                lines.add(sessions + " " + line);
+        entries.forEach((line, entry) -> {
+            if (entry.sessionsAgo < FORGET_AFTER && lines.size() <= MOST) {
+                lines.add(entry.sessionsAgo + " " + entry.shaders + " " + line);
             }
         });
         try {
             Files.createDirectories(file.getParent());
-            Files.write(file, lines);
+            Path unfinished = file.resolveSibling(file.getFileName() + ".new");
+            Files.write(unfinished, lines);
+            Files.move(unfinished, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException problem) {
             LiteLightsClient.LOG.warn("Couldn't write down which pipelines the world was drawn with", problem);
         }

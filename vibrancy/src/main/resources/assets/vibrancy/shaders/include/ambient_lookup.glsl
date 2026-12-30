@@ -14,6 +14,9 @@ uniform sampler2D u_AmbientBounce;
 #include <vibrancy:traced_light.glsl>
 #endif
 
+// Below this the next layer makes no difference to a level of light
+const float NO_LAYER = 1.0 / 512.0;
+
 vec4 sampleAmbientLayer(sampler2D volume, vec2 texel, float layer) {
     vec2 origin = v_AmbientTile.xy + vec2(mod(layer, AMBIENT_LAYERS_PER_ROW), floor(layer / AMBIENT_LAYERS_PER_ROW)) * AMBIENT_GRID;
     return textureLod(volume, (origin + texel) / vec2(textureSize(volume, 0)), 0.0);
@@ -23,12 +26,13 @@ vec4 sampleAmbientLayer(sampler2D volume, vec2 texel, float layer) {
 vec4 sampleAmbient(sampler2D volume, vec3 position) {
     vec3 texel = clamp(position + AMBIENT_MARGIN, 0.5, AMBIENT_GRID - 0.5);
     float layer = texel.z - 0.5;
-    float base = floor(layer);
-    vec4 value = mix(
-        sampleAmbientLayer(volume, texel.xy, base),
-        sampleAmbientLayer(volume, texel.xy, min(base + 1.0, AMBIENT_GRID - 1.0)),
-        layer - base
-    );
+    float base = floor(layer + NO_LAYER);
+    float ofNext = layer - base;
+    vec4 value = sampleAmbientLayer(volume, texel.xy, base);
+    // a side that faces north or south is in the middle of a layer, but for a rounding error
+    if (ofNext > NO_LAYER) {
+        value = mix(value, sampleAmbientLayer(volume, texel.xy, min(base + 1.0, AMBIENT_GRID - 1.0)), ofNext);
+    }
     return value.a > 0.02 ? vec4(value.rgb / value.a, 1.0) : vec4(0.0);
 }
 
@@ -57,6 +61,9 @@ float heldLight(vec3 view) {
     return brightest;
 }
 
+// Less than a tenth of a level
+const float NO_LIGHT = 1.0 / 256.0;
+
 // How bright the game makes a coordinate in the light map, to compare two of them
 float brightnessOf(float coord) {
     float level = clamp((coord * 256.0 - 8.0) / 240.0, 0.0, 1.0);
@@ -67,16 +74,22 @@ float brightnessOf(float coord) {
 // average brightness of a lit place where it was. Takes and returns the coordinates in the light map, and how much stronger
 // the light of lamps is than there.
 vec2 roundLight(vec2 coord, vec3 normal, vec3 view, out float gain) {
-    vec3 position = ambientPosition(normal);
+    gain = 1.0;
     float strength = ambientStrength(view, u_AmbientRange.x);
+    // most of the land in view is further away than the volume goes
+    if (strength <= 0.0) {
+        return coord;
+    }
+
+    vec3 position = ambientPosition(normal);
     vec4 levels = sampleAmbient(u_AmbientLevels, position);
     strength *= levels.a;
 
     // only blocks that glow themselves are at full strength
     float blockStrength = coord.x > 247.0 / 256.0 ? 0.0 : strength;
-    gain = 1.0;
 
-    if (blockStrength > 0.0) {
+    // and where no light of a lamp gets to there is nothing to make stronger
+    if (blockStrength > 0.0 && max(coord.x - 8.0 / 256.0, levels.x) > NO_LIGHT) {
         vec4 ahead = sampleAmbient(u_AmbientLevels, position + normal * 0.9);
         float towardsLight = ahead.a > 0.0 ? clamp((ahead.x - levels.x) * 14.0, -1.0, 1.0) : 0.0;
         // same as in AmbientSampler

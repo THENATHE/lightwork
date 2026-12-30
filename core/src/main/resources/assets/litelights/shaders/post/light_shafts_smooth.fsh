@@ -14,6 +14,7 @@ uniform sampler2D HistorySampler;
 
 layout(push_constant) uniform Smooth {
     vec4 Target;   // x 1 when the history can be used, y how far it may stray where the picture stands still, as a share of itself, z the same where it moves
+    mat4 Kept;     // the camera of the last time (light_post/rays_composite.glsl)
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -53,7 +54,7 @@ void main() {
 
     if (Target.x > 0.5) {
         vec3 air = lite_view_origin() + lite_view_direction(texCoord) * min(here.a, LITE_RAYS_AIR_DISTANCE);
-        vec3 found = lite_rays_before(air, last + 1);
+        vec3 found = lite_rays_before(Kept, air, last + 1);
         if (found.z >= 0.0) {
             bool still = found.z > 0.5;
             vec4 history = still ? texelFetch(HistorySampler, pixel, 0) : texture(HistorySampler, found.xy);

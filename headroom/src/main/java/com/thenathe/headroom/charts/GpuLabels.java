@@ -76,6 +76,7 @@ final class GpuLabels {
         passes("level/Lightwork/far terrain/snow", "LiteLights far snow");
         passes("level/Lightwork/far terrain/beacon beams", "LiteLights far beacon beams");
         passes("level/Lightwork/clouds and sky/clouds", "LiteLights layered clouds");
+        passes("level/Lightwork/clouds and sky/clouds/inside a cloud", "LiteLights inside a layered cloud");
         passes("level/Lightwork/clouds and sky/rain curtains", "LiteLights layered rain curtains");
         passes("level/Lightwork/clouds and sky/cloud shadows", "LiteLights layered cloud shadows", "LiteLights layered cloud shade map");
         passes("level/Lightwork/clouds and sky/fireworks and rainbow", "LiteLights fireworks and rainbow", "LiteLights firework depth");
@@ -115,6 +116,7 @@ final class GpuLabels {
         groups("level/weather and particles/rain and snow", "Weather");
         groups("level/weather and particles/particles", "Particle");
         groups("level/weather and particles/world border", "World Border");
+        groups("level/Lightwork/clouds and sky/clouds", "LiteLights layered clouds");
         groups("level/Lightwork/clouds and sky/sky events", "LiteLights sky events");
         groups("level/terrain", "Terrain");
         groups("level/terrain/solid", "Terrain layer: solid");

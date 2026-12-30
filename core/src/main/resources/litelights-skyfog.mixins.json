@@ -7,7 +7,6 @@
         "CloudFarPlaneMixin",
         "CloudHooksMixin",
         "CloudRendererHooksMixin",
-        "CloudInsideFogMixin",
         "CloudOptionsMixin",
         "FogRainMixin",
         "LevelRendererSkyPictureMixin",

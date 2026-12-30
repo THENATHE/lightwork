@@ -65,7 +65,7 @@ class LightShadowRuleTest {
     }
 
     @Test
-    @DisplayName("bright lights cast shadows, and dim ones, plants, redstone and lava don't")
+    @DisplayName("bright lights cast shadows, and dim ones, plants, redstone and lava that flows don't")
     void theRule() {
         assertEquals(LightShadowRule.BRIGHT, ruleOf(Blocks.GLOWSTONE));
         assertEquals(LightShadowRule.BRIGHT, ruleOf(Blocks.SHROOMLIGHT));
@@ -75,7 +75,7 @@ class LightShadowRuleTest {
         assertEquals(LightShadowRule.BRIGHT, ruleOf(Blocks.END_PORTAL));
         assertEquals(LightShadowRule.DIM, ruleOf(Blocks.MAGMA_BLOCK));
         assertEquals(LightShadowRule.DIM, ruleOf(Blocks.SCULK_CATALYST));
-        assertEquals(LightShadowRule.LIQUID, ruleOf(Blocks.LAVA));
+        assertEquals(LightShadowRule.FLOWING, ruleOf(Blocks.LAVA.defaultBlockState().setValue(BlockStateProperties.LEVEL, 3)));
         assertEquals(LightShadowRule.REDSTONE, ruleOf(Blocks.REDSTONE_TORCH));
         assertEquals(LightShadowRule.SEE_THROUGH, ruleOf(Blocks.CAVE_VINES.defaultBlockState().setValue(BlockStateProperties.BERRIES, true)));
     }
@@ -93,7 +93,7 @@ class LightShadowRuleTest {
         BlockState anchor = Blocks.RESPAWN_ANCHOR.defaultBlockState().setValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES, 1);
 
         for (ShadowGroup group : ShadowGroup.values()) {
-            assertEquals(Set.of(ShadowGroup.ENDER_CHEST_AND_BREWING_STAND, ShadowGroup.RESPAWN_ANCHOR, ShadowGroup.VAULTS_AND_TRIAL_SPAWNERS).contains(group),
+            assertEquals(Set.of(ShadowGroup.ENDER_CHEST_AND_BREWING_STAND, ShadowGroup.RESPAWN_ANCHOR, ShadowGroup.VAULTS_AND_TRIAL_SPAWNERS, ShadowGroup.LAVA).contains(group),
                     group.isOnByDefault, group.id);
         }
 
@@ -101,6 +101,8 @@ class LightShadowRuleTest {
         assertEquals(LightShadowRule.SWITCHED_OFF, LightShadowRule.of(anchor, own(), group -> false));
         assertEquals(LightShadowRule.SWITCHED_ON, ruleOf(Blocks.BREWING_STAND));
         assertEquals(LightShadowRule.SWITCHED_OFF, ruleOf(Blocks.END_ROD));
+        assertEquals(LightShadowRule.SWITCHED_ON, ruleOf(Blocks.LAVA));
+        assertEquals(LightShadowRule.SWITCHED_OFF, LightShadowRule.of(Blocks.LAVA.defaultBlockState(), own(), group -> false));
         assertEquals(LightShadowRule.SWITCHED_OFF, ruleOf(Blocks.LAVA_CAULDRON));
         assertEquals(LightShadowRule.SWITCHED_OFF, ruleOf(Blocks.SEA_PICKLE));
         assertEquals(LightShadowRule.SWITCHED_OFF, ruleOf(Blocks.SMALL_AMETHYST_BUD));
@@ -136,6 +138,11 @@ class LightShadowRuleTest {
         assertEquals(15, glowstone.level());
         assertTrue(glowstone.isFullBlock());
         assertFalse(ShadowCasters.casters().get(Blocks.ENCHANTING_TABLE.defaultBlockState()).isFullBlock());
+
+        var lava = ShadowCasters.casters().get(Blocks.LAVA.defaultBlockState());
+        assertTrue(lava.isLiquid());
+        assertFalse(lava.isFullBlock(), "it is in the way of no other light");
+        assertFalse(ShadowCasters.casters().containsKey(Blocks.LAVA.defaultBlockState().setValue(BlockStateProperties.LEVEL, 1)));
 
         assertFalse(ShadowCasters.load(own(), ShadowGroup.DEFAULTS, Set.of(torch)), "nothing changed");
         assertTrue(ShadowCasters.load(own(), group -> true, Set.of(torch)), "end rods and others do now");

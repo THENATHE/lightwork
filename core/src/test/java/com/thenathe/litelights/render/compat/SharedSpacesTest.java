@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.thenathe.litelights.api.SharedBlocks;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -11,7 +12,9 @@ import net.fabricmc.loader.api.Version;
 import net.fabricmc.loader.api.VersionParsingException;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.BeforeAll;
@@ -109,5 +112,43 @@ class SharedSpacesTest {
         // Signs and chests send most of the other updates to the same block; they are never a host.
         assertFalse(spaces.rebuildsUnchangedBlock(Blocks.OAK_SIGN.defaultBlockState()));
         assertFalse(spaces.rebuildsUnchangedBlock(Blocks.CHEST.defaultBlockState()));
+    }
+
+    @Test
+    void mostBlocksAreNeverAskedAbout() {
+        SharedSpaces spaces = new SharedSpaces((level, pos, host, visitor) -> 1);
+        assertTrue(spaces.mayBeShared(Blocks.OAK_FENCE.defaultBlockState()));
+        assertTrue(spaces.isShared(null, BlockPos.ZERO, Blocks.OAK_FENCE.defaultBlockState()));
+        for (Block block : new Block[] {Blocks.AIR, Blocks.STONE, Blocks.WATER, Blocks.CHEST}) {
+            assertFalse(spaces.isShared(null, BlockPos.ZERO, block.defaultBlockState()), block.toString());
+        }
+        assertFalse(new SharedSpaces(null).mayBeShared(Blocks.OAK_FENCE.defaultBlockState()));
+    }
+
+    @Test
+    void onlySectionsThatAnUpdateCameForHaveSharedSpaces() {
+        SharedSections sections = new SharedSections(new SharedSpaces((level, pos, host, visitor) -> {
+            if (pos.getX() != 20) {
+                return 0;
+            }
+            visitor.piece(host, 0, 0, 0);
+            visitor.piece(Blocks.TORCH.defaultBlockState(), 0, 0.5f, 0);
+            return 2;
+        }));
+        BlockState slab = Blocks.OAK_SLAB.defaultBlockState();
+        sections.onUnchangedBlock(null, new BlockPos(1, 1, 1), slab);
+        assertFalse(sections.mayBeIn(SectionPos.asLong(new BlockPos(1, 1, 1))));
+        sections.onUnchangedBlock(null, new BlockPos(20, 1, 1), slab);
+        assertTrue(sections.mayBeIn(SectionPos.asLong(new BlockPos(20, 1, 1))));
+        assertEquals(List.of(new SharedBlocks.Piece(slab, 0, 0, 0), new SharedBlocks.Piece(Blocks.TORCH.defaultBlockState(), 0, 0.5f, 0)),
+            sections.at(null, new BlockPos(20, 1, 1), slab));
+        assertTrue(sections.at(null, new BlockPos(21, 1, 1), slab).isEmpty());
+    }
+
+    @Test
+    void modelsAreOnlyToldOfAReadingWhileItLasts() {
+        assertFalse(SharedSpaces.isReadingShapes());
+        SharedSpaces.readShapes(() -> assertTrue(SharedSpaces.isReadingShapes()));
+        assertFalse(SharedSpaces.isReadingShapes());
     }
 }

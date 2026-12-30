@@ -10,7 +10,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** What had a row until 2.2.0: on without being asked for, and named by the id it had. */
+/** What has no row, or none any more: on without being asked for, and named by an id. */
 class AlwaysOnTest {
     @TempDir
     static Path configFolder;

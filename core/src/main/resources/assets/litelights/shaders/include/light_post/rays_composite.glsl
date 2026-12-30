@@ -31,13 +31,21 @@ float lite_rays_distance(vec2 uv, float depth) {
 // all of the line, and most of what can be seen of it is near.
 const float LITE_RAYS_AIR_DISTANCE = 24.0;
 
-// Where a point in the air was in a texture of this size the frame before, in texture units. z is 1 if that
-// is this very texel, which has to be fetched then, as reading between texels would soften it frame by
-// frame; 0 if it moved; below 0 if it was off the screen.
-vec3 lite_rays_before(vec3 position, ivec2 size) {
-    vec4 before = LiteViewProjectionPrev * vec4(position, 1.0);
-    vec2 uv = before.xy / max(before.w, 1.0e-4) * 0.5 + 0.5;
-    if (before.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+// Sunbeams aren't worked out in every frame ("Sunbeam updates"). Kept says how the camera stood when they last were
+// (KeptSunbeams.write): the rows for x, y and w of the matrix from a place relative to today's camera to where it was on the
+// screen then, and how far the camera has moved since, with 1 behind it if it is those beams that are shown now.
+vec3 lite_rays_on_kept_screen(mat4 kept, vec3 position) {
+    vec4 point = vec4(position, 1.0);
+    return vec3(dot(kept[0], point), dot(kept[1], point), dot(kept[2], point));
+}
+
+// Where a point in the air was in a texture of this size when the beams were last worked out, in texture units. z is 1
+// if that is this very texel, which has to be fetched then, as reading between texels would soften it time after
+// time; 0 if it moved; below 0 if it was off the screen.
+vec3 lite_rays_before(mat4 kept, vec3 position, ivec2 size) {
+    vec3 before = lite_rays_on_kept_screen(kept, position);
+    vec2 uv = before.xy / max(before.z, 1.0e-4) * 0.5 + 0.5;
+    if (before.z <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
         return vec3(uv, -1.0);
     }
     vec2 moved = uv * vec2(size) - gl_FragCoord.xy;
@@ -48,6 +56,25 @@ vec3 lite_rays_before(vec3 position, ivec2 size) {
 float lite_rays_same_surface(float before, float now) {
     float tolerance = 0.05 * min(now, 4096.0) + 0.3;
     return exp(-max(abs(before - now) - tolerance, 0.0) / tolerance);
+}
+
+// Where a pixel finds its beams in the texture, and how far away what it shows was from the camera that they were
+// worked out for. Both are its own in the frame that worked them out.
+struct LiteRaysPlace {
+    vec2 uv;
+    float surface;
+};
+
+LiteRaysPlace lite_rays_place(mat4 kept, vec2 uv, float depth) {
+    if (kept[3].w < 0.5) {
+        return LiteRaysPlace(uv, lite_rays_distance(uv, depth));
+    }
+    vec3 eye = lite_view_origin();
+    vec3 direction = lite_view_direction(uv);
+    vec3 surface = depth <= 0.0 ? direction * LITE_RAYS_SKY_DISTANCE : lite_position_from_depth(uv, depth);
+    vec3 before = lite_rays_on_kept_screen(kept, eye + direction * min(length(surface - eye), LITE_RAYS_AIR_DISTANCE));
+    return LiteRaysPlace(before.xy / max(before.z, 1.0e-4) * 0.5 + 0.5,
+        depth <= 0.0 ? LITE_RAYS_SKY_DISTANCE : min(length(surface + kept[3].xyz), LITE_RAYS_SKY_DISTANCE));
 }
 
 // Quick sunbeam edges (an option, off by default; sunbeams-high-121): the plain bilinear blend of
@@ -67,12 +94,12 @@ vec3 lite_rays_between(sampler2D rays, vec2 uv, vec2 texel) {
 }
 
 // The three sums at a pixel, or whatever a texture holds in its place, from the texels around it.
-vec3 lite_rays_filtered(sampler2D rays, sampler2D depth, vec2 uv, vec2 texel) {
+vec3 lite_rays_filtered(sampler2D rays, LiteRaysPlace place, vec2 texel) {
     vec2 size = 1.0 / texel;
     ivec2 last = ivec2(size + 0.5) - 1;
-    float here = lite_rays_distance(uv, texture(depth, uv).r);
+    float here = place.surface;
     float tolerance = 0.05 * min(here, 4096.0) + 0.3;
-    vec2 position = uv * size - 0.5;
+    vec2 position = place.uv * size - 0.5;
     // Texels closer than one and a half count whole and the next one in part, three texels' worth along
     // each axis. The march's dither repeats every three, so each of its steps weighs the same.
     vec2 corner = position - 1.0;
@@ -101,11 +128,11 @@ vec3 lite_rays_filtered(sampler2D rays, sampler2D depth, vec2 uv, vec2 texel) {
 
 // The same from a texture whose dither is gone already (light_rays_settle.fsh), which the four texels around the
 // pixel are enough for. Where none of them saw what the pixel shows, such as a thin twig, the wider look finds one.
-vec3 lite_rays_settled(sampler2D rays, sampler2D depth, vec2 uv, vec2 texel) {
+vec3 lite_rays_settled(sampler2D rays, LiteRaysPlace place, vec2 texel) {
     ivec2 last = textureSize(rays, 0) - 1;
-    float here = lite_rays_distance(uv, texture(depth, uv).r);
+    float here = place.surface;
     float tolerance = 0.05 * min(here, 4096.0) + 0.3;
-    vec2 position = uv / texel - 0.5;
+    vec2 position = place.uv / texel - 0.5;
     ivec2 base = ivec2(floor(position));
     vec2 blend = position - vec2(base);
     vec4 sum = vec4(0.0);
@@ -115,16 +142,16 @@ vec3 lite_rays_settled(sampler2D rays, sampler2D depth, vec2 uv, vec2 texel) {
         vec2 share = mix(1.0 - blend, blend, vec2(corner));
         sum += vec4(value.rgb, 1.0) * (share.x * share.y * exp(-abs(value.a - here) / tolerance));
     }
-    return sum.w > 0.05 ? sum.rgb / sum.w : lite_rays_filtered(rays, depth, uv, texel);
+    return sum.w > 0.05 ? sum.rgb / sum.w : lite_rays_filtered(rays, place, texel);
 }
 
 // How the rays are read, by a number the passes get.
 const float LITE_RAYS_QUICK = 1.0;
 const float LITE_RAYS_SETTLED = 2.0;
 
-vec3 lite_rays_to_add(sampler2D rays, sampler2D depth, vec2 uv, vec2 texel, vec3 lightColor, bool shadeGate, float filtering) {
-    vec3 sum = filtering == LITE_RAYS_QUICK ? lite_rays_between(rays, uv, texel)
-        : filtering == LITE_RAYS_SETTLED ? lite_rays_settled(rays, depth, uv, texel) : lite_rays_filtered(rays, depth, uv, texel);
+vec3 lite_rays_to_add(sampler2D rays, LiteRaysPlace place, vec2 texel, vec3 lightColor, bool shadeGate, float filtering) {
+    vec3 sum = filtering == LITE_RAYS_QUICK ? lite_rays_between(rays, place.uv, texel)
+        : filtering == LITE_RAYS_SETTLED ? lite_rays_settled(rays, place, texel) : lite_rays_filtered(rays, place, texel);
     float shadedShare = sum.g / max(sum.b, 1.0e-3);
     float gate = shadeGate ? smoothstep(0.15, 0.55, shadedShare) : 1.0;
     return lite_linear_to_srgb(min(lightColor * (sum.r * gate), vec3(1.0)));

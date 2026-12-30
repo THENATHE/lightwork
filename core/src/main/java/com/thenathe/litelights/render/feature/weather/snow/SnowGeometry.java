@@ -20,6 +20,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The visual snow's geometry, added to a block's quads as its chunk mesh is built (VisualSnowModel):
@@ -40,34 +41,54 @@ final class SnowGeometry {
     private SnowGeometry() {
     }
 
-    static void emit(SnowState snow, SnowHosts.Host host, boolean ledge, QuadEmitter emitter, BlockAndTintGetter region,
-                     BlockPos pos, BlockState state, RandomSource random, Predicate<Direction> cullTest) {
+    static void emit(SnowState snow, SnowHosts.Host host, boolean ledge, @Nullable SharedSnow space, boolean isPiece,
+                     QuadEmitter emitter, BlockAndTintGetter region, BlockPos pos, BlockState state, RandomSource random, Predicate<Direction> cullTest) {
         // Grass, flowers and the like are drawn shifted a little off their block by the game; the
         // renderer shifts everything this block emits alike, so the snow is shifted back onto the block.
         if (state.hasOffsetFunction()) {
             Vec3 offset = state.getOffset(pos);
             if (!offset.equals(Vec3.ZERO)) {
-                float x = (float) -offset.x;
-                float y = (float) -offset.y;
-                float z = (float) -offset.z;
-                emitter.pushTransform(quad -> {
-                    for (int vertex = 0; vertex < 4; vertex++) {
-                        quad.pos(vertex, quad.x(vertex) + x, quad.y(vertex) + y, quad.z(vertex) + z);
-                    }
-                    return true;
-                });
+                pushMove(emitter, (float) -offset.x, (float) -offset.y, (float) -offset.z);
                 try {
-                    emitUnshifted(snow, host, ledge, emitter, region, pos, state, random, cullTest);
+                    emitUnshifted(snow, host, ledge, space, isPiece, emitter, region, pos, state, random, cullTest);
                 } finally {
                     emitter.popTransform();
                 }
                 return;
             }
         }
-        emitUnshifted(snow, host, ledge, emitter, region, pos, state, random, cullTest);
+        emitUnshifted(snow, host, ledge, space, isPiece, emitter, region, pos, state, random, cullTest);
     }
 
-    private static void emitUnshifted(SnowState snow, SnowHosts.Host host, boolean ledge, QuadEmitter emitter,
+    /** The snow on top of one piece of a shared space. Whatever draws the others moves what they have on them along; the host draws itself. */
+    private static void sharedTops(SnowState snow, QuadEmitter emitter, BlockAndTintGetter region, BlockPos pos, SharedSnow space,
+                                   SharedSnow.@Nullable Piece piece, boolean isMovedAlready, SnowSurfaces surfaces, int layers, boolean drips) {
+        SnowSurfaces reached = space.reached(surfaces, piece);
+        if (reached == null) {
+            return;
+        }
+        if (isMovedAlready || !piece.isMoved()) {
+            tops(snow, emitter, region, pos, reached, layers, drips);
+            return;
+        }
+        pushMove(emitter, piece.x(), piece.y(), piece.z());
+        try {
+            tops(snow, emitter, region, pos, reached, layers, drips);
+        } finally {
+            emitter.popTransform();
+        }
+    }
+
+    private static void pushMove(QuadEmitter emitter, float x, float y, float z) {
+        emitter.pushTransform(quad -> {
+            for (int vertex = 0; vertex < 4; vertex++) {
+                quad.pos(vertex, quad.x(vertex) + x, quad.y(vertex) + y, quad.z(vertex) + z);
+            }
+            return true;
+        });
+    }
+
+    private static void emitUnshifted(SnowState snow, SnowHosts.Host host, boolean ledge, @Nullable SharedSnow space, boolean isPiece, QuadEmitter emitter,
                                       BlockAndTintGetter region, BlockPos pos, BlockState state, RandomSource random,
                                       Predicate<Direction> cullTest) {
         if (host.realSnow()) {
@@ -82,7 +103,7 @@ final class SnowGeometry {
         }
         // Snow already at the block's foot, real or the visual snow's own layer, leaves no ledge to snow.
         boolean footSnowed = false;
-        if (host.base()) {
+        if (host.base() && !isPiece) {
             int real = RealSnow.layersAt(region, pos, state, snow.betterSnow());
             if (real > 0) {
                 footSnowed = true;
@@ -98,7 +119,7 @@ final class SnowGeometry {
                 }
             }
         }
-        if (ledge && snow.blocks() && !footSnowed) {
+        if (ledge && snow.blocks() && !footSnowed && !isPiece) {
             int layers = FakeSnow.onLedge(snow, region, biome, pos, true);
             if (layers > 0) {
                 long[] ring = SnowLedges.exposed(region, pos, state);
@@ -110,8 +131,11 @@ final class SnowGeometry {
         if (snow.blocks() && !host.tops().isEmpty()) {
             int layers = FakeSnow.onOpenTop(snow, region, biome, pos, true);
             SnowSurfaces reached = layers > 0 ? FakeSnow.openSurfaces(region, pos, state) : null;
-            if (reached != null) {
-                tops(snow, emitter, region, pos, reached, layers, snow.drips() && SnowHosts.takesDrips(state));
+            boolean drips = snow.drips() && SnowHosts.takesDrips(state);
+            if (reached != null && space != null) {
+                sharedTops(snow, emitter, region, pos, space, isPiece ? space.pieceOf(state) : space.host(), isPiece, reached, layers, drips);
+            } else if (reached != null) {
+                tops(snow, emitter, region, pos, reached, layers, drips);
             }
         }
         if (snow.blocks()) {
@@ -123,9 +147,9 @@ final class SnowGeometry {
             if (board != null) {
                 board(snow, emitter, region, biome, pos, state, board);
             }
-            BlockPos space = FakeSnow.hungOver(region, pos, state);
-            if (space != null) {
-                hungGround(snow, emitter, region, biome, pos, space);
+            BlockPos ground = isPiece ? null : FakeSnow.hungOver(region, pos, state);
+            if (ground != null) {
+                hungGround(snow, emitter, region, biome, pos, ground);
             }
         }
     }
@@ -586,7 +610,7 @@ final class SnowGeometry {
 
     /** The light in a space, packed as a lightmap coordinate. */
     private static int light(BlockAndTintGetter region, BlockPos pos) {
-        return LightCoordsUtil.pack(region.getBrightness(LightLayer.BLOCK, pos), region.getBrightness(LightLayer.SKY, pos));
+        return LightCoordsUtil.pack(SnowLight.at(region, LightLayer.BLOCK, pos), SnowLight.at(region, LightLayer.SKY, pos));
     }
 
     /**

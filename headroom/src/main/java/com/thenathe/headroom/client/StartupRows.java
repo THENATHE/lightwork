@@ -40,6 +40,10 @@ public final class StartupRows {
             .givesWay(StandDown.to("modernfix", "ModernFix"), ClientRows.AFTERBURNER)
             .mixins("client.ModelManagerMixin", "client.PacksClosingMixin", "client.LevelModelsMixin")
             .build();
+    public static final Optimization WORLD_OPENING = Optimization.onOff("client.world_opening", false)
+            .in(OptimizationGroup.WORLD_AND_MEMORY)
+            .mixins("client.LevelLoadTrackerMixin")
+            .build();
     public static final Optimization MIPMAPS = Optimization.automatic("client.mipmaps")
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)
@@ -111,6 +115,6 @@ public final class StartupRows {
     public static void register(HeadroomCore core) {
         core.register(KEPT_SHADERS, LAZY_SHADERS, EARLY_SHADERS, IDLE_SHADER_COMPILER, MIPMAPS, PACKED_UNIFONT, TEXTURE_CAP, MEMORY_TRIM, LOADING_SCREEN_CAP, WORKER_PRIORITY,
                 SERVER_LIST, GPU_HINT);
-        core.register(LATE_MODELS, GPU_IDLE_MEMORY, SPRITE_PIXELS_FREED);
+        core.register(LATE_MODELS, WORLD_OPENING, GPU_IDLE_MEMORY, SPRITE_PIXELS_FREED);
     }
 }

@@ -1,5 +1,6 @@
 package com.thenathe.vibrancyvulkanized.ambient;
 
+import com.thenathe.litelights.api.SharedBlocks;
 import java.util.Arrays;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -49,7 +50,41 @@ final class SectionSnapshot {
         }
 
         var section = chunk.getSection(index);
-        return section.hasOnlyAir() ? null : section.getStates().copy();
+        if (section.hasOnlyAir()) {
+            return null;
+        }
+
+        var states = section.getStates().copy();
+
+        if (SharedBlocks.mayBeIn(pos.asLong())) {
+            showShared(level, pos, states);
+        }
+
+        return states;
+    }
+
+    /** A block that several share (Joinery) shines as the brightest of them does, whichever of them the world names. */
+    private static void showShared(ClientLevel level, SectionPos pos, PalettedContainer<BlockState> states) {
+        for (int cell = 0; cell < VoxelSection.CELLS; cell++) {
+            int x = cell & 15;
+            int y = cell >> 8;
+            int z = cell >> 4 & 15;
+            BlockState host = states.get(x, y, z);
+
+            if (host.isAir()) {
+                continue;
+            }
+
+            BlockState brightest = host;
+
+            for (SharedBlocks.Piece piece : SharedBlocks.at(level, pos.origin().offset(x, y, z), host)) {
+                brightest = piece.state().getLightEmission() > brightest.getLightEmission() ? piece.state() : brightest;
+            }
+
+            if (brightest != host) {
+                states.set(x, y, z, brightest);
+            }
+        }
     }
 
     private static byte[] copySky(ClientLevel level, SectionPos pos) {

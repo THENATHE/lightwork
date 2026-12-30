@@ -7,6 +7,7 @@ import com.mojang.blaze3d.pipeline.ShaderSource;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.thenathe.headroom.client.StartupRows;
+import com.thenathe.headroom.client.WorldOpening;
 import com.thenathe.headroom.vulkan.SafeStart;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.VulkanOnly;
@@ -30,8 +31,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
@@ -60,6 +63,9 @@ public final class EarlyPipelines {
         return worker;
     });
 
+    /** A game that crashes or is stopped from outside never leaves its world. */
+    private static final int TICKS_BETWEEN_SAVES = 30 * 20;
+
     /** Sodium's terrain takes by far the longest of all. */
     private static final List<String> SODIUM_TERRAIN = List.of("sodium:pipeline/terrain_solid", "sodium:pipeline/terrain_cutout", "sodium:pipeline/terrain_translucent");
     private static final List<Supplier<List<PipelineRecipe>>> EXPECTED = List.of(
@@ -74,9 +80,11 @@ public final class EarlyPipelines {
 
     // Render thread only.
     private static @Nullable EarlyPipelineList list;
+    private static @Nullable ShaderTexts texts;
     /** Everything started or compiled for the current cache, so that nothing is compiled ahead of its time twice. */
     private static final Set<String> DONE = new HashSet<>();
     private static @Nullable PipelineCache cache;
+    private static int ticksUnsaved;
     private static int taken;
     private static int waitedFor;
     private static int leftToTheGame;
@@ -91,11 +99,13 @@ public final class EarlyPipelines {
     /** One pipeline on its way: whoever claims it first compiles it. */
     private static final class Early {
         private final PipelineRecipe recipe;
+        private final Predicate<RenderPipeline> isUsable;
         private final AtomicBoolean claimed = new AtomicBoolean();
         private final CompletableFuture<@Nullable CompiledRenderPipeline> result = new CompletableFuture<>();
 
-        private Early(PipelineRecipe recipe) {
+        private Early(PipelineRecipe recipe, Predicate<RenderPipeline> isUsable) {
             this.recipe = recipe;
+            this.isUsable = isUsable;
         }
 
         private void compile(PipelineBuilder builder, ShaderSource shaders) {
@@ -106,7 +116,9 @@ public final class EarlyPipelines {
             CompiledRenderPipeline compiled = null;
             AHEAD.set(true);
             try {
-                compiled = builder.compilePipeline(recipe.pipeline(), recipe.subpass(), shaders).finishCompile();
+                if (isUsable.test(recipe.pipeline())) {
+                    compiled = builder.compilePipeline(recipe.pipeline(), recipe.subpass(), shaders).finishCompile();
+                }
             } catch (RuntimeException failure) {
                 // The game compiles it again when it is needed, and says what is wrong with it.
                 LiteLightsClient.LOG.warn("Couldn't compile {} ahead of its time", recipe.pipeline().getLocation(), failure);
@@ -119,8 +131,15 @@ public final class EarlyPipelines {
     }
 
     public static void register() {
+        WorldOpening.expect("shaders", () -> EARLY.values().stream().allMatch(early -> early.result.isDone()));
         ServerLifecycleEvents.SERVER_STARTING.register(server -> Minecraft.getInstance().execute(EarlyPipelines::start));
         ClientConfigurationConnectionEvents.INIT.register((listener, client) -> client.execute(EarlyPipelines::start));
+        ClientTickEvents.END_LEVEL_TICK.register(level -> {
+            if (++ticksUnsaved >= TICKS_BETWEEN_SAVES) {
+                ticksUnsaved = 0;
+                list().save();
+            }
+        });
     }
 
     /**
@@ -155,6 +174,7 @@ public final class EarlyPipelines {
     /** A resource reload has put a new cache in place. */
     public static void cacheReplaced(PipelineCache current) {
         dropUnused();
+        texts = null;
         cache = current;
         DONE.clear();
         ASKED_FOR.clear();
@@ -184,20 +204,35 @@ public final class EarlyPipelines {
                 LiteLightsClient.LOG.warn("Couldn't compile a feature's pipelines ahead of their time", failure);
             }
         }
-        for (String line : list().lines()) {
+        ShaderTexts texts = texts(parts.litelights$shaders());
+        list().entries().forEach((line, entry) -> {
             if (!DONE.contains(line)) {
-                start(parts, line, PipelineRecipe.read(line));
+                start(parts, line, PipelineRecipe.read(line), pipeline -> entry.shaders().equals(texts.hash(pipeline)));
             }
+        });
+    }
+
+    private static ShaderTexts texts(ShaderSource shaders) {
+        ShaderTexts known = texts;
+        if (known == null || !known.isOf(shaders)) {
+            known = new ShaderTexts(shaders);
+            texts = known;
         }
+        return known;
     }
 
     private static void start(PipelineCacheAccessor parts, @Nullable String line, @Nullable PipelineRecipe recipe) {
+        start(parts, line, recipe, pipeline -> true);
+    }
+
+    /** {@code isUsable} is asked on the worker. */
+    private static void start(PipelineCacheAccessor parts, @Nullable String line, @Nullable PipelineRecipe recipe, Predicate<RenderPipeline> isUsable) {
         ShaderSource shaders = parts.litelights$shaders();
         if (line == null || recipe == null || !DONE.add(line)
             || recipe.pipeline().getShaders().entrySet().stream().anyMatch(shader -> shaders.getShader(shader.getValue(), shader.getKey()) == null)) {
             return;
         }
-        Early early = new Early(recipe);
+        Early early = new Early(recipe, isUsable);
         EARLY.put(line, early);
         PipelineBuilder builder = parts.litelights$builder();
         POOL.execute(() -> early.compile(builder, shaders));
@@ -218,7 +253,7 @@ public final class EarlyPipelines {
             return null;
         }
         if (Minecraft.getInstance().level != null) {
-            list().needed(line);
+            list().needed(line, texts(shaders).hash(pipeline));
         }
         DONE.add(line);
         Early early = EARLY.remove(line);
@@ -234,6 +269,8 @@ public final class EarlyPipelines {
         CompiledRenderPipeline compiled = early.result.join();
         if (compiled != null) {
             taken++;
+        } else {
+            leftToTheGame++;
         }
         return compiled;
     }
@@ -279,6 +316,7 @@ public final class EarlyPipelines {
         if (closed == cache) {
             dropUnused();
             ASKED_FOR.clear();
+            texts = null;
             cache = null;
         }
     }

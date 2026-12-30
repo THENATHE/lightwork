@@ -3,7 +3,9 @@ package com.thenathe.litelights.render.compat;
 import com.thenathe.litelights.LiteLightsClient;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,6 +24,11 @@ public final class SharedSpaces {
     interface Lookup {
         /** Hands every piece of the space to {@code visitor}, the host first; returns how many, 0 for an ordinary block. */
         int forEachPiece(Level level, BlockPos pos, BlockState host, PieceVisitor visitor);
+
+        /** The outline of all pieces together, null for an ordinary block. */
+        default @Nullable VoxelShape outlineAt(Level level, BlockPos pos, BlockState host) {
+            return null;
+        }
     }
 
     /** One piece of a shared space: its block and how far it stands from its normal place, in blocks. */
@@ -29,6 +36,11 @@ public final class SharedSpaces {
     public interface PieceVisitor {
         void piece(BlockState state, float x, float y, float z);
     }
+
+    private static final PieceVisitor NOBODY = (state, x, y, z) -> { };
+    private static final ThreadLocal<Boolean> READING_SHAPES = ThreadLocal.withInitial(() -> false);
+    /** Set by the first call of {@link #readShapes}, so that nobody looks at the above without Joinery. */
+    private static volatile boolean everReadShapes;
 
     private static volatile @Nullable SharedSpaces instance;
 
@@ -88,6 +100,51 @@ public final class SharedSpaces {
             switchOff(failure);
             return 0;
         }
+    }
+
+    /** Whether the block at {@code pos}, which is {@code host}, shares its space with others. Any thread. */
+    public boolean isShared(Level level, BlockPos pos, BlockState host) {
+        return mayBeShared(host) && forEachPiece(level, pos, host, NOBODY) > 0;
+    }
+
+    /**
+     * Whether a block can be the host of a shared space at all, which spares asking Joinery about most of the world:
+     * never air, a fluid, a full cube or a block with a block entity.
+     */
+    public boolean mayBeShared(BlockState state) {
+        return active && !state.isAir() && !state.hasBlockEntity() && !state.isSolidRender() && !(state.getBlock() instanceof LiquidBlock);
+    }
+
+    /** The outline of everything in a shared space together, or null for an ordinary block and whenever Joinery isn't asked. Any thread. */
+    public @Nullable VoxelShape outlineAt(Level level, BlockPos pos, BlockState host) {
+        if (!active) {
+            return null;
+        }
+        try {
+            return lookup.outlineAt(level, pos, host);
+        } catch (RuntimeException | LinkageError failure) {
+            switchOff(failure);
+            return null;
+        }
+    }
+
+    /**
+     * Has a shared space's model hand over its faces for the shadows and not for the screen. The models that Lightwork puts
+     * around the game's leave out what they add then ({@link #isReadingShapes}).
+     */
+    public static void readShapes(Runnable reading) {
+        everReadShapes = true;
+        READING_SHAPES.set(true);
+        try {
+            reading.run();
+        } finally {
+            READING_SHAPES.set(false);
+        }
+    }
+
+    /** Whether this thread asks a model for the shape of its shadow. */
+    public static boolean isReadingShapes() {
+        return everReadShapes && READING_SHAPES.get();
     }
 
     /**

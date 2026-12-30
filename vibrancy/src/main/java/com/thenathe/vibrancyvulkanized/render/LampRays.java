@@ -16,6 +16,7 @@ import com.thenathe.litelights.api.GridRays;
 import com.thenathe.litelights.api.LiteLightsApi;
 import com.thenathe.litelights.api.RenderPasses;
 import com.thenathe.litelights.api.ScreenTexture;
+import com.thenathe.vibrancyvulkanized.rt.LampTable;
 import java.util.Optional;
 import net.typho.vibrancy.Vibrancy;
 import net.typho.vibrancy.storage.RaytracedLight;
@@ -28,18 +29,36 @@ import org.slf4j.Logger;
  * terrain and the mobs right after it and read what it found for each pixel. A ray costs a fraction there of what it costs in
  * the shader that draws the terrain.
  *
- * <p>Only for solid terrain and solid mobs under grid rays. Water and glass and lamps that are drawn by themselves send their
- * rays as before. Lamps that move, such as a torch in a hand, have a pass like this of their own ({@link MovingLamps}).
+ * <p>Only for solid terrain and solid mobs. Water and glass and lamps that are drawn by themselves send their rays as before.
+ * Lamps that move, such as a torch in a hand, have a pass like this of their own ({@link MovingLamps}).
+ *
+ * <p>In Ray Traced the hardware rays of lamps go out here as well, unless the player has every surface send its own ("Faster torch
+ * rays"): the same ones, for as many pixels as Torch shadow resolution says.
  */
 final class LampRays {
     private static final Logger LOGGER = LogUtils.getLogger();
     /** {@code -Dlitelights.gridrays.lampPass=false} has every lamp's shader send its own rays, for comparing. */
     private static final boolean IS_ALLOWED = !"false".equals(System.getProperty("litelights.gridrays.lampPass"));
 
-    private static final Supplier<RenderPipeline> PIPELINE = Suppliers.memoize(() -> pipeline("lamp_rays").build());
-    private static final Supplier<RenderPipeline> MOVING_PIPELINE = Suppliers.memoize(() -> pipeline("moving_lamp_rays").withShaderDefine("MOVING").build());
+    private static final Pipelines PIPELINES = new Pipelines("lamp_rays", false);
+    private static final Pipelines MOVING_PIPELINES = new Pipelines("moving_lamp_rays", true);
 
-    private static RenderPipeline.Builder pipeline(String name) {
+    /** The pass with grid rays alone, and with the hardware rays of the lamps that have those. */
+    private record Pipelines(Supplier<RenderPipeline> grid, Supplier<RenderPipeline> hardware) {
+        Pipelines(String name, boolean isMoving) {
+            this(Suppliers.memoize(() -> defineMoving(pipeline(name, 4), isMoving).build()),
+                    Suppliers.memoize(() -> defineMoving(pipeline(name + "_traced", 5), isMoving)
+                            .withShaderDefine("RAY_QUERY")
+                            .withBindGroupLayout(LampsTogether.getTransmissionLayout())
+                            .build()));
+        }
+
+        private static RenderPipeline.Builder defineMoving(RenderPipeline.Builder builder, boolean isMoving) {
+            return isMoving ? builder.withShaderDefine("MOVING") : builder;
+        }
+    }
+
+    private static RenderPipeline.Builder pipeline(String name, int constants) {
         return LiteLightsApi.passes().fullScreenPipeline(name, Vibrancy.id("lamp_rays/answers"), BindGroupLayout.builder()
                     .withUniform("DepthSampler", UniformType.COMBINED_IMAGE_SAMPLER)
                     .withUniform("BeforeSampler", UniformType.COMBINED_IMAGE_SAMPLER)
@@ -47,10 +66,10 @@ final class LampRays {
                     .withUniform("u_LampCells", UniformType.TEXEL_BUFFER, GpuFormat.RG32_UINT)
                     .withUniform("u_LampLists", UniformType.TEXEL_BUFFER, GpuFormat.R32_UINT)
                     .build(),
-                LiteLightsApi.passes().halfFloatTarget(), 4 * PushConstants.VEC4);
+                LiteLightsApi.passes().halfFloatTarget(), constants * PushConstants.VEC4);
     }
 
-    private final Supplier<RenderPipeline> pipeline;
+    private final Pipelines pipelines;
     private final String name;
     /** What the rays found in this frame and in the one before: one is read while the other is drawn. */
     private final ScreenTexture[] answers = new ScreenTexture[2];
@@ -71,24 +90,27 @@ final class LampRays {
     private static final int MOVED_SHIFT = 16;
     /** The driver doesn't take the shader. */
     private static boolean isBroken;
+    /** The driver doesn't take the one with hardware rays. */
+    private static boolean isTracedBroken;
     private int framesDrawn;
     private int framesWithoutBefore;
 
-    private LampRays(Supplier<RenderPipeline> pipeline, String name) {
-        this.pipeline = pipeline;
+    private LampRays(Pipelines pipelines, String name) {
+        this.pipelines = pipelines;
         this.name = name;
     }
 
     static LampRays ofLamps() {
-        return new LampRays(PIPELINE, "Lamp shadow rays");
+        return new LampRays(PIPELINES, "Lamp shadow rays");
     }
 
     static LampRays ofMovingLamps() {
-        return new LampRays(MOVING_PIPELINE, "Moving lamp shadow rays");
+        return new LampRays(MOVING_PIPELINES, "Moving lamp shadow rays");
     }
 
-    boolean canDraw() {
-        return IS_ALLOWED && !isBroken && GridRays.inUse();
+    /** {@code traced} is where the hardware rays of lamps go, or null if none of them has any. Those are sent here if the player has them fast. */
+    boolean canDraw(@Nullable LampTable traced) {
+        return IS_ALLOWED && !isBroken && GridRays.inUse() && (traced == null || GridRays.torchShadows().hardwareRaysToo() && !isTracedBroken);
     }
 
     /** After the lamps got other slots, or a frame went by without this pass: what was found before says nothing now. */
@@ -102,7 +124,7 @@ final class LampRays {
      * many of the lamps cast shadows, where those are the first; the pass of lamps that stay in place goes by their slots.
      */
     @Nullable GpuTextureView draw(RenderTarget target, LightFrame frame, GpuBuffer lamps, GpuBuffer cells, GpuBuffer lists, int gridShift,
-                                  int casting, boolean surfacesArePlain) {
+                                  int casting, @Nullable LampTable traced, boolean surfacesArePlain) {
         GpuTextureView depth = target.getDepthTextureView();
 
         if (depth == null) {
@@ -140,7 +162,7 @@ final class LampRays {
             float mostOfALamp = 0.5F + 2.0F * RaytracedLight.specularStrength();
 
             try (RenderPass pass = passes.open(() -> name, found, Optional.empty())) {
-                var compiled = RenderSystem.getCompiledPipelineNullable(pipeline.get(), pass.activeSubpass());
+                var compiled = RenderSystem.getCompiledPipelineNullable((traced == null ? pipelines.grid : pipelines.hardware).get(), pass.activeSubpass());
 
                 if (compiled == null) {
                     throw new IllegalStateException("the shader was rejected");
@@ -154,12 +176,18 @@ final class LampRays {
                 pass.setUniform("u_Lamps", lamps);
                 pass.setUniform("u_LampCells", cells);
                 pass.setUniform("u_LampLists", lists);
-                PushConstants.begin()
+                PushConstants constants = PushConstants.begin()
                         .ints(frame.camera.intX, frame.camera.intY, frame.camera.intZ, gridShift)
                         .ints(keeps ? turn : -1, framesForAll, GridRays.Refresh.SQUARE | chosen.sharedWithin() << SHARED_SHIFT, (int) moved)
                         .vec4(refresh.changedX(), refresh.changedY(), refresh.changedZ(), refresh.changedReach())
-                        .ints(savings | (int) (moved >>> 32) << MOVED_SHIFT, strongestOf(chosen), Float.floatToRawIntBits(mostOfALamp), casting)
-                        .push(pass);
+                        .ints(savings | (int) (moved >>> 32) << MOVED_SHIFT, strongestOf(chosen), Float.floatToRawIntBits(mostOfALamp), casting);
+
+                if (traced != null) {
+                    LampsTogether.bindTransmission(pass);
+                    constants.longs(traced.scene(), traced.lamps());
+                }
+
+                constants.push(pass);
                 pass.draw(3, 1, 0, 0);
             }
 
@@ -171,7 +199,8 @@ final class LampRays {
             framesDrawn++;
             return found;
         } catch (RuntimeException problem) {
-            isBroken = true;
+            isBroken |= traced == null;
+            isTracedBroken |= traced != null;
             hasBefore = false;
             LOGGER.error("(Vibrancy) The lamps' shadow rays are sent by the lamps' own shaders until the game restarts, their pass failed", problem);
             return null;
@@ -210,6 +239,7 @@ final class LampRays {
     /** Resource packs can replace the shaders, so what was rejected before may work now. */
     static void retry() {
         isBroken = false;
+        isTracedBroken = false;
     }
 
     void close() {

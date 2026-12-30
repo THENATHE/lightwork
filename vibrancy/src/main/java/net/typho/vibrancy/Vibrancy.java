@@ -8,6 +8,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.thenathe.headroom.client.WorldOpening;
 import com.thenathe.headroom.culling.FaceCulling;
 import com.thenathe.litelights.api.GpuSections;
 import com.thenathe.litelights.api.ModuleEvents;
@@ -238,7 +239,7 @@ public final class Vibrancy implements ClientModInitializer {
     public static @Nullable RaytracedLight getBlockLightAt(BlockPos pos) {
         var sectionManager = getSectionManager();
         var region = sectionManager == null ? null : sectionManager.regions.getForChunk(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
-        return region == null ? null : blockLightStorage(region).raytracedLights.get(pos);
+        return region == null ? null : blockLightStorage(region).raytracedLights.get(new BlockLightStorage.Place(pos));
     }
 
     public static List<BlockLightStorage> allBlockLightStorages() {
@@ -379,7 +380,7 @@ public final class Vibrancy implements ClientModInitializer {
         EntityLayers.close();
         SubtleLightRenderer.stop();
         SkyLight.stop();
-        SurfaceShading.close();
+        SurfaceShading.rest();
     }
 
     /** Everything that needs render passes of its own. */
@@ -587,6 +588,10 @@ public final class Vibrancy implements ClientModInitializer {
             }
         });
 
+        ModuleEvents.FRAME_STARTING.register(() -> WorkNames.run("Lightwork block surfaces", SurfaceShading::follow));
+        ModuleEvents.WORLD_LEFT.register(SurfaceShading::worldLeft);
+        WorldOpening.expect("block surfaces", SurfaceShading::isReady);
+
         // not when the game begins to stop, as it only leaves the world after that
         ModuleEvents.DEVICE_CLOSING.register(() -> {
             DynamicLights.stop();
@@ -603,6 +608,7 @@ public final class Vibrancy implements ClientModInitializer {
         // also called on the server's thread in singleplayer
         CommonLifecycleEvents.TAGS_LOADED.register((registries, client) -> {
             if (!VulkanOnly.switchedOff()) {
+                SurfaceShading.tagsLoaded();
                 Minecraft.getInstance().execute(BlockLightInfoLoader::onTagsLoaded);
             }
         });

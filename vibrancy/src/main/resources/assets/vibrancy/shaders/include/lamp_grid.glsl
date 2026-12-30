@@ -56,6 +56,11 @@ LampSource lampSourceOf(uvec4 light) {
     return LampSource(source.x, source.y);
 }
 
+// How much closer to the lamp than usual its shadows are in the game's own light, in blocks (LampsTogether.CLOSER_SHADE)
+float lampCloserShade(uvec4 light) {
+    return unpackHalf2x16(light.g).y;
+}
+
 // Which part of the answers of the lamps' rays is the lamp's (lamp_answers.glsl), below 0 for a lamp that has none
 int lampSlotOf(uvec4 light) {
     return (int(light.a) & 255) - 1;

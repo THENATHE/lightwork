@@ -18,6 +18,7 @@ import com.thenathe.headroom.vulkan.CoarseShading;
 import com.thenathe.litelights.api.GridRays;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientTerrain;
+import com.thenathe.vibrancyvulkanized.rt.RayTracing;
 import com.thenathe.vibrancyvulkanized.surface.SurfaceShading;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -363,11 +364,15 @@ public final class LightPipelines {
         builder.withBindGroupLayout(MATERIAL_TEXTURE);
 
         switch (shadows) {
-            case ANSWERS, SOFTENED_ANSWERS -> {
+            case ANSWERS, SOFTENED_ANSWERS, TINTED_ANSWERS, SOFTENED_TINTED_ANSWERS -> {
                 builder.withShaderDefine("LAMP_ANSWERS");
 
-                if (shadows == LampShadows.SOFTENED_ANSWERS) {
+                if (shadows.areSoftened()) {
                     builder.withShaderDefine("LAMP_SOFT");
+                }
+
+                if (shadows.areTinted()) {
+                    builder.withShaderDefine("LAMP_TINTS");
                 }
 
                 builder.withBindGroupLayout(LampsTogether.getAnswersLayout());
@@ -614,7 +619,8 @@ public final class LightPipelines {
         if (VibrancySettings.enabled && VibrancySettings.raytracedLightsEnabled) {
             GridRays.TorchShadows chosen = GridRays.torchShadows();
             boolean isCoarse = chosen.coarseLight() && CoarseShading.isAvailable();
-            usual.add(lampsTogether(null, false, true, true, LampShadows.answers(chosen.softEdges()), isCoarse));
+            boolean hasHardwareRays = VibrancySettings.hardwareRayTracing && !VibrancySettings.gridRaysOnly && RayTracing.unavailableReason() == null;
+            usual.add(lampsTogether(null, false, true, true, LampShadows.answers(chosen.softEdges(), hasHardwareRays && chosen.hardwareRaysToo()), isCoarse));
             usual.add(lampsTogether(null, false, true, true, LampShadows.GRID_RAYS, false));
             usual.add(lampsTogether(null, true, true, false, LampShadows.GRID_RAYS, false));
         }

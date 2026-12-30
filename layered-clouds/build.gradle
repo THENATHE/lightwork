@@ -55,3 +55,22 @@ test {
     systemProperty 'layeredclouds.probe', findProperty('layeredclouds.probe') ?: 'false'
     testLogging { showStandardStreams = findProperty('layeredclouds.probe') == 'true' }
 }
+
+// The shape viewer: a page of the library's own clouds to look at from every side. In a source set of its own, so nothing
+// of it is in the jar.
+sourceSets {
+    tools {
+        compileClasspath += main.output
+        runtimeClasspath += main.output
+    }
+}
+
+check.dependsOn toolsClasses
+
+tasks.register('shapeViewer', JavaExec) {
+    description = 'Exports clouds of every kind and shape set and writes the shape viewer (-Pshapes.out=<folder>).'
+    classpath = sourceSets.tools.runtimeClasspath
+    mainClass = 'com.thenathe.layeredclouds.ShapeExport'
+    maxHeapSize = '4g'
+    args file(findProperty('shapes.out') ?: 'build/shape-viewer'), findProperty('shapes.samples') ?: '64', findProperty('shapes.skies') ?: '160', project.version
+}

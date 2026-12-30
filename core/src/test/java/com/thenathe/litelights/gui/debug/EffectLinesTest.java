@@ -91,7 +91,7 @@ class EffectLinesTest {
         assertEquals("off, needs LambDynamicLights", lines.get("Shadows from held lights"));
         assertEquals("off", lines.get("Bounced light"));
         assertEquals("on, Simple", lines.get("Reflections"));
-        assertEquals("on, Medium", lines.get("Sunbeams"));
+        assertEquals("on, Low", lines.get("Sunbeams"));
         assertEquals("clouds Layered, shine Simple, relief Off", lines.get("Sky and surfaces"));
         assertEquals("upscaling Off, anti-aliasing Off, HDR off", lines.get("Picture"));
     }
@@ -251,7 +251,7 @@ class EffectLinesTest {
         assertEquals("off (set: Grid; no sun or moon here)", lines.get("Sun and moon shadows"));
         assertEquals("on, sun: off, torches: boxes in the grid, 32 blocks (set: All; no sun or moon here)", lines.get("Mob shadows"));
         assertEquals("off (set: Simple; off in this dimension)", lines.get("Reflections"));
-        assertEquals("on, Medium, none in view", lines.get("Sunbeams"));
+        assertEquals("on, Low, none in view", lines.get("Sunbeams"));
         assertTrue(lines.get("Sky and surfaces").startsWith("clouds off (set: Layered; none here),"), lines.get("Sky and surfaces"));
 
         ownSkyLight = true;

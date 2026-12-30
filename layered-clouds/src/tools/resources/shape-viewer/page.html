@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloud shapes</title>
+<style>
+/* page.css */
+</style>
+</head>
+<body>
+<header>
+    <div class="group" role="group" aria-label="What to look at">
+        <button data-mode="cloud">One cloud</button><button data-mode="sky">Whole sky</button>
+    </div>
+    <label class="for-cloud">Kind <select id="kind"></select></label>
+    <label class="for-sky">Weather <select id="weather"></select></label>
+    <button id="random" class="primary" title="Another cloud (R)">Random</button>
+    <div class="group" role="group" aria-label="Step through">
+        <button id="previous" title="Previous (left arrow)">Previous</button><button id="next" title="Next (right arrow)">Next</button>
+    </div>
+    <label>Shape set <select id="set-0"></select></label>
+    <button id="compare" aria-pressed="false" title="Two shape sets side by side (C)">Compare</button>
+    <label id="with">with <select id="set-1"></select></label>
+    <button id="help-open" class="last">Help</button>
+</header>
+<main>
+    <div id="stage">
+        <canvas id="canvas" tabindex="0" aria-label="The cloud in 3D"></canvas>
+        <div class="pane-label" id="label-0"></div>
+        <div class="pane-label" id="label-1"></div>
+        <div class="tag" id="player-0">Player, 2 blocks tall</div>
+        <div class="tag" id="player-1">Player, 2 blocks tall</div>
+        <p id="missing"></p>
+    </div>
+    <aside id="facts" aria-label="Measured facts"></aside>
+</main>
+<footer>
+    <div class="group for-cloud" role="group" aria-label="View">
+        <button data-view="quarter" title="1">Three-quarter</button><button data-view="below" title="2">From below</button><button
+            data-view="side" title="3">Side</button><button data-view="above" title="4">From above</button><button data-view="ground"
+            title="5">Player on the ground</button>
+    </div>
+    <div class="group for-sky" role="group" aria-label="View">
+        <button data-view="quarter" title="1">Orbit</button><button data-view="below" title="2">Orbit from below</button><button
+            data-view="ground" title="3">Player on the ground</button><button data-view="fly" title="4">Fly</button>
+    </div>
+    <label>Colours <select id="look">
+        <option value="drawn">As the mod draws it</option>
+        <option value="heights">Height of the underside</option>
+        <option value="silhouette">Silhouette</option>
+    </select></label>
+    <label><input type="checkbox" id="outlines"> Box outlines</label>
+    <label>Time <input type="range" id="time" min="0" max="23900" step="100"> <output id="clock"></output></label>
+</footer>
+<dialog id="help"></dialog>
+<!-- data -->
+<script>
+'use strict';
+const manifest = JSON.parse(document.getElementById('manifest').textContent);
+/* cells.js */
+/* facts.js */
+/* render.js */
+/* page.js */
+</script>
+</body>
+</html>

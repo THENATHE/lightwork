@@ -8,7 +8,8 @@
 //
 // Whether a lamp is seen comes from one of three places:
 // - LAMP_ANSWERS: a pass over the screen has sent the rays of all lamps before this is drawn (lamp_rays/answers.fsh), and what
-//   it found for the pixel is read. That is how solid terrain and solid mobs are lit nearly always.
+//   it found for the pixel is read. That is how solid terrain and solid mobs are lit nearly always. With LAMP_TINTS there were hardware
+//   rays among those, and light that came through stained glass has a colour from it.
 // - RAY_QUERY: hardware rays from here, one for each lamp.
 // - neither: a ray through the block grid from here, one for each lamp. Water and glass aren't in what the pass goes by.
 //
@@ -57,6 +58,10 @@
 #include <vibrancy:covered_sprite.glsl>
 #include <litelights:frame.glsl>
 #include <litelights:smooth_gradients.glsl>
+#if defined(COARSE) && defined(TERRAIN)
+#include <litelights:corner_shade.glsl>
+#include <litelights:shading_rate_place.glsl>
+#endif
 #ifdef SHADES
 #include <vibrancy:lamp_shade.glsl>
 #endif
@@ -80,13 +85,41 @@ layout(location = 5) in vec2 v_LightCoord; // of blocks and of the sky, 16 a lev
 vec2 g_TexCoord;
 vec3 g_Position;
 vec3 g_ViewPosition;
+#ifdef TERRAIN
+vec2 g_PixelsMoved;
+#endif
+
+// Where the surface is without the jitter, in squares, as the slopes are
+vec2 withoutJitter() {
+    return LiteJitter.xy * LiteScreen.xy * 0.5;
+}
 
 void standStill() {
-    vec2 aside = LiteJitter.xy * LiteScreen.xy * 0.5; // in squares, as the slopes are
+    vec2 aside = withoutJitter();
     g_TexCoord = v_TexCoord + dFdx(v_TexCoord) * aside.x + dFdy(v_TexCoord) * aside.y;
     g_Position = v_Position + dFdx(v_Position) * aside.x + dFdy(v_Position) * aside.y;
     g_ViewPosition = v_ViewPosition + dFdx(v_ViewPosition) * aside.x + dFdy(v_ViewPosition) * aside.y;
 }
+
+#ifdef TERRAIN
+// The middle of a square can lie past the edge of the face, where the atlas has another texture: thin things such as flower pots
+// had dark specks along their edges. The slopes are from one square to the next, taken before anything is moved. Returns the
+// colour of the face there, packed, as it isn't needed until the lamps are added up.
+uvec2 stayOnFace(vec2 texCoordDx, vec2 texCoordDy, vec3 positionDx, vec3 positionDy, vec3 viewPositionDx, vec3 viewPositionDy) {
+    vec2 aside = withoutJitter();
+    vec4 share = lite_cornerShare + dFdx(lite_cornerShare) * aside.x + dFdy(lite_cornerShare) * aside.y;
+    vec2 back = lite_way_onto_face(share);
+    g_TexCoord += texCoordDx * back.x + texCoordDy * back.y;
+    g_Position += positionDx * back.x + positionDy * back.y;
+    g_ViewPosition += viewPositionDx * back.x + viewPositionDy * back.y;
+    g_PixelsMoved = back * 2.0;
+    aside += back;
+    share = lite_cornerShare + dFdx(lite_cornerShare) * aside.x + dFdy(lite_cornerShare) * aside.y;
+    vec4 shade = lite_cornerShade + dFdx(lite_cornerShade) * aside.x + dFdy(lite_cornerShade) * aside.y;
+    vec4 color = lite_ease_corner_shade(v_Color + dFdx(v_Color) * aside.x + dFdy(v_Color) * aside.y, share, shade);
+    return uvec2(packHalf2x16(color.rg), packHalf2x16(color.ba));
+}
+#endif
 
 #define v_TexCoord g_TexCoord
 #define v_Position g_Position
@@ -113,7 +146,7 @@ layout(location = 0) out vec4 fragColor;
 // Whether what the pass found is of the surface that is drawn, by how far away it is and which way it faces. A mob takes
 // whatever the pass knows to be a mob, and so does a plant that the wind has moved out of its block.
 bool isOfSurface(uvec4 found, float facing) {
-    float foundFacing = float(found.w) / 8.0;
+    float foundFacing = float(lampFacingOf(found)) / 8.0;
 #ifdef TERRAIN
     bool canBeMob = facing > 0.45;
 #else
@@ -122,6 +155,18 @@ bool isOfSurface(uvec4 found, float facing) {
     facing = canBeMob && foundFacing == LAMP_FACING_OF_MOBS ? foundFacing : facing;
     return found.w != 0u && lite_mask_same_surface(1.0 / gl_FragCoord.w, facing, uintBitsToFloat(found.z), foundFacing);
 }
+
+#ifdef LAMP_TINTS
+// The colour that glass on the way has left of the light of all lamps at the pixel
+uint g_LampTint = LAMP_NO_TINT;
+
+uvec2 answersIn(uvec4 found) {
+    g_LampTint = lampTintOf(found);
+    return found.xy;
+}
+#else
+#define answersIn(found) ((found).xy)
+#endif
 
 // What the lamps' pass found for the pixel. With Torch shadow resolution on Half or Quarter one pixel of the pass
 // answers for four or sixteen of the screen. On Quarter that shows at the outline of a thing, where the sixteen are
@@ -134,18 +179,23 @@ bool isOfSurface(uvec4 found, float facing) {
 // its ray from the middle of a texel too. Where something else is in front of the middle, the pixel asks as above.
 uvec2 lampAnswersHere(vec3 normal, vec2 toTexel) {
     int halvings = int(u_Origin.w) & HALVINGS;
-    ivec2 pixel = ivec2(gl_FragCoord.xy);
+#if defined(COARSE) && defined(TERRAIN)
+    vec2 here = gl_FragCoord.xy + g_PixelsMoved;
+#else
+    vec2 here = gl_FragCoord.xy;
+#endif
+    ivec2 pixel = ivec2(here);
     ivec2 place = pixel >> halvings;
     ivec2 last = textureSize(u_LampAnswers, 0) - 1;
     float facing = lite_mask_facing(normal);
 #ifdef TERRAIN
     if (halvings > 0 && (int(u_Origin.w) & TEXELS_SHARE) != 0) {
-        ivec2 middle = ivec2(gl_FragCoord.xy + clamp(toTexel, -64.0, 64.0)) >> halvings;
+        ivec2 middle = ivec2(here + clamp(toTexel, -64.0, 64.0)) >> halvings;
         if (middle != place) {
             // half a texel away is within what counts as the same depth
             uvec4 there = texelFetch(u_LampAnswers, clamp(middle, ivec2(0), last), 0);
             if (isOfSurface(there, facing)) {
-                return there.xy;
+                return answersIn(there);
             }
         }
     }
@@ -153,17 +203,17 @@ uvec2 lampAnswersHere(vec3 normal, vec2 toTexel) {
     uvec4 found = texelFetch(u_LampAnswers, place, 0);
 #ifdef TERRAIN
     if (halvings < 2) {
-        return found.xy;
+        return answersIn(found);
     }
 #endif
     if (isOfSurface(found, facing)) {
-        return found.xy;
+        return answersIn(found);
     }
     // lit where the pass saw no surface at all, as a place without an answer is
     uvec2 others = found.w != 0u ? found.xy : uvec2(0xFFFFFFFFu);
 #ifndef TERRAIN
     const uint OF_MOBS = uint(LAMP_FACING_OF_MOBS * 8.0);
-    bool isNearMob = found.w == OF_MOBS;
+    bool isNearMob = lampFacingOf(found) == OF_MOBS;
     uvec2 ofMobs = isNearMob ? found.xy : uvec2(0xFFFFFFFFu);
 #endif
     int across = 1 << halvings;
@@ -171,13 +221,13 @@ uvec2 lampAnswersHere(vec3 normal, vec2 toTexel) {
     for (int i = 1; i < 4; i++) {
         uvec4 beside = texelFetch(u_LampAnswers, clamp(place + side * ivec2(i & 1, i >> 1), ivec2(0), last), 0);
         if (isOfSurface(beside, facing)) {
-            return beside.xy;
+            return answersIn(beside);
         }
 #ifndef TERRAIN
         // Nothing near may be as far away as the mob is here, as at the narrow side of a leg. A lamp then only shines on it if
         // it does on all of them, those of mobs before others: a bright line along a dark mob is seen, and a dark one is not.
         others &= beside.w != 0u ? beside.xy : uvec2(0xFFFFFFFFu);
-        if (beside.w == OF_MOBS) {
+        if (lampFacingOf(beside) == OF_MOBS) {
             ofMobs &= beside.xy;
             isNearMob = true;
         }
@@ -194,11 +244,13 @@ uvec2 lampAnswersHere(vec3 normal, vec2 toTexel) {
 // "Soften torch shadow edges": how much of every lamp is seen, from the pixel's own answer, which counts twice, and from
 // what the pass found four pixels to each side, where that is of the same surface. The five are read once and added up
 // for all lamps together, as binary numbers of three digits with the digits of a slot in three pairs of words.
+const int SOFT_WEIGHT_BITS = 3;
+
 struct SoftAnswers {
     uvec2 ones;
     uvec2 twos;
     uvec2 fours;
-    float weight; // of those that were added
+    uint weight; // of those that were added, and above its three bits the colour of the light with LAMP_TINTS
 };
 
 SoftAnswers softLampAnswers(uvec2 answers, vec3 normal) {
@@ -206,7 +258,7 @@ SoftAnswers softLampAnswers(uvec2 answers, vec3 normal) {
     ivec2 place = ivec2(gl_FragCoord.xy) >> halvings;
     ivec2 last = textureSize(u_LampAnswers, 0) - 1;
     float facing = lite_mask_facing(normal);
-    SoftAnswers soft = SoftAnswers(uvec2(0u), answers, uvec2(0u), 2.0);
+    SoftAnswers soft = SoftAnswers(uvec2(0u), answers, uvec2(0u), 2u);
     for (int i = 0; i < 4; i++) {
         ivec2 aside = (i < 2 ? ivec2(4 >> halvings, 0) : ivec2(0, 4 >> halvings)) * ((i & 1) * 2 - 1);
         uvec4 beside = texelFetch(u_LampAnswers, clamp(place + aside, ivec2(0), last), 0);
@@ -215,14 +267,17 @@ SoftAnswers softLampAnswers(uvec2 answers, vec3 normal) {
             soft.ones ^= beside.xy;
             soft.fours |= soft.twos & toTwos;
             soft.twos ^= toTwos;
-            soft.weight += 1.0;
+            soft.weight += 1u;
         }
     }
+#ifdef LAMP_TINTS
+    soft.weight |= g_LampTint << SOFT_WEIGHT_BITS;
+#endif
     return soft;
 }
 
 float readSoftAnswer(SoftAnswers soft, int slot) {
-    return (readLampAnswer(soft.ones, slot) + 2.0 * readLampAnswer(soft.twos, slot) + 4.0 * readLampAnswer(soft.fours, slot)) / soft.weight;
+    return (readLampAnswer(soft.ones, slot) + 2.0 * readLampAnswer(soft.twos, slot) + 4.0 * readLampAnswer(soft.fours, slot)) / float(soft.weight & (1u << SOFT_WEIGHT_BITS) - 1u);
 }
 #endif
 #endif
@@ -292,9 +347,14 @@ float knownLevel(uint levels) {
 // closer to a lamp than this none of its shadows are in the game's own light, in blocks
 const float LEAST_WAY = 0.9;
 
+// Right beside a lamp that shares its block with others there can be shade as well, so for those it is less.
+float leastWay(LampFromHere lamp) {
+    return LEAST_WAY - lampCloserShade(lamp.light);
+}
+
 // The game's own light only gets so far from a lamp, and around that a lamp is no more than what it adds.
 float shareOfShade(LampSource source, LampFromHere lamp) {
-    return source.fade * smoothstep(0.0, 0.15, lamp.falloff) * smoothstep(LEAST_WAY, 1.2, lamp.distanceToLight);
+    return source.fade * smoothstep(0.0, 0.15, lamp.falloff) * smoothstep(leastWay(lamp), leastWay(lamp) + 0.3, lamp.distanceToLight);
 }
 #endif
 
@@ -391,6 +451,9 @@ void main() {
     vec3 viewPositionDx = dFdx(v_ViewPosition);
     vec3 viewPositionDy = dFdy(v_ViewPosition);
 #ifdef COARSE
+#ifdef TERRAIN
+    uvec2 keptFaceColor = stayOnFace(texCoordDx, texCoordDy, positionDx, positionDy, viewPositionDx, viewPositionDy);
+#endif
     // From one square of two by two pixels to the next, where everything here goes by single pixels. As they are, textures
     // would be read a level coarser and relief would end half as far away.
     texCoordDx *= 0.5;
@@ -482,7 +545,7 @@ void main() {
 #endif
 #if defined(MOVING) && !defined(TERRAIN)
         // what glows itself isn't lit by its own light
-        if (index < HIDDEN_LAMPS && (int(u_Origin.w) >> index & 1) != 0) {
+        if (index < HIDDEN_LAMPS && (int(u_Origin.w) >> HIDDEN_LAMPS_SHIFT + index & 1) != 0) {
             continue;
         }
 #endif
@@ -514,7 +577,7 @@ void main() {
         bool counts = level > 0.0 && (level > shade.brightest || canCount(shade, level));
 
         if (counts || level > 0.0 && !hasShade) {
-            bool isShaded = shade.known > 0.0 && source.fade > 0.0 && here.distanceToLight > LEAST_WAY;
+            bool isShaded = shade.known > 0.0 && source.fade > 0.0 && here.distanceToLight > leastWay(here);
             hasShade = hasShade || isShaded;
             counts = counts && (isShaded || isLighting);
         }
@@ -623,6 +686,23 @@ void main() {
 #endif
     }
 
+#ifdef LAMP_TINTS
+#ifdef LAMP_SOFT
+    uint tint = softAnswers.weight >> SOFT_WEIGHT_BITS;
+#else
+    uint tint = g_LampTint;
+#endif
+    lamps.light *= unpackLampTint(tint);
+    // glass keeps as much of the game's own light away
+    float pastGlass = brightest(unpackLampTint(tint));
+#ifdef SHADES
+    shade.openAndReached = keepPair(pairOf(shade.openAndReached) * vec2(1.0, pastGlass));
+    shade.reaching *= pastGlass;
+#endif
+#if defined(MOVING) && defined(TERRAIN)
+    game.reaching *= pastGlass;
+#endif
+#endif
     bool isLit = lamps.light != vec3(0.0);
     visibility = moreOf(keptShift);
 #if defined(TERRAIN) || defined(SHADE_ONLY)
@@ -664,6 +744,11 @@ void main() {
     vec3 toMiddle = vectorOf(keptShift);
     uvec2 keptMiddle = uvec2(packHalf2x16(toMiddle.xy), packHalf2x16(vec2(toMiddle.z, 0.0)));
     uint keptShade = packHalf2x16(vec2(gameLight, visibility));
+#ifdef LAMP_TINTS
+    // in the halves that are free
+    keptLight.y |= tint << 16;
+    keptMiddle.y |= tint & 0xFFFF0000u;
+#endif
 #if defined(MOVING) && defined(TERRAIN)
     // three numbers in the place of the five that it is worked out from
     vec3 added = gameLightOf(game, known, lightCoord);
@@ -709,7 +794,11 @@ void main() {
     float material = textureGrad(u_MaterialTex, texCoord, texCoordDx, texCoordDy).r;
     vec4 color = textureGrad(u_BlockTex, texCoord, texCoordDx, texCoordDy);
 #ifdef TERRAIN
+#ifdef COARSE
+    vec4 faceColor = vec4(unpackHalf2x16(keptFaceColor.x), unpackHalf2x16(keptFaceColor.y));
+#else
     vec4 faceColor = lite_ease_corner_shade(v_Color);
+#endif
     color *= faceColor;
     bool isBuried = coverTerrain(color, faceColor, stillPosition, positionDx, positionDy, normal, v_TexCoord, texCoordDx, texCoordDy, lightCoord);
     material = isBuried ? 0.0 : material;
@@ -774,6 +863,9 @@ void main() {
         }
 #endif
         shine *= seenOf(kept);
+#ifdef LAMP_TINTS
+        shine *= unpackLampTint(keptLight.y >> 16 | keptMiddle.y & 0xFFFF0000u);
+#endif
         light += shine * shining.color * max(1.0 - distanceToLight / shining.radius, 0.0);
     }
 

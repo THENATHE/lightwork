@@ -30,7 +30,7 @@ class RaysRowsTest {
     private static final List<String> PARTS = List.of(LightOptions.RAY_TRACING_FEATURE, LightOptions.TRACED_SUN_FEATURE,
         LightOptions.TRACED_MOBS_FEATURE, LightOptions.TRACED_BOUNCES_FEATURE);
     private static final List<Option<?>> OF_RAY_TRACED_MODE = List.of(LightOptions.GRID_ONLY, LightOptions.GRID_FIRST,
-        LightOptions.TRACED_MOST, LightOptions.TRACED_DISTANCE);
+        LightOptions.FAST_TRACED_TORCHES, LightOptions.TRACED_MOST, LightOptions.TRACED_DISTANCE);
 
     @TempDir
     static Path folder;

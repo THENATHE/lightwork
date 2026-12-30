@@ -34,6 +34,8 @@ public final class LayeredFaces {
     public static final int LONGEST_RUN = 32;
     public static final int DEEPEST_RUN = 16;
     public static final int MOST_SHADE = 31;
+    /** From this many steps of cloud over it on a face gets no darker ({@code layered.vsh}). */
+    static final int FULL_SHADE = 22;
 
     static final int STEP_BITS = 0;
     static final int SIDE_BITS = 7;
@@ -104,6 +106,15 @@ public final class LayeredFaces {
 
     public static int storm(int description) {
         return description >>> STORM_BITS & 31;
+    }
+
+    /**
+     * A shade that a face looks the same with, so that more tops and undersides beside each other can be joined. The
+     * renderers darken a face by a smoothstep of its shade that is full at {@link #FULL_SHADE}, by 0.36 at most: one step of
+     * cloud makes less than half of one of 255 shades of a difference against none.
+     */
+    static int asSeen(int shade) {
+        return shade <= 1 ? 0 : Math.min(shade, FULL_SHADE);
     }
 
     static int withShade(int description, int shade) {

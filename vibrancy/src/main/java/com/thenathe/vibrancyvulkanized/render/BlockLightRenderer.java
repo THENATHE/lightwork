@@ -33,6 +33,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureManager;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.phys.AABB;
 import net.typho.vibrancy.Vibrancy;
 import net.typho.vibrancy.storage.BlockLightStorage;
@@ -57,6 +58,7 @@ public final class BlockLightRenderer {
     private static final LampsTogether together = new LampsTogether(shadowMaps);
     private static final MovingLamps moving = new MovingLamps();
     private static final NearestShadows nearestShadows = new NearestShadows();
+    private static final NearestShadows nearestLava = new NearestShadows();
 
     private static long frameCount;
     private static long lastFrameTime;
@@ -173,12 +175,14 @@ public final class BlockLightRenderer {
 
         if (VibrancySettings.raytracedLightsEnabled) {
             nearestShadows.startFrame();
-            // everything else has the shadows of one lamp at a time
-            sharesShadows = GridRays.inUse() && !hasOnlyRays;
+            nearestLava.startFrame();
+            // the rays that every surface sends by itself have the shadows of one lamp at a time
+            sharesShadows = GridRays.inUse() && (!hasOnlyRays || GridRays.torchShadows().hardwareRaysToo());
 
             for (BlockLightStorage storage : Vibrancy.allBlockLightStorages()) {
                 lights.addAll(storage.raytracedLights.values());
                 nearestShadows.add(storage.shadowLights.values());
+                nearestLava.add(storage.lavaShadows.values());
 
                 if (sharesShadows) {
                     lights.addAll(storage.sharedShadows.values());
@@ -186,6 +190,7 @@ public final class BlockLightRenderer {
             }
 
             lights.addAll(nearestShadows.choose(frame.camera, VibrancySettings.maxRaytracedLights));
+            lights.addAll(nearestLava.choose(frame.camera, LavaSpots.MOST));
             lights.addAll(DynamicLights.casting());
         } else {
             shadowMaps.close();
@@ -388,15 +393,26 @@ public final class BlockLightRenderer {
         frameCount++;
 
         int count = 0;
+        int lavaCount = 0;
 
         for (RaytracedLight light : visible) {
-            count += ShadowCasters.isWithoutShadows(light.state) || sharesShadows(light) ? 0 : 1;
+            if (isLava(light)) {
+                lavaCount++;
+            } else {
+                count += ShadowCasters.isWithoutShadows(light.state) || sharesShadows(light) ? 0 : 1;
+            }
         }
 
         int rank = 0;
+        int lavaRank = 0;
 
         for (RaytracedLight light : visible) {
             if (sharesShadows(light)) {
+                continue;
+            }
+
+            if (isLava(light)) {
+                light.updateLimitFade(LightLimit.target(lavaRank++, lavaCount, LavaSpots.MOST), frameCount, frameSeconds);
                 continue;
             }
 
@@ -410,6 +426,11 @@ public final class BlockLightRenderer {
                 light.updateLimitFade(fadeOfShared(light.getSharedShadows()), frameCount, frameSeconds);
             }
         }
+    }
+
+    /** Whether a light has the shadows of lava ({@link LavaSpots}), which are counted by themselves. */
+    private static boolean isLava(RaytracedLight light) {
+        return light.castsOnly() && light.state.getBlock() instanceof LiquidBlock;
     }
 
     /** Goes up by one with every frame, see {@link RaytracedLight#isVisibleIn}. */
@@ -477,7 +498,7 @@ public final class BlockLightRenderer {
 
     /** Whether solid mobs are lit after the terrain then: they read what the same rays found. */
     public static boolean mobsWaitForLampRays() {
-        return together.litMobsWait();
+        return together.litMobsWait() || moving.litMobsWait();
     }
 
     public static void sendLampRays(RenderTarget target, LightFrame frame) {
@@ -575,10 +596,14 @@ public final class BlockLightRenderer {
         return shaded;
     }
 
-    /** What a shader that looks at all lamps has to know about the hardware rays to one. */
-    static int rayFlagsOf(RaytracedLight light) {
-        boolean hasMobs = shadows.hasEntityShadows(light);
-        return light.castsOnly() ? RayTracing.lampFlagsCastingOnly(hasMobs) : RayTracing.lampFlags(hasMobs);
+    /**
+     * What a shader that looks at all lamps has to know about the hardware rays to one. With {@code isInMob} there is one around
+     * the lamp, which would keep its light from everything.
+     */
+    static int rayFlagsOf(RaytracedLight light, boolean isInMob) {
+        boolean hasMobs = !isInMob && shadows.hasEntityShadows(light);
+        // the point that lamps share stands for their light, and its rays are those of a lamp
+        return light.castsOnly() && !light.isForLamps() ? RayTracing.lampFlagsCastingOnly(hasMobs) : RayTracing.lampFlags(hasMobs);
     }
 
     /** For when the driver rejected one of the shaders with rays. Everything has shadow maps from then on. */
@@ -677,6 +702,7 @@ public final class BlockLightRenderer {
         visible.clear();
         visibleSet.clear();
         nearestShadows.stop();
+        nearestLava.stop();
         shadowMaps.close();
         shadowMaps.catchUp();
         together.stop();

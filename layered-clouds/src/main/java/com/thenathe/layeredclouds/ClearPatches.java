@@ -14,7 +14,7 @@ package com.thenathe.layeredclouds;
  * @param clear the share of the sky with no fair-weather cloud at all
  * @param edge  the share of the sky over that where the clouds thin out toward a patch
  */
-record ClearPatches(long seed, double clear, double edge) {
+record ClearPatches(long seed, double clear, double edge) implements LayeredBodies.Keep {
     static final ClearPatches NONE = new ClearPatches(0L, 0.0, 0.0);
 
     /** The size of the patches' noise, in blocks. */
@@ -39,7 +39,8 @@ record ClearPatches(long seed, double clear, double edge) {
      * How much of its fair-weather cloud a point of cloud space keeps: exactly 1 away from every patch (and always,
      * with none asked for), 0 in a patch's open middle, in between on its edge.
      */
-    double keep(double x, double z) {
+    @Override
+    public double keep(double x, double z) {
         if (clear <= 0.0) {
             return 1.0;
         }

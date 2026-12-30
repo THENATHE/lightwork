@@ -12,27 +12,33 @@ import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.thenathe.headroom.client.LateModels;
 import com.thenathe.litelights.api.LightReport;
 import com.thenathe.litelights.api.LightSettings.PartState;
 import com.thenathe.litelights.api.SkyReflections;
 import com.thenathe.vibrancyvulkanized.SurfaceDepth;
-import com.thenathe.vibrancyvulkanized.SurfaceKind;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientTerrain;
 import com.thenathe.vibrancyvulkanized.ambient.TerrainShader;
+import com.thenathe.vibrancyvulkanized.surface.SurfaceDrawing.KnownBlocks;
+import com.thenathe.vibrancyvulkanized.surface.SurfaceDrawing.Look;
+import com.thenathe.vibrancyvulkanized.surface.SurfaceDrawing.Source;
 import java.nio.ByteBuffer;
 import java.util.Collection;
 import java.util.Map;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.block.BlockStateModelSet;
-import net.minecraft.data.AtlasIds;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 import net.typho.vibrancy.SkyLight;
+import net.typho.vibrancy.Vibrancy;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryUtil;
@@ -57,6 +63,14 @@ public final class SurfaceShading {
     private static final float DEPTH_SHADOW = 0.5F;
     /** The surfaces are only worked out again once the player has let go of the slider. */
     private static final long SLIDER_DELAY = 300_000_000L;
+    /**
+     * What is sent to the graphics card in a frame: little enough not to be felt while somebody plays, and more of it behind a
+     * loading screen, which nothing moves on.
+     */
+    private static final long UPLOAD_BYTES = 8L << 20;
+    private static final long UPLOAD_BYTES_LOADING = 48L << 20;
+    /** Larger ones aren't kept between worlds. Enough for a block atlas of 4096 by 4096 with depth. */
+    private static final long MOST_BYTES_KEPT = 256L << 20;
     private static final String SHINE_DEFINE = "FAUX_PBR";
     private static final String RAKING_DEFINE = "RAKING_LIGHT";
     private static final String BUMPS_DEFINE = "BUMPS";
@@ -80,16 +94,22 @@ public final class SurfaceShading {
     private static GpuBuffer depthUniforms;
     /** Null unless relief goes around the edges of blocks. */
     private static ReliefBlocks reliefBlocks;
+    /** What is drawn with. As long as {@link #shown} is null, that is {@link SurfaceAtlas#plain} or nothing. */
     private static SurfaceAtlas atlas;
+    private static Shown shown;
 
-    // what the atlas was made from
-    private static GpuTextureView blockTexture;
-    private static BlockStateModelSet models;
-    private static Map<Identifier, SurfaceFiles.Change> changes;
-    private static Sliders sliders;
+    private static SurfaceDrawing drawing;
+    /** What {@link #drawing} has found out, on its way to the graphics card. */
+    private static SurfaceAtlas nextAtlas;
 
-    private static Sliders wantedSliders;
-    private static long slidersChanged;
+    /** Goes up on the server's thread as well. Blocks can be made of something else each time. */
+    private static final AtomicInteger TAGS_LOADED = new AtomicInteger();
+    private static int tagsSeen;
+    /** Whether there was a sign of a world since the last one was left. */
+    private static boolean isWorldComing;
+
+    private static Look wantedLook;
+    private static long lookChanged;
 
     private static boolean isBroken;
     private static boolean isDepthBroken;
@@ -100,15 +120,8 @@ public final class SurfaceShading {
     private SurfaceShading() {
     }
 
-    /** The settings that go into the atlas. */
-    private record Sliders(float softness, Map<SurfaceKind, Float> relief, Map<SurfaceKind, Float> roughness) {
-        static Sliders chosen() {
-            return new Sliders(chosenSoftness(), Map.copyOf(VibrancySettings.reliefOfKind), Map.copyOf(VibrancySettings.roughnessOfKind));
-        }
-
-        boolean isChosen() {
-            return softness == chosenSoftness() && relief.equals(VibrancySettings.reliefOfKind) && roughness.equals(VibrancySettings.roughnessOfKind);
-        }
+    /** What the atlas was made from. {@code tags} is how often they had been loaded. */
+    private record Shown(Source source, Look look, KnownBlocks blocks, int tags) {
     }
 
     /** Whether surfaces reflect the sky at the moment, which doesn't need the sun or the moon to shine. */
@@ -341,17 +354,159 @@ public final class SurfaceShading {
         areEdgesBroken = false;
     }
 
+    private static boolean isWanted() {
+        boolean isUsed = VibrancySettings.fauxPbrEnabled || VibrancySettings.rakingLightEnabled || VibrancySettings.surfaceDepth != SurfaceDepth.OFF;
+        return VibrancySettings.enabled && isUsed && !isBroken;
+    }
+
     /** For everything that happens outside of render passes. Called after {@link SkyLight#prepare}. */
     public static void prepare() {
-        boolean isWanted = VibrancySettings.fauxPbrEnabled || VibrancySettings.rakingLightEnabled || VibrancySettings.surfaceDepth != SurfaceDepth.OFF;
-
-        if (isBroken || !isWanted) {
+        if (!isWanted()) {
             close();
             return;
         }
 
-        updateAtlas();
+        if (shown == null && (atlas == null || (atlas.depthView() != null) != wantsDepth())) {
+            showPlain();
+        }
+
         writeUniforms();
+    }
+
+    private static void showPlain() {
+        if (atlas != null) {
+            atlas.close();
+        }
+
+        atlas = SurfaceAtlas.plain(wantsDepth());
+        shown = null;
+    }
+
+    /** Tags came with a world, or were loaded again. They say what blocks are made of. */
+    public static void tagsLoaded() {
+        TAGS_LOADED.incrementAndGet();
+    }
+
+    /** Before the images of an atlas are closed. */
+    public static void spritesClosing(Identifier location) {
+        if (!location.equals(TextureAtlas.LOCATION_BLOCKS) && !location.equals(Vibrancy.materialAtlasLocation)) {
+            return;
+        }
+
+        dropDrawing();
+
+        // between worlds nobody looks whether the kept ones still fit, and with other packs they never will again
+        if (Minecraft.getInstance().level == null) {
+            closeAtlas();
+        }
+    }
+
+    /**
+     * Sees to it that there are surfaces, from the first sign of a world on. Called at the start of every frame, also of those
+     * that show a loading screen.
+     */
+    public static void follow() {
+        if (!isWanted()) {
+            close();
+            return;
+        }
+
+        int tags = TAGS_LOADED.get();
+        isWorldComing |= tags != tagsSeen;
+        tagsSeen = tags;
+        boolean isInWorld = Minecraft.getInstance().level != null;
+
+        // the title goes without them, and they aren't worth waiting for the models
+        if (!isInWorld && !isWorldComing || LateModels.areLoading()) {
+            return;
+        }
+
+        Source source = Source.current();
+
+        if (shown != null && !shown.source.isSame(source)) {
+            // the textures are at other places now
+            showPlain();
+        }
+
+        // what isn't kept isn't worked out ahead either: the world may not come
+        if (!isInWorld && !isKept(source)) {
+            return;
+        }
+
+        Look look = look();
+
+        if (drawing != null && !drawing.isOf(source, look, tags)) {
+            dropDrawing();
+        }
+
+        if (drawing != null) {
+            takeDrawing(source, look, tags);
+        } else if (shown == null || !shown.look.equals(look) || shown.tags != tags) {
+            boolean isSame = shown != null && shown.look.equals(look);
+            drawing = new SurfaceDrawing(source, look, tags, isSame ? shown.blocks : null);
+        }
+    }
+
+    private static void takeDrawing(Source source, Look look, int tags) {
+        if (!drawing.isFinished()) {
+            return;
+        }
+
+        SurfaceDrawing.Result result;
+
+        try {
+            result = drawing.result();
+        } catch (CompletionException problem) {
+            LOGGER.error("(Vibrancy) The surfaces of blocks could not be worked out", problem.getCause());
+            isBroken = true;
+            close();
+            return;
+        }
+
+        if (result.texels() != null) {
+            if (nextAtlas == null) {
+                nextAtlas = new SurfaceAtlas(result.texels());
+            }
+
+            if (!nextAtlas.upload(Minecraft.getInstance().gui.screen() instanceof LevelLoadingScreen ? UPLOAD_BYTES_LOADING : UPLOAD_BYTES)) {
+                return;
+            }
+
+            if (atlas != null) {
+                atlas.close();
+            }
+
+            atlas = nextAtlas;
+            nextAtlas = null;
+            LOGGER.info("(Vibrancy) Worked out the surfaces of all blocks in {} ms, beside the frames", drawing.milliseconds());
+        } else {
+            LOGGER.info("(Vibrancy) The surfaces of all blocks are still the same");
+        }
+
+        shown = new Shown(source, look, result.blocks(), tags);
+        drawing = null;
+    }
+
+    private static void dropDrawing() {
+        if (drawing != null) {
+            drawing.cancel();
+            drawing = null;
+        }
+
+        if (nextAtlas != null) {
+            nextAtlas.close();
+            nextAtlas = null;
+        }
+    }
+
+    /** Whether they are all there, or won't be. */
+    public static boolean isReady() {
+        return !isWanted() || drawing == null && shown != null && shown.tags == TAGS_LOADED.get();
+    }
+
+    private static boolean isKept(Source source) {
+        GpuTexture texture = source.texture().texture();
+        return SurfaceAtlas.bytes(texture.getWidth(0), texture.getHeight(0), wantsDepth()) <= MOST_BYTES_KEPT;
     }
 
     /** How much of the slopes comes from shapes. Without any relief shiny surfaces keep the texture's own grain. */
@@ -363,43 +518,24 @@ public final class SurfaceShading {
         return VibrancySettings.surfaceDepth == SurfaceDepth.OFF ? 0.0F : 1.0F;
     }
 
-    private static boolean keepsSliders() {
-        if (sliders.isChosen()) {
-            return true;
-        }
-
-        if (wantedSliders == null || !wantedSliders.isChosen()) {
-            wantedSliders = Sliders.chosen();
-            slidersChanged = System.nanoTime();
-        }
-
-        return System.nanoTime() - slidersChanged < SLIDER_DELAY;
+    private static Look chosenLook() {
+        return new Look(chosenSoftness(), Map.copyOf(VibrancySettings.reliefOfKind), Map.copyOf(VibrancySettings.roughnessOfKind), wantsDepth());
     }
 
-    private static void updateAtlas() {
-        var minecraft = Minecraft.getInstance();
-        var blocks = minecraft.getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
-        var currentTexture = blocks.getTexture().textureView();
-        var currentModels = minecraft.getModelManager().getBlockStateModelSet();
+    /** What is shown at the moment, for as long as somebody moves a slider. */
+    private static Look look() {
+        Look look = chosenLook();
 
-        boolean isCurrent = blockTexture == currentTexture && models == currentModels && changes == SurfaceFiles.changes();
-
-        if (atlas != null && isCurrent && keepsSliders() && (atlas.depthView() != null) == wantsDepth()) {
-            return;
+        if (shown == null || look.equals(shown.look)) {
+            return look;
         }
 
-        long start = System.nanoTime();
-
-        if (atlas != null) {
-            atlas.close();
+        if (!look.equals(wantedLook)) {
+            wantedLook = look;
+            lookChanged = System.nanoTime();
         }
 
-        sliders = Sliders.chosen();
-        atlas = new SurfaceAtlas(blocks, sliders.softness, wantsDepth());
-        blockTexture = currentTexture;
-        models = currentModels;
-        changes = SurfaceFiles.changes();
-        LOGGER.info("(Vibrancy) Worked out the surfaces of all blocks in {} ms", (System.nanoTime() - start) / 1_000_000);
+        return System.nanoTime() - lookChanged < SLIDER_DELAY ? shown.look : look;
     }
 
     private static void writeUniforms() {
@@ -528,11 +664,8 @@ public final class SurfaceShading {
         }
     }
 
-    public static void close() {
-        if (atlas != null) {
-            atlas.close();
-        }
-
+    /** Between worlds: lets go of the level and of what only frames of one need. The surfaces are the same in the next one. */
+    public static void rest() {
         if (uniforms != null) {
             uniforms.close();
         }
@@ -541,14 +674,35 @@ public final class SurfaceShading {
             depthUniforms.close();
         }
 
-        atlas = null;
         uniforms = null;
         depthUniforms = null;
         reliefBlocks = null;
-        blockTexture = null;
-        models = null;
-        changes = null;
         hasSkySheen = false;
         SkyReflections.show(SkyReflections.NONE);
+    }
+
+    /** The surfaces stay if there is no more of them than {@link #MOST_BYTES_KEPT}. */
+    public static void worldLeft() {
+        isWorldComing = false;
+        dropDrawing();
+
+        if (shown == null || !isKept(shown.source)) {
+            closeAtlas();
+        }
+    }
+
+    private static void closeAtlas() {
+        if (atlas != null) {
+            atlas.close();
+        }
+
+        atlas = null;
+        shown = null;
+    }
+
+    public static void close() {
+        rest();
+        dropDrawing();
+        closeAtlas();
     }
 }

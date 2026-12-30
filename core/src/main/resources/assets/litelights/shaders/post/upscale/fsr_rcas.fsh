@@ -13,7 +13,8 @@
 // Ported from AMD's FidelityFX SDK 1.1.4 (fsr1/ffx_fsr1.h, FsrRcasF with FSR_RCAS_DENOISE, as both
 // fsr1/ffx_fsr1_rcas.h and fsr3upscaler/ffx_fsr3upscaler_rcas.h build it). Copyright (C) 2024
 // Advanced Micro Devices, Inc. MIT licence; the full text ships in the jar as
-// META-INF/AMD-FidelityFX-LICENSE.txt.
+// META-INF/AMD-FidelityFX-LICENSE.txt. The lower limit for dark texels is from the same function in
+// version 2.4.0, copyright (C) 2026 Advanced Micro Devices, Inc., under the same licence.
 //
 // FSR 3's version multiplies by the exposure before and divides after; LiteLights' input has no
 // exposure (1), so the two are the same filter.
@@ -63,7 +64,10 @@ void main() {
 
     // Where the lobe would clip the result below 0 or above 1; these need full-precision divides.
     vec2 peak = vec2(1.0, -4.0);
-    vec3 hitMin = ringMin / (4.0 * ringMax);
+    // The first limit is for a centre as bright as the darkest neighbour; a darker one, such as a lone
+    // dark texel, would end up below 0 and turn black.
+    float darkness = min(eL / max(min(fsr_min3(bL, dL, fL), hL), 1e-6), 1.0);
+    vec3 hitMin = ringMin / (4.0 * ringMax) * darkness;
     vec3 hitMax = (peak.x - ringMax) / (4.0 * ringMin + peak.y);
     vec3 lobes = max(-hitMin, hitMax);
     float lobe = max(-RCAS_LIMIT, min(fsr_max3(lobes.r, lobes.g, lobes.b), 0.0)) * Config.x;

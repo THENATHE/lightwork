@@ -134,7 +134,7 @@ const uint GRID_LAMP_GROUPS_AT = 3584u;
 const uint GRID_MOVER_GROUPS_AT = 11776u;
 const uint GRID_MOVER_GROUP_WORDS = 56u;
 const uint GRID_MOVER_GROUP_SIZE = 8u;
-const uint GRID_MOST_SHAPES = 48u;
+const uint GRID_MOST_SHAPES = 128u;
 const uint GRID_MOST_MOVER_GROUPS = 48u;
 // Which lights the boxes of movers are in the way of (LiteGridTable.w).
 const uint GRID_MOVERS_SHADE_SUN = 1u;
@@ -593,8 +593,9 @@ float lite_grid_sun_hard(vec3 origin) {
 // Whether a point is within the room around a lamp that is known to have nothing in it that casts a shadow
 // (render.gridrays.LampClearance): no block can be in the way of the lamp there. clear has four bits for how many
 // blocks that room goes on past the lamp's own towards less and more x, then y, then z; all 0 where nothing is known.
+// Below 0 it is the box of a lamp that shares its block with others, see lite_grid_lamp.
 bool lite_grid_lamp_is_clear(vec3 lamp, vec3 point, int clear) {
-    if (clear == 0) {
+    if (clear <= 0) {
         return false;
     }
     vec3 block = floor(lamp);
@@ -606,13 +607,22 @@ bool lite_grid_lamp_is_clear(vec3 lamp, vec3 point, int clear) {
 // How much of a lamp a point sees. Both are relative to the corner of the camera's block. The ray ends where it gets
 // to the lamp's own block, which is in the grid like any other and would hide all of its light. clear is the room
 // around it without anything in the way (lite_grid_lamp_is_clear).
+//
+// A lamp that shares its block with others (render.compat.SharedSpaces) is only a part of what is there, and its ray goes on to
+// the lamp itself: below 0, clear has how far that reaches from its light in sixteenths of a block, five bits each towards
+// less and more x, then y, then z (Vibrancy's LampBox).
 float lite_grid_lamp(vec3 lamp, vec3 point, int clear) {
     vec3 toLamp = lamp - point;
     float distance = length(toLamp);
     vec3 ray = toLamp / max(distance, 1.0e-6);
     vec3 safe = mix(ray, vec3(1.0e-6), lessThan(abs(ray), vec3(1.0e-6)));
-    vec3 block = floor(lamp);
-    float reached = lite_grid_through(block, block + 1.0, point, 1.0 / safe).x;
+    vec3 low = floor(lamp);
+    vec3 high = low + 1.0;
+    if (clear < 0) {
+        low = lamp - vec3((ivec3(clear) >> ivec3(0, 10, 20)) & 31) / 16.0;
+        high = lamp + vec3((ivec3(clear) >> ivec3(5, 15, 25)) & 31) / 16.0;
+    }
+    float reached = lite_grid_through(low, high, point, 1.0 / safe).x;
     float limit = min(distance, reached) - GRID_NEAR;
     if (limit <= 0.0) {
         lite_gridMetMover = false;

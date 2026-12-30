@@ -76,12 +76,13 @@ Feature.of("bloom").markFailed("Couldn't build the bloom buffers.", this::retryB
 | `sky.falling_stars` | one |
 | none | `sky.sun_and_moon_size` (Vanilla, 4x, 3x, 2x, 1x: fifths of the game's width; `SunAndMoonSize.scale()`, in shaders `LiteUpscale.w`) |
 | `clouds` | `sky.clouds`, `sky.cloud_layers` (default 2 since defaults098) |
+| `coarse_land` | `general.speed_ups.coarse_land` (Coarser land in the dark, on; on the Optimizations page; needs Sodium and a card with a shading rate for each face, or it is greyed out) |
 | `atmospheric_fog` | `fog.look`, `fog.density`, `fog.biome_haze_tint`, `fog.sun_glow` |
 | `fog.mist_banks` | one |
 | `bloom` | `lighting.halo`, `lighting.halo_strength` |
 | `lighting.glow_heat`, `lighting.night_tone` | one each |
 | `heat_shimmer` | `lighting.heat_shimmer` (0.9.9, shimmer099; on) |
-| `light_rays` | `lighting.sunbeams`, `lighting.sunbeam_strength`, `lighting.sunbeam_quality` (also sets the underwater sunbeams' resolution; its choice `ray_traced` has the state of `ray_traced_sunbeams`, which is that of `ray_tracing` and then of `light_shafts`) |
+| `light_rays` | `lighting.sunbeams`, `lighting.sunbeam_strength`, `lighting.sunbeam_rate` (`every_frame`, `rate_120`, `rate_60`, `rate_30`; also for the beams of lamps), `lighting.sunbeam_quality` (also sets the underwater sunbeams' resolution; its choice `ray_traced` has the state of `ray_traced_sunbeams`, which is that of `ray_tracing` and then of `light_shafts`) |
 | `ray_traced_sunbeams` | `lighting.sunbeam_frames` (2; only with `lighting.sunbeams` on and `lighting.sunbeam_quality` and `lighting.mode` both on Ray Traced) |
 | `light_shafts` | `lighting.lamp_shafts` (on; only with `lighting.sunbeam_quality` and `lighting.mode` both on Ray Traced) |
 | `underwater_rays` | `lighting.underwater_sunbeams` (as strong as `lighting.sunbeam_strength` says, times `UNDERWATER_SUNBEAM_SHARE`) |
@@ -131,7 +132,7 @@ LiteLights' and Vibrancy's settings are one list. Where they did the same thing 
 
 `lights.dynamic_shadows` (Shadows from held lights, on) and `lights.hide_own_shadow` (No shadow of yourself, on, works while the first or `lights.draw_held` does) are for LambDynamicLights and hidden without it. The first follows Torch shadows, `lights.torch_shadows`, so it does nothing while those are off.
 
-`lights.casts.*` ("Which lights cast shadows": `ender_chest_and_brewing_stand`, `respawn_anchor` and `vaults_and_trial_spawners` on, `amethyst`, `end_rod`, `lava_cauldron` and `sea_pickles` off) say whether blocks and mobs cast shadows in the light of these blocks, whatever state they are in. They are greyed out while Torch shadows is off and never change the light. All other lights go by Vibrancy's `LightShadowRule`, and `docs/LIGHT-SHADOWS.md` lists every one of them. `OldVibrancySetting.CASTING_LIGHTS` has the ids for core and `ShadowGroup` the blocks behind them.
+`lights.casts.*` ("Which lights cast shadows": `ender_chest_and_brewing_stand`, `respawn_anchor`, `vaults_and_trial_spawners` and `lava` on, `amethyst`, `end_rod`, `lava_cauldron` and `sea_pickles` off) say whether blocks and mobs cast shadows in the light of these blocks, whatever state they are in. They are greyed out while Torch shadows is off and never change the light. All other lights go by Vibrancy's `LightShadowRule`, and `docs/LIGHT-SHADOWS.md` lists every one of them. `OldVibrancySetting.CASTING_LIGHTS` has the ids for core and `ShadowGroup` the blocks behind them.
 
 `lights.draw_held` (Held lights shine like lamps, off) has Vibrancy draw held and moving lights as lamps that move, always with shadows. It needs LambDynamicLights to know what glows, and Torch shadows. That mod's API can't switch its own lights off, so the player has to, and as long as they are on the row says that it waits and nothing changes: `LightSettings.Part.HELD_LIGHTS` reports `RestartNeeded` with that text. Code that lights something which isn't terrain by a light level asks `api.MovingLights.addTo` for what these lights add.
 

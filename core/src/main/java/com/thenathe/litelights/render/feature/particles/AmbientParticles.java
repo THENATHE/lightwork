@@ -85,9 +85,7 @@ final class AmbientParticles {
         for (int i = 0; i < attempts && queue.room(ParticleCategory.AMBIENT) > 0; i++) {
             int x = (int) Math.floor(s.cameraX + (random.nextFloat() - 0.5f) * across);
             int z = (int) Math.floor(s.cameraZ + (random.nextFloat() - 0.5f) * across);
-            if (!s.level.hasChunk(x >> 4, z >> 4)) {
-                continue;
-            }
+            // land that isn't loaded has nothing but air, down to the bottom of the world
             int top = s.level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
             if (Math.abs(top - s.cameraY) > 14.0f * s.ambientReach) {
                 continue;
@@ -157,9 +155,6 @@ final class AmbientParticles {
         for (int i = 0; i < attempts && queue.room(ParticleCategory.AMBIENT) > 0; i++) {
             int x = (int) Math.floor(s.cameraX + (random.nextFloat() - 0.5f) * across);
             int z = (int) Math.floor(s.cameraZ + (random.nextFloat() - 0.5f) * across);
-            if (!s.level.hasChunk(x >> 4, z >> 4)) {
-                continue;
-            }
             int top = s.level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
             if (Math.abs(top - s.cameraY) > 12.0f * s.ambientReach || !s.level.getBlockState(s.cursor.set(x, top, z)).is(BlockTags.FLOWERS)) {
                 continue;

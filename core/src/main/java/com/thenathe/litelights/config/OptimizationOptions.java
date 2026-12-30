@@ -76,6 +76,7 @@ public final class OptimizationOptions {
         threeStates("headroom.client.kept_shaders", Automatic.AUTOMATIC, "memory_and_loading").register();
         threeStates("headroom.client.idle_shader_compiler", Automatic.OFF, "memory_and_loading").register();
         threeStates("headroom.client.late_models", Automatic.AUTOMATIC, "memory_and_loading").register();
+        onOff("headroom.client.world_opening", false, "memory_and_loading").register();
         onOff("headroom.client.gpu_idle_memory", true, "memory_and_loading").register();
         onOff("headroom.client.sprite_pixels_freed", false, "memory_and_loading").register();
         threeStates("headroom.client.texture_cap", Automatic.OFF, "memory_and_loading").note(RowNote.CHANGES_LOOK).register();

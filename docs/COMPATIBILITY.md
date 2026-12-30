@@ -99,7 +99,7 @@ All of these ran with Lightwork on 26.4, unless it says otherwise.
 | FerriteCore (`ferritecore`) | 9.0.0 | Nothing |
 | C2ME (`c2me`) | 0.4.2-alpha.0.172+26.4.1 | Far terrain builds its structures on several threads. It has the order of Pace slow connections, Quieter chunk tickets, Lighter chunk packing, Limit early saves and Render distance up to 64 |
 | Better Block Entities (`betterblockentities`) | 1.5.0+mc26.4 | Its chests, signs and beds get Lightwork's shading and shadows |
-| Joinery (`joinery`) | 0.8.0+26.4 | Every block of a shared space casts its shadow |
+| Joinery (`joinery`) | 0.9.0+26.4 | Every block of a shared space casts its shadow from where Joinery draws it, and lamps in one shine from where they stand (0.2.0 or newer). Visual snow lies on each block where it is drawn |
 | Vanilla+ Features (`vanilla_plus_features`) | 1.3.1+26.4 | Nothing |
 | LambDynamicLights (`lambdynlights`) | 4.14.1+26.4 | See the README. "Held lights shine like lamps" waits until Dynamic Lights is Off in its settings, which are read from `config/lambdynlights.toml` and never written |
 | LambdaBetterGrass (`lambdabettergrass`) | 2.10.0 | See the README |

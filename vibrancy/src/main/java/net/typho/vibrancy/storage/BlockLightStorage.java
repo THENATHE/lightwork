@@ -1,8 +1,11 @@
 package net.typho.vibrancy.storage;
 
+import com.thenathe.litelights.api.SharedBlocks;
 import com.thenathe.vibrancyvulkanized.air.HiddenLight;
 import com.thenathe.vibrancyvulkanized.air.SectionChange;
+import com.thenathe.vibrancyvulkanized.render.LampBox;
 import com.thenathe.vibrancyvulkanized.render.LampPatches;
+import com.thenathe.vibrancyvulkanized.render.LavaSpots;
 import com.thenathe.vibrancyvulkanized.render.ShadowSpots;
 import com.thenathe.vibrancyvulkanized.resources.ShadowCasters;
 import java.util.ArrayList;
@@ -24,9 +27,11 @@ import net.typho.vibrancy.BlockLightType;
 /** The raytraced lights in a region. Subtle lights are in {@link SubtleLightStorage}, as they reach into neighbouring sections. */
 public final class BlockLightStorage implements AutoCloseable {
     public final RenderRegion region;
-    public final Map<BlockPos, RaytracedLight> raytracedLights = new LinkedHashMap<>();
+    public final Map<Place, RaytracedLight> raytracedLights = new LinkedHashMap<>();
     /** What casts the shadows of lights that aren't raytraced, see {@link ShadowCasters}. */
     public final Map<ShadowSpots.Spot, RaytracedLight> shadowLights = new LinkedHashMap<>();
+    /** What casts the shadows of lava, see {@link LavaSpots}. */
+    public final Map<ShadowSpots.Spot, RaytracedLight> lavaShadows = new LinkedHashMap<>();
     /** What casts the shadows of raytraced lights that share them, see {@link LampPatches}. */
     public final Map<ShadowSpots.Spot, RaytracedLight> sharedShadows = new LinkedHashMap<>();
 
@@ -34,7 +39,18 @@ public final class BlockLightStorage implements AutoCloseable {
         this.region = region;
     }
 
+    /** A block, and how far from its normal place the one that shines stands there: several can share a block (Joinery). */
+    public record Place(BlockPos block, float x, float y, float z) {
+        public Place(BlockPos block) {
+            this(block, 0f, 0f, 0f);
+        }
+    }
+
     private record LightBlock(BlockPos pos, BlockState state) {
+    }
+
+    /** What stands together in one block. */
+    private record SharedSpace(BlockPos pos, List<SharedBlocks.Piece> pieces) {
     }
 
     @Override
@@ -43,6 +59,8 @@ public final class BlockLightStorage implements AutoCloseable {
         raytracedLights.clear();
         shadowLights.values().forEach(RaytracedLight::close);
         shadowLights.clear();
+        lavaShadows.values().forEach(RaytracedLight::close);
+        lavaShadows.clear();
         sharedShadows.values().forEach(RaytracedLight::close);
         sharedShadows.clear();
         SubtleLightStorage.onRegionRemoved(region);
@@ -53,6 +71,7 @@ public final class BlockLightStorage implements AutoCloseable {
     public void updateLights(RenderSection section) {
         var old = takeLights(raytracedLights, section);
         var oldShadows = takeLights(shadowLights, section);
+        var oldLava = takeLights(lavaShadows, section);
         var oldShared = takeLights(sharedShadows, section);
         var level = Minecraft.getInstance().level;
 
@@ -64,6 +83,8 @@ public final class BlockLightStorage implements AutoCloseable {
         var lights = new ArrayList<LightBlock>();
         var subtleLights = new SubtleLights.Builder();
         var glowing = new ArrayList<ShadowSpots.Glowing>();
+        var sharedSpaces = new ArrayList<SharedSpace>();
+        var lava = new ArrayList<ShadowSpots.Glowing>();
         var patches = new LampPatches.Found(Map.of(), Set.of());
         var registry = BlockLightType.Raytraced.registry;
         var subtleRegistry = BlockLightType.Subtle.registry;
@@ -78,8 +99,9 @@ public final class BlockLightStorage implements AutoCloseable {
             boolean maybeRaytraced = chunkSection.maybeHas(registry::containsKey);
             boolean maybeSubtle = chunkSection.maybeHas(subtleRegistry::containsKey);
             boolean maybeCasting = chunkSection.maybeHas(casters::containsKey);
+            boolean maybeShared = SharedBlocks.mayBeIn(section.getPosition().asLong());
 
-            if (maybeRaytraced || maybeSubtle || maybeCasting) {
+            if (maybeRaytraced || maybeSubtle || maybeCasting || maybeShared) {
                 // most blocks are the same as the one before them, so what the registries say is kept from one to the next
                 BlockState last = null;
                 boolean isRaytraced = false;
@@ -98,8 +120,24 @@ public final class BlockLightStorage implements AutoCloseable {
                                 caster = maybeCasting ? casters.get(state) : null;
                             }
 
+                            if (maybeShared && !state.isAir()) {
+                                var pos = new BlockPos(x + section.getOriginX(), y + section.getOriginY(), z + section.getOriginZ());
+                                var pieces = SharedBlocks.at(level, pos, state);
+
+                                if (!pieces.isEmpty()) {
+                                    sharedSpaces.add(new SharedSpace(pos, pieces));
+                                    continue;
+                                }
+                            }
+
                             if (caster != null) {
-                                glowing.add(new ShadowSpots.Glowing(new BlockPos(x + section.getOriginX(), y + section.getOriginY(), z + section.getOriginZ()), state, caster));
+                                var pos = new BlockPos(x + section.getOriginX(), y + section.getOriginY(), z + section.getOriginZ());
+
+                                if (!caster.isLiquid()) {
+                                    glowing.add(new ShadowSpots.Glowing(pos, state, caster));
+                                } else if (y < 15 ? chunkSection.getBlockState(x, y + 1, z).isAir() : level.getBlockState(pos.above()).isAir()) {
+                                    lava.add(new ShadowSpots.Glowing(pos, state, caster));
+                                }
                             }
 
                             if (isRaytraced) {
@@ -117,6 +155,8 @@ public final class BlockLightStorage implements AutoCloseable {
 
                 var surroundings = surroundings(level, section, chunkSection);
                 putShadows(shadowLights, ShadowSpots.find(glowing, surroundings), oldShadows, false);
+                sharedSpaces.forEach(space -> addShared(space, old, oldShadows, subtleLights));
+                putShadows(lavaShadows, LavaSpots.find(lava), oldLava, false);
                 patches = LampPatches.find(lampsThatShare(lights), surroundings);
                 putShadows(sharedShadows, patches.spots(), oldShared, true);
             }
@@ -129,24 +169,81 @@ public final class BlockLightStorage implements AutoCloseable {
                 continue;
             }
 
-            RaytracedLight oldLight = old.get(light.pos);
+            var place = new Place(light.pos);
+            RaytracedLight oldLight = old.get(place);
 
-            if (oldLight != null && oldLight.state == light.state && oldLight.info.equals(info)) {
-                old.remove(light.pos);
-                raytracedLights.put(light.pos, oldLight);
+            if (oldLight != null && oldLight.state == light.state && oldLight.info.equals(info) && oldLight.ownBox() == LampBox.WHOLE_BLOCK) {
+                old.remove(place);
+                raytracedLights.put(place, oldLight);
             } else {
-                raytracedLights.put(light.pos, new RaytracedLight(light.pos, light.state, info));
+                raytracedLights.put(place, new RaytracedLight(light.pos, light.state, info));
             }
 
             LampPatches.Sharing sharing = patches.lamps().get(light.pos);
-            raytracedLights.get(light.pos).setSharedShadows(sharing == null ? null : new SharedShadows(
+            raytracedLights.get(place).setSharedShadows(sharing == null ? null : new SharedShadows(
                     sharing.closedSides(), sharedShadows.get(sharing.spot()), sharedShadows.get(sharing.upwards()), sharing.axis()));
         }
 
         old.values().forEach(RaytracedLight::close);
         oldShadows.values().forEach(RaytracedLight::close);
+        oldLava.values().forEach(RaytracedLight::close);
         oldShared.values().forEach(RaytracedLight::close);
         SubtleLightStorage.setLights(section.getPosition(), subtleLights.build());
+    }
+
+    /**
+     * The lights of blocks that stand together in one space. Each lamp shines from where it stands. Of those that only glow the
+     * brightest has its shadows from there, and the glow itself is that of the whole space, as the game's own light is.
+     */
+    private void addShared(SharedSpace space, Map<Place, RaytracedLight> old, Map<ShadowSpots.Spot, RaytracedLight> oldShadows, SubtleLights.Builder subtleLights) {
+        SharedBlocks.Piece glowing = null;
+        SharedBlocks.Piece subtle = null;
+
+        for (SharedBlocks.Piece piece : space.pieces) {
+            var info = BlockLightType.Raytraced.registry.get(piece.state());
+
+            if (info != null) {
+                var place = new Place(space.pos, piece.x(), piece.y(), piece.z());
+                RaytracedLight known = old.get(place);
+
+                if (known != null && known.state == piece.state() && known.info.equals(info) && known.ownBox() != LampBox.WHOLE_BLOCK) {
+                    old.remove(place);
+                    raytracedLights.put(place, known);
+                } else {
+                    raytracedLights.put(place, new RaytracedLight(space.pos, piece, info));
+                }
+            }
+
+            if (ShadowCasters.casters().get(piece.state()) != null && (glowing == null || levelOf(piece) > levelOf(glowing))) {
+                glowing = piece;
+            }
+
+            if (subtle == null || piece.state().getLightEmission() > subtle.state().getLightEmission()) {
+                subtle = BlockLightType.Subtle.registry.get(piece.state()) == null ? subtle : piece;
+            }
+        }
+
+        if (subtle != null) {
+            subtleLights.add(space.pos.getX() & 15, space.pos.getY() & 15, space.pos.getZ() & 15, BlockLightType.Subtle.registry.get(subtle.state()));
+        }
+
+        if (glowing != null && levelOf(glowing) >= ShadowSpots.LEAST_LEVEL) {
+            var spot = new ShadowSpots.Spot(space.pos, glowing.state(), space.pos.getX() + 0.5 + glowing.x(), space.pos.getY() + 0.5 + glowing.y(),
+                    space.pos.getZ() + 0.5 + glowing.z(), levelOf(glowing));
+            RaytracedLight known = oldShadows.get(spot);
+
+            // one that had the block for itself until now ends its rays further out
+            if (known != null && known.ownBox() != LampBox.WHOLE_BLOCK) {
+                oldShadows.remove(spot);
+                shadowLights.put(spot, known);
+            } else {
+                shadowLights.put(spot, new RaytracedLight(spot, glowing));
+            }
+        }
+    }
+
+    private static int levelOf(SharedBlocks.Piece glowing) {
+        return ShadowCasters.casters().get(glowing.state()).level();
     }
 
     /** As {@link LampPatches#find} takes them, with how far they shine in place of a level. */
@@ -168,8 +265,14 @@ public final class BlockLightStorage implements AutoCloseable {
     private static void putShadows(Map<ShadowSpots.Spot, RaytracedLight> shadows, Collection<ShadowSpots.Spot> spots,
                                    Map<ShadowSpots.Spot, RaytracedLight> old, boolean areForLamps) {
         for (ShadowSpots.Spot spot : spots) {
-            RaytracedLight known = old.remove(spot);
-            shadows.put(spot, known == null ? new RaytracedLight(spot, areForLamps) : known);
+            RaytracedLight known = old.get(spot);
+
+            if (known != null && known.ownBox() == LampBox.WHOLE_BLOCK) {
+                old.remove(spot);
+                shadows.put(spot, known);
+            } else {
+                shadows.put(spot, new RaytracedLight(spot, areForLamps));
+            }
         }
     }
 
@@ -195,6 +298,7 @@ public final class BlockLightStorage implements AutoCloseable {
     public void updateNear(RenderSection section, SectionChange change) {
         updateNear(raytracedLights.values(), section, change);
         updateNear(shadowLights.values(), section, change);
+        updateNear(lavaShadows.values(), section, change);
         updateNear(sharedShadows.values(), section, change);
     }
 
@@ -209,6 +313,7 @@ public final class BlockLightStorage implements AutoCloseable {
     public void onSectionRemoved(RenderSection section) {
         takeLights(raytracedLights, section).values().forEach(RaytracedLight::close);
         takeLights(shadowLights, section).values().forEach(RaytracedLight::close);
+        takeLights(lavaShadows, section).values().forEach(RaytracedLight::close);
         takeLights(sharedShadows, section).values().forEach(RaytracedLight::close);
         HiddenLight.onSectionRemoved(section.getPosition());
         SubtleLightStorage.onSectionRemoved(section.getPosition());

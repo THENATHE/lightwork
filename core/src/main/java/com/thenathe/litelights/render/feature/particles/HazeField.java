@@ -253,7 +253,8 @@ public final class HazeField {
             // is just under the camera then.
             int x = (int) Math.floor(s.cameraX);
             int z = (int) Math.floor(s.cameraZ);
-            double cameraGround = s.level.hasChunk(x >> 4, z >> 4)
+            // Not the level's own hasChunk: on the client that is true everywhere, and the ground would be the bottom of the world.
+            double cameraGround = s.level.getChunkSource().hasChunk(x >> 4, z >> 4)
                 ? Math.min(s.level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), s.cameraY - 1.62)
                 : s.cameraY - 1.62;
             ground.update(s.level, s.cameraX, s.cameraY, s.cameraZ, cameraGround, s.hazeDriftX, s.hazeDriftZ);
@@ -276,7 +277,7 @@ public final class HazeField {
                 double z = s.cameraZ + (side == 2 ? LIGHT_SPREAD : side == 3 ? -LIGHT_SPREAD : 0.0);
                 int blockX = (int) Math.floor(x);
                 int blockZ = (int) Math.floor(z);
-                if (!s.level.hasChunk(blockX >> 4, blockZ >> 4)) {
+                if (!s.level.getChunkSource().hasChunk(blockX >> 4, blockZ >> 4)) {
                     continue;
                 }
                 double y = s.level.dimensionType().hasSkyLight()

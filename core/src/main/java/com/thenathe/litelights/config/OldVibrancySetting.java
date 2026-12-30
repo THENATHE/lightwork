@@ -97,6 +97,7 @@ record OldVibrancySetting(String id, JsonPrimitive usualDefault, JsonPrimitive s
         lights.put("vaults_and_trial_spawners", true);
         lights.put("amethyst", false);
         lights.put("end_rod", false);
+        lights.put("lava", true);
         lights.put("lava_cauldron", false);
         lights.put("sea_pickles", false);
         return lights;

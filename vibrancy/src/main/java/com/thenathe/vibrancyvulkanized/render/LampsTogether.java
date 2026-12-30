@@ -94,7 +94,10 @@ final class LampsTogether {
     /** Above that: which group of lamps it shares its rays with, 0 for none (lamp_answers.glsl). */
     static final int GROUP_SHIFT = 24;
     private static final int GROUPS_TOLD_APART = 255;
-    private static final int SLOT_AND_SHADOWS = 0xFF00FF;
+    /** What {@link #putLight} takes of all this: a lamp that shares its shadows has other things in the bits between. */
+    static final int SLOT_AND_SHADOWS = 0xFF00FF;
+    /** For a lamp that shares its block with others, which stand closer to it than anything else can. */
+    private static final float CLOSER_SHADE = 0.6F;
     /** For a lamp that shares its shadows, where others have nothing (lamp_grid.glsl). */
     private static final int IS_SHARED = 1 << 31;
     private static final int CLOSED_SHIFT = 8;
@@ -113,6 +116,9 @@ final class LampsTogether {
 
     private static final BindGroupLayout LISTS_LAYOUT = startLayout().build();
     private static final BindGroupLayout TRACED_LAYOUT = startLayout()
+            .withUniform("u_TransmissionTex", UniformType.COMBINED_IMAGE_SAMPLER)
+            .build();
+    private static final BindGroupLayout TRANSMISSION_LAYOUT = BindGroupLayout.builder()
             .withUniform("u_TransmissionTex", UniformType.COMBINED_IMAGE_SAMPLER)
             .build();
     private static final BindGroupLayout ANSWERS_LAYOUT = startLayout()
@@ -202,6 +208,16 @@ final class LampsTogether {
         return TRACED_LAYOUT;
     }
 
+    /** Only what hardware rays look up about the blocks on their way, for a pass that has the lamps already. */
+    static BindGroupLayout getTransmissionLayout() {
+        return TRANSMISSION_LAYOUT;
+    }
+
+    static void bindTransmission(RenderPass pass) {
+        pass.setUniform("u_TransmissionTex", Minecraft.getInstance().getTextureManager().getTexture(Vibrancy.transmissionAtlasLocation).textureView(),
+                RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+    }
+
     /** Outside of render passes, once it is known which lamps have hardware rays in this frame. */
     void prepare(List<RaytracedLight> visible, LightFrame frame) {
         startFrame();
@@ -235,7 +251,7 @@ final class LampsTogether {
         writeLamps(frame);
         shading.forEach(this::addLitSections);
         isActive = true;
-        waitsForRays = traced == null && rays.canDraw() && allHaveSlots()
+        waitsForRays = rays.canDraw(traced) && allHaveSlots()
                 && isWithinLimits(LightPipelines.lampsTogether(null, false, false, isShading, LampShadows.SOFTENED_ANSWERS, false));
     }
 
@@ -275,7 +291,7 @@ final class LampsTogether {
             return;
         }
 
-        answers = rays.draw(target, frame, lamps, cells, lists, grid.getShift(), 0, SurfaceShading.variant(false).isEmpty());
+        answers = rays.draw(target, frame, lamps, cells, lists, grid.getShift(), 0, traced, SurfaceShading.variant(false).isEmpty());
         answersHalvings = answers == null ? 0 : GridRays.torchShadows().halvings();
 
         if (answers != null) {
@@ -494,8 +510,13 @@ final class LampsTogether {
             data.position(numbers.get(light) * LAMP_BYTES);
             data.putFloat((float) (light.x - frame.camera.intX)).putFloat((float) (light.y - frame.camera.intY)).putFloat((float) (light.z - frame.camera.intZ));
             data.putFloat(light.info.radius());
-            // the room around the lamp that its shader sends no grid ray from
-            int clear = GridRays.inUse() ? GridRays.clearAround(Mth.floor(light.x), Mth.floor(light.y), Mth.floor(light.z)) : 0;
+            // the room around the lamp that its shader sends no grid ray from, or the box of one that shares its block with others
+            int clear = light.ownBox();
+
+            if (clear == LampBox.WHOLE_BLOCK && GridRays.inUse()) {
+                clear = GridRays.clearAround(Mth.floor(light.x), Mth.floor(light.y), Mth.floor(light.z));
+            }
+
             // as lamp_answers.glsl reads it: the slot, counted from 1, and whether the frame before has nothing of the lamp
             // which ways from the lamp a mob is, and how far: a ray from elsewhere or from nearer looks at no mob's box
             int nearest = Math.clamp((int) (movers.nearest() * 4.0F), 0, MOVERS_FROM_MOST);
@@ -507,8 +528,11 @@ final class LampsTogether {
             // the game's light takes the shadows of lamps from the lamps themselves
             float shade = light.isForLamps() ? 0.0F : light.getLimitFade();
             int read = BlockLightRenderer.sharesShadows(light) ? sharedSlots(light.getSharedShadows()) | shadows << SHADOWS_SHIFT : slot & SLOT_AND_SHADOWS;
-            putLight(data, color, light.level(), shade, read);
-            data.putInt(hasRays && !(light.castsOnly() && movers == NO_MOVERS) ? raysOf(light, traced) : RayTracing.lampFlagsWithoutRays()).putInt(0).putInt(0).putInt(0);
+            putLight(data, color, light.ownBox() == LampBox.WHOLE_BLOCK ? 0.0F : CLOSER_SHADE, light.level(), shade, read);
+            boolean isInMob = light.castsOnly() && movers == NO_MOVERS;
+            // all that hardware rays add for one that only casts are the mobs
+            hasRays &= !isInMob || light.isForLamps();
+            data.putInt(hasRays ? raysOf(light, traced, isInMob) : RayTracing.lampFlagsWithoutRays()).putInt(0).putInt(0).putInt(0);
             data.putInt(clear).putInt(slot);
             data.putInt((int) movers.directions()).putInt((int) (movers.directions() >>> 32));
         }
@@ -517,8 +541,8 @@ final class LampsTogether {
     }
 
     /** What {@code readLampRays} in lamp_grid.glsl has of a lamp with hardware rays. */
-    static int raysOf(RaytracedLight light, LampTable table) {
-        return BlockLightRenderer.rayFlagsOf(light) | table.numbers().get(light) << TRACED_LIGHT_SHIFT;
+    static int raysOf(RaytracedLight light, LampTable table, boolean isInMob) {
+        return BlockLightRenderer.rayFlagsOf(light, isInMob) | table.numbers().get(light) << TRACED_LIGHT_SHIFT;
     }
 
     /** Where the lamps' shader finds the shadows of a lamp that shares them, for {@code lampSlotOf} in lamp_grid.glsl. */
@@ -567,8 +591,8 @@ final class LampsTogether {
      * The part of a lamp that every pixel within its reach needs, all in one read: that is why the numbers are halved, and
      * why {@code slot} is here as well as beside the ways to the mobs, where the lamps' rays read it.
      */
-    static void putLight(ByteBuffer data, Vector3f color, float level, float fade, int slot) {
-        for (float value : new float[] {color.x, color.y, color.z, 0.0F, level, fade}) {
+    static void putLight(ByteBuffer data, Vector3f color, float closerShade, float level, float fade, int slot) {
+        for (float value : new float[] {color.x, color.y, color.z, closerShade, level, fade}) {
             data.putShort(Float.floatToFloat16(value));
         }
 
@@ -662,11 +686,11 @@ final class LampsTogether {
 
     /** Where a draw has the shadows from. The rays of {@link LampRays} are only sent to what is solid, and to mobs if they are lit after that. */
     private LampShadows shadowsOn(boolean translucent, boolean waitsForAnswers) {
-        if (traced != null) {
-            return LampShadows.HARDWARE_RAYS;
+        if (answers != null && !translucent && waitsForAnswers) {
+            return LampShadows.answers(GridRays.torchShadows().softEdges(), traced != null);
         }
 
-        return answers != null && !translucent && waitsForAnswers ? LampShadows.answers(GridRays.torchShadows().softEdges()) : LampShadows.GRID_RAYS;
+        return traced != null ? LampShadows.HARDWARE_RAYS : LampShadows.GRID_RAYS;
     }
 
     /** The driver doesn't take a shader. It may still take the one without hardware rays, or without relief and shine in the next frame. */
@@ -794,8 +818,7 @@ final class LampsTogether {
         if (shadows.areAnswers()) {
             pass.setUniform("u_LampAnswers", answers, sampler);
         } else if (shadows == LampShadows.HARDWARE_RAYS) {
-            pass.setUniform("u_TransmissionTex",
-                    Minecraft.getInstance().getTextureManager().getTexture(Vibrancy.transmissionAtlasLocation).textureView(), sampler);
+            bindTransmission(pass);
         }
     }
 

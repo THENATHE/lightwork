@@ -1,5 +1,11 @@
 #version 460
 #extension GL_ARB_separate_shader_objects : require
+#ifdef RAY_QUERY
+#define LAMP_TINTS
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#endif
 
 #include <litelights:frame.glsl>
 #include <litelights:depth_surface.glsl>
@@ -16,6 +22,10 @@
 //
 // With MOVING it is for the lamps that move, such as a torch in a hand (MovingLamps): the first of them cast shadows, and
 // one that isn't where it was in the frame before counts as one that wasn't there.
+//
+// With RAY_QUERY the lamps that have hardware rays send those from here as well, for the same pixels and as rarely ("Faster torch
+// rays" in Ray Traced). An answer is one bit, and such a ray can have come through stained glass. So a pixel has one colour besides
+// the bits, by which the light of all of its lamps together is multiplied (LAMP_TINTS in lamps_together_surface.glsl).
 
 uniform sampler2D DepthSampler;
 uniform usampler2D BeforeSampler;
@@ -36,6 +46,9 @@ layout(push_constant) uniform LampRays {
     // pixel, the strongest there, 0 for all ("Torch shadow culling"). z: the most a surface can make of a lamp's
     // light (the shine of its highlight), as the bits of a float. w: with MOVING, how many of the lamps cast shadows.
     ivec4 Spared;
+#ifdef RAY_QUERY
+    uvec4 u_TracedLamps;
+#endif
 };
 
 const int SKIPS_UNREAD = 1;
@@ -53,14 +66,35 @@ const float FALLOFF = 15.0 / 7.75; // same as in Glow
 
 #include <vibrancy:lamp_grid.glsl>
 #include <vibrancy:lamp_answers.glsl>
+#ifdef RAY_QUERY
+#define SURFACE_FROM_DEPTH
+#include <vibrancy:grid_light.glsl>
+#include <vibrancy:traced_lamps.glsl>
+#include <vibrancy:ray_query_term.glsl>
+#endif
 
 layout(location = 0) in vec2 texCoord;
 // xy the answers, z how far in front of the camera the surface is, as the bits of a float, and w which way it faces
-// in eighths (lite_mask_facing): 0 where no lamp reaches
+// in eighths (lite_mask_facing): 0 where no lamp reaches. With RAY_QUERY w has the colour of the light above that.
 layout(location = 0) out uvec4 fragColor;
 
+// Whether what the frame before found is of the surface that is that far away and faces that way.
+bool isKeptFor(uvec4 found, float inFront, float facing) {
+    return found.w != 0u && lite_mask_same_surface(inFront, facing, uintBitsToFloat(found.z), float(lampFacingOf(found)) / 8.0);
+}
+
+// Whether it can go on without asking. The colour of a place in coloured light is that of all lamps there together, and says
+// nothing about them once one of them is asked anew. So such a place asks all of them in every frame.
+bool canGoOn(uvec4 found) {
+#ifdef RAY_QUERY
+    return lampTintOf(found) == LAMP_NO_TINT;
+#else
+    return true;
+#endif
+}
+
 // What the frame before found for a place, by where the place was on screen then. False where that was off screen
-// or a surface other than this one was seen there.
+// or a surface other than this one was seen there, and in coloured light.
 bool answersBefore(vec3 cameraRelative, float facing, out uvec2 kept) {
     kept = uvec2(0xFFFFFFFFu);
     vec4 before = LiteViewProjectionPrev * vec4(cameraRelative, 1.0);
@@ -75,9 +109,10 @@ bool answersBefore(vec3 cameraRelative, float facing, out uvec2 kept) {
     ivec2 last = textureSize(BeforeSampler, 0) - 1;
     ivec2 place = ivec2(onScreen * vec2(last + 1));
     uvec4 found = texelFetch(BeforeSampler, place, 0);
-    if (found.w != 0u && lite_mask_same_surface(before.w, facing, uintBitsToFloat(found.z), float(found.w) / 8.0)) {
+    if (isKeptFor(found, before.w, facing)) {
+        // its neighbours aren't asked then, or the places without a colour would spread into those with one
         kept = found.xy;
-        return true;
+        return canGoOn(found);
     }
     // At the edge of a torch, a fence or a mob, which of two surfaces a pixel shows changes from one frame to the next while
     // nothing moves, as TAA and FSR 3 draw the level a part of a pixel aside in every frame. The surface is a pixel aside in
@@ -86,9 +121,9 @@ bool answersBefore(vec3 cameraRelative, float facing, out uvec2 kept) {
     for (int i = 0; i < 4; i++) {
         ivec2 aside = (i < 2 ? ivec2(1, 0) : ivec2(0, 1)) * ((i & 1) * 2 - 1);
         found = texelFetch(BeforeSampler, clamp(place + aside, ivec2(0), last), 0);
-        if (found.w != 0u && lite_mask_same_surface(before.w, facing, uintBitsToFloat(found.z), float(found.w) / 8.0)) {
+        if (isKeptFor(found, before.w, facing)) {
             kept = found.xy;
-            return true;
+            return canGoOn(found);
         }
     }
     return false;
@@ -223,6 +258,48 @@ float weakestOfStrongest(int list, int count, vec3 lampsInGrid, vec3 start, vec3
     return kept < most ? 0.0 : strongest[weakest];
 }
 
+#ifdef RAY_QUERY
+// What is seen of a lamp by a ray from a place, which starts there already lifted off the surface: a hardware ray where the lamp has
+// those, as the lamps' own shader sends it (tracedShadow), and a grid ray otherwise.
+vec3 seenOfLamp(int index, vec3 lamp, int clear, vec3 from, vec3 lit) {
+    g_LightInGrid = lamp;
+#ifdef MOVING
+    g_LightCarried = float(clear & 3);
+#else
+    g_LightClear = clear;
+#endif
+    int flags = readLampRays(index);
+    u_ShadowData = rayDataOf(flags >> TRACED_LIGHT_SHIFT);
+    return tracedShadow(from - lit * GRID_LIFT - lamp, lit, 1.0, flags);
+}
+
+// The light that a place gets from the lamps with these slots, before relief and shine. With ofOthers also from those that no ray
+// was sent for as they have no slot.
+vec3 arrivingFrom(uvec2 slots, bool ofOthers, int list, int count, vec3 lampsInGrid, vec3 from, vec3 normal, bool isAlongAxis) {
+    vec3 arriving = vec3(0.0);
+    for (int place = list + 1; place <= list + count; place++) {
+        int index = readLampList(place);
+        vec4 sphere = readLampSphere(index);
+        vec3 toLamp = sphere.xyz + lampsInGrid - from;
+        float far = length(toLamp);
+        if (far >= sphere.w) {
+            continue;
+        }
+        uvec4 light = readLampLight(index);
+        int slot = lampSlotOf(light, -toLamp);
+        if (slot < 0 ? !ofOthers : readLampAnswer(slots, slot) == 0.0 || !leavesLamp(light, -toLamp)) {
+            continue;
+        }
+        float diffuse = dot(normal, toLamp) / far;
+#ifdef MOVING
+        diffuse = isAlongAxis ? diffuse : abs(diffuse);
+#endif
+        arriving += lampOf(sphere, light).color * ((1.0 - far / sphere.w) * max(diffuse, 0.0));
+    }
+    return arriving;
+}
+#endif
+
 void main() {
     fragColor = uvec4(0u);
     // The middle of a pixel of the screen, as in post/shadow_mask.fsh. With Torch shadow resolution on Half and Quarter the
@@ -250,14 +327,11 @@ void main() {
     bool isAlongAxis = surface.isFlat;
     // The depth doesn't say what was drawn. A surface with no block behind it is a mob or something else that moves, which
     // the boxes of its own figure don't shade and which has no part in the texels of blocks (post/shadow_mask.fsh).
-#ifndef MOVING
-    // the light of lamps that move sends its own rays for mobs
     lite_gridOnMover = lite_block_at(start - normal * 0.02) >= GRID_FIRST_CLEAR && isAtMob(start);
     if (lite_gridOnMover) {
         isAlongAxis = false;
         facing = LAMP_FACING_OF_MOBS;
     }
-#endif
     // the lamps' shaders ask for the middle of the texel under the pixel
     vec3 point = lite_locked(LITE_LOCK_SHADOWS) && isAlongAxis ? lite_texel_centre(start, normal, 16.0) : start;
 
@@ -268,6 +342,8 @@ void main() {
             || !isAlongAxis && !lite_gridOnMover && (Spared.x & PLANTS_KEEP) == 0;
     uvec2 answers = uvec2(0xFFFFFFFFu);
     bool isKept = !isDue && answersBefore(position, facing, answers);
+    // all that is still needed of the place on screen
+    float inFront = (LiteViewProjection * vec4(position, 1.0)).w;
 
     int count = readLampList(list);
     // Found at the first lamp that is about to send a ray, and not at all where the cell has no more lamps than
@@ -278,6 +354,11 @@ void main() {
     int sharing = 0;
     int sharedSlot = 0;
     float ownWithin = float(Turn.z >> 8);
+#ifdef RAY_QUERY
+    // what glass on the way takes from the light of all lamps, and the colour of the ray that a group shares
+    vec3 missing = vec3(0.0);
+    uint sharedTint = LAMP_NO_TINT;
+#endif
     for (int place = list + 1; place <= list + count; place++) {
         int index = readLampList(place);
 #ifdef MOVING
@@ -314,6 +395,12 @@ void main() {
         bool isShared = group != 0 && dot(toLamp, toLamp) > ownWithin * ownWithin;
         if (isShared && group == sharing) {
             answers = writeLampAnswer(answers, slot, readLampAnswer(answers, sharedSlot));
+#ifdef RAY_QUERY
+            if (sharedTint != LAMP_NO_TINT) {
+                missing += (1.0 - unpackLampTint(sharedTint))
+                        * arrivingFrom(writeLampAnswer(uvec2(0u), slot, 1.0), false, list, count, lampsInGrid, point, normal, isAlongAxis);
+            }
+#endif
             continue;
         }
         vec3 lit = towards < 0.0 ? -normal : normal;
@@ -328,17 +415,30 @@ void main() {
         float most = max(1.0 - length(toLamp) / sphere.w, 0.0) * abs(towards) / max(length(toLamp), 1.0e-3) * 0.5;
         bool isNew = !isKept || (more.y & LAMP_SLOT_IS_NEW) != 0 || passesAChange(from, sphere.xyz)
                 || most >= FAINT && passesMovedMobs(from, sphere.xyz);
+#ifdef RAY_QUERY
+        uint tint = LAMP_NO_TINT;
+#endif
         if (isNew) {
             if (!hasCut) {
                 cut = weakestOfStrongest(list, count, lampsInGrid, start, normal, isAlongAxis);
                 hasCut = true;
+                // this lamp from the start, so that nothing of it is kept while the others are looked at
+                place--;
+                continue;
             }
             if (strengthOf(sphere, toLamp, normal) < cut) {
                 // a lamp that is not among the strongest here shines on the place without being asked
                 answers = isKept ? answers : writeLampAnswer(answers, slot, 1.0);
                 continue;
             }
-#ifdef MOVING
+#ifdef RAY_QUERY
+            vec3 seen = seenOfLamp(index, sphere.xyz, more.x, from, lit);
+            answers = writeLampAnswer(answers, slot, seen == vec3(0.0) ? 0.0 : 1.0);
+            if (seen != vec3(0.0) && seen != vec3(1.0)) {
+                tint = packLampTint(seen);
+                missing += (1.0 - seen) * arrivingFrom(writeLampAnswer(uvec2(0u), slot, 1.0), false, list, count, lampsInGrid, point, normal, isAlongAxis);
+            }
+#elif defined(MOVING)
             answers = writeLampAnswer(answers, slot, lite_grid_carried_light(sphere.xyz, from, (more.x & 3) == 2));
 #else
             answers = writeLampAnswer(answers, slot, lite_grid_lamp(sphere.xyz, from, more.x));
@@ -347,7 +447,18 @@ void main() {
         if (isShared) {
             sharing = group;
             sharedSlot = slot;
+#ifdef RAY_QUERY
+            sharedTint = tint;
+#endif
         }
     }
-    fragColor = uvec4(answers, floatBitsToUint((LiteViewProjection * vec4(position, 1.0)).w), uint(facing * 8.0 + 0.5));
+    fragColor = uvec4(answers, floatBitsToUint(inFront), uint(facing * 8.0 + 0.5));
+#ifdef RAY_QUERY
+    uint tintOfAll = LAMP_NO_TINT;
+    if (missing != vec3(0.0)) {
+        vec3 all = arrivingFrom(answers, true, list, count, lampsInGrid, point, normal, isAlongAxis);
+        tintOfAll = packLampTint(1.0 - missing / max(all, vec3(1.0e-4)));
+    }
+    fragColor.w |= tintOfAll << LAMP_TINT_SHIFT;
+#endif
 }

@@ -31,7 +31,6 @@ import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.LiteMath;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.RenderSettingsAccess;
-import com.thenathe.litelights.render.api.LiteRenderEvents;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
 import com.thenathe.litelights.render.feature.climate.LocalClimate;
@@ -39,7 +38,6 @@ import com.thenathe.litelights.render.feature.climate.RegionalRain;
 import com.thenathe.litelights.render.feature.skyfog.SkyFogFeature;
 import com.thenathe.litelights.render.feature.water.CameraWaterBody;
 import com.thenathe.litelights.render.frame.DimensionGate;
-import com.thenathe.litelights.render.frame.FrameFlags;
 import com.thenathe.litelights.render.frame.FrameState;
 import com.thenathe.litelights.render.frame.WeatherPreview;
 import com.thenathe.litelights.render.pipeline.PassLayouts;
@@ -53,14 +51,16 @@ import java.util.concurrent.ForkJoinWorkerThread;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.ARGB;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.saveddata.WeatherData;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -83,9 +83,9 @@ import org.jspecify.annotations.Nullable;
  *   <li><b>The weather:</b> the same as the Dynamic clouds' (the same pace, storms and wind, through
  *   the same classes): LiteLights' own sky follows the level's rain at a pace a sky can, and with
  *   Almanac's regional weather the storms are drawn where they are and its rain shown under them.</li>
- *   <li><b>Inside a cloud</b> the storm fog thickens toward the cloud's colour as the camera crosses the
- *   cloud's face: clear a step outside, full a step in, as hard-faced boxes should be (Layered Clouds'
- *   {@link LayeredInside}, clouds-124), and crossing between builds with their fade.</li>
+ *   <li><b>Inside a cloud</b> each line of sight is hidden by as much cloud as it goes through ({@link NearClouds}), so the
+ *   view closes and clears with the cloud's shape: out through a side that is near it stays open, toward the middle it is
+ *   white, and in a thin cloud it is only misty.</li>
  * </ul>
  *
  * <p>While another choice is on nothing here runs, and its workers and buffers are let go ten
@@ -119,10 +119,6 @@ public final class LayeredClouds {
     /** A camera this far (in blocks, across the ground) from where the shown build was made is a jump: a new build at once. */
     private static final double JUMP_BLOCKS = 600.0;
     private static final long RELEASE_NANOS = 10_000_000_000L;
-    /** The thickest the fog gets deep inside a cloud, per block: about 20 blocks of sight. */
-    private static final float INSIDE_FOG_DENSITY = 0.05f;
-    /** With vanilla's fog, how far one sees deep inside a cloud, in blocks. */
-    private static final float INSIDE_SIGHT = 48.0f;
     private static final double COVER_AROUND = 32.0;
     private static final int STORMS_EVERY = 20;
     private static final double STORMS_BEYOND_REACH = 2_048.0;
@@ -131,12 +127,12 @@ public final class LayeredClouds {
     private static final float TOPS_FADE_UNDER = 24.0f;
     private static final float TOPS_FADE_OVER = 8.0f;
     private static final float TOPS_EASE = 0.06f;
-    /** Within this many blocks of the clouds' heights the camera may be in one: both sides of each face are drawn. */
-    private static final float AMONG_THE_CLOUDS = 12.0f;
     /** The height the shadows are cast from: the low level's middle, in blocks over the floor. */
     private static final float SHADOWS_CAST_FROM = 24.0f;
     /** The curtains hang from this far over the floor: about a Layered deck's base. */
     private static final float RAIN_FROM_OVER_FLOOR = 4.0f;
+    /** The clouds thin out for the night in this many steps, each of which samples the whole sky again. */
+    private static final float NIGHT_STEPS = 4.0f;
     private static final float NIGHT_RED = 0.12f;
     private static final float NIGHT_GREEN = 0.135f;
     private static final float NIGHT_BLUE = 0.19f;
@@ -150,6 +146,7 @@ public final class LayeredClouds {
 
     private final CloudWeather pace = new CloudWeather();
     private final StormPresence storms = new StormPresence();
+    private final ClimateCover climate = new ClimateCover();
     /** Almanac's storms' rain, for the curtains under distant ones; the Layered decks sit just over the floor. */
     private final RainCurtains rain = new RainCurtains(RAIN_FROM_OVER_FLOOR);
     private int stormsDue;
@@ -187,7 +184,7 @@ public final class LayeredClouds {
     private double shownDriftX;
     private double shownDriftZ;
     private float shownFloor = Float.NaN;
-    /** The build the shown one took over from as a change, for the veil inside a cloud while the change fades in. */
+    /** The build the shown one took over from as a change, for the cloud round the camera while the change fades in. */
     private @Nullable LayeredBuild changedFrom;
     /** The leaving build's drift and floor this frame. */
     private double leavingDriftX;
@@ -209,6 +206,8 @@ public final class LayeredClouds {
     private @Nullable FairClouds builtFair;
     private int builtLevels;
     private int builtDetail;
+    private float builtClimate;
+    private float builtClearNights;
     private int quietBuilds;
     private long builds;
     private double skyTick;
@@ -237,7 +236,7 @@ public final class LayeredClouds {
     private float colourGreen = 1.0f;
     private float colourBlue = 1.0f;
     private float moonlight = 1.0f;
-    private float inside;
+    private final Vector3f eye = new Vector3f();
 
     private LayeredClouds() {
     }
@@ -254,16 +253,17 @@ public final class LayeredClouds {
         return List.of(
             new PipelineRecipe(LayeredDraw.DEPTH, PassLayouts.level()),
             new PipelineRecipe(LayeredDraw.COLOUR, PassLayouts.level()),
+            new PipelineRecipe(LayeredDraw.NEAR_DEPTH, PassLayouts.level()),
+            new PipelineRecipe(LayeredDraw.NEAR, PassLayouts.level()),
+            new PipelineRecipe(LayeredDraw.INSIDE, PassLayouts.precompile(LayeredDraw.INSIDE)),
             new PipelineRecipe(LayeredDraw.SHADOWS, PassLayouts.precompile(LayeredDraw.SHADOWS)),
             new PipelineRecipe(LayeredDraw.SHADE_MAP, PassLayouts.precompile(LayeredDraw.SHADE_MAP)));
     }
 
-    /** From LiteLightsClient, after sky-fog, so the veil inside a cloud joins the storm fog sky-fog has just worked out. */
     public static void register() {
-        PipelineOwners.claim(RenderFeature.LAYERED_CLOUDS, LayeredDraw.DEPTH, LayeredDraw.DEPTH_BOTH_SIDES, LayeredDraw.COLOUR,
-            LayeredDraw.COLOUR_BOTH_SIDES, LayeredDraw.SHADOWS, LayeredDraw.SHADE_MAP, LayeredDraw.RAIN);
+        PipelineOwners.claim(RenderFeature.LAYERED_CLOUDS, LayeredDraw.DEPTH, LayeredDraw.COLOUR, LayeredDraw.NEAR_DEPTH, LayeredDraw.NEAR,
+            LayeredDraw.INSIDE, LayeredDraw.SHADOWS, LayeredDraw.SHADE_MAP, LayeredDraw.RAIN);
         ClientTickEvents.END_CLIENT_TICK.register(client -> WorkNames.run("Lightwork clouds", () -> INSTANCE.onClientTick(client)));
-        LiteRenderEvents.FRAME_UPDATE.register((frame, settings) -> WorkNames.run("clouds", () -> INSTANCE.onFrameUpdate(frame, settings)));
     }
 
     /** Whether the Clouds row has the Layered clouds chosen (whether or not they can draw here). */
@@ -334,6 +334,7 @@ public final class LayeredClouds {
                 pacedLevel = null;
             }
             if (level == null || System.nanoTime() - lastChosenNanos > RELEASE_NANOS) {
+                climate.follow(null);
                 release();
             }
             return;
@@ -346,6 +347,9 @@ public final class LayeredClouds {
         }
         pacing = level.canHaveWeather() && DimensionGate.allows(Aspect.SKY) && RenderFeatureStatus.mayRun(RenderFeature.LAYERED_CLOUDS);
         Vec3 camera = minecraft.gameRenderer.mainCamera().position();
+        if (LiteLightsOptions.CLOUD_CLIMATE.value() > 0.0f) {
+            climate.tick(level, camera.x, camera.z, minecraft.options.getEffectiveRenderDistance());
+        }
         if (regionalWeather(level)) {
             followStorms(level, camera);
         } else {
@@ -522,7 +526,9 @@ public final class LayeredClouds {
             boolean levelsChanged = shown != null && builtLevels != levelsNow;
             boolean fairChanged = shown != null && builtFair != null && !builtFair.sameSky(fairNow, levelsNow);
             boolean detailChanged = shown != null && builtDetail != detailNow;
-            boolean settingsChanged = levelsChanged || fairChanged || detailChanged;
+            boolean coverChanged = shown != null && (builtClimate != LiteLightsOptions.CLOUD_CLIMATE.value()
+                || builtClearNights != LiteLightsOptions.CLOUD_CLEAR_NIGHTS.value());
+            boolean settingsChanged = levelsChanged || fairChanged || detailChanged || coverChanged;
             boolean afresh = shown == null || jumped || newSky;
             if (settingsChanged) {
                 // The screen should answer: a slow weather fade still running ends soon, so the change can show.
@@ -556,10 +562,15 @@ public final class LayeredClouds {
         prepareFrames++;
     }
 
+    /** How far the night has come: 0 by day, 1 once it is dark. */
+    private static float nightfall() {
+        return 1.0f - LiteMath.smoothstep(0.0f, 1.0f, LiteLightsRenderer.get().frame().sunColor.w);
+    }
+
     /** The clouds' colour for the time of day alone; each face darkens by its own storminess (layered.vsh). */
     private void clearColour(int vanilla) {
         FrameState frame = LiteLightsRenderer.get().frame();
-        float daylight = LiteMath.smoothstep(0.0f, 1.0f, frame.sunColor.w);
+        float daylight = 1.0f - nightfall();
         colourRed = LiteMath.lerp(NIGHT_RED, 1.0f, daylight);
         colourGreen = LiteMath.lerp(NIGHT_GREEN, 1.0f, daylight);
         colourBlue = LiteMath.lerp(NIGHT_BLUE, 1.0f, daylight);
@@ -654,6 +665,8 @@ public final class LayeredClouds {
         builtFair = fair;
         builtLevels = levelsNow;
         builtDetail = detail;
+        builtClimate = LiteLightsOptions.CLOUD_CLIMATE.value();
+        builtClearNights = LiteLightsOptions.CLOUD_CLEAR_NIGHTS.value();
         buildingSeconds = fadeSeconds;
         // A previewed weather shows its clouds at once; the world's weather comes at the clouds' pace.
         boolean quick = quickPace();
@@ -671,6 +684,10 @@ public final class LayeredClouds {
         long worldSeed = seed;
         float base = floor;
         LayeredBuilder current = builder;
+        climate.follow(builtLevel);
+        ClimateCover.Land land = climate.around(cameraX, cameraZ);
+        float byClimate = builtClimate;
+        float byNight = 1.0f - builtClearNights * Math.round(nightfall() * NIGHT_STEPS) / NIGHT_STEPS;
         boolean shadows = RenderSettingsAccess.current().sky().cloudShadows();
         long number = builds++;
         building = CompletableFuture.supplyAsync(() -> {
@@ -683,7 +700,8 @@ public final class LayeredClouds {
                 : VanillaWeatherSky.sky(worldSeed, base, atTick, rain, thunder, worldX, worldZ, around);
             LayeredWeather weather = LayeredSkyWeather.of(sky, atTick, drift);
             LayeredBuild built = current.build(new LayeredBuilder.Request(LayeredField.skySeed(worldSeed), levelsNow, weather,
-                worldX - driftX, worldZ - driftZ, reach, number, afresh, shadows, fair, detail, cameraHeight));
+                worldX - driftX, worldZ - driftZ, reach, number, afresh, shadows, fair, detail, cameraHeight,
+                land.cover(byNight, byClimate, driftX, driftZ)));
             lastBuildMillis = (System.nanoTime() - started) / 1.0e6;
             return built;
         }, workers);
@@ -775,14 +793,12 @@ public final class LayeredClouds {
             double driftX = shownDriftX;
             double driftZ = shownDriftZ;
             double cameraAboveFloor = cameraY - shownFloor;
-            boolean among = cameraAboveFloor > -AMONG_THE_CLOUDS
-                && cameraAboveFloor < LayeredLevels.tallestBlocks() + AMONG_THE_CLOUDS;
             LayeredDraw.Frame frame = new LayeredDraw.Frame(build.originX() + driftX - cameraX, shownFloor - cameraY, build.originZ() + driftZ - cameraZ,
-                colourRed, colourGreen, colourBlue, moonlight, shownChange, shownReach * (1.0f - FADE_SHARE), shownReach, among, shownWhole, 0.0f);
+                colourRed, colourGreen, colourBlue, moonlight, shownChange, shownReach * (1.0f - FADE_SHARE), shownReach, shownWhole, 0.0f);
             LayeredBuild old = leaving;
             LayeredDraw.Frame leavingFrame = old == null || leavingPlacement == null ? null
                 : new LayeredDraw.Frame(old.originX() + leavingDriftX - cameraX, leavingFloor - cameraY, old.originZ() + leavingDriftZ - cameraZ,
-                    colourRed, colourGreen, colourBlue, moonlight, 1.0f, shownReach * (1.0f - FADE_SHARE), shownReach, among, 1.0f, leavingFrom);
+                    colourRed, colourGreen, colourBlue, moonlight, 1.0f, shownReach * (1.0f - FADE_SHARE), shownReach, 1.0f, leavingFrom);
             LayeredDraw.ShadowPlace shadows = null;
             LayeredBuild.ShadowMap map = draw.shownShadow();
             if (RenderSettingsAccess.current().sky().cloudShadows() && map != null) {
@@ -794,8 +810,10 @@ public final class LayeredClouds {
             rain.update(regional && !WeatherPreview.active() ? storms.storms() : List.of(), skyTick, cameraX, cameraY, cameraZ,
                 (float) (floor - cameraY), shownReach);
             float waterOverEye = CameraWaterBody.get().waterOverEye(Minecraft.getInstance().gameRenderer.mainCamera());
-            Matrix4fc view = ClientRows.CLOUDS_IN_VIEW.isActive() ? LiteLightsRenderer.get().frame().viewProjection : null;
-            if (!draw.prepare(mainTarget, build, frame, old, leavingFrame, shadows, view, waterOverEye)) {
+            Matrix4fc viewProjection = LiteLightsRenderer.get().frame().viewProjection;
+            Matrix4fc view = ClientRows.CLOUDS_IN_VIEW.isActive() ? viewProjection : null;
+            updateNear(build);
+            if (!draw.prepare(mainTarget, build, frame, old, leavingFrame, shadows, view, waterOverEye, eyeOf(viewProjection))) {
                 return;
             }
             // Water writes no depth before the clouds do, so a cloud drawn first would hide the sea under it for good. From
@@ -806,9 +824,30 @@ public final class LayeredClouds {
             }
             draw.drawClouds(mainTarget);
             drawRain(mainTarget);
+            draw.drawInside(mainTarget);
         } catch (RuntimeException error) {
             RenderFeatureStatus.failed(RenderFeature.LAYERED_CLOUDS, error);
         }
+    }
+
+    /** Has the clouds round the camera follow it, in the shown build and the one it takes over from. */
+    private void updateNear(LayeredBuild build) {
+        double overFloor = cameraY - shownFloor;
+        NearClouds.Place now = new NearClouds.Place(build, cameraX - shownDriftX, overFloor, cameraZ - shownDriftZ);
+        NearClouds.Place before = null;
+        if (leaving != null) {
+            before = new NearClouds.Place(leaving, cameraX - leavingDriftX, cameraY - leavingFloor, cameraZ - leavingDriftZ);
+        } else if (changedFrom != null) {
+            before = new NearClouds.Place(changedFrom, now.cloudX(), overFloor, now.cloudZ());
+        }
+        float inWeather = 1.0f - 0.3f * pace.shownRain(1.0f) - 0.2f * pace.shownThunder(1.0f);
+        draw.near().update(now, before, shownChange * shownWhole, new NearClouds.Light(colourRed, colourGreen, colourBlue, inWeather, moonlight));
+    }
+
+    /** Where the picture is seen from, camera-relative: the place that every line of sight goes through. */
+    private Vector3f eyeOf(Matrix4fc viewProjection) {
+        Vector4f place = viewProjection.invert(new Matrix4f()).transform(new Vector4f(0.0f, 0.0f, 1.0f, 0.0f));
+        return eye.set(place.x / place.w, place.y / place.w, place.z / place.w);
     }
 
     private void drawRain(RenderTarget mainTarget) {
@@ -854,6 +893,7 @@ public final class LayeredClouds {
                 draw.drawClouds(mainTarget);
             }
             drawRain(mainTarget);
+            draw.drawInside(mainTarget);
         } catch (RuntimeException error) {
             RenderFeatureStatus.failed(RenderFeature.LAYERED_CLOUDS, error);
         }
@@ -867,84 +907,6 @@ public final class LayeredClouds {
         float reach = RenderSettingsAccess.current().sky().cloudReach();
         float vertical = Math.max(Math.abs(shownFloor - (float) cameraY), Math.abs(shownFloor + LayeredLevels.tallestBlocks() - (float) cameraY));
         return Math.max(vanilla, (float) Math.sqrt(reach * reach + vertical * vertical) + 64.0f);
-    }
-
-    // ---- Inside a cloud -----------------------------------------------------------------------
-
-    /**
-     * After sky-fog's frame update: inside a cloud the storm fog thickens toward the cloud's colour,
-     * closing in as the camera crosses the cloud's face.
-     */
-    private void onFrameUpdate(FrameState frame, RenderSettings settings) {
-        LayeredBuild build = shown;
-        inside = 0.0f;
-        if (build == null || !chosen(settings) || builtLevel != Minecraft.getInstance().level) {
-            return;
-        }
-        inside = insideNow(build);
-        if (inside <= 0.001f) {
-            inside = 0.0f;
-            return;
-        }
-        float density = INSIDE_FOG_DENSITY * inside;
-        float existing = frame.stormFog.w;
-        float weight = density / (existing + density);
-        float shade = insideShade();
-        frame.stormFog.set(LiteMath.lerp(frame.stormFog.x, colourRed * shade, weight), LiteMath.lerp(frame.stormFog.y, colourGreen * shade, weight),
-            LiteMath.lerp(frame.stormFog.z, colourBlue * shade, weight), Math.max(existing, density));
-        frame.featureFlags |= FrameFlags.FEATURE_STORM_FOG;
-    }
-
-    /**
-     * How far the view has closed in round the camera, 0..1: the shown build's veil, crossing from the one it took over
-     * from (or an empty sky) as it fades in, so a box appearing or going round the camera closes in or clears with it.
-     */
-    private float insideNow(LayeredBuild build) {
-        double overFloor = cameraY - shownFloor;
-        float now = LayeredInside.amount(build, cameraX - shownDriftX, overFloor, cameraZ - shownDriftZ);
-        LayeredBuild old = leaving;
-        LayeredBuild changed = changedFrom;
-        float before = 0.0f;
-        if (old != null) {
-            before = LayeredInside.amount(old, cameraX - leavingDriftX, cameraY - leavingFloor, cameraZ - leavingDriftZ);
-        } else if (changed != null) {
-            before = LayeredInside.amount(changed, cameraX - shownDriftX, overFloor, cameraZ - shownDriftZ);
-        }
-        return LayeredInside.between(before, now, shownChange * shownWhole);
-    }
-
-    /** Vanilla's fog, where LiteLights' own doesn't replace it: inside a cloud it closes in as the camera crosses a face. */
-    public void adjustVanillaFog(FogData fog) {
-        if (inside <= 0.0f || (LiteLightsRenderer.get().frame().featureFlags & FrameFlags.FEATURE_LITE_FOG) != 0) {
-            return;
-        }
-        fog.environmentalEnd = closeIn(fog.environmentalEnd);
-        fog.renderDistanceEnd = closeIn(fog.renderDistanceEnd);
-        fog.skyEnd = closeIn(fog.skyEnd);
-        fog.cloudEnd = closeIn(fog.cloudEnd);
-        float shade = insideShade();
-        fog.color.set(LiteMath.lerp(fog.color.x, colourRed * shade, inside * 0.8f), LiteMath.lerp(fog.color.y, colourGreen * shade, inside * 0.8f),
-            LiteMath.lerp(fog.color.z, colourBlue * shade, inside * 0.8f), fog.color.w);
-    }
-
-    private float closeIn(float distance) {
-        return closeIn(distance, INSIDE_SIGHT, inside);
-    }
-
-    /**
-     * A fog distance moved toward the sight deep inside a cloud by the veil, from its own value, so none jumps. The veil
-     * blends the fog's thickness (one over the distance), as LiteLights' own fog does with its density, not the distance:
-     * blending a few hundred blocks of sight toward 48 would leave the view clear until the veil is nearly whole.
-     */
-    static float closeIn(float distance, float inCloud, float veil) {
-        if (distance <= inCloud || inCloud <= 0.0f) {
-            return Math.min(distance, LiteMath.lerp(distance, inCloud, veil));
-        }
-        return 1.0f / LiteMath.lerp(1.0f / distance, 1.0f / inCloud, veil);
-    }
-
-    private float insideShade() {
-        return 0.85f * (1.0f - 0.3f * pace.shownRain(1.0f) - 0.2f * pace.shownThunder(1.0f));
     }
 
     // ---- Lifecycle ----------------------------------------------------------------------------
@@ -1041,9 +1003,10 @@ public final class LayeredClouds {
         return lastBuildMillis;
     }
 
-    /** How deep inside a cloud the veil says the camera is, 0..1. */
+    /** Whether the camera is in a cloud, 0..1: from 2 blocks outside its face to 4 blocks in. */
     public float insideAmount() {
-        return inside;
+        LayeredBuild build = shown;
+        return build == null ? 0.0f : LayeredInside.amount(build, cameraX - shownDriftX, cameraY - shownFloor, cameraZ - shownDriftZ);
     }
 
     /** The render thread's time in prepare since the last call, per frame: {mean, most} in milliseconds. Starts counting again. */

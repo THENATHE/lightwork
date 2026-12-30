@@ -68,6 +68,29 @@ class LayeredMesherTest {
     }
 
     @Test
+    void undersidesThatLookTheSameAreOneFace() {
+        // One and two steps thick side by side, then a step too many to look the same.
+        assertEquals(1, undersides(1, 2));
+        assertEquals(2, undersides(2, 3));
+        // Past the shade that is full, any thickness.
+        assertEquals(1, undersides(LayeredFaces.FULL_SHADE + 1, LayeredFaces.FULL_SHADE + 8));
+        assertEquals(2, undersides(LayeredFaces.FULL_SHADE, LayeredFaces.FULL_SHADE + 1));
+    }
+
+    /** How many faces the underside has of two clouds side by side, so many steps thick. */
+    private static int undersides(int first, int second) {
+        ChunkVoxels voxels = new ChunkVoxels();
+        fill(voxels, 4, 4, 1, 0, first);
+        fill(voxels, 5, 4, 1, 0, second);
+        int[] faces = new LayeredMesher().mesh(KEY, voxels, null, CLOSED);
+        int undersides = 0;
+        for (int face = 0; face < faces.length; face += 2) {
+            undersides += LayeredFaces.side(faces[face + 1]) == LayeredFaces.DOWN ? 1 : 0;
+        }
+        return undersides;
+    }
+
+    @Test
     void openSidesDrawBorderFaces() {
         ChunkVoxels voxels = new ChunkVoxels();
         fill(voxels, -1, 0, ChunkKey.CELLS + 2, 0, 1);

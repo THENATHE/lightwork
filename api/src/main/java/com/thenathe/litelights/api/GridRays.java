@@ -74,11 +74,13 @@ public final class GridRays {
      *                    is further than that from them; 1 for a ray each ("Share torch shadows")
      * @param coarseLight the light on blocks is worked out once for two by two pixels ("Torch light resolution")
      * @param mobsRead    mobs are lit with what the rays for the screen found and send none of their own ("Mobs share torch rays")
+     * @param hardwareRaysToo in Ray Traced the lamps' hardware rays are sent for the screen as well, so that all of the above holds
+     *                    for them, and not by whatever is drawn ("Faster torch rays")
      */
     public record TorchShadows(int halvings, boolean slowerTurns, int strongest, boolean sparesRays, boolean softEdges, int sharedWithin, boolean coarseLight,
-                               boolean mobsRead) {
+                               boolean mobsRead, boolean hardwareRaysToo) {
         /** Every ray of every lamp in every pixel. */
-        public static final TorchShadows PLAIN = new TorchShadows(0, false, 0, false, false, 1, false, false);
+        public static final TorchShadows PLAIN = new TorchShadows(0, false, 0, false, false, 1, false, false, false);
     }
 
     private GridRays() {

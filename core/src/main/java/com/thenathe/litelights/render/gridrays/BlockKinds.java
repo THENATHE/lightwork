@@ -1,33 +1,22 @@
 package com.thenathe.litelights.render.gridrays;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.GridRays;
 import com.thenathe.litelights.render.RenderSettingsAccess;
+import com.thenathe.litelights.render.compat.SharedSpaces;
 import com.thenathe.litelights.render.feature.shapes.Growth;
 import com.thenathe.litelights.render.feature.shapes.GrowthRules;
 import com.thenathe.litelights.render.feature.shapes.ThickPart;
 import com.thenathe.litelights.render.feature.vegetation.VegetationMaterials;
 import com.thenathe.litelights.render.material.MaterialClassifier;
 import com.thenathe.litelights.render.material.MaterialIds;
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
-import net.minecraft.client.renderer.texture.SpriteContents;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -35,7 +24,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
-import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -60,6 +48,8 @@ public final class BlockKinds {
     private final int[] maskWords;
     /** What {@link #growthIndex} says, or empty while nothing grows out of blocks. */
     private final int[] growthCodes;
+    /** The kinds of shared block spaces, null without Joinery. */
+    private @Nullable SharedKinds shared;
 
     private BlockKinds(int[] codes, byte[] sorts, int[] growthCodes, KindTables tables) {
         this.codes = codes;
@@ -95,6 +85,17 @@ public final class BlockKinds {
         return id >= 0 && id < sorts.length ? sorts[id] : GridFormat.BLOCK_SPECIAL;
     }
 
+    /** How the wind moves a block, one of {@link GridFormat#KIND_SWAYS_AS_GRASS} and those after it, or 0. */
+    int swayOf(BlockState state) {
+        int code = codeOf(state);
+        int flags = code < GridFormat.FIRST_KIND_CODE ? 0 : kindWords[(code - GridFormat.FIRST_KIND_CODE) * GridFormat.KIND_WORDS + 1];
+        return flags & (GridFormat.KIND_SWAYS_AS_GRASS | GridFormat.KIND_SWAYS_AS_PLANT | GridFormat.KIND_IS_UPPER_HALF);
+    }
+
+    @Nullable SharedKinds shared() {
+        return shared;
+    }
+
     int[] kindWords() {
         return kindWords;
     }
@@ -113,7 +114,8 @@ public final class BlockKinds {
 
     /** Reads models and textures, which the game has ready from the end of a resource load on. Any thread. */
     public static BlockKinds build() {
-        Builder builder = new Builder(Minecraft.getInstance().getModelManager().getBlockStateModelSet());
+        BlockStateModelSet models = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
+        Builder builder = new Builder(models, new KindTables());
         int size = Block.BLOCK_STATE_REGISTRY.size();
         int[] codes = new int[size];
         for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
@@ -141,7 +143,11 @@ public final class BlockKinds {
         }
         int[] growthCodes = RenderSettingsAccess.current().shapes().extras().isAnyOn() ? builder.growthCodes() : new int[0];
         builder.tables.check();
-        return new BlockKinds(codes, sorts, growthCodes, builder.tables);
+        BlockKinds kinds = new BlockKinds(codes, sorts, growthCodes, builder.tables);
+        if (SharedSpaces.get().active()) {
+            kinds.shared = new SharedKinds(models, kinds);
+        }
+        return kinds;
     }
 
     private static int sortOf(BlockState state, int code, int[] kindWords) {
@@ -169,6 +175,10 @@ public final class BlockKinds {
         return GridRays.castsNothing(state);
     }
 
+    static KindTables.Box boxOf(AABB box) {
+        return new KindTables.Box((float) box.minX, (float) box.minY, (float) box.minZ, (float) box.maxX, (float) box.maxY, (float) box.maxZ);
+    }
+
     private static boolean hasNoCollision(BlockState state) {
         try {
             return state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
@@ -177,42 +187,49 @@ public final class BlockKinds {
         }
     }
 
-    private static final class Builder {
+    static final class Builder {
         private static final Direction[] DIRECTIONS = Direction.values();
 
         private final BlockStateModelSet models;
-        private final KindTables tables = new KindTables();
-        private final Map<Identifier, Optional<KindTables.Alpha>> alphaBySprite = new HashMap<>();
-        private final Map<Identifier, Integer> maskBySprite = new HashMap<>();
+        private final KindTables tables;
+        private final FaceReader reader;
         private final RandomSource random = RandomSource.create(0L);
         private final List<BlockStateModelPart> parts = new ArrayList<>();
         private int kindsLeftOut;
 
-        Builder(BlockStateModelSet models) {
+        Builder(BlockStateModelSet models, KindTables tables) {
             this.models = models;
+            this.tables = tables;
+            reader = new FaceReader(tables, false);
         }
 
         int codeOf(BlockState state) {
             if (state.isAir() || castsNothing(state)) {
                 return GridFormat.CODE_NOTHING;
             }
+            if (state.getRenderShape() == RenderShape.MODEL && state.isSolidRender()) {
+                return GridFormat.CODE_SOLID;
+            }
+            BlockShapes shapes = shapesOf(state);
+            if (shapes.faces().isEmpty()) {
+                return kindOf(List.of(), shapes.boxes(), 0);
+            }
+            return isWholeCube(shapes.faces()) ? GridFormat.CODE_SOLID : kindOf(shapes.faces(), List.of(), swayOf(state));
+        }
+
+        /** The faces of a block's model, or the boxes of its outline if they are too many or a block entity draws it. */
+        BlockShapes shapesOf(BlockState state) {
             if (state.getRenderShape() == RenderShape.MODEL) {
-                if (state.isSolidRender()) {
-                    return GridFormat.CODE_SOLID;
-                }
                 List<KindTables.Face> faces = facesOf(state);
                 if (faces.size() > GridFormat.MOST_SHAPES_PER_KIND) {
-                    return kindOf(List.of(), outlineOf(state), 0);
+                    return new BlockShapes(List.of(), outlineOf(state));
                 }
                 if (!faces.isEmpty()) {
-                    return isWholeCube(faces) ? GridFormat.CODE_SOLID : kindOf(faces, List.of(), swayOf(state));
+                    return new BlockShapes(faces, List.of());
                 }
             }
             // portals have an outline too, but they are light and not matter
-            if (state.hasBlockEntity() && !state.is(BlockTags.PORTALS)) {
-                return kindOf(List.of(), outlineOf(state), 0);
-            }
-            return GridFormat.CODE_NOTHING;
+            return state.hasBlockEntity() && !state.is(BlockTags.PORTALS) ? new BlockShapes(List.of(), outlineOf(state)) : BlockShapes.NONE;
         }
 
         /** How the wind moves a block whose model is in {@link #parts}, as its vertices are told by its textures' material. */
@@ -276,88 +293,15 @@ public final class BlockKinds {
             List<KindTables.Face> faces = new ArrayList<>();
             for (BlockStateModelPart part : parts) {
                 if (part instanceof ThickPart thick) {
-                    addFaces(thick.shadowFaces(), faces);
+                    reader.add(thick.shadowFaces(), faces);
                     continue;
                 }
                 for (Direction direction : DIRECTIONS) {
-                    addFaces(part.getQuads(direction), faces);
+                    reader.add(part.getQuads(direction), faces);
                 }
-                addFaces(part.getQuads(null), faces);
+                reader.add(part.getQuads(null), faces);
             }
             return faces;
-        }
-
-        private void addFaces(List<BakedQuad> quads, List<KindTables.Face> faces) {
-            for (BakedQuad quad : quads) {
-                if (quad.materialInfo().layer().translucent()) {
-                    continue;
-                }
-                TextureAtlasSprite sprite = quad.materialInfo().sprite();
-                float[] corner = position(quad.position(0));
-                float[] alongU = minus(position(quad.position(1)), corner);
-                float[] alongV = minus(position(quad.position(3)), corner);
-                float[] texel = texel(sprite, quad.packedUV(0));
-                float[] texelAlongU = minus(texel(sprite, quad.packedUV(1)), texel);
-                float[] texelAlongV = minus(texel(sprite, quad.packedUV(3)), texel);
-                KindTables.Alpha alpha = alphaOf(sprite);
-                KindTables.Cover cover = alpha == null ? KindTables.Cover.ALL : KindTables.cover(alpha, texel, texelAlongU, texelAlongV);
-                if (cover == KindTables.Cover.NONE) {
-                    continue;
-                }
-                int mask = cover == KindTables.Cover.ALL ? 0 : maskBySprite.computeIfAbsent(sprite.contents().name(), name -> tables.mask(alpha));
-                faces.add(new KindTables.Face(corner, alongU, alongV, texel, texelAlongU, texelAlongV, mask));
-            }
-        }
-
-        private static float[] position(Vector3fc position) {
-            return new float[] {position.x(), position.y(), position.z()};
-        }
-
-        private static float[] minus(float[] a, float[] b) {
-            float[] difference = new float[a.length];
-            for (int i = 0; i < a.length; i++) {
-                difference[i] = a[i] - b[i];
-            }
-            return difference;
-        }
-
-        /** A corner's place in its texture, in texels of the first frame. */
-        private static float[] texel(TextureAtlasSprite sprite, long packedUv) {
-            SpriteContents contents = sprite.contents();
-            float u = (UVPair.unpackU(packedUv) - sprite.getU0()) / (sprite.getU1() - sprite.getU0());
-            float v = (UVPair.unpackV(packedUv) - sprite.getV0()) / (sprite.getV1() - sprite.getV0());
-            return new float[] {u * contents.width(), v * contents.height()};
-        }
-
-        /** Null for a texture that can't be read, which then counts as having no holes. */
-        private KindTables.@Nullable Alpha alphaOf(TextureAtlasSprite sprite) {
-            return alphaBySprite.computeIfAbsent(sprite.contents().name(), name -> Optional.ofNullable(readAlpha(sprite.contents()))).orElse(null);
-        }
-
-        private static KindTables.@Nullable Alpha readAlpha(SpriteContents contents) {
-            Optional<Resource> resource = Minecraft.getInstance().getResourceManager()
-                .getResource(contents.name().withPath(path -> "textures/" + path + ".png"));
-            if (resource.isEmpty()) {
-                return null;
-            }
-            try (InputStream stream = resource.get().open(); NativeImage image = NativeImage.read(stream)) {
-                int width = contents.width();
-                int height = contents.height();
-                // an animated texture has its frames below each other, and the first is as good as any
-                if (image.getWidth() < width || image.getHeight() < height) {
-                    return null;
-                }
-                int[] pixels = image.getPixelsABGR();
-                boolean[] opaque = new boolean[width * height];
-                for (int y = 0; y < height; y++) {
-                    for (int x = 0; x < width; x++) {
-                        opaque[x + y * width] = (pixels[x + y * image.getWidth()] >>> 24) >= 128;
-                    }
-                }
-                return new KindTables.Alpha(width, height, opaque);
-            } catch (IOException | RuntimeException unreadable) {
-                return null;
-            }
         }
 
         /** Whether each of the six sides of the block is closed by a face without holes, as for a furnace or a full cube of another mod. */
@@ -383,7 +327,7 @@ public final class BlockKinds {
                 outline = List.of(bounds);
             }
             for (AABB box : outline) {
-                boxes.add(new KindTables.Box((float) box.minX, (float) box.minY, (float) box.minZ, (float) box.maxX, (float) box.maxY, (float) box.maxZ));
+                boxes.add(boxOf(box));
             }
             return boxes;
         }

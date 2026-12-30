@@ -76,6 +76,29 @@ What it holds:
   clouds look different underneath and up close (`BodyReliefTest`). `LayeredBuild.cloudBaseAround` gives the underside
   round a point; the floor is still the lowest any cloud reaches. A storm's domes get the same billows and stairs and
   still stand on the floor; its deck and a thunderstorm's anvil are as they were.
+- **Puffed shapes** (since 1.9.0, `ONE_NINE`, asked for with `withShapes` or `FairClouds.ONE_NINE_DEFAULTS`; nothing draws
+  them unless asked): 1.4.0's meaning, covers and sizes, with the clouds heaped from many overlapping flattened balls
+  instead of domed on one floor. A body is a few uneven heaps along a bent line, each with a floor of its own and climbing
+  in stories that step sideways and downwind, with small puffs on its shoulders, shelves out of its flanks and bites out of
+  its rim (`Puff`, `PuffBody`). So it has several heads and bays, overhangs with open air under them, and an underside that
+  is hollow under the tall heaps and higher at the rim. Each has an age, drawn once and kept for good: growing (crisp),
+  mature, or dissolving (lower and torn, most of all downwind). Each also takes one of eleven forms from its own hash
+  (`PuffForm`): small heaps, small towers and streaks; middling heaps, twins, rows of turrets and long rolls; and among the
+  tall clouds plain heaps, many-headed towers, great stepped masses and anvils. The last three are a storm's shapes in fair
+  weather, as dry and bright as any other cloud; they are half of the tall clouds, so most skies have one or two within
+  1,500 blocks. The low and middle levels' flat clouds are patches of
+  puffs with a crown and a belly each (`PuffFlats`); the middle level's are rounded cells with gaps, here and there drawn
+  out into rolls, and its grid is ten steps tall for them (four before; the older shapes still use the lowest four). The
+  high and top levels' wisps are unchanged. A storm's masses are heaped the same way, as large and as tall as its domes,
+  and a mature thunderstorm's anvil tapers downwind with the tower's head standing out over it; the wind is
+  `LayeredWeather.withWind`'s. Fair-weather clouds lean west whatever the wind, so they never change shape. Every cloud is
+  one piece (`PuffedShapesTest`). A column may hold several runs of cloud: `LayeredBuild.faceDistance` answers for any
+  point of any level. At 1.0.0's sizes the shapes stay 1.0.0's, as with `ONE_FOUR`.
+- **Undersides** (since 1.9.1): undersides and tops that no shader can tell apart are drawn as one face. A single step of cloud
+  over a face and none give the same shade, and so does everything from 22 steps on, so `LayeredFaces.asSeen` counts them
+  as one before faces are joined. The boxes are the same, with 1 to 6 % fewer faces. `LayeredUnderside.around` says how near a
+  point is to the underside of the clouds round it, how much cloud lies over that and how stormy it is, evenly from block to
+  block, so that a camera that rises into a cloud goes from its grey base into the white and doesn't jump.
 - **Detail** (since 1.4.0): how far the full-size boxes reach before they widen with the distance, 50 to 300 % of the
   160 boxes every earlier version kept (`LayeredChunks.select`, the build request's `detail`, `Holder.detail`); 100 %
   chooses exactly the chunks earlier versions chose. Far chunks leave out noise finer than their boxes and bodies
@@ -88,6 +111,10 @@ What it holds:
 - **How a new build takes over on screen** (`LayeredFade`, since 1.3.0): the ease and the timing both mods use, so a
   change of weather, a new sky or the first clouds in a world fade in rather than pop, and the shown build stays until
   the next is ready.
+- **Cloud cover** (since 1.8.0, `CloudCover` in the build request): how much of its fair-weather cloud each place keeps, as
+  one amount for the whole sky, a map of amounts over the land, or both. Lightwork has fewer clouds over dry land and at
+  night with it. Bodies are kept or dropped whole, storms take no notice, and only the chunks where it changed are
+  sampled again. A request without one draws the sky as before.
 - **The settings both mods share** (`SharedCloudSettings`): which kind of cloud (on 26.4 the mods offer only vanilla's
   and the Layered clouds; the `volumetric` id stays for 26.3's mods), how many levels, the fair-weather
   settings and (since 1.4.0) the detail; the mod with the highest priority draws the clouds and keeps the settings, and the other mod's screen shows
@@ -99,7 +126,8 @@ Each mod nests the library's jar (Fabric's jar-in-jar, Loom's `include`) and dep
 `"layered_clouds": ">=1.0.0"` (or the oldest version with every call it makes: `>=1.1.0` for the fair-weather settings,
 `>=1.3.0` for clear patches and `LayeredFade`, `>=1.4.0` for the rounded shapes, the detail and `LayeredInside`,
 `>=1.5.0` for `LayeredWeather.withWind` and the build request's camera height, `>=1.7.0` for
-`LayeredBuild.cloudBaseAround` and `ChunkVoxels.lowest`).
+`LayeredBuild.cloudBaseAround` and `ChunkVoxels.lowest`, `>=1.8.0` for `LayeredBuild.markClouds`
+and `CloudCover`, `>=1.9.0` for the puffed shapes, `>=1.9.1` for `LayeredUnderside`).
 With both mods installed, Fabric Loader keeps one copy, the newest. Within 1.x the API only gains: `ApiOneZeroTest` makes
 every 1.0.0 call and must keep compiling and passing unchanged, so an older mod runs on a newer library, and draws the
 same fair-weather sky on it (storms take the newer library's shapes). A holder from a 1.0.0 mod has no fair-weather settings (`fairClouds()` is null), and a screen leaves
@@ -118,8 +146,9 @@ exported; in a development checkout it is this repository beside the mod's.
 JAVA_HOME=<a Java 25 JDK> ./gradlew build
 ```
 
-The jar is written to `build/libs/`. `-Playeredclouds.preview=<folder>` draws pictures of the field from the tests;
-`-Playeredclouds.probe=true` prints the cost probe's readings.
+The jar is written to `build/libs/`. `-Playeredclouds.preview=<folder>` draws pictures of the field from the tests,
+with sheets of the rounded and the puffed clouds side by side; `-Playeredclouds.probe=true` prints the cost probe's
+readings and the two sets' shapes in numbers (`ShapeProbe`).
 
 ## Licence
 

@@ -6,6 +6,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.CameraView;
 import com.thenathe.litelights.api.GridRays;
+import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.RealShadows;
 import com.thenathe.litelights.api.RoundShadows;
 import com.thenathe.litelights.api.ShadowDepth;
@@ -21,6 +22,7 @@ import com.thenathe.litelights.config.ShadowReach;
 import com.thenathe.litelights.render.api.LiteRenderEvents;
 import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
+import com.thenathe.litelights.render.compat.SharedSections;
 import com.thenathe.litelights.render.compat.SodiumSupport;
 import com.thenathe.litelights.render.feature.upscale.WorldScale;
 import com.thenathe.litelights.render.feature.water.CameraWaterBody;
@@ -40,6 +42,7 @@ import com.thenathe.litelights.render.frame.WeatherPreview;
 import com.thenathe.litelights.render.frame.WorldProjection;
 import com.thenathe.litelights.render.hdr.HdrOutput;
 import com.thenathe.litelights.render.material.MaterialAtlas;
+import com.thenathe.litelights.render.pipeline.LandShading;
 import com.thenathe.litelights.render.pipeline.TracedSunVariants;
 import com.thenathe.litelights.render.pipeline.UniformBinder;
 import com.thenathe.litelights.render.compat.SodiumSupport;
@@ -108,6 +111,7 @@ public final class LiteLightsRenderer {
     private @Nullable UniformBinder binder;
     /** The blocks that grid rays are stepped through, or null on a device that can't have them. */
     private @Nullable BlockGrid grid;
+    private boolean isGridWanted;
     /** Where shaders find the grid in this frame, 0 for nowhere. */
     private long gridAddress;
     private BlockGrid.@Nullable Frame gridFrame;
@@ -188,6 +192,7 @@ public final class LiteLightsRenderer {
         binder = new UniformBinder(uniforms.world(), uniforms.neutral(), uniforms.hand());
         grid = BlockGrid.create();
         GridRays.setClearRooms(this::clearAroundLamp);
+        SharedSections.register();
         GridRays.setMoversAround(this::moversSeenFromLamp);
         LiteLightsClient.LOG.info("Renderer ready ({})", RenderSystem.getBackendDescription());
         StartupTrace.graphics(RenderSystem.getDevice().getDeviceInfo());
@@ -330,6 +335,7 @@ public final class LiteLightsRenderer {
         StartupTrace.frameStarting();
         WorldScale.get().frameStarting();
         AbTiming.frameStarting();
+        ModuleEvents.FRAME_STARTING.invoker().onFrameStarting();
     }
 
     /**
@@ -497,6 +503,7 @@ public final class LiteLightsRenderer {
             | (softShadowPicture == null ? 0 : FrameFlags.REUSED_SHADOWS)
             | (softShadowPicture != null && softShadows.hasTracedMobs() ? FrameFlags.REUSED_MOB_SHADOWS : 0)
             | GRID_TEST_FLAGS;
+        frame.featureValuesB.w = LandShading.leastShown();
         frame.featureValuesD.x = PackResolution.packedWaterGrid();
         frame.materialGridShift = materials.gridShift();
         System.arraycopy(materials.oreRocks(), 0, frame.oreRocks, 0, frame.oreRocks.length);
@@ -628,7 +635,8 @@ public final class LiteLightsRenderer {
      */
     private long updateGrid(Minecraft minecraft, @Nullable ClientLevel currentLevel, float partialTicks, boolean sunCasts) {
         gridFrame = null;
-        if (grid == null || currentLevel == null || !sunCasts && !GridRays.wantedByLamps()) {
+        isGridWanted = grid != null && currentLevel != null && (sunCasts || GridRays.wantedByLamps());
+        if (!isGridWanted) {
             GridRays.setInUse(false);
             return 0L;
         }
@@ -647,7 +655,7 @@ public final class LiteLightsRenderer {
             LiteLightsOptions.TORCH_MISC_OPTIMIZATIONS.on(), LiteLightsOptions.TORCH_SHADOW_EDGES.get() == LiteLightsOptions.ShadowEdges.BLUR,
             LiteLightsOptions.SHARE_TORCH_SHADOWS.get().blocks(),
             LiteLightsOptions.TORCH_LIGHT_RESOLUTION.get() == LiteLightsOptions.TorchLightResolution.HALF,
-            LiteLightsOptions.MOBS_SHARE_TORCH_RAYS.on()));
+            LiteLightsOptions.MOBS_SHARE_TORCH_RAYS.on(), LightOptions.FAST_TRACED_TORCHES.on()));
         return gridFrame == null ? 0L : gridFrame.header();
     }
 
@@ -673,6 +681,16 @@ public final class LiteLightsRenderer {
     /** What the block grid holds, or null without one. */
     public BlockGrid.@Nullable Stats gridStats() {
         return grid == null ? null : grid.stats();
+    }
+
+    /** Whether the blocks near the camera are where rays find them, for the loading screen to wait for: without them nothing casts a shadow. */
+    public boolean isGridReady() {
+        ClientLevel current = Minecraft.getInstance().level;
+        if (grid == null || current == null) {
+            return true;
+        }
+        // before its first frame nobody knows what a level asks for
+        return current == level && (!isGridWanted || grid.isReadyAround(camera.x, camera.z));
     }
 
     /** Sections the block grid still has to take in, or -1 while it isn't in use. */

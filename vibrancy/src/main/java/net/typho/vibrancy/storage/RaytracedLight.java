@@ -1,5 +1,6 @@
 package net.typho.vibrancy.storage;
 
+import com.thenathe.litelights.api.SharedBlocks;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.air.HiddenLight;
 import com.thenathe.vibrancyvulkanized.air.LampAir;
@@ -10,6 +11,7 @@ import com.thenathe.vibrancyvulkanized.render.BlockLightRenderer;
 import com.thenathe.vibrancyvulkanized.render.CubeShadowProjection;
 import com.thenathe.vibrancyvulkanized.render.EntityGeometry;
 import com.thenathe.vibrancyvulkanized.render.EntityShadowMaps;
+import com.thenathe.vibrancyvulkanized.render.LampBox;
 import com.thenathe.vibrancyvulkanized.render.LampGrid;
 import com.thenathe.vibrancyvulkanized.render.LightFrame;
 import com.thenathe.vibrancyvulkanized.render.LightLimit;
@@ -55,6 +57,7 @@ public class RaytracedLight implements AutoCloseable {
     private final boolean castsOnly;
     private final boolean isForLamps;
     private @Nullable SharedShadows sharedShadows;
+    private int ownBox = LampBox.WHOLE_BLOCK;
 
     /** How often it was looked up where its light gets to, see {@link #collect}. */
     public int numCollects;
@@ -108,6 +111,21 @@ public class RaytracedLight implements AutoCloseable {
         count++;
     }
 
+    /** For a lamp that is one of several blocks in its space, and shines from where it stands there. */
+    public RaytracedLight(BlockPos pos, SharedBlocks.Piece lamp, BlockLightType.Raytraced.Info info) {
+        this(pos, lamp.state(), info);
+        x += lamp.x();
+        y += lamp.y();
+        z += lamp.z();
+        ownBox = LampBox.of(lamp, info.offset().x(), info.offset().y(), info.offset().z());
+    }
+
+    /** The same for the shadows of a light that something else draws. {@code spot} is over the middle of the block that shines. */
+    public RaytracedLight(ShadowSpots.Spot spot, SharedBlocks.Piece lamp) {
+        this(spot);
+        ownBox = LampBox.of(lamp, 0.5, 0.5, 0.5);
+    }
+
     /** For the shadows of a light that something else draws, which adds nothing to the picture itself. See {@link ShadowSpots}. */
     public RaytracedLight(ShadowSpots.Spot spot) {
         this(spot, false);
@@ -143,6 +161,11 @@ public class RaytracedLight implements AutoCloseable {
     /** Whether its shadows are those of lamps, which take them into account themselves. */
     public final boolean isForLamps() {
         return isForLamps;
+    }
+
+    /** Where rays to the lamp end, see {@link LampBox}. */
+    public final int ownBox() {
+        return ownBox;
     }
 
     /** Null for a lamp with shadows of its own. */

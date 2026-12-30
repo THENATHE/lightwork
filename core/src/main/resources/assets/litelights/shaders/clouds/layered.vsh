@@ -5,14 +5,15 @@
 // per face, four vertices each, read from a list of faces in a texel buffer
 // (Layered Clouds' LayeredFaces, two 32-bit words a face; keep the bits in step with it). Each face
 // is lit flat, as Fancy's are, by LiteLights' sun, sky and moon, so the fragment shader only
-// dithers. Drawn twice with the same shader (a depth pass, then the colour where the depth
-// matches), so the position must come out bit for bit the same both times.
+// dithers. Drawn twice (a depth pass, LITE_CLOUD_DEPTH, then the colour where the depth matches),
+// so the position must come out bit for bit the same both times.
 
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:projection.glsl>
 #include <litelights:frame.glsl>
 #include <litelights:skyfog/atmosphere.glsl>
 #include <litelights:skyfog/lightning.glsl>
+#include <litelights:clouds/face_light.glsl>
 
 invariant gl_Position;
 
@@ -26,6 +27,8 @@ layout(std140) uniform LayeredCloudInfo {
                         // water's surface lies over the eye while the camera is under water (0 in the air)
     vec4 CloudWhole;    // the whole build shows where the dither is under x and at or over y: (1, 0) all of it; a build
                         // fading in over another has (p, 0) and the one it replaces (1, p) (Layered Clouds' LayeredFade)
+    vec4 CloudEye;      // xyz the eye, camera-relative (view bobbing moves it); w how near a face starts to give way to the
+                        // cloud behind it (layered.fsh), 0 with no cloud that near
 };
 
 uniform usamplerBuffer LayeredCloudFaces;
@@ -38,9 +41,8 @@ layout(location = 1) out vec3 vertexShown;
 // layered.fsh, which is worked out per pixel.
 layout(location = 2) out vec3 vertexPosition;
 layout(location = 3) flat out float vertexWaterOverEye;
+layout(location = 4) flat out vec4 vertexEye;
 
-const int DOWN = 0;
-const int UP = 1;
 const int WEST = 4;
 const uint APPEARING = 1u;
 const uint GOING = 2u;
@@ -56,46 +58,16 @@ const vec3 CORNERS[24] = vec3[](
     vec3(1.0, 0.0, 0.0), vec3(1.0, 1.0, 0.0), vec3(1.0, 1.0, 1.0), vec3(1.0, 0.0, 1.0)
 );
 
-const vec3 NORMALS[6] = vec3[](
-    vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -1.0),
-    vec3(0.0, 0.0, 1.0), vec3(-1.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0)
-);
-
-// Fancy's fixed shade by side (bottoms darkest, north and south a little darker than west and
-// east), which is what makes the boxes read as boxes.
-const float SIDE_SHADE[6] = float[](0.72, 1.0, 0.84, 0.84, 0.92, 0.92);
-
-// The light on one face, flat over the whole face. Tops take the sun's colour and the sides
-// toward the sun a little more of it; undersides the cool shade of the sky. A low sun warms what
-// faces it, the undersides included once it has sunk under them, which is the warm rim a sunset
-// gives each cloud. Under a tall or stormy cloud the lower faces sink into its shade.
-vec3 faceLight(int side, float stepsOver, float storm) {
-    vec3 normal = NORMALS[side];
-    float daylight = LiteSunColor.a;
-    float sunFacing = max(dot(normal, LiteSunDirection.xyz), 0.0);
-    vec3 sunlit = mix(vec3(1.0), LiteSunColor.rgb, 0.55);
-    vec3 skyShade = mix(vec3(0.74, 0.78, 0.86), LiteHazeColor.rgb * 1.1, 0.35);
-    float lit = side == UP ? 1.0 : (side == DOWN ? 0.3 : 0.72);
-    vec3 light = mix(skyShade, sunlit, lit) * SIDE_SHADE[side];
-    light *= mix(0.94, 1.06, sunFacing);
-    // The sunset's warmth: strongest as the sun nears the horizon, on whatever faces it.
-    float lowSun = 1.0 - smoothstep(0.05, 0.45, abs(LiteSunDirection.w));
-    light += LiteSunGlow.rgb * (0.35 + 0.65 * lowSun) * sunFacing * (1.0 - daylight * 0.55) * 1.8;
-    float under = side == UP ? 0.2 : (side == DOWN ? 1.0 : 0.45);
-    float mass = smoothstep(0.0, 22.0, stepsOver) * under * 0.36;
-    // A storm's tops stay sunlit from above; its sides and base darken.
-    float stormy = storm * (side == UP ? 0.06 : mix(0.18, 0.6, under));
-    vec3 stormTint = mix(vec3(1.0), vec3(0.85, 0.89, 0.97), storm);
-    return light * stormTint * (1.0 - min(mass + stormy, 0.8));
-}
-
 // A storm deck's walls (weather-lines-123): under a storm the walls low on a cloud, up to about a
 // deck's thickness over its base, take this share of the underside's shade, so seen from below the
 // deck's one-step walls don't stand out as bright zigzag lines against its dark base. They take it in
 // full up to DECK_WALL_FULL steps over their level's base (a middle step, so an eight-step deck's walls are
 // covered) and none from DECK_WALL_NONE steps, so a tall storm body's sides keep their own light
-// above the deck and still read as sides. Fair-weather clouds (storm 0) are untouched.
+// above the deck and still read as sides. Fair-weather clouds (storm 0) are untouched, and from DECK_STORMY on it
+// is all of that share: a rain deck is a quarter to four fifths as stormy as a thunderhead, and with less for less its
+// walls stood out as pale lines still.
 const float DECK_WALL_SHADE = 0.8;
+const float DECK_STORMY = 0.2;
 const float DECK_WALL_FULL = 4.0;
 const float DECK_WALL_NONE = 10.0;
 
@@ -105,7 +77,7 @@ vec3 deckWallLight(int side, float stepsOver, float storm, float middleStep) {
         return light;
     }
     float low = 1.0 - smoothstep(DECK_WALL_FULL, DECK_WALL_NONE, middleStep);
-    return mix(light, faceLight(DOWN, stepsOver, storm), DECK_WALL_SHADE * storm * low);
+    return mix(light, faceLight(DOWN, stepsOver, storm), DECK_WALL_SHADE * smoothstep(0.0, DECK_STORMY, storm) * low);
 }
 
 void hide() {
@@ -114,6 +86,7 @@ void hide() {
     vertexShown = vec3(0.0);
     vertexPosition = vec3(0.0);
     vertexWaterOverEye = 0.0;
+    vertexEye = vec4(0.0);
 }
 
 void main() {
@@ -170,8 +143,7 @@ void main() {
 
     float fade = smoothstep(CloudChange.y, CloudChange.z, length(position.xz));
     if (lite_feature(LITE_FEATURE_LITE_FOG)) {
-        // The same air as the land's along the same line of sight: haze far off, the storm fog
-        // (and a cloud's veil round the camera) near.
+        // The same air as the land's along the same line of sight: haze far off, the storm fog near.
         if (lite_feature(LITE_FEATURE_HAZE)) {
             vec4 air = lite_air(position, 1.0);
             colour = mix(colour, air.rgb, min(air.a, 0.9));
@@ -184,4 +156,5 @@ void main() {
     vertexShown = vec3(1.0 - fade, min(change == APPEARING ? progress : 2.0, CloudWhole.x), max(change == GOING ? progress : -1.0, CloudWhole.y));
     vertexPosition = position;
     vertexWaterOverEye = CloudChange.w;
+    vertexEye = CloudEye;
 }
