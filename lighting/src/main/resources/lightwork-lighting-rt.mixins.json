@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.thenathe.lightwork.lighting.rt.mixin",
+  "plugin": "com.thenathe.lightwork.lighting.compat.LightingMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "LevelExtractorMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

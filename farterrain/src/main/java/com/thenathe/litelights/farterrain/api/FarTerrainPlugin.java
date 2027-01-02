@@ -1,14 +1,24 @@
 package com.thenathe.litelights.farterrain.api;
 
-/**
- * A mod's hook into LiteLights' far terrain, found through the Fabric entrypoint
- * {@code "litelights:farterrain"} in the mod's {@code fabric.mod.json} (client side), so the mod
- * needs no hard dependency on LiteLights: without it the entrypoint is never called. Called once,
- * as far terrain starts.
- */
+/** @deprecated use {@link com.thenathe.lightwork.farterrain.api.FarTerrainPlugin} */
+@Deprecated
 public interface FarTerrainPlugin {
-    /** The entrypoint's key. */
     String ENTRYPOINT = "litelights:farterrain";
 
     void registerFarTerrain(FarTerrainRegistrar registrar);
+
+    /** The plugin as one of today's. */
+    static com.thenathe.lightwork.farterrain.api.FarTerrainPlugin of(FarTerrainPlugin plugin) {
+        return registrar -> plugin.registerFarTerrain(new FarTerrainRegistrar() {
+            @Override
+            public void blockRewrite(BlockRewrite rewrite) {
+                registrar.blockRewrite(rewrite);
+            }
+
+            @Override
+            public void predictionProvider(PredictionProvider provider) {
+                registrar.predictionProvider(square -> provider.addTo(PredictedSquare.of(square)));
+            }
+        });
+    }
 }

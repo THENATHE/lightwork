@@ -1,23 +1,23 @@
 // The core module: everything in Lightwork that isn't a module of its own yet. It implements the
 // internal API (:api) and builds the one jar Lightwork ships, merging :api, :farterrain, :clouds,
-// :headroom and :vibrancy into it.
+// :engine and :lighting into it.
 evaluationDependsOn(':api')
 evaluationDependsOn(':farterrain')
 evaluationDependsOn(':clouds')
-evaluationDependsOn(':headroom')
-evaluationDependsOn(':vibrancy')
+evaluationDependsOn(':engine')
+evaluationDependsOn(':lighting')
 
 base { archivesName = 'lightwork' }
 
 dependencies {
     implementation project(':api')
-    // Far terrain starts through the litelights:module entrypoint and is reached only through the
+    // Far terrain starts through the lightwork:module entrypoint and is reached only through the
     // API, so core never compiles against it; it is on the runtime classpath for tests and dev runs.
     runtimeOnly project(':farterrain')
-    // Headroom's switches and shared Vulkan layer.
-    implementation project(':headroom')
-    // Vibrancy has entrypoints of its own in fabric.mod.json, and core never compiles against it either.
-    runtimeOnly project(':vibrancy')
+    // The engine module's switches and shared Vulkan layer.
+    implementation project(':engine')
+    // The lighting module has entrypoints of its own in fabric.mod.json, and core never compiles against it either.
+    runtimeOnly project(':lighting')
     // The new clouds' field, mesher and pace: plain Java that core draws, so core compiles against it.
     // Its classes rather than the project: Loom asks a project dependency for a classpath of its own
     // making, which a plain Java project has none of.
@@ -29,16 +29,23 @@ dependencies {
     // (layered_clouds), so with Almanac installed too Fabric Loader keeps one copy, the newest.
     implementation 'com.thenathe:layered-clouds:1.11.0'
     include 'com.thenathe:layered-clouds:1.11.0'
+    // Panelwork, the interface kit: the settings screen's colours, shapes and controls. Nested in the jar as a
+    // client-only mod of its own (panelwork), so with another of the mods installed Fabric Loader keeps one copy,
+    // the newest. Not named in fabric.mod.json's depends: a dedicated server has no use for it and doesn't load it.
+    // The build that settings.gradle includes decides which Panelwork this is: Gradle takes it whatever version is
+    // named here. So the version only says which one that should be, and tools/export_public.sh checks that it is.
+    implementation 'com.thenathe:panelwork:0.3.0+26.4'
+    include 'com.thenathe:panelwork:0.3.0+26.4'
     // Optional at runtime: Mod Menu's config button only appears when it is installed.
     compileOnly "com.terraformersmc:modmenu:${rootProject.modmenu_version}"
-    // Sodium's public config API, for LiteLights' pages in Sodium's Video Settings.
+    // Sodium's public config API, for Lightwork's pages in Sodium's Video Settings.
     compileOnly("net.caffeinemc:sodium-fabric:${rootProject.sodium_version}") { transitive = false }
     // Continuity's public API (CtmLoaderRegistry and friends), for the overlays module's own drawing
     // method. Pinned to the Modrinth version id of 3.0.1+26.3; the module checks the API at runtime
     // and falls back to plain overlay files if it changes.
     compileOnly 'maven.modrinth:continuity:Jt2sCWTQ'
     // Optional at runtime: Almanac's public API (com.thenathe.almanac.api), so the weather follows
-    // its seasons. 1.0.0 is the oldest Almanac LiteLights works with (its regional weather, whose
+    // its seasons. 1.0.0 is the oldest Almanac Lightwork works with (its regional weather, whose
     // storms the Dynamic clouds draw; its snow in layers, snowLayers, which the visual snow follows;
     // and its season's climate); beside an older one the two share nothing (AlmanacVersion).
     // :seasons-api has the part of it that is asked. In core only AlmanacClimate, AlmanacSnow and the
@@ -50,7 +57,7 @@ dependencies {
     testImplementation project(':seasons-api')
     // Optional at runtime: Joinery's public API (com.thenathe.joinery.api), so the pieces of a block
     // space it shares cast their shadows where they are drawn. 0.2.0 is the first Joinery with the
-    // API and the oldest LiteLights works with (JoineryVersion); any newer one is accepted. Taken
+    // API and the oldest Lightwork works with (JoineryVersion); any newer one is accepted. Taken
     // from the ivy repositories in the root build file. Only JoineryPieces names it, and it is loaded
     // only when a new enough Joinery is installed.
     compileOnly 'com.thenathe:joinery:0.2.0+26.4'
@@ -70,17 +77,17 @@ test {
     }
     systemProperty 'java.awt.headless', 'true'
     // Overlay style previews (StylePreview in src/test) are drawn only when asked for.
-    systemProperty 'litelights.overlays.preview.textures', findProperty('litelights.overlays.preview.textures') ?: ''
-    systemProperty 'litelights.overlays.preview.bricks', findProperty('litelights.overlays.preview.bricks') ?: ''
+    systemProperty 'lightwork.overlays.preview.textures', findProperty('lightwork.overlays.preview.textures') ?: ''
+    systemProperty 'lightwork.overlays.preview.bricks', findProperty('lightwork.overlays.preview.bricks') ?: ''
     // The wakes' offline prototype (WakePreview in src/test) draws its frames only when asked for.
-    systemProperty 'litelights.wakes.preview', findProperty('litelights.wakes.preview') ?: ''
+    systemProperty 'lightwork.wakes.preview', findProperty('lightwork.wakes.preview') ?: ''
     // Where a generation's time and memory go (GenerationCostProbe), only when asked for.
-    systemProperty 'litelights.overlays.probe', findProperty('litelights.overlays.probe') ?: 'false'
+    systemProperty 'lightwork.overlays.probe', findProperty('lightwork.overlays.probe') ?: 'false'
     // The particle step's and cull list's times (SimulationStepProbe), only when asked for.
-    systemProperty 'litelights.particles.probe', findProperty('litelights.particles.probe') ?: 'false'
+    systemProperty 'lightwork.particles.probe', findProperty('lightwork.particles.probe') ?: 'false'
     // Top-down pictures of the Flat and Fancy layers' cells (CloudShapesPictures), only when asked for.
-    systemProperty 'litelights.cloudPictures', findProperty('litelights.cloudPictures') ?: ''
-    testLogging { showStandardStreams = findProperty('litelights.overlays.probe') == 'true' }
+    systemProperty 'lightwork.cloudPictures', findProperty('lightwork.cloudPictures') ?: ''
+    testLogging { showStandardStreams = findProperty('lightwork.overlays.probe') == 'true' }
 }
 
 processResources {
@@ -94,14 +101,14 @@ jar {
     from(project(':api').sourceSets.main.output)
     from(project(':farterrain').sourceSets.main.output)
     from(project(':clouds').sourceSets.main.output)
-    from(project(':headroom').sourceSets.main.output)
-    // Its icon is the fork's own from when it was a mod by itself; this jar has its own in assets/litelights.
-    from(project(':vibrancy').sourceSets.main.output) { exclude 'icon.png' }
+    from(project(':engine').sourceSets.main.output)
+    // Its icon is the fork's own from when it was a mod by itself; this jar has its own in assets/lightwork.
+    from(project(':lighting').sourceSets.main.output) { exclude 'icon.png' }
     duplicatesStrategy = DuplicatesStrategy.FAIL
     // The credits and licences travel with the mod, as every licence in them asks (BorrowedWorkTest).
     from(rootProject.files('LICENSE', 'THIRD-PARTY-NOTICES.md', 'CREDITS.md')) { into 'META-INF' }
     from(rootProject.file('licenses')) { into 'META-INF/licenses' }
-    from(rootProject.files('vibrancy/CREDITS.md', 'vibrancy/LICENSE')) { into 'META-INF/vibrancy' }
+    from(rootProject.files('lighting/CREDITS.md', 'lighting/LICENSE')) { into 'META-INF/vibrancy' }
     destinationDirectory = rootProject.layout.buildDirectory.dir('libs')
 }
 
@@ -112,8 +119,8 @@ loom {
             sourceSet sourceSets.main
             sourceSet 'main', ':api'
             sourceSet 'main', ':farterrain'
-            sourceSet 'main', ':headroom'
-            sourceSet 'main', ':vibrancy'
+            sourceSet 'main', ':engine'
+            sourceSet 'main', ':lighting'
         }
     }
 }

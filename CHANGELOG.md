@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.3.0+26.4
+
+**Roads and village paths on predicted far land (branches `wp/farroads` and `wp/verify-rk`).** docs/FAR-TERRAIN.md, "Roads and village paths", has how it works; docs/QA.md the numbers.
+
+- **Roads and village paths** (`far_terrain.seed_roads`), a new row on the Far Terrain page under Seed generation, on by default and shown only with Milestones installed. With Milestones 0.4.2 or later, land worked out from the seed shows the roads Milestones has planned there and the streets of villages (with Groundwork, its village paths) before the chunks exist, so a road no longer appears only where predicted land gives way to real chunks. Cut and filled to the road's own height and paved by biome at full detail, a line one voxel wide further out, up to voxels of 8 blocks and 4 km from you; bridges stand at their height, each in the wood Milestones builds it in; no snow lies on roads and bridges, as on the real ones; tunnels don't show. In single player and on a LAN world you host. On a server nothing is drawn yet.
+- Nothing waits for Milestones: land is made without roads until it has answered, and only the tiles a road crosses are then made once more. Land already stored gets its roads the same way, once. A question that failed is asked again later. Without Milestones nothing runs.
+- When Milestones is removed, or plans other roads than before, or the row is switched off, the stored tiles that show a road are made again and no others. Visited land is never touched.
+- Lightwork needs neither Milestones nor Groundwork, and they don't need Lightwork.
+
+**The settings screen is drawn with Panelwork (branch `wp/uikit`).** It looks and works as before.
+
+- Panelwork 0.3.0, the interface kit shared with THENATHE's other mods, began as this screen's own colours, shapes and controls and now draws them. It is nested in the jar, so there is nothing to install; with several of the mods installed Fabric Loader keeps one copy, the newest. A dedicated server doesn't load it.
+
+**One name, and one settings file (branch `wp/rename`).** Nothing looks or works differently.
+
+- **Everything in the mod is named Lightwork.** The names of the three mods that it grew from, LiteLights, Vibrancy: Vulkanized and Headroom, were still in its code, its asset folders, its log lines and its settings. The credits and licences are as they were.
+- **All settings are in `config/lightwork.json`.** What `config/headroom.json` held is taken over at the first start, on servers too, and that file is renamed `headroom.json.old`. Every choice is kept. A copy of `lightwork.json` as it was is left beside it.
+- **Worlds, stored far land, server seeds, key bindings and the lines chosen for the F3 screen are kept.** The folders named `litelights` in a world and in the game folder become `lightwork`.
+- **Resource packs for the older names still work:** those with `assets/litelights`, `assets/vibrancy` or `assets/headroom`, and the light types `vibrancy:...` in light packs. If a pack has a file under both names, the one under `lightwork` counts. Shaders in such packs may use the older names of Lightwork's functions and values too.
+- **Servers and players don't have to update together.** This version and 2.2.3 understand each other.
+- **For server owners:** `config/litelights-seed-helper.json` becomes `config/lightwork-seed-helper.json` at the first start, with what you set in it.
+- **For other mods:** the signal for changed structure rules and far terrain's entry point and API have Lightwork's name, and the old ones go on working.
+- **Start options of Java have new names:** `-Dheadroom.` is `-Dlightwork.engine.`, `-Dvibrancy.` is `-Dlightwork.lighting.` and `-Dlitelights.` is `-Dlightwork.`. The old ones do nothing.
+
 ## 2.2.3+26.4
 
 **Missing chunks with ScalableLux (branch `wp/ownerpicks`).** docs/QA.md has the numbers.

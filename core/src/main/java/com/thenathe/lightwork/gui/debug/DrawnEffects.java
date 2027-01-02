@@ -1,0 +1,145 @@
+package com.thenathe.lightwork.gui.debug;
+
+import com.thenathe.lightwork.api.LightworkApi;
+import com.thenathe.lightwork.config.DimensionOptions.Aspect;
+import com.thenathe.lightwork.config.RequiredMod;
+import com.thenathe.lightwork.render.LightworkRenderer;
+import com.thenathe.lightwork.render.RenderSettings;
+import com.thenathe.lightwork.render.RenderSettingsAccess;
+import com.thenathe.lightwork.render.api.RenderFeature;
+import com.thenathe.lightwork.render.api.RenderFeatureStatus;
+import com.thenathe.lightwork.render.feature.clouds.LayeredClouds;
+import com.thenathe.lightwork.render.feature.lightpost.LightPost;
+import com.thenathe.lightwork.render.feature.reflections.Reflections;
+import com.thenathe.lightwork.render.feature.skyfog.LightworkClouds;
+import com.thenathe.lightwork.render.feature.water.WaterFlags;
+import com.thenathe.lightwork.render.feature.water.WaterRenderer;
+import com.thenathe.lightwork.render.frame.DimensionGate;
+import com.thenathe.lightwork.render.frame.FrameFlags;
+import com.thenathe.lightwork.render.frame.FrameState;
+import com.thenathe.lightwork.render.gridrays.BlockGrid;
+import com.thenathe.lightwork.render.hdr.HdrOutput;
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.ARGB;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.dimension.DimensionType;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What core's renderer did in the last frame, as far as the debug screen shows it. What the lighting module's did is in
+ * {@link com.thenathe.lightwork.api.LightReport}.
+ *
+ * @param hasSodium     whether Sodium is there in a version that can be used
+ * @param mobBoxes      whether mobs stand in the block grid as boxes, which is where their shadows come from without rays
+ * @param farDistance   how far far terrain is drawn, in blocks, or 0 while it isn't
+ * @param cloudsDrawn   whether the chosen clouds are drawn here
+ */
+record DrawnEffects(boolean hasSodium, Sun sun, boolean mobBoxes, int mobReach, Mirrors mirrors, Sunbeams sunbeams,
+                    float farDistance, boolean cloudsDrawn, Picture picture) {
+    /** Why the sun and moon cast no shadows although they are to. */
+    enum SunObstacle { NONE, NO_SUN, DIMENSION, UNDERWATER, FAILED }
+
+    /**
+     * @param grid      whether grid rays find the shadows, all of them or the ones hardware rays leave over
+     * @param rays      whether hardware rays were asked for, which there may be nothing to send through yet
+     * @param reach     how far shadows are asked for, in blocks
+     * @param gridReach how far the block grid goes from the camera, in blocks
+     * @param softened  whether the shadows are blurred before they are drawn
+     */
+    record Sun(boolean grid, boolean rays, int reach, int gridReach, boolean softened, SunObstacle obstacle) {
+    }
+
+    enum MirrorKind { NONE, CURRENT, SCREEN_SPACE, RAY_TRACED }
+
+    /** @param failed whether the chosen kind is off because it failed */
+    record Mirrors(MirrorKind kind, boolean onSmoothBlocks, boolean failed) {
+    }
+
+    /**
+     * @param wanted     whether they are on where the camera is, in the air or under water
+     * @param inView     whether there are any to see now
+     * @param traced     whether rays draw them
+     * @param lampShafts whether those rays also draw the light around lamps
+     * @param failed     whether the ones without rays are off because they failed
+     */
+    record Sunbeams(boolean wanted, boolean inView, boolean traced, boolean lampShafts, boolean failed, boolean raysFailed) {
+    }
+
+    record Picture(int renderWidth, int renderHeight, int windowWidth, int windowHeight, RenderSettings.AntiAliasing antiAliasing, boolean hdr) {
+    }
+
+    static DrawnEffects read(@Nullable Level level) {
+        LightworkRenderer renderer = LightworkRenderer.get();
+        RenderSettings settings = RenderSettingsAccess.current();
+        FrameState frame = renderer.frame();
+        boolean isUnderwater = (frame.featureFlags & FrameFlags.FEATURE_CAMERA_UNDERWATER) != 0;
+        return new DrawnEffects(RequiredMod.SODIUM.installed(), sun(renderer, settings.shadows(), level, isUnderwater),
+            renderer.drawsCreatureShadows(), settings.shadows().mobReach(), mirrors(settings.water()),
+            sunbeams(settings, isUnderwater), LightworkApi.farTerrain().farDistance(), cloudsDrawn(settings), picture(settings, frame));
+    }
+
+    /**
+     * The one place that says which kinds of shadows the sun has. While hardware rays do all of it, {@code grid} is false
+     * and {@code rays} true.
+     */
+    private static Sun sun(LightworkRenderer renderer, RenderSettings.Shadows shadows, @Nullable Level level, boolean isUnderwater) {
+        BlockGrid.Stats grid = renderer.gridStats();
+        return new Sun(renderer.shadowsActive() && !renderer.raysReplaceMaps(), renderer.sunHasRays(), shadows.reach(),
+            grid == null ? 0 : grid.reachInBlocks(), renderer.shadowsSoftened(), obstacle(renderer, shadows, level, isUnderwater));
+    }
+
+    /** What LightworkRenderer.beforeLevel stops at, in the same order. */
+    private static SunObstacle obstacle(LightworkRenderer renderer, RenderSettings.Shadows shadows, @Nullable Level level, boolean isUnderwater) {
+        if (renderer.shadowsActive() || !shadows.enabled()) {
+            return SunObstacle.NONE;
+        }
+        if (level == null || level.dimensionType().skybox() != DimensionType.Skybox.OVERWORLD) {
+            return SunObstacle.NO_SUN;
+        }
+        if (!DimensionGate.allows(Aspect.SHADOWS)) {
+            return SunObstacle.DIMENSION;
+        }
+        return isUnderwater && !shadows.inWater() ? SunObstacle.UNDERWATER : SunObstacle.FAILED;
+    }
+
+    private static Mirrors mirrors(RenderSettings.Water water) {
+        WaterRenderer renderer = WaterRenderer.get();
+        Reflections reflections = renderer.reflections();
+        boolean hasAny = (renderer.activeFlags() & (WaterFlags.REFLECTIONS | WaterFlags.ICE_REFLECTIONS)) != 0;
+        MirrorKind kind = !hasAny ? MirrorKind.NONE : switch (reflections.kind()) {
+            case NONE -> MirrorKind.CURRENT;
+            case SCREEN -> MirrorKind.SCREEN_SPACE;
+            case RAYS -> MirrorKind.RAY_TRACED;
+        };
+        boolean hasFailed = !RenderFeatureStatus.mayRun(RenderFeature.WATER) || switch (water.reflectionKind()) {
+            case CURRENT -> false;
+            case SCREEN_SPACE -> !RenderFeatureStatus.mayRun(RenderFeature.SCREEN_REFLECTIONS);
+            case RAY_TRACED -> !RenderFeatureStatus.mayRun(RenderFeature.SCREEN_REFLECTIONS)
+                || !RenderFeatureStatus.mayRun(RenderFeature.TRACED_REFLECTIONS);
+        };
+        return new Mirrors(kind, reflections.mirrorsOnSolids(), hasFailed);
+    }
+
+    private static Sunbeams sunbeams(RenderSettings settings, boolean isUnderwater) {
+        RenderSettings.Lighting lighting = settings.lighting();
+        boolean isTraced = LightPost.get().tracesSunbeams(settings);
+        RenderFeature withoutRays = isUnderwater ? RenderFeature.UNDERWATER_RAYS : RenderFeature.LIGHT_RAYS;
+        return new Sunbeams(isUnderwater ? lighting.underwaterSunbeams() : lighting.sunbeams(), LightPost.get().drawsSunbeams(settings),
+            isTraced, isTraced && lighting.lampShafts(), !RenderFeatureStatus.mayRun(withoutRays), !RenderFeatureStatus.mayRun(RenderFeature.LIGHT_SHAFTS));
+    }
+
+    /** The game leaves out clouds where the dimension has them see-through, Lightwork's own as well. */
+    private static boolean cloudsDrawn(RenderSettings settings) {
+        int colour = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cloudColor;
+        if (ARGB.alpha(colour) == 0) {
+            return false;
+        }
+        return LayeredClouds.chosen(settings) ? LayeredClouds.get().mayDraw() : LightworkClouds.get().activeThisFrame();
+    }
+
+    private static Picture picture(RenderSettings settings, FrameState frame) {
+        var window = Minecraft.getInstance().getWindow();
+        return new Picture((int) frame.screen.x, (int) frame.screen.y, window.getWidth(), window.getHeight(),
+            LightPost.get().antiAliasing(settings), HdrOutput.active());
+    }
+}

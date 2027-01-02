@@ -1,4 +1,4 @@
-"""Render LiteLights' icon: a vanilla oak tree, seen from above at an angle, with a soft drop shadow.
+"""Render Lightwork's icon: a vanilla oak tree, seen from above at an angle, with a soft drop shadow.
 
 Usage: python3 -I tools/render_icon.py [--jar <26.3 client jar>] [--preview <folder>] [--seed <n>]
 
@@ -15,7 +15,7 @@ How it matches the game:
   block next to a corner counts 0.2, open air 1.0, averaged over the four blocks around it).
 - A depth buffer decides what is in front for every pixel, so no face shows through the wrong way.
 
-Writes core/src/main/resources/assets/litelights/icon.png (512 px) and icon-128.png. With --preview it
+Writes core/src/main/resources/assets/lightwork/icon.png (512 px) and icon-128.png. With --preview it
 also writes the icon at 512, 128, 64 and 32 px side by side on a dark and a light background.
 """
 from pathlib import Path
@@ -25,7 +25,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 TEXTURES = ROOT / "tools" / "textures"
-OUTPUT = ROOT / "core" / "src" / "main" / "resources" / "assets" / "litelights"
+OUTPUT = ROOT / "core" / "src" / "main" / "resources" / "assets" / "lightwork"
 DEFAULT_JAR = Path.home() / ".local/share/ModrinthApp/meta/versions/26.3/26.3.jar"
 NEEDED = ["oak_log.png", "oak_log_top.png", "oak_leaves.png"]
 

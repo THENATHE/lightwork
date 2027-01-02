@@ -1,0 +1,25 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.thenathe.lightwork.mixin.lightpost",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "EquipmentLayerRendererMixin",
+        "GameRendererLightPostMixin",
+        "GuiItemRenderStateMixin",
+        "GuiLayerMixin",
+        "GuiRendererMixin",
+        "ItemLayerRenderStateMixin",
+        "ItemModelResolverMixin",
+        "ItemShimmerMixin",
+        "ItemStackRenderStateMixin",
+        "LayerQuadsAccessor",
+        "LevelRendererLightPostMixin",
+        "OversizedItemRendererMixin",
+        "PictureTextureAccessor",
+        "RenderTypeInvoker"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

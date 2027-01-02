@@ -1,6 +1,6 @@
-# The shader include files a module's shaders may use from LiteLights' include library
-# (core/src/main/resources/assets/litelights/shaders/include/), one path per line as written
-# after "litelights:" in an #include. A module may also include its own files under
+# The shader include files a module's shaders may use from Lightwork's include library
+# (core/src/main/resources/assets/lightwork/shaders/include/), one path per line as written
+# after "lightwork:" in an #include. A module may also include its own files under
 # include/<module>/, and any other namespace's (minecraft:, sodium:). The far terrain module's
 # ShaderIncludesTest fails the build on anything else.
 #
@@ -15,7 +15,7 @@ smooth_gradients.glsl
 # The light model and shadows
 lighting.glsl
 shadow.glsl
-# Grid rays: lamps ask lite_grid_lamp, everything else goes through shadow.glsl
+# Grid rays: lamps ask lightwork_grid_lamp, everything else goes through shadow.glsl
 grid_rays.glsl
 # For a pass over the screen that sends rays: the surface behind a pixel from the depth picture, and the picture of
 # answers that is kept from frame to frame

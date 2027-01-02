@@ -4,6 +4,6 @@
     "version": "1",
     "name": "Lightwork structure rules QA (development only)",
     "environment": "*",
-    "entrypoints": { "main": ["com.thenathe.litelights.rulesqa.StructureRulesQa"] },
+    "entrypoints": { "main": ["com.thenathe.lightwork.rulesqa.StructureRulesQa"] },
     "depends": { "lightwork": "*" }
 }

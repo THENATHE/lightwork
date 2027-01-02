@@ -1,42 +1,36 @@
 package com.thenathe.litelights.farterrain.api;
 
-import java.util.Objects;
+import com.thenathe.lightwork.farterrain.api.LightworkFarTerrain;
 
-/** Where other mods reach LiteLights' far terrain ({@link FarTerrainApi}). */
+/** @deprecated use {@link LightworkFarTerrain} */
+@Deprecated
 public final class LiteLightsFarTerrain {
-    private static final FarTerrainApi ABSENT = new FarTerrainApi() {
+    private static final FarTerrainApi API = new FarTerrainApi() {
         @Override
         public boolean drawn() {
-            return false;
+            return LightworkFarTerrain.api().drawn();
         }
 
         @Override
         public float distance() {
-            return 0.0f;
+            return LightworkFarTerrain.api().distance();
         }
 
         @Override
         public int highestLand(int minX, int minZ, int maxX, int maxZ) {
-            return Integer.MIN_VALUE;
+            return LightworkFarTerrain.api().highestLand(minX, minZ, maxX, maxZ);
         }
 
         @Override
         public void invalidate(int minX, int minZ, int maxX, int maxZ) {
+            LightworkFarTerrain.api().invalidate(minX, minZ, maxX, maxZ);
         }
     };
-
-    private static volatile FarTerrainApi api = ABSENT;
 
     private LiteLightsFarTerrain() {
     }
 
-    /** Far terrain's API; one that shows nothing until LiteLights' far terrain has started. */
     public static FarTerrainApi api() {
-        return api;
-    }
-
-    /** Called by LiteLights' far terrain module as it starts. */
-    public static void install(FarTerrainApi implementation) {
-        api = Objects.requireNonNull(implementation);
+        return API;
     }
 }

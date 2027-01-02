@@ -7,7 +7,7 @@ pluginManagement {
 }
 rootProject.name = 'lightwork'
 
-include 'api', 'seasons-api', 'core', 'farterrain', 'clouds', 'headroom', 'vibrancy'
+include 'api', 'seasons-api', 'milestones-api', 'core', 'farterrain', 'clouds', 'engine', 'lighting'
 
 // The Layered clouds' pure side, shared with Almanac, built with this one: the layered-clouds folder of a
 // public export, or its own repository (Minecraft/layered-clouds) next to this checkout or two levels up from a worktree.
@@ -16,3 +16,11 @@ if (layeredClouds == null) {
     throw new GradleException('Layered Clouds (the layered-clouds folder or repository) not found')
 }
 includeBuild(layeredClouds)
+
+// Panelwork, the interface kit shared with the other mods, built with this one: the panelwork folder of a public
+// export, or its own repository (Minecraft/uikit) next to this checkout or two levels up from a worktree.
+def panelwork = ['panelwork', '../uikit', '../../uikit'].collect { file(it) }.find { new File(it, 'src/main/resources/assets/panelwork').exists() }
+if (panelwork == null) {
+    throw new GradleException('Panelwork (the panelwork folder, or the uikit repository) not found')
+}
+includeBuild(panelwork)

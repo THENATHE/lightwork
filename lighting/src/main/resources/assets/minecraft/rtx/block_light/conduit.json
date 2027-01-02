@@ -1,0 +1,6 @@
+{
+  "type": "lightwork:raytraced",
+  "color": [ 0.79, 0.89, 0.86 ],
+  "brightness": 0.5,
+  "radius": 16
+}

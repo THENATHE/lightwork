@@ -15,14 +15,14 @@ They go into the launcher's Java arguments (JVM arguments), each for as long as 
 | Switch | What it does |
 |---|---|
 | `-Dlightwork.safe=true` | A safe start: Vanilla lighting without shadows, and everything below but the last row is off. No shader from an earlier start is used, and none is prepared while a world loads. **Try this one first** |
-| `-Dvibrancy.rt.disable=true` | The graphics card isn't asked for ray tracing |
-| `-Dlitelights.gridrays.disable=true` | No grid rays, and so no shadows from them |
-| `-Dheadroom.pose.disable=true` | Mobs' models are never worked out on the graphics card |
-| `-Dlitelights.hdr.metadata.disable=true` | The display isn't told about HDR brightness |
-| `-Dheadroom.off=client.kept_shaders` | Shaders from earlier starts aren't used. `-Dheadroom.off=*` turns every optimization off |
+| `-Dlightwork.lighting.rt.disable=true` | The graphics card isn't asked for ray tracing |
+| `-Dlightwork.gridrays.disable=true` | No grid rays, and so no shadows from them |
+| `-Dlightwork.engine.pose.disable=true` | Mobs' models are never worked out on the graphics card |
+| `-Dlightwork.hdr.metadata.disable=true` | The display isn't told about HDR brightness |
+| `-Dlightwork.engine.off=client.kept_shaders` | Shaders from earlier starts aren't used. `-Dlightwork.engine.off=*` turns every optimization off |
 | `-Dlightwork.off=general.shader_loop_caps` | Shaders are built without the limits that keep a loop from running on when its data arrives corrupted. Those limits change no picture and are always on: only for a driver that can't build the shaders with them. Without them such data can freeze the game. It had a row on the General page until 2.2.0. A safe start leaves the limits on |
 
-If the game starts with the first one, try the others one at a time without it: the one that helps names the part that is at fault. If it doesn't start with the first one either, add `-Dheadroom.off=*`; and if that doesn't help, the cause is most likely elsewhere, which taking Lightwork out of the mods folder settles.
+If the game starts with the first one, try the others one at a time without it: the one that helps names the part that is at fault. If it doesn't start with the first one either, add `-Dlightwork.engine.off=*`; and if that doesn't help, the cause is most likely elsewhere, which taking Lightwork out of the mods folder settles.
 
 ## What to send
 

@@ -1,6 +1,6 @@
-Lightwork's FSR 1 and FSR 3 upscaling shaders (assets/litelights/shaders/post/upscale/ and
-assets/litelights/shaders/include/upscale/) and the constants and jitter code beside them
-(com.thenathe.litelights.render.feature.upscale) are ported from AMD's FidelityFX SDK 1.1.4
+Lightwork's FSR 1 and FSR 3 upscaling shaders (assets/lightwork/shaders/post/upscale/ and
+assets/lightwork/shaders/include/upscale/) and the constants and jitter code beside them
+(com.thenathe.lightwork.render.feature.upscale) are ported from AMD's FidelityFX SDK 1.1.4
 (https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK), which carries this licence. The
 limit for dark texels in the sharpening pass (RCAS) is from version 2.4.0, which carries the same
 one with "Copyright (C) 2026 Advanced Micro Devices, Inc.":

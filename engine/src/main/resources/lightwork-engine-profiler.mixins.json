@@ -1,0 +1,15 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.thenathe.lightwork.engine.mixin.profiler",
+    "plugin": "com.thenathe.lightwork.engine.core.RowMixinPlugin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "DeviceMixin",
+        "FrameMixin",
+        "RenderPassMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

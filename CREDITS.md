@@ -8,9 +8,9 @@ None of the people named here is involved in Lightwork or has endorsed it. Pleas
 
 Each keeps its own name in the code, so you can always see what came from where.
 
-- **LiteLights**, by THENATHE: shadows, water, sky, fog, weather, visual snow, overlays and far terrain (`com.thenathe.litelights`).
-- **Vibrancy**, by **The Typhothanian**: coloured block light with real shadows. His code is in `net.typho.vibrancy`. It came here through **Vibrancy: Vulkanized**, THENATHE's fork, whose own code (hardware ray tracing, smooth vanilla light, Global Illumination, surface effects) is in `com.thenathe.vibrancyvulkanized`.
-- **Headroom**, by THENATHE: the work on speed: optimizations with a switch each, and the Vulkan layer that ray tracing uses (`com.thenathe.headroom`). It was never released on its own.
+- **LiteLights**, by THENATHE: shadows, water, sky, fog, weather, visual snow, overlays and far terrain (`com.thenathe.lightwork`).
+- **Vibrancy**, by **The Typhothanian**: coloured block light with real shadows. His code is in `com.thenathe.lightwork.lighting`. It came here through **Vibrancy: Vulkanized**, THENATHE's fork, whose own code (hardware ray tracing, smooth vanilla light, Global Illumination, surface effects) is in `com.thenathe.lightwork.lighting`.
+- **Headroom**, by THENATHE: the work on speed: optimizations with a switch each, and the Vulkan layer that ray tracing uses (`com.thenathe.lightwork.engine`). It was never released on its own.
 
 ## The Typhothanian and Vibrancy
 
@@ -23,7 +23,7 @@ The hard part of it is his. In particular:
 - the software ray tracer of the 4.x versions, which traces shadows to the texel in a fragment shader;
 - subtle lights, entity shadows, tinted light through coloured blocks, specular reflections, and sun and moon shadows;
 - the light data for the game's blocks, and hundreds of hand-prepared material, reflection and transmission textures, which the rules for making them now follow;
-- the light data of the Glowing Ores pack in `vibrancy/resource_packs/glowing_ores`. His banners and pictures are in his own repository, not in this one;
+- the light data of the Glowing Ores pack in `lighting/resource_packs/glowing_ores`. His banners and pictures are in his own repository, not in this one;
 - Big Shot Lib, the rendering library behind the 4.x versions, whose fog handling is a reference for this fork.
 
 His public repository, with its full history and experimental branches, made it possible to understand not only how things work but why they changed.
@@ -38,21 +38,22 @@ Vibrancy is Copyright (c) 2026 The Typhothanian, MIT licence. The full text is i
 
 The original author is not involved in this fork and has not endorsed it. Its faults are ours.
 
-[vibrancy/CREDITS.md](vibrancy/CREDITS.md) has the fork's own credits: the projects it builds on and the tools it was made with.
+[lighting/CREDITS.md](lighting/CREDITS.md) has the fork's own credits: the projects it builds on and the tools it was made with.
 
 ## Code and assets by others
 
-- **Vibrancy** by The Typhothanian: MIT. Version 6 at commit `b71936c5`, and parts of 4.3.8 at `2429b5dc` and `b8ea42a3`: code (rewritten from Kotlin to Java), shaders, light data, textures and option texts. Those of its textures that were made from Minecraft's are not included: the mod makes them from the player's own game when it loads (`vibrancy/docs/changes/generated-textures.md`). See above.
+- **Vibrancy** by The Typhothanian: MIT. Version 6 at commit `b71936c5`, and parts of 4.3.8 at `2429b5dc` and `b8ea42a3`: code (rewritten from Kotlin to Java), shaders, light data, textures and option texts. Those of its textures that were made from Minecraft's are not included: the mod makes them from the player's own game when it loads (`lighting/docs/changes/generated-textures.md`). See above.
 - **FSR 1 and FSR 3 upscaling** (Upscaling on the General page, Experimental): ported from AMD's FidelityFX SDK 1.1.4, FSR 1 (EASU and RCAS) and the FSR 3.1 upscaler (not its frame generation), MIT licensed, Copyright (C) 2024 Advanced Micro Devices, Inc., with one correction of RCAS from version 2.4.0, Copyright (C) 2026 Advanced Micro Devices, Inc. The compute passes are rewritten as fragment passes for the game's render API; AMD's licence text ships in the jar as `META-INF/AMD-FidelityFX-LICENSE.txt`. Nothing was taken from any other FSR port. Thank you.
 - **Two small pieces of Vectors** by xsoras: MIT, version 1.6.0. See "What came from Vectors" below. Thank you.
 - **"Hash without Sine"** by Dave Hoskins (MIT, Copyright (c)2014 David Hoskins, https://www.shadertoy.com/view/4djSRW): the three small hash functions in `shaders/include/noise.glsl` and `shaders/include/particle/haze.glsl` are his widely shared snippet. Thank you.
 - **"Minimal AgX Implementation"** by Benjamin Wrensch (MIT, Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch), https://iolite-engine.com/blog_posts/minimal_agx_implementation): the matrices, range and polynomial of the AgX-style tone curve, in `shaders/post/tonemap.fsh` and `ColourGradeMath.java`. He took their values from Troy Sobotka's AgX (https://github.com/sobotka/AgX). In the mod since November 2026, without this credit until the likeness audit of 2026-12-23 found it. Thank you.
 - **MJP's Catmull-Rom texture filter** (MIT, Copyright (c) 2019 MJP, https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1): anti-aliasing reads its earlier frames with it (`shaders/post/taa.fsh`), with five reads instead of nine. Credited since the same audit. Thank you.
 - **Sodium Density Culling** by ol1v3 (MIT, Copyright (c) 2026 ol1v3, version 1.0.1): density culling follows his step by step in how it picks who is left out of a crowd and how its distances and counts are read (`DensityPlan.java`, `DensityTiers.java`). The lines are written anew. Earlier versions called this an idea only, which was too little. Thank you.
-- **Big Water's vanilla-style water and lava textures** (`assets/litelights/textures/fluid/`) by Tec: CC0 1.0 Universal. What was changed (lossless recompression, and only the shown frames of `lava_flow.png` kept) is in `assets/litelights/textures/fluid/license-bigwater-textures.txt`, beside them. Thank you.
+- **Big Water's vanilla-style water and lava textures** (`assets/lightwork/textures/fluid/`) by Tec: CC0 1.0 Universal. What was changed (lossless recompression, and only the shown frames of `lava_flow.png` kept) is in `assets/lightwork/textures/fluid/license-bigwater-textures.txt`, beside them. Thank you.
 - **Minecraft's core shaders:** the files in `shaders/core/` are modified copies of Mojang's vanilla shaders, and three in `shaders/particle/` (`soft.vsh`, `soft.fsh`, `ember_vein.vsh`) began as its particle shader. Five more shaders have a part of one of Mojang's in them: `farterrain/far_land.fsh`, `include/lightmap.glsl`, `include/skyfog/atmosphere.glsl`, `include/hooks/sky_fog.glsl` and `particle/ember_vein.fsh`. What is Mojang's isn't covered by the MIT licence; only the changes are. `shaders/core/readme.txt` says the same.
 - **Soft rain splash sprites** (`textures/particle/rain_splash_soft_0` to `_3`): the same shapes as vanilla's rain splashes, recoloured white. They are a few pixels each, and we treat them as free use.
 - **Mod icon:** an oak tree made from vanilla's oak log and leaf textures (`tools/render_icon.py`). Our position is that it's a transparent, actively artistic free use of them.
+- **Panelwork** (nested in the jar), the interface kit the settings screen is drawn with, is THENATHE's own work, MIT.
 - **Layered Clouds** (nested in the jar) and the **overlays module** (first released as Dynamic Overlays) are THENATHE's own work, MIT.
 
 ### What came from Vectors

@@ -8,8 +8,8 @@
         "copyright": "Copyright (c) 2026 The Typhothanian",
         "licenceFile": "META-INF/licenses/vibrancy-LICENSE.txt",
         "paths": [
-            "net/typho/vibrancy/",
-            "assets/vibrancy/",
+            "com/thenathe/lightwork/lighting/",
+            "assets/lightwork/",
             "assets/minecraft/rtx/",
             "assets/create/rtx/",
             "assets/minecraft/textures/rtx/"
@@ -24,9 +24,9 @@
         "copyright": "Copyright (C) 2024 Advanced Micro Devices, Inc.",
         "licenceFile": "META-INF/AMD-FidelityFX-LICENSE.txt",
         "paths": [
-            "assets/litelights/shaders/post/upscale/",
-            "assets/litelights/shaders/include/upscale/",
-            "com/thenathe/litelights/render/feature/upscale/"
+            "assets/lightwork/shaders/post/upscale/",
+            "assets/lightwork/shaders/include/upscale/",
+            "com/thenathe/lightwork/render/feature/upscale/"
         ]
     },
     {
@@ -38,10 +38,10 @@
         "copyright": "Copyright (c) 2026 xsoras (Lamapi)",
         "licenceFile": "META-INF/THIRD-PARTY-NOTICES.md",
         "paths": [
-            "assets/litelights/shaders/core/terrain.fsh",
-            "assets/litelights/shaders/sodium/block_layer_opaque.fsh",
-            "assets/litelights/shaders/farterrain/far_land.fsh",
-            "com/thenathe/litelights/speedups/StillSoundListener.class"
+            "assets/lightwork/shaders/core/terrain.fsh",
+            "assets/lightwork/shaders/sodium/block_layer_opaque.fsh",
+            "assets/lightwork/shaders/farterrain/far_land.fsh",
+            "com/thenathe/lightwork/speedups/StillSoundListener.class"
         ]
     },
     {
@@ -53,8 +53,8 @@
         "copyright": "Copyright (c)2014 David Hoskins.",
         "licenceFile": "META-INF/THIRD-PARTY-NOTICES.md",
         "paths": [
-            "assets/litelights/shaders/include/noise.glsl",
-            "assets/litelights/shaders/include/particle/haze.glsl"
+            "assets/lightwork/shaders/include/noise.glsl",
+            "assets/lightwork/shaders/include/particle/haze.glsl"
         ]
     },
     {
@@ -66,8 +66,8 @@
         "copyright": "Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch)",
         "licenceFile": "META-INF/THIRD-PARTY-NOTICES.md",
         "paths": [
-            "assets/litelights/shaders/post/tonemap.fsh",
-            "com/thenathe/litelights/render/feature/lightpost/ColourGradeMath.class"
+            "assets/lightwork/shaders/post/tonemap.fsh",
+            "com/thenathe/lightwork/render/feature/lightpost/ColourGradeMath.class"
         ]
     },
     {
@@ -79,7 +79,7 @@
         "copyright": "Copyright (c) 2019 MJP",
         "licenceFile": "META-INF/THIRD-PARTY-NOTICES.md",
         "paths": [
-            "assets/litelights/shaders/post/taa.fsh"
+            "assets/lightwork/shaders/post/taa.fsh"
         ]
     },
     {
@@ -91,8 +91,8 @@
         "copyright": "Copyright (c) 2026 ol1v3",
         "licenceFile": "META-INF/THIRD-PARTY-NOTICES.md",
         "paths": [
-            "com/thenathe/headroom/culling/DensityPlan.class",
-            "com/thenathe/headroom/culling/DensityTiers.class"
+            "com/thenathe/lightwork/engine/culling/DensityPlan.class",
+            "com/thenathe/lightwork/engine/culling/DensityTiers.class"
         ]
     },
     {
@@ -101,9 +101,9 @@
         "source": "https://github.com/Tectato/BigWater",
         "version": "not written down",
         "licence": "CC0 1.0 Universal",
-        "licenceFile": "assets/litelights/textures/fluid/license-bigwater-textures.txt",
+        "licenceFile": "assets/lightwork/textures/fluid/license-bigwater-textures.txt",
         "paths": [
-            "assets/litelights/textures/fluid/"
+            "assets/lightwork/textures/fluid/"
         ]
     }
 ]

@@ -1,0 +1,42 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "mixinextras": {
+    "minVersion": "0.5.4"
+  },
+  "package": "com.thenathe.lightwork.lighting.mixin",
+  "plugin": "com.thenathe.lightwork.lighting.compat.LightingMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "atlas.AnimatedTextureAccessor",
+    "atlas.AtlasManagerMixin",
+    "atlas.SpriteContentsAccessor",
+    "atlas.SpriteLoaderAccessor",
+    "atlas.TextureAtlasMixin",
+    "atlas.TextureAtlasSpriteAccessor",
+    "collection.AbstractBlockRenderContextMixin",
+    "collection.BlockMixin",
+    "collection.DefaultChunkRendererAccessor",
+    "collection.EntityRenderStateMixin",
+    "collection.EntityRendererMixin",
+    "collection.RenderRegionAccessor",
+    "collection.SodiumWorldRendererAccessor",
+    "debug.DebugScreenOverlayMixin",
+    "render.ClientChunkCacheMixin",
+    "render.ClientLevelMixin",
+    "render.LevelRendererMixin",
+    "render.LightmapRenderStateExtractorMixin",
+    "render.PreparedRenderTypeMixin",
+    "render.RenderPipelinesMixin",
+    "render.RenderSectionManagerAccessor",
+    "render.SpriteContentsMixin",
+    "render.TerrainLayerNamesMixin",
+    "storage.ChunkBuildOutputMixin",
+    "storage.ChunkBuilderMeshingTaskMixin",
+    "storage.RenderRegionMixin",
+    "storage.RenderSectionManagerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

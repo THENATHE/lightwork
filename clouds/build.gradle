@@ -2,10 +2,10 @@
 // pace, which the Layered clouds' weather is read from. The Dynamic clouds' field that drew them is test code since
 // 1.3.7, kept as the tests' reference for where a sky puts cloud. Plain Java with no game classes, so its tests need no game; :core draws it.
 // Never shipped alone: :core merges it into the one jar.
-base { archivesName = 'litelights-clouds' }
+base { archivesName = 'lightwork-clouds' }
 
 dependencies {
-    // The Layered clouds' pure side (Minecraft/layered-clouds, built with this one); LiteLights' sky is
+    // The Layered clouds' pure side (Minecraft/layered-clouds, built with this one); Lightwork's sky is
     // turned into its weather here (LayeredSkyWeather).
     implementation 'com.thenathe:layered-clouds:1.11.0'
     compileOnly 'org.jspecify:jspecify:1.0.0'
@@ -19,6 +19,6 @@ test {
     useJUnitPlatform()
     systemProperty 'java.awt.headless', 'true'
     // The probes' printed readings (the spread of fair weather, the maps' costs) shown, only when asked for.
-    systemProperty 'litelights.clouds.probe', findProperty('litelights.clouds.probe') ?: 'false'
-    testLogging { showStandardStreams = findProperty('litelights.clouds.probe') == 'true' }
+    systemProperty 'lightwork.clouds.probe', findProperty('lightwork.clouds.probe') ?: 'false'
+    testLogging { showStandardStreams = findProperty('lightwork.clouds.probe') == 'true' }
 }

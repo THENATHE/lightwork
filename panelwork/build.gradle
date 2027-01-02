@@ -1,0 +1,85 @@
+// Panelwork: the interface kit shared by THENATHE's mods. A client-only library mod that every mod nests in its own
+// jar (Fabric's jar-in-jar); with several mods installed, Fabric Loader keeps one copy, the newest. The API only
+// gains within 0.x and 1.x (docs/KIT.md, "Versions"), so a mod built against an older copy works with a newer one.
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19.7'
+    id 'maven-publish'
+}
+
+group = 'com.thenathe'
+version = project.property('version')
+base { archivesName = 'panelwork' }
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.4'
+    // The oldest Loader and Fabric API that the mods accept for 26.4, so nothing newer is used by mistake.
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.169.2+26.4'
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand(version: project.version) }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+    options.compilerArgs << '-Xlint:deprecation'
+}
+
+java {
+    withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+// The licence and the credit travel with every copy, and a mod that nests this jar passes on nothing but the jar.
+jar {
+    from(files('LICENSE', 'CREDITS.md')) { into 'META-INF/panelwork' }
+}
+
+sourcesJar {
+    from('LICENSE')
+}
+
+test {
+    useJUnitPlatform()
+    maxHeapSize = '1G'
+}
+
+// ./gradlew publish writes build/repo, a Maven folder. Its contents are what the maven branch of the public
+// repository holds, and what a mod's build reads when no copy of this folder stands beside it (README, "Releasing").
+// The jars are published by themselves: a mod that nests the kit brings its own Loader and Fabric API, so the
+// versions the kit was compiled against are not passed on to it.
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            artifactId = 'panelwork'
+            artifact jar
+            artifact sourcesJar
+            pom {
+                name = 'Panelwork'
+                description = "The interface kit shared by THENATHE's Minecraft mods."
+                url = 'https://github.com/THENATHE/panelwork'
+                licenses {
+                    license {
+                        name = 'MIT License'
+                        url = 'https://github.com/THENATHE/panelwork/blob/main/LICENSE'
+                    }
+                }
+            }
+        }
+    }
+    repositories {
+        maven { url = layout.buildDirectory.dir('repo') }
+    }
+}

@@ -1,0 +1,22 @@
+{
+    "panelwork.reset": "Reset",
+    "panelwork.reset.tooltip": "Back to the default",
+    "panelwork.confirm": "Click again to confirm",
+    "panelwork.search": "Search",
+    "panelwork.search.empty": "Nothing found for \"%s\"",
+    "panelwork.description.empty": "Point at a row, or move to it with Tab, to read about it here.",
+    "panelwork.full_screen": "Full screen",
+    "panelwork.dock": "Dock at the left",
+    "panelwork.key.listening": "Press a key",
+    "panelwork.item.add": "Add",
+    "panelwork.item.remove": "Remove",
+    "panelwork.map.blocks": "%s blocks",
+    "panelwork.map.closer": "Closer",
+    "panelwork.map.further": "Further away",
+    "panelwork.map.fit": "Show everything",
+    "panelwork.map.centre": "Where I am",
+    "panelwork.close": "Close",
+    "panelwork.narrate.value": "%s: %s",
+    "panelwork.narrate.stepper": "Press Left or Right to change the value",
+    "panelwork.narrate.map": "Arrow keys move the map, plus and minus zoom"
+}

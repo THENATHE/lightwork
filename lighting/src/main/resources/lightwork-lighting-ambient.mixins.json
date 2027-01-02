@@ -1,0 +1,22 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "mixinextras": {
+    "minVersion": "0.5.4"
+  },
+  "package": "com.thenathe.lightwork.lighting.ambient.mixin",
+  "plugin": "com.thenathe.lightwork.lighting.compat.LightingMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "BlockEntityRenderStateMixin",
+    "ClientChunkCacheMixin",
+    "DefaultChunkRendererMixin",
+    "EntityRendererMixin",
+    "LevelExtractorMixin",
+    "ParticleMixin",
+    "ShaderConfigsMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -101,6 +101,8 @@ All of these ran with Lightwork on 26.4, unless it says otherwise.
 | Better Block Entities (`betterblockentities`) | 1.5.0+mc26.4 | Its chests, signs and beds get Lightwork's shading and shadows |
 | Joinery (`joinery`) | 0.9.0+26.4 | Every block of a shared space casts its shadow from where Joinery draws it, and lamps in one shine from where they stand (0.2.0 or newer). Visual snow lies on each block where it is drawn |
 | Vanilla+ Features (`vanilla_plus_features`) | 1.3.1+26.4 | Nothing |
+| Milestones (`milestones`) | 0.4.2+26.4 | Land predicted from the seed shows its planned roads, and villages' streets, before the chunks exist (Roads and village paths, on; FAR-TERRAIN). In single player and on a LAN world's host; on a server nothing is drawn yet. From 0.4.2, the first that tells its plans; with an older one Lightwork runs as without it, and the log says so once. Neither mod needs the other |
+| Groundwork (`groundwork`) | 0.5.2+26.4 | Its village paths show on predicted land through Milestones, which tells them as the villages' streets; without Milestones nothing of Groundwork is predicted. Its shaped ground round structures and its entrance buildings aren't on predicted land: they appear with the chunks |
 | LambDynamicLights (`lambdynlights`) | 4.14.1+26.4 | See the README. "Held lights shine like lamps" waits until Dynamic Lights is Off in its settings, which are read from `config/lambdynlights.toml` and never written |
 | LambdaBetterGrass (`lambdabettergrass`) | 2.10.0 | See the README |
 | Mod Menu, Continuity 3.0.1 or newer, Visuality, Subtle Effects | not run here | See the README. Continuity has no 26.4 build yet |
@@ -112,7 +114,7 @@ hashes were written down with the runs. The run scripts under `qa/` are not part
 
 | Run | With | What it showed |
 |---|---|---|
-| `stack` | Sodium 0.9.4, Lithium, ScalableLux, FerriteCore, C2ME, Better Block Entities, Joinery, Vanilla+ Features, all at once | A normal world, a walk in Vanilla, Lite, Realtime and Ray Traced, the rows left to Lithium and ScalableLux with their names on the settings screen, then every row that has a switch turned on, by day and by night. Under the validation layer the only message is from the game itself, when the test makes the window larger |
+| `stack` | Sodium 0.9.4, Lithium, ScalableLux, FerriteCore, C2ME, Better Block Entities, Joinery, Vanilla+ Features, all at once | A normal world, a walk in Vanilla, Grid, Realtime and Ray Traced, the rows left to Lithium and ScalableLux with their names on the settings screen, then every row that has a switch turned on, by day and by night. Under the validation layer the only message is from the game itself, when the test makes the window larger |
 | `conflicts` | A stand-in for each of the 31 mods | Above |
 | `breaks` | A stand-in for each of the six ids | Above |
 | `old-jars` | Stand-ins, then the real jars | Above |
@@ -143,20 +145,20 @@ Not run: the other mods behind the stand-ins; Voxy and the others without a 26.4
 Four fixes came from a study of how six performance mods work (2026-12-09), for 1.3.0+26.4. Each was built from that
 study's prose only: no other mod's jar or source was opened, and none of these mods was run here (they are not in the QA
 stacks). What each fix guards against is therefore from reading, not from a run; the fixes themselves are covered by
-unit tests and LiteLights' own runs. The study's other ideas were not chosen and are not built.
+unit tests and Lightwork's own runs. The study's other ideas were not chosen and are not built.
 
-For the general list of mods LiteLights works with, see the Compatibility section of the [README](../README.md).
+For the general list of mods Lightwork works with, see the Compatibility section of the [README](../README.md).
 
 ### Vulkan only
 
-On 26.4 LiteLights draws on the Vulkan backend only. When the game runs on OpenGL (Video
+On 26.4 Lightwork draws on the Vulkan backend only. When the game runs on OpenGL (Video
 Settings > Graphics API set to OpenGL, the `--graphicsBackend opengl` launch argument, or Default where Vulkan
-couldn't start), LiteLights switches itself off for the session as the graphics device is created:
+couldn't start), Lightwork switches itself off for the session as the graphics device is created:
 
-- the game draws its own picture, alone or with Sodium, exactly as without LiteLights (checked against vanilla on
+- the game draws its own picture, alone or with Sodium, exactly as without Lightwork (checked against vanilla on
   OpenGL, `vo-glplain5` against `vo-vanilla-gl`);
 - one toast on the first title screen and one line in the log say so; nothing else is logged;
-- LiteLights' settings screen (its key, Mod Menu, Sodium's button) and the single LiteLights page left in Sodium's
+- Lightwork's settings screen (its key, Mod Menu, Sodium's button) and the single Lightwork page left in Sodium's
   Video Settings open a short explanation of how to switch to Vulkan;
 - `lightwork.json` is not written (nor are the old `litelights.json` and `vibrancy_vulkanized.json`, ever), so every setting is back on the next start on Vulkan; far terrain never
   starts, so no far-land store is opened or written.
@@ -169,22 +171,22 @@ All on Vulkan (RADV), Linux, one run each.
 
 | Mod | Version | How it was run |
 |---|---|---|
-| Sodium | 0.9.4+mc26.4 | Every Sodium run, with Improved Transparency too; LiteLights' 14 pages in its Video Settings |
+| Sodium | 0.9.4+mc26.4 | Every Sodium run, with Improved Transparency too; Lightwork's 14 pages in its Video Settings |
 | Reese's Sodium Options | 2.2.9+mc26.4 | With Sodium |
 | Lithium | 0.27.0+mc26.4 | With Sodium |
 | Sodium Extra | 0.9.9+mc26.4 | `extra264b`, and the release's full-stack run |
 | LambDynamicLights | 4.14.0+26.4 | `ldl264b` (a held torch lights the player and the ground), and the release's full-stack run |
-| Layered Clouds | 1.7.1 | Nested in LiteLights; Fabric Loader keeps one copy if another mod brings it too |
+| Layered Clouds | 1.7.1 | Nested in Lightwork; Fabric Loader keeps one copy if another mod brings it too |
 | Continuity | none for 26.4 | The overlays module compiles against 3.0.1+26.3 and never starts on 26.4 |
 
 Not run on 26.4: Krypton, ScalableLux, Better Block Entities, FerriteCore, Mod Menu, the weather and water mods that
-take over LiteLights' own (Particle Rain, Immersive Storms, Weather Glass, Wakes, Big Water, Streams Reflowing), and
+take over Lightwork's own (Particle Rain, Immersive Storms, Weather Glass, Wakes, Big Water, Streams Reflowing), and
 the three mods below.
 
 ### Falling leaves on other threads (AsyncParticles, Particle Core)
 
 AsyncParticles runs vanilla's block animation tick (where leaves are dropped) and the particle tick on its own threads,
-in "Split" mode several at once; Particle Core ticks large particle groups in parallel. LiteLights' falling leaves hook
+in "Split" mode several at once; Particle Core ticks large particle groups in parallel. Lightwork's falling leaves hook
 both: `LeavesBlockMixin` may drop an extra leaf at the end of a leaf block's animation tick, and `FallingParticleMixin`
 steers every falling leaf on the wind.
 
@@ -195,7 +197,7 @@ block position, plain counters and a plain count of the tick's extra leaves. Now
 - `steer` returns a new array, so two leaves steered at once keep their own moves;
 - the extra leaves are an `AtomicInteger` that is never overspent; the QA counters are adders;
 - the leaf drop uses the animation tick's own random (vanilla keeps it per thread) and its own block position;
-- `afterLeavesTick` never throws: a failure is logged once and turns LiteLights' extra leaves off until restart,
+- `afterLeavesTick` never throws: a failure is logged once and turns Lightwork's extra leaves off until restart,
   because an animation tick hook that throws makes AsyncParticles turn its threaded animation tick off for every mod;
 - `LeafColours`' texture averages, read by the leaves and by the water's canopy colours, are in a concurrent map.
 
@@ -213,21 +215,21 @@ Both now ask `WaterContact.feetInWater`: the block at the entity's feet holds wa
 water fluid tag as vanilla's flag) and the feet are below that water's surface. That is one or two fluid lookups per
 entity a tick, within the splash range (48 blocks) and the wake window. It differs from vanilla's flag only for a mob
 whose box hangs over water while its middle stands on land, which suits both effects, as both are placed at the feet.
-Nothing in LiteLights reads an entity's water flags any more.
+Nothing in Lightwork reads an entity's water flags any more.
 
 Unit test: `WaterContactTest` (a pond, the surface of a top block and of a block under more water, a waterlogged stair,
 a thin flow, lava).
 
 ### Splashes (Particle Core, the game's Particles setting)
 
-LiteLights' water particles (`SurfaceParticle`, `SquareRingParticle`, `SplashCrownParticle`, `DropletParticle`,
+Lightwork's water particles (`SurfaceParticle`, `SquareRingParticle`, `SplashCrownParticle`, `DropletParticle`,
 `MistParticle`) are added straight to vanilla's particle engine, with no particle type, so Particle Core's per-type
 dials can't reach them, and they ignored the game's own Particles setting. The study's fix was
 taken on one condition: splashes must still never be left out because a particle limit is reached.
 
 **Taken, because the condition holds.** Checked in vanilla 26.4's code: `ParticleEngine.add` counts a particle against
-a limit only when the particle names one (`Particle.getParticleLimit`), and LiteLights' splash particles name none;
-LiteLights' own cap (`ParticleBudget`) counts only the particles it simulates itself. Neither half of the fix adds a
+a limit only when the particle names one (`Particle.getParticleLimit`), and Lightwork's splash particles name none;
+Lightwork's own cap (`ParticleBudget`) counts only the particles it simulates itself. Neither half of the fix adds a
 limit:
 
 - **Boxes at the drawn size.** Each ring's box now spans its quad at its largest (the rings' turned by their roll), the
@@ -236,7 +238,7 @@ limit:
   (up to five blocks across) were culled as 0.2-block boxes when their middle left the screen.
 - **The game's Particles setting** (`SplashPlan.gameParticlesScale`): All 1, Decreased 2/3 (vanilla skips a third of
   its own there), Minimal 1/15 (the share vanilla still makes of the particles it always shows). It multiplies
-  LiteLights' Particle amount for the splash droplets, the waterfall churn and the bow spray, which are made at a rate
+  Lightwork's Particle amount for the splash droplets, the waterfall churn and the bow spray, which are made at a rate
   or in a number. A jump splash's ring, ripples and plume are made whatever the setting, so a splash is never dropped.
 
 One count rule does reach them, as it reaches every vanilla particle and did before: vanilla keeps at most 16,384
@@ -257,10 +259,10 @@ fire's decals, but did not trace vanilla's grouping. **Checked in vanilla 26.4's
   both the order's `solid` phase and its `afterTerrain` phase (`oitTranslucent` with Improved Transparency).
 - `QuadParticleFeatureRenderer.prepareGroup` keeps a group even when none of its layers belongs in that phase, and
   `executeGroup` runs for it.
-- LiteLights submitted burn marks in order 1 and ember veins in order 2, so a fire in view made two extra solid groups
+- Lightwork submitted burn marks in order 1 and ember veins in order 2, so a fire in view made two extra solid groups
   and two extra (empty) translucent groups. With AsyncParticles' GPU particles drawn at the end of each, solid ones would
   be drawn three times (same depth and colour, wasted work) and blended ones three times over each other, which shows.
-  LiteLights' `MistParticle` and `SoftRainSplash` are blended and, per the study, qualify for its GPU path.
+  Lightwork's `MistParticle` and `SoftRainSplash` are blended and, per the study, qualify for its GPU path.
 
 **Fix** (`DecalSubmits`): the soot goes in order 0 with every other particle, and the veins in order 1, put only into
 that order's solid phase. Vanilla draws a group's layers in identity-hash order, so the two decals still can't share a

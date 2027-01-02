@@ -2,31 +2,61 @@ package com.thenathe.litelights.farterrain.api;
 
 import net.minecraft.world.level.block.state.BlockState;
 
-/**
- * A square of land being predicted from the seed, every block column of it, for a
- * {@link PredictionProvider} to add to. Coordinates are the world's; writes outside the square are
- * dropped. Only valid during the call it is handed to.
- */
-public interface PredictedSquare {
-    String dimension();
+/** @deprecated use {@link com.thenathe.lightwork.farterrain.api.PredictedSquare} */
+@Deprecated
+public interface PredictedSquare extends com.thenathe.lightwork.farterrain.api.PredictedSquare {
+    /** The square as the old type. */
+    static PredictedSquare of(com.thenathe.lightwork.farterrain.api.PredictedSquare square) {
+        return new PredictedSquare() {
+            @Override
+            public String dimension() {
+                return square.dimension();
+            }
 
-    long seed();
+            @Override
+            public long seed() {
+                return square.seed();
+            }
 
-    int minX();
+            @Override
+            public int minX() {
+                return square.minX();
+            }
 
-    int minZ();
+            @Override
+            public int minZ() {
+                return square.minZ();
+            }
 
-    /** Block columns across, in x and in z. */
-    int size();
+            @Override
+            public int size() {
+                return square.size();
+            }
 
-    int minY();
+            @Override
+            public int minY() {
+                return square.minY();
+            }
 
-    int height();
+            @Override
+            public int height() {
+                return square.height();
+            }
 
-    BlockState getBlock(int x, int y, int z);
+            @Override
+            public BlockState getBlock(int x, int y, int z) {
+                return square.getBlock(x, y, z);
+            }
 
-    void setBlock(int x, int y, int z, BlockState state);
+            @Override
+            public void setBlock(int x, int y, int z, BlockState state) {
+                square.setBlock(x, y, z, state);
+            }
 
-    /** The height of the column's highest block that isn't air, or {@link #minY()} - 1 where it has none. */
-    int topY(int x, int z);
+            @Override
+            public int topY(int x, int z) {
+                return square.topY(x, z);
+            }
+        };
+    }
 }

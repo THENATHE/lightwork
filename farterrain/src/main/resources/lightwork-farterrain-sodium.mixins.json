@@ -1,0 +1,15 @@
+{
+    "required": false,
+    "minVersion": "0.8",
+    "package": "com.thenathe.lightwork.mixin.farterrainsodium",
+    "plugin": "com.thenathe.lightwork.mixin.farterrainsodium.SodiumHeightMixinPlugin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "SodiumListHeightMixin",
+        "SodiumSearchHeightMixin",
+        "SodiumTreeWindowMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 0
+    }
+}

@@ -1,0 +1,13 @@
+{
+    "required": false,
+    "minVersion": "0.8",
+    "package": "com.thenathe.lightwork.mixin.overlayssodium",
+    "plugin": "com.thenathe.lightwork.mixin.overlayssodium.QuadFacingMixinPlugin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "QuadViewLoadMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 0
+    }
+}

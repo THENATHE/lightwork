@@ -1,0 +1,4 @@
+// The part of Milestones' public API that far terrain asks for planned roads and village streets, copied from
+// Milestones 0.4.2 (THENATHE, MIT) so that nothing has to be downloaded for it. Only compiled against, never in the
+// jar: beside Milestones the game has the real classes.
+base { archivesName = 'milestones-api' }

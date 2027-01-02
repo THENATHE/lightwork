@@ -1,0 +1,28 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.thenathe.lightwork.mixin.skyfog",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "CloudFarPlaneMixin",
+        "CloudHooksMixin",
+        "CloudRendererHooksMixin",
+        "CloudOptionsMixin",
+        "CloudTargetMixin",
+        "CloudTargetWritesMixin",
+        "FogRainMixin",
+        "LevelRendererSkyPictureMixin",
+        "LightningBoltAccessor",
+        "LightningBoltDistanceMixin",
+        "LightningBoltRenderStateMixin",
+        "LightningBoltRendererMixin",
+        "RainEffectsMixin",
+        "SkyRainMixin",
+        "SkyRendererSkyFogMixin",
+        "WeatherAccessMixin",
+        "WeatherSheetsMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

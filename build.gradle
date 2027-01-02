@@ -1,11 +1,11 @@
-// Lightwork (LiteLights until 2.0.0) is one mod in one jar, built from modules (docs/ARCHITECTURE.md, "Modules"):
+// Lightwork is one mod in one jar, built from modules (docs/ARCHITECTURE.md, "Modules"):
 //   api         the internal API: interfaces and plain data, no behaviour
 //   core        everything that isn't a module yet; implements api and builds the jar
 //   farterrain  far terrain; compiles against api only
 //   clouds      the new clouds' field, mesher and weather pace: plain Java, no game classes
-//   vibrancy    Vibrancy: Vulkanized: coloured block and sky light, ray tracing; compiles against api and headroom
-//   headroom    Headroom, the performance part: optimizations with their switches, and the Vulkan layer vibrancy shares
-// core merges them into build/libs/lightwork-<version>.jar, with the one mod id lightwork (it provides litelights too).
+//   lighting    coloured block and sky light, ray tracing; compiles against api and engine
+//   engine      the performance part: optimizations with their switches, and the Vulkan layer lighting shares
+// core merges them into build/libs/lightwork-<version>.jar, with the one mod id lightwork (it provides those of the mods it was made from too).
 plugins {
     id 'base'
     id 'net.fabricmc.fabric-loom' version '1.19.7' apply false

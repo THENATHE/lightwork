@@ -55,6 +55,7 @@ The settings open from [Mod Menu](https://modrinth.com/mod/modmenu), from Sodium
 Lightwork takes the place of both, and nothing you had is lost.
 
 - **Settings** are read from `litelights.json` and `vibrancy_vulkanized.json` on the first start and carried over into `config/lightwork.json`. The old files are only read, never changed or deleted.
+- **Coming from Lightwork 2.2.3 or older:** `config/headroom.json` is taken into `config/lightwork.json` at the first start, which is the one settings file from 2.3.0 on, and is kept as `headroom.json.old`. Stored far terrain, key bindings and resource packs carry on working. Start options that began with `-Dheadroom.`, `-Dvibrancy.` or `-Dlitelights.` now begin with `-Dlightwork.engine.`, `-Dlightwork.lighting.` and `-Dlightwork.`.
 - **Far terrain** you had stored, key bindings and resource packs made for either mod carry on working.
 - **Old jars** of either mod have to come out of the `mods` folder. If you forget, Fabric Loader leaves them out by itself, and Lightwork names them once in the chat and in the log.
 - If you used both mods' suns at once: every mode has Lite's colours by itself now, so the setting "Lite's shade underneath" is gone.
@@ -250,6 +251,7 @@ Relief and shine are worked out once for all torches, lamps and held lights toge
 - In single player it also reads the chunks saved in your world. It never changes them.
 - Settings for distance, detail, video memory and background threads, far lights at night, far shading, far water, fading into the fog and grass on all sides of slopes.
 - **Seed generation:** shows land you haven't visited yet, worked out on your computer from the seed of the world. *Off by default. Experimental.* On a server it needs the seed: from Lightwork on the server, typed in by you, or from `/seed` if you may use it.
+- **Roads and village paths:** with Milestones 0.4.2 or later installed, land predicted from the seed shows Milestones' planned roads at their height and paving, and most of a village's streets, up to 4 km away (as a simple line further out), so a road no longer appears only when the real chunks load. Roads and bridges stay clear of snow, as the real ones do. Village streets are approximate, and differ most where a village stands in water. Single player and LAN host for now; not on servers. Its own row under Seed generation, on by default; the row shows only with Milestones installed. If Milestones is removed, the roads go from predicted land by themselves.
 - On a server with Lightwork, far structures stand where the server really builds them, even if its mods or data packs changed their spacing, removed some or moved them to other biomes. Villages, outposts and other structures built from templates show there too, made from your own packs. With an older Lightwork on the server, far terrain goes by your own packs as before.
 - **Keep refining:** works that land out more and more finely in the background, with trees and other features. *Off by default. Experimental.*
 - Far terrain stays out of the way while you play. It builds new land only once you have gone 128 blocks (**Build new land after**: Every step, 64, 128 or 256 blocks), and while you move fast it builds only coarse land ahead and fills in the detail when you slow down (**Hold back while moving fast**, on by default). With Seed generation it reuses its memory, so the game pauses less often to clean up. It also takes much less of each frame while you fly or look around. New far land is ready sooner as well: predicting it takes about an eighth less processor time and leaves over a third less for Java to clean up.
@@ -329,7 +331,7 @@ Small things get a shape of their own instead of being flat pictures. *Every row
 
 ### Optimizations
 
-This is the Headroom part of the mod. Each optimization has its own switch, and most look and play exactly as before. Ones that change how the game looks, sounds or plays say so in the settings and start off, apart from Leaf culling and "Skip tiny armour and held items". The page also gathers the speed rows of other pages, such as upscaling and the torch rows, so that everything that buys frames is in one place.
+This is the engine part of the mod. Each optimization has its own switch, and most look and play exactly as before. Ones that change how the game looks, sounds or plays say so in the settings and start off, apart from Leaf culling and "Skip tiny armour and held items". The page also gathers the speed rows of other pages, such as upscaling and the torch rows, so that everything that buys frames is in one place.
 
 Many of these rows are set to Automatic. That means on, unless another mod you have already does the same thing or your computer wouldn't gain from it.
 
@@ -594,8 +596,8 @@ Lithium, ScalableLux and C2ME also take over a few rows. Weather Glass is looked
 
 Players can join any server with Lightwork, and players without it can join a server that has it. On a dedicated Fabric server it does two things, and none of the graphics load there:
 
-- **Optimizations** under World and server and Network. The server reads `config/headroom.json`.
-- **Seed helper:** sends the seed of the world to players whose Lightwork asks for it, so that seed generation works for them. A seed lets players find structures and ores. You can limit it to operators or to players you name, or switch it off, in `config/litelights-seed-helper.json`.
+- **Optimizations** under World and server and Network. The server reads the `engine` part of `config/lightwork.json`.
+- **Seed helper:** sends the seed of the world to players whose Lightwork asks for it, so that seed generation works for them. A seed lets players find structures and ores. You can limit it to operators or to players you name, or switch it off, in `config/lightwork-seed-helper.json`.
 - With the seed it also sends where the server's structures generate (its structure sets and their biomes, about 2 KB), to the same players only. A mod that changes structure rules while the server runs can tell Lightwork with one call: see [docs/FAR-TERRAIN-API.md](docs/FAR-TERRAIN-API.md).
 
 ## For resource pack makers
@@ -604,7 +606,7 @@ Players can join any server with Lightwork, and players without it can join a se
 - **`assets/<namespace>/rtx/surface/<block>.json`** sets `roughness`, `relief`, `shape` and `height` for a block.
 - **`assets/<namespace>/rtx/block_light/<block>.json`** describes the coloured light of a block. The formats of Vibrancy 4.3.8 are read as well, so packs made for it work.
 
-The formats are described in [vibrancy/docs/changes/surface-relief.md](vibrancy/docs/changes/surface-relief.md), [surface-shading.md](vibrancy/docs/changes/surface-shading.md) and [settings-and-resources.md](vibrancy/docs/changes/settings-and-resources.md).
+The formats are described in [lighting/docs/changes/surface-relief.md](lighting/docs/changes/surface-relief.md), [surface-shading.md](lighting/docs/changes/surface-shading.md) and [settings-and-resources.md](lighting/docs/changes/settings-and-resources.md).
 
 ## Credits and pedigree
 
@@ -709,14 +711,15 @@ This compiles every module, runs the unit tests and puts the jar in `build/libs/
 | Folder | What is in it |
 |---|---|
 | `api` | What the modules share |
-| `core` | LiteLights: lighting, water, weather, the settings screen (`com.thenathe.litelights`) |
+| `core` | Water, sky, weather, the settings screen and the jar (`com.thenathe.lightwork`) |
 | `seasons-api` | Declarations of a mod with seasons that some classes are compiled against. Not in the jar |
 | `farterrain`, `clouds` | Far terrain and the clouds' drawing |
-| `vibrancy` | Block lights, ray tracing, bounced light, surfaces (`net.typho.vibrancy`, `com.thenathe.vibrancyvulkanized`) |
-| `headroom` | The optimizations and the Vulkan layer (`com.thenathe.headroom`) |
+| `lighting` | Block lights, ray tracing, bounced light, surfaces (`com.thenathe.lightwork.lighting`) |
+| `engine` | The optimizations and the Vulkan layer (`com.thenathe.lightwork.engine`) |
 | `layered-clouds` | The library that works out the Layered clouds. It is nested in the jar |
+| `panelwork` | Panelwork, the interface kit the settings screen is drawn with, shared with our other mods. It is nested in the jar; when several of them are installed, one copy is loaded |
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how it fits together, [docs/SETTINGS-API.md](docs/SETTINGS-API.md) the settings, and [vibrancy/docs](vibrancy/docs/README.md) the Vibrancy part.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how it fits together, [docs/SETTINGS-API.md](docs/SETTINGS-API.md) the settings, and [lighting/docs](lighting/docs/README.md) the lighting part, which began as Vibrancy.
 
 ## Reporting a fault
 

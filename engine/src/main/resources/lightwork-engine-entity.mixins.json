@@ -1,0 +1,40 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.thenathe.lightwork.engine.mixin.entity",
+    "plugin": "com.thenathe.lightwork.engine.core.RowMixinPlugin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "BufferBuilderAccessor",
+        "CopyableTextureMixin",
+        "DrawAccessor",
+        "EntityEventMixin",
+        "FeatureRenderDispatcherMixin",
+        "GroupMixin",
+        "LayerAnimationMixin",
+        "LevelRendererMixin",
+        "ModelAnimationMixin",
+        "PoseDecisionMixin",
+        "PoseHolderMixin",
+        "PosedBlockEntitiesMixin",
+        "PosedBufferAccessor",
+        "PosedCopyMixin",
+        "PosedDrawMixin",
+        "PosedEntitiesMixin",
+        "PosedGroupMixin",
+        "PosedModelMixin",
+        "PosedPartMixin",
+        "PosedSubmitMixin",
+        "PosedUploadMixin",
+        "RenderTypeFeatureRendererMixin",
+        "SheetedRenderSetupAccessor",
+        "SheetedRenderTypeAccessor",
+        "SheetedTextureAccessor",
+        "StagedVertexBufferAccessor",
+        "SubmitMixin",
+        "TextureFromFileMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

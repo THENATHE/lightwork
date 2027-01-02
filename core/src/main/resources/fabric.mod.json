@@ -19,8 +19,8 @@
     ],
     "license": "MIT",
     "icon": {
-        "128": "assets/litelights/icon-128.png",
-        "512": "assets/litelights/icon.png"
+        "128": "assets/lightwork/icon-128.png",
+        "512": "assets/lightwork/icon.png"
     },
     "environment": "*",
     "provides": [
@@ -30,78 +30,78 @@
     ],
     "entrypoints": {
         "main": [
-            "com.thenathe.headroom.Headroom"
+            "com.thenathe.lightwork.engine.Engine"
         ],
         "client": [
-            "com.thenathe.headroom.HeadroomClient",
-            "com.thenathe.litelights.LiteLightsClient",
-            "com.thenathe.vibrancyvulkanized.VibrancyClient"
+            "com.thenathe.lightwork.engine.EngineClient",
+            "com.thenathe.lightwork.LightworkClient",
+            "com.thenathe.lightwork.lighting.LightingClient"
         ],
         "server": [
-            "com.thenathe.litelights.seedhelper.SeedHelperServer"
+            "com.thenathe.lightwork.farterrain.seedhelper.SeedHelperServer"
         ],
         "modmenu": [
-            "com.thenathe.litelights.gui.LiteLightsModMenu"
+            "com.thenathe.lightwork.gui.LightworkModMenu"
         ],
         "sodium:config_api_user": [
-            "com.thenathe.litelights.gui.sodium.SodiumOptions"
+            "com.thenathe.lightwork.gui.sodium.SodiumOptions"
         ],
         "lambdynlights:initializer": [
-            "com.thenathe.vibrancyvulkanized.dynamic.LambDynamicLightsLink"
+            "com.thenathe.lightwork.lighting.dynamic.LambDynamicLightsLink"
         ],
-        "litelights:module": [
-            "com.thenathe.litelights.render.feature.farterrain.FarTerrainModule"
+        "lightwork:module": [
+            "com.thenathe.lightwork.farterrain.FarTerrainModule"
         ]
     },
     "mixins": [
-        "litelights-render.mixins.json",
-        "litelights-hdr.mixins.json",
-        "litelights-overlays.mixins.json",
-        "litelights-particles.mixins.json",
-        "litelights-vegetation.mixins.json",
-        "litelights-lightpost.mixins.json",
-        "litelights-water.mixins.json",
-        "litelights-skyfog.mixins.json",
-        "litelights-farterrain.mixins.json",
-        "litelights-farterrain-sodium.mixins.json",
-        "litelights-overlays-sodium.mixins.json",
-        "litelights-shapes.mixins.json",
-        "litelights-speedups.mixins.json",
-        "headroom-server.mixins.json",
+        "lightwork-render.mixins.json",
+        "lightwork-hdr.mixins.json",
+        "lightwork-overlays.mixins.json",
+        "lightwork-particles.mixins.json",
+        "lightwork-vegetation.mixins.json",
+        "lightwork-lightpost.mixins.json",
+        "lightwork-water.mixins.json",
+        "lightwork-skyfog.mixins.json",
+        "lightwork-farterrain.mixins.json",
+        "lightwork-farterrain-sodium.mixins.json",
+        "lightwork-overlays-sodium.mixins.json",
+        "lightwork-shapes.mixins.json",
+        "lightwork-speedups.mixins.json",
+        "lightwork-engine-server.mixins.json",
         {
-            "config": "headroom-vulkan.mixins.json",
+            "config": "lightwork-engine-vulkan.mixins.json",
             "environment": "client"
         },
         {
-            "config": "headroom-client.mixins.json",
+            "config": "lightwork-engine-client.mixins.json",
             "environment": "client"
         },
         {
-            "config": "headroom-entity.mixins.json",
+            "config": "lightwork-engine-entity.mixins.json",
             "environment": "client"
         },
         {
-            "config": "headroom-profiler.mixins.json",
+            "config": "lightwork-engine-profiler.mixins.json",
             "environment": "client"
         },
         {
-            "config": "headroom-charts.mixins.json",
+            "config": "lightwork-engine-charts.mixins.json",
             "environment": "client"
         },
         {
-            "config": "vibrancy.mixins.json",
+            "config": "lightwork-lighting.mixins.json",
             "environment": "client"
         },
         {
-            "config": "vibrancy_rt.mixins.json",
+            "config": "lightwork-lighting-rt.mixins.json",
             "environment": "client"
         },
         {
-            "config": "vibrancy_ambient.mixins.json",
+            "config": "lightwork-lighting-ambient.mixins.json",
             "environment": "client"
         }
     ],
-    "accessWidener": "vibrancy.accesswidener",
+    "accessWidener": "lightwork.accesswidener",
     "depends": {
         "fabricloader": ">=0.20.1",
         "fabric-api": ">=0.169.2",
@@ -159,6 +159,8 @@
         "betterblockentities": "*",
         "joinery": "*",
         "vanilla_plus_features": "*",
+        "milestones": "*",
+        "groundwork": "*",
         "modmenu": "*",
         "lambdynlights": "*",
         "lambdabettergrass": "*",

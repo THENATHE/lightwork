@@ -1,0 +1,20 @@
+{
+    "schemaVersion": 1,
+    "id": "panelwork",
+    "version": "${version}",
+    "name": "Panelwork",
+    "description": "The interface kit shared by THENATHE's mods: settings panels, and the in-game maps, signs and lists. A library: it adds nothing to the game by itself. The menu styling loosely follows VoxelSprout UI by L4stIdi0t, with his written permission.",
+    "authors": ["THENATHE"],
+    "license": "MIT",
+    "environment": "client",
+    "depends": {
+        "fabricloader": ">=0.20.1",
+        "minecraft": ">=26.4 <26.5",
+        "java": ">=25"
+    },
+    "custom": {
+        "modmenu": {
+            "badges": ["library"]
+        }
+    }
+}
