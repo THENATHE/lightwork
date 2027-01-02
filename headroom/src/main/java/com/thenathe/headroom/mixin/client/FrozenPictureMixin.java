@@ -30,7 +30,21 @@ abstract class FrozenPictureMixin {
 
     @WrapWithCondition(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;renderLevel()V"))
     private boolean headroom$showPicture(GameRenderer renderer) {
-        return VulkanOnly.switchedOff() || !headroom$picture.show(minecraft, mainRenderTarget);
+        if (VulkanOnly.switchedOff() || !headroom$picture.show(minecraft, mainRenderTarget)) {
+            return true;
+        }
+        headroom$dropFrameGizmos();
+        return false;
+    }
+
+    /**
+     * The game hands hitboxes and its other debug shapes to the level renderer every frame, and only drawing the level takes
+     * them out again. With the level not drawn they would pile up for as long as the menu stays open, and the first frame
+     * after it would have more lines than a buffer can hold.
+     */
+    @Unique
+    private void headroom$dropFrameGizmos() {
+        ((LevelGizmosAccessor) minecraft.levelRenderer).headroom$renderThreadGizmos().drainGizmos();
     }
 
     @WrapWithCondition(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;blitEntityOutline()V"))

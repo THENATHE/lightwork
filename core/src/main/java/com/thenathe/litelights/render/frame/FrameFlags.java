@@ -48,6 +48,8 @@ public final class FrameFlags {
     public static final int REUSED_SHADOWS = 4;
     /** Hardware rays had their say in them where a mob was in the way. */
     public static final int REUSED_MOB_SHADOWS = 8;
+    /** The picture is in half floats, which hold light above white (HdrOutput.halfFloats). */
+    public static final int LIGHT_ABOVE_WHITE = 32;
     /** For measuring where the time of grid rays goes: no ray takes a step, or every block that isn't empty is a whole cube. */
     public static final int TEST_NO_RAYS = 64;
     public static final int TEST_CUBES = 128;

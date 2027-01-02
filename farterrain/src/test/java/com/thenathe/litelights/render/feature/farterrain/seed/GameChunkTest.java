@@ -42,7 +42,8 @@ import org.junit.jupiter.api.Test;
  * mask and the material rules in one pass (ChunkTerrainBuilder.fillChunk), over the chunk's
  * per-block biomes, as a server fills a chunk without structures round it. With the rules on every
  * block a predicted chunk is the game's, block for block; as predicted land runs them (only where
- * a face can show), every top and every block within the surface depth (twelve blocks) is.
+ * a face can show), every top and every block within the surface depth (twelve blocks) is, but for
+ * the ore veins, which predicted land leaves out ({@link OreVeinsTest}) and both tests put back.
  */
 class GameChunkTest {
     private static final long SEED = 20261125L;
@@ -69,6 +70,7 @@ class GameChunkTest {
     void withTheRulesOnEveryBlockAPredictedChunkIsTheGames() {
         TerrainColumns columns = new TerrainColumns(inputs, MIN_Y, HEIGHT);
         columns.rulesOnEveryBlock = true;
+        columns.oreVeins = true;
         columns.carving = true;
         long blocks = 0;
         List<String> different = new ArrayList<>();
@@ -94,6 +96,7 @@ class GameChunkTest {
     @Test
     void asPredictedLandRunsTheRulesItsTopsAndSurfacesAreTheGames() {
         TerrainColumns columns = new TerrainColumns(inputs, MIN_Y, HEIGHT);
+        columns.oreVeins = true;
         columns.carving = true;
         List<String> different = new ArrayList<>();
         for (ChunkPos pos : chunks()) {

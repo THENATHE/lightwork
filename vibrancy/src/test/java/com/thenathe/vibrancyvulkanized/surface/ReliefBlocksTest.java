@@ -2,6 +2,7 @@ package com.thenathe.vibrancyvulkanized.surface;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.ByteBuffer;
@@ -10,7 +11,11 @@ import java.util.Random;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -24,7 +29,7 @@ class ReliefBlocksTest {
     }
 
     private static int land(int x, int y, int z) {
-        return Math.floorMod(x * 7 + y * 13 + z * 5 + (x ^ z), 3);
+        return Math.floorMod(x * 7 + y * 13 + z * 5 + (x ^ z), 4);
     }
 
     private int counted(int x, int y, int z) {
@@ -104,10 +109,24 @@ class ReliefBlocksTest {
         assertEquals(ReliefBlocks.NOTHING, ReliefBlocks.of(Blocks.AIR.defaultBlockState()));
         assertEquals(ReliefBlocks.NOTHING, ReliefBlocks.of(Blocks.TORCH.defaultBlockState()));
         assertEquals(ReliefBlocks.NOTHING, ReliefBlocks.of(Blocks.SHORT_GRASS.defaultBlockState()));
-        assertEquals(ReliefBlocks.SOMETHING, ReliefBlocks.of(Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 1)));
+        assertNotEquals(ReliefBlocks.NOTHING, ReliefBlocks.of(Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 1)));
         assertEquals(ReliefBlocks.SOMETHING, ReliefBlocks.of(Blocks.WATER.defaultBlockState()));
         assertEquals(ReliefBlocks.SOMETHING, ReliefBlocks.of(Blocks.GLASS.defaultBlockState()));
-        assertEquals(ReliefBlocks.SOMETHING, ReliefBlocks.of(Blocks.OAK_STAIRS.defaultBlockState()));
         assertEquals(ReliefBlocks.WHOLE_BLOCK, ReliefBlocks.of(Blocks.OAK_PLANKS.defaultBlockState()));
+    }
+
+    /** An edge that something lies on is a corner. Glass lies on it too, but the edge is seen through it. */
+    @Test
+    void onlyAWholeUndersideClosesTheEdgeBelowIt() {
+        var slab = Blocks.OAK_SLAB.defaultBlockState();
+        var stairs = Blocks.OAK_STAIRS.defaultBlockState();
+        assertEquals(ReliefBlocks.WHOLE_BELOW, ReliefBlocks.of(slab.setValue(SlabBlock.TYPE, SlabType.BOTTOM)));
+        assertEquals(ReliefBlocks.SOMETHING, ReliefBlocks.of(slab.setValue(SlabBlock.TYPE, SlabType.TOP)));
+        assertEquals(ReliefBlocks.WHOLE_BLOCK, ReliefBlocks.of(slab.setValue(SlabBlock.TYPE, SlabType.DOUBLE)));
+        assertEquals(ReliefBlocks.WHOLE_BELOW, ReliefBlocks.of(stairs.setValue(StairBlock.HALF, Half.BOTTOM)));
+        assertEquals(ReliefBlocks.SOMETHING, ReliefBlocks.of(stairs.setValue(StairBlock.HALF, Half.TOP)));
+        assertEquals(ReliefBlocks.SOMETHING, ReliefBlocks.of(Blocks.OAK_FENCE.defaultBlockState()));
+        assertEquals(ReliefBlocks.SOMETHING, ReliefBlocks.of(Blocks.GLASS.defaultBlockState()));
+        assertEquals(ReliefBlocks.SOMETHING, ReliefBlocks.of(Blocks.OAK_LEAVES.defaultBlockState()));
     }
 }

@@ -12,6 +12,7 @@ import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.render.feature.clouds.LayeredClouds;
 import com.thenathe.litelights.render.feature.lightpost.LightPost;
 import com.thenathe.litelights.render.feature.particles.ParticleSystem;
+import com.thenathe.litelights.render.feature.upscale.Upscaler;
 import com.thenathe.litelights.render.feature.water.WaterRenderer;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -92,6 +93,7 @@ abstract class LevelRendererWaterMixin {
             }
             if (drawOverScene) {
                 overScene.afterSceneCopy(mainTarget);
+                Upscaler.get().noteFarTerrainDrawn(mainTarget);
             }
         } finally {
             // Vanilla's pass is closed by now, so the translucent half runs in a new one whatever
@@ -161,6 +163,7 @@ abstract class LevelRendererWaterMixin {
         }
         if (drawOverScene) {
             overScene.afterSceneCopy(mainTarget);
+            Upscaler.get().noteFarTerrainDrawn(mainTarget);
         }
     }
 }

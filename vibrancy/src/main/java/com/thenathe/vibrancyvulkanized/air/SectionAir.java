@@ -24,6 +24,15 @@ public final class SectionAir {
     private static final int WORDS = SIZE * SIZE / Long.SIZE;
     private static final long ROW = 0xFFFFL;
 
+    /** What a thread works with, kept for the next section: in flight there are thousands a second. In front of the constants below, which need it. */
+    private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+
+    private static final class Scratch {
+        final OpenRows rows = new OpenRows(SIZE, SIZE);
+        /** The blocks that are in a pocket already. */
+        final long[] known = new long[SIZE * SIZE];
+    }
+
     /** A section that has nothing in it, or that nobody knows anything about. */
     public static final SectionAir OPEN = of((x, y, z) -> false);
     private static final SectionAir SOLID = of((x, y, z) -> true);
@@ -32,14 +41,24 @@ public final class SectionAir {
     private final long[] open;
     /** For each pocket the blocks at each of the six sides, 256 bits each. */
     private final long[][] borders;
+    /** For each pocket a bit for each side it is at. */
+    private final byte[] sides;
 
     private SectionAir(long[] open, long[][] borders) {
         this.open = open;
         this.borders = borders;
+        sides = new byte[borders.length];
+
+        for (int pocket = 0; pocket < borders.length; pocket++) {
+            for (int word = 0; word < SIDES * WORDS; word++) {
+                sides[pocket] |= (byte) (borders[pocket][word] == 0L ? 0 : 1 << word / WORDS);
+            }
+        }
     }
 
     public static SectionAir of(ClosedBlocks blocks) {
-        OpenRows rows = new OpenRows(SIZE, SIZE);
+        Scratch scratch = SCRATCH.get();
+        OpenRows rows = scratch.rows;
         boolean isOpen = true;
         boolean isSolid = true;
 
@@ -68,7 +87,7 @@ public final class SectionAir {
             return SOLID;
         }
 
-        return new SectionAir(pack(rows.open), findPockets(rows));
+        return new SectionAir(pack(rows.open), findPockets(rows, scratch.known));
     }
 
     private static long[] pack(long[] rows) {
@@ -81,9 +100,9 @@ public final class SectionAir {
         return packed;
     }
 
-    private static long[][] findPockets(OpenRows rows) {
+    private static long[][] findPockets(OpenRows rows, long[] known) {
         List<long[]> pockets = new ArrayList<>();
-        long[] known = new long[SIZE * SIZE];
+        Arrays.fill(known, 0L);
 
         for (int row = 0; row < known.length; row++) {
             int y = row / SIZE;
@@ -142,13 +161,16 @@ public final class SectionAir {
     }
 
     boolean touches(int pocket, int side) {
-        long[] border = borders[pocket];
-        int start = side * WORDS;
-        return (border[start] | border[start + 1] | border[start + 2] | border[start + 3]) != 0L;
+        return (sides[pocket] >> side & 1) != 0;
     }
 
     /** Whether a pocket goes on in one of the section beyond {@code side}. */
     boolean connects(int pocket, int side, SectionAir beyond, int otherPocket) {
+        // above the ground nearly all of them are
+        if (this == OPEN && beyond == OPEN) {
+            return true;
+        }
+
         long[] border = borders[pocket];
         long[] other = beyond.borders[otherPocket];
         int start = side * WORDS;
@@ -183,7 +205,8 @@ public final class SectionAir {
             return 0;
         }
 
-        OpenRows rows = new OpenRows(SIZE, SIZE);
+        OpenRows rows = SCRATCH.get().rows;
+        rows.forget();
 
         for (int row = 0; row < rows.open.length; row++) {
             rows.open[row] = row(row / SIZE, row % SIZE);

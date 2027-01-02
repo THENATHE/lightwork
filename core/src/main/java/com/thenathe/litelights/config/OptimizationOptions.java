@@ -121,6 +121,8 @@ public final class OptimizationOptions {
 
         // At home on the page of their field
         onOff("headroom.terrain.long_distance", true, ModuleSettings.FAR_TERRAIN_PAGE, "far_land").register();
+        onOff("headroom.terrain.missing_chunks", true, Pages.GENERAL, "tools").needsMod(RequiredMod.SCALABLELUX)
+                .tag("litelights.tag.temporary").register();
         onOff("headroom.world.region_repair", false, Pages.GENERAL, "tools").register();
     }
 

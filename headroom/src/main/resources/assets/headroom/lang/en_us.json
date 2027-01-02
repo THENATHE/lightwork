@@ -161,6 +161,8 @@
     "headroom.setting.profiler.work_names.description": "Lets Lightwork's own work show under its own names in the game's profiler chart (F3 + 1) instead of under \"unspecified\". Costs nothing while that chart is hidden.",
     "headroom.setting.terrain.far_pacing": "Far terrain keeps to a share of the frame",
     "headroom.setting.terrain.far_pacing.description": "While far terrain fills in, copying chunks and handing over finished land only take a small share of each frame, so that no frame has to wait for all of it. Land that is new comes in slightly later and looks the same.",
+    "headroom.setting.terrain.missing_chunks": "Build missing chunks",
+    "headroom.setting.terrain.missing_chunks.description": "Works around a fault in ScalableLux: in the first world after the game starts, some chunks near you can stay missing, with a hole in the land in their place. They are noticed within a few seconds and built. It does nothing without ScalableLux. This setting will be removed once the fault is repaired there.",
     "headroom.setting.terrain.long_distance": "Render distance up to 64",
     "headroom.setting.terrain.long_distance.description": "The render distance goes to 48 with 4 GB of memory for the game, and to 64 with 6 GB. For real chunks that far away, with their buildings as they are now. Far terrain shows land much further away for far less, so use that for the view alone. Online the server decides how far it sends. Needs a restart.",
     "headroom.setting.check_mode": "Check mode",

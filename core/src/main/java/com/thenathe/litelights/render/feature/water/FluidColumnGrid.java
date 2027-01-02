@@ -245,12 +245,14 @@ public final class FluidColumnGrid {
 
     /**
      * How many columns of water the body this water column belongs to has, counting up to
-     * {@link #BODY_COUNT_LIMIT}: columns with water at their top joined side by side, whatever their
-     * heights (water beside water at another height runs into it, so a stream, its waterfall and the
-     * pool it falls into are one body), each counted once however deep, and still, flowing and falling
-     * water alike. Ice joins too, since the water carries on under it. A body that reaches a column
-     * nobody has loaded may carry on there, so it counts as large. The answer is the same from every
-     * column of a body, on either side of a chunk border, and each body is counted once per change.
+     * {@link #BODY_COUNT_LIMIT}: columns with water at their top joined by a side or a corner, whatever
+     * their heights (water beside water at another height runs into it, so a stream, its waterfall and
+     * the pool it falls into are one body), each counted once however deep, and still, flowing and
+     * falling water alike. Corners join because the foam runs along a shore as one line: among blocks set
+     * like a checkerboard it would skip every block of water that has no other beside it. Ice joins too,
+     * since the water carries on under it. A body that reaches a column nobody has loaded may carry on
+     * there, so it counts as large. The answer is the same from every column of a body, on either side
+     * of a chunk border, and each body is counted once per change.
      */
     int bodySize(int x, int z) {
         int start = (x & WRAP) + (z & WRAP) * SIZE;
@@ -262,9 +264,9 @@ public final class FluidColumnGrid {
         int queued = 1;
         int known = -1;
         for (int head = 0; head < queued && known < 0; head++) {
-            for (int side = 0; side < 4 && known < 0; side++) {
-                int otherX = bodyQueueX[head] + NEIGHBOURS[side][0];
-                int otherZ = bodyQueueZ[head] + NEIGHBOURS[side][1];
+            for (int way = 0; way < NEIGHBOURS.length && known < 0; way++) {
+                int otherX = bodyQueueX[head] + NEIGHBOURS[way][0];
+                int otherZ = bodyQueueZ[head] + NEIGHBOURS[way][1];
                 int other = get(otherX, otherZ);
                 if ((other & KNOWN) == 0) {
                     known = BODY_COUNT_LIMIT;

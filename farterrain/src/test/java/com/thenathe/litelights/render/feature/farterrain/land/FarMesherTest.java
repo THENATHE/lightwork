@@ -483,24 +483,24 @@ class FarMesherTest {
     }
 
     @Test
-    void theFloorUnderLitWaterIsDrawnUnderDarkWaterNot() {
+    void theFloorUnderWaterIsLitAsTheWaterOverIt() {
         TileVoxels tile = TestLooks.flatLand(128, 50);
         for (int z = 0; z < 32; z++) {
             for (int x = 0; x < 32; x++) {
                 for (int y = 51; y <= 54; y++) {
                     int index = TileVoxels.index(x, y, z);
                     tile.states[index] = TestLooks.WATER;
-                    // Shallow water over the west half, lit; deep and dark over the east half.
+                    // Lit over the west half; over the east half stored before the game had lit it.
                     tile.light[index] = x < 16 ? (byte) 0xB0 : 0;
                 }
             }
         }
         FarMesh mesh = mesher.mesh(tile, neighboursAt(54), looks, true);
-        assertEquals(1, mesh.quadCount()[FarQuad.UP], "the lit half of the floor, one quad");
+        assertEquals(1, mesh.quadCount()[FarQuad.UP], "both halves alike, one quad");
         int floor = mesh.firstQuad()[FarQuad.UP] * FarQuad.INTS;
         assertEquals(50, FarQuad.y(mesh.quads(), floor));
-        assertEquals(16, FarQuad.extentA(mesh.quads(), floor));
-        assertEquals(11, FarQuad.skyLight(mesh.quads(), floor), "lit as the water over it");
+        assertEquals(32, FarQuad.extentA(mesh.quads(), floor));
+        assertEquals(11, FarQuad.skyLight(mesh.quads(), floor), "lit as the water over it, or as its depth leaves it");
     }
 
     /** Flat land at row 30 under water to row 62, lit as the sky's light fades a level a block down. */
@@ -519,7 +519,7 @@ class FarMesherTest {
     }
 
     @Test
-    void deepWaterIsCappedWhereItsLightRunsOut() {
+    void deepWaterEndsInOneUnlitFloorWithNothingUnderIt() {
         TileVoxels tile = deepSea();
         // A cave lit by lava under the sea floor, which must not show through the water.
         for (int x = 4; x < 12; x++) {
@@ -530,21 +530,56 @@ class FarMesherTest {
             }
         }
         FarMesh mesh = mesher.mesh(tile, neighboursAt(62), looks, true);
-        int caps = 0;
-        for (int i = 0; i < mesh.quadCount()[FarQuad.UP]; i++) {
-            int offset = (mesh.firstQuad()[FarQuad.UP] + i) * FarQuad.INTS;
-            if (FarQuad.y(mesh.quads(), offset) == 47) {
-                caps++;
-                assertEquals(32, FarQuad.extentA(mesh.quads(), offset), "one cap over the whole sea");
-                assertEquals(32, FarQuad.extentB(mesh.quads(), offset));
-                assertEquals(TestLooks.GRASS * 8 + FarQuad.UP + 1, FarQuad.appearance(mesh.quads(), offset), "of the sea floor's block");
-                assertEquals(FarMesher.DEEP_CAP_LIGHT >> 4, FarQuad.skyLight(mesh.quads(), offset));
-            } else {
-                assertTrue(FarQuad.y(mesh.quads(), offset) < 47, "nothing over the cap but the water");
+        assertOneDeepFloor(mesh);
+        assertEquals(1, mesh.quadCount()[FarMesh.WATER] - countSides(mesh), "the water's top alone in its bucket");
+    }
+
+    @Test
+    void aDeepBedOfManyStepsIsOneFloorForEachQuarterAtItsHighest() {
+        // Steps in the bed of the west half; the east half's water reaches the bottom of the world.
+        TileVoxels tile = deepSea();
+        for (int z = 0; z < 32; z++) {
+            for (int x = 0; x < 32; x++) {
+                for (int y = x < 16 ? 20 + (x + z) % 9 : 0; y <= 30; y++) {
+                    int index = TileVoxels.index(x, y, z);
+                    tile.states[index] = TestLooks.WATER;
+                    tile.light[index] = 0;
+                }
             }
         }
-        assertEquals(1, caps);
-        assertEquals(1, mesh.quadCount()[FarMesh.WATER] - countSides(mesh), "the water's top alone in its bucket");
+        FarMesh mesh = mesher.mesh(tile, neighboursAt(62), looks, true);
+        assertEquals(2, mesh.quadCount()[FarQuad.UP], "the quarters of each half meet at one height");
+        for (int i = 0; i < 2; i++) {
+            int offset = (mesh.firstQuad()[FarQuad.UP] + i) * FarQuad.INTS;
+            assertEquals(FarQuad.x(mesh.quads(), offset) == 0 ? 27 : 0, FarQuad.y(mesh.quads(), offset));
+            assertEquals(16, FarQuad.extentA(mesh.quads(), offset));
+            assertEquals(32, FarQuad.extentB(mesh.quads(), offset));
+        }
+    }
+
+    @Test
+    void nothingIsDrawnUnderFrozenWater() {
+        TileVoxels tile = deepSea();
+        for (int z = 0; z < 32; z++) {
+            for (int x = 0; x < 32; x++) {
+                tile.states[TileVoxels.index(x, 62, z)] = TestLooks.ICE;
+            }
+        }
+        FarMesh mesh = mesher.mesh(tile, neighboursAt(62), looks, true);
+        assertEquals(1, mesh.quadCount()[FarQuad.UP], "the ice's top alone");
+        assertEquals(62, FarQuad.y(mesh.quads(), mesh.firstQuad()[FarQuad.UP] * FarQuad.INTS));
+        assertEquals(0, mesh.quadCount()[FarQuad.DOWN]);
+    }
+
+    private static void assertOneDeepFloor(FarMesh mesh) {
+        assertEquals(1, mesh.quadCount()[FarQuad.UP]);
+        int floor = mesh.firstQuad()[FarQuad.UP] * FarQuad.INTS;
+        assertEquals(30, FarQuad.y(mesh.quads(), floor), "where the bed is");
+        assertEquals(32, FarQuad.extentA(mesh.quads(), floor), "one quad over the whole tile");
+        assertEquals(32, FarQuad.extentB(mesh.quads(), floor));
+        assertEquals(TestLooks.GRASS * 8 + FarQuad.UP + 1, FarQuad.appearance(mesh.quads(), floor), "of the bed's block");
+        assertEquals(0, FarQuad.skyLight(mesh.quads(), floor), "unlit, as the near bed is");
+        assertEquals(0, mesh.quadCount()[FarQuad.DOWN]);
     }
 
     private static int countSides(FarMesh mesh) {
@@ -553,37 +588,6 @@ class FarMesherTest {
             sides += FarQuad.face(mesh.quads(), quad * FarQuad.INTS) == FarQuad.UP ? 0 : 1;
         }
         return sides;
-    }
-
-    @Test
-    void noCapOverWaterWithNothingUnderIt() {
-        // The west half's water reaches the bottom of the world.
-        TileVoxels tile = deepSea();
-        for (int z = 0; z < 32; z++) {
-            for (int x = 0; x < 16; x++) {
-                for (int y = 0; y <= 30; y++) {
-                    int index = TileVoxels.index(x, y, z);
-                    tile.states[index] = TestLooks.WATER;
-                    tile.light[index] = 0;
-                }
-            }
-        }
-        FarMesh mesh = mesher.mesh(tile, neighboursAt(62), looks, true);
-        for (int i = 0; i < mesh.quadCount()[FarQuad.UP]; i++) {
-            int offset = (mesh.firstQuad()[FarQuad.UP] + i) * FarQuad.INTS;
-            if (FarQuad.y(mesh.quads(), offset) == 47) {
-                assertEquals(16, FarQuad.x(mesh.quads(), offset), "capped over the east half only");
-                assertEquals(16, FarQuad.extentA(mesh.quads(), offset));
-            }
-        }
-    }
-
-    @Test
-    void noCapWithoutCaveCulling() {
-        FarMesh mesh = mesher.mesh(deepSea(), neighboursAt(62), looks, false);
-        for (int i = 0; i < mesh.quadCount()[FarQuad.UP]; i++) {
-            assertEquals(30, FarQuad.y(mesh.quads(), (mesh.firstQuad()[FarQuad.UP] + i) * FarQuad.INTS), "the floor alone");
-        }
     }
 
     // --- Full detail: blocks in their own shapes, and plants ---

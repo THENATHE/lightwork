@@ -1,8 +1,6 @@
 package com.thenathe.layeredclouds;
 
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -39,8 +37,10 @@ public final class LayeredMesher {
     private final int[] columnFace = new int[2 * ChunkKey.CELLS * StepBits.STEPS];
     private final int[] columnEnd = new int[2 * ChunkKey.CELLS * StepBits.STEPS];
     // Tops and bottoms of the row before, by their look and first x, for joining across rows.
-    private Map<Long, Integer> lastRowFlats = new HashMap<>();
-    private Map<Long, Integer> rowFlats = new HashMap<>();
+    private LongIntMap lastRowFlats = new LongIntMap();
+    private LongIntMap rowFlats = new LongIntMap();
+    /** The top of every wall being joined, by its place and look. */
+    private final LongIntMap growingWalls = new LongIntMap();
     /** A face joined into the one in the row before it, to be left out. */
     private static final int JOINED = -1;
 
@@ -117,7 +117,7 @@ public final class LayeredMesher {
      * are made bottom up, so the one under a face always comes first.
      */
     private void joinWalls() {
-        Map<Long, Integer> growing = new HashMap<>();
+        growingWalls.clear();
         int lookOnly = LayeredFaces.ALL_BUT_STEP_AND_SHADE;
         for (int face = 0; face < faces.size(); face += 2) {
             int place = faces.get(face);
@@ -126,8 +126,8 @@ public final class LayeredMesher {
                 continue;
             }
             long key = (long) (description & lookOnly) << 16 | (place & 0xFFFF);
-            Integer under = growing.get(key);
-            if (under != null) {
+            int under = growingWalls.get(key);
+            if (under != LongIntMap.NONE) {
                 int underPlace = faces.get(under);
                 int underDescription = faces.get(under + 1);
                 int depth = (underPlace >>> 16 & 0xF) + 1;
@@ -140,7 +140,7 @@ public final class LayeredMesher {
                     continue;
                 }
             }
-            growing.put(key, face);
+            growingWalls.put(key, face);
         }
     }
 
@@ -156,8 +156,8 @@ public final class LayeredMesher {
                 continue;
             }
             long key = (long) description << 8 | (faces.get(face) & 0xFF);
-            Integer above = lastRowFlats.get(key);
-            if (above != null) {
+            int above = lastRowFlats.get(key);
+            if (above != LongIntMap.NONE) {
                 int place = faces.get(above);
                 int depth = (place >>> 16 & 0xF) + 1;
                 if (depth < LayeredFaces.DEEPEST_RUN) {
@@ -169,7 +169,7 @@ public final class LayeredMesher {
             }
             rowFlats.put(key, face);
         }
-        Map<Long, Integer> swap = lastRowFlats;
+        LongIntMap swap = lastRowFlats;
         lastRowFlats = rowFlats;
         rowFlats = swap;
     }

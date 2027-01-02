@@ -126,7 +126,7 @@ public final class ClientRows {
     public static final Optimization MENU_FREEZE = Optimization.onOff("client.menu_freeze", false)
             .kind(Optimization.Kind.VISUAL)
             .in(OptimizationGroup.RENDERING)
-            .mixins("client.FrozenPictureMixin")
+            .mixins("client.FrozenPictureMixin", "client.LevelGizmosAccessor")
             .build();
     public static final Optimization SINGLE_CLEAR = Optimization.onOff("client.single_clear", false)
             .in(OptimizationGroup.RENDERING)

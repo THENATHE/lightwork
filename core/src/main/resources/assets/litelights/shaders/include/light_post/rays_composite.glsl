@@ -2,6 +2,7 @@
 #define LITELIGHTS_LIGHT_POST_RAYS_COMPOSITE_GLSL
 
 #include <litelights:post_common.glsl>
+#include <litelights:light_post/rays_gate.glsl>
 
 // Reads the light rays texture (a quarter, half or the full screen's size) with a depth-aware filter
 // and returns the sRGB colour to screen-blend.
@@ -16,8 +17,7 @@
 // The rays texture holds the scattered light (red), the shaded length (green) and the total length
 // (blue) of each view line, and in alpha the distance of the surface its texel was worked out for
 // (light_rays.fsh), so the filter reads one texel per tap instead of the depth beside it. With
-// shadeGate on (in air), rays only show where a good part of the view line is shaded; air lit all
-// the way would otherwise only add a flat haze.
+// shadeGate on (in air), rays only show where a good part of the view line is shaded (rays_gate.glsl).
 
 // The sky's distance, and the farthest any surface counts: within what the rays texture's half
 // floats hold (65504), far past any land.
@@ -153,7 +153,7 @@ vec3 lite_rays_to_add(sampler2D rays, LiteRaysPlace place, vec2 texel, vec3 ligh
     vec3 sum = filtering == LITE_RAYS_QUICK ? lite_rays_between(rays, place.uv, texel)
         : filtering == LITE_RAYS_SETTLED ? lite_rays_settled(rays, place, texel) : lite_rays_filtered(rays, place, texel);
     float shadedShare = sum.g / max(sum.b, 1.0e-3);
-    float gate = shadeGate ? smoothstep(0.15, 0.55, shadedShare) : 1.0;
+    float gate = shadeGate ? smoothstep(LITE_RAYS_GATE.x, LITE_RAYS_GATE.y, shadedShare) : 1.0;
     return lite_linear_to_srgb(min(lightColor * (sum.r * gate), vec3(1.0)));
 }
 

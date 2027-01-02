@@ -3,8 +3,6 @@ package com.thenathe.litelights.render.feature.farterrain.land;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockColors;
@@ -61,13 +59,15 @@ public final class BlockLooks implements FaceLooks {
     private static final float AXIS_ALIGNED = 0.98f;
 
     private record Look(int kind, boolean cover, FarShape shape, int[] appearances, int[] tintIndices, boolean iceTop, boolean grassy,
-                        int snowLayers) {
+                        int snowLayers, int[][] tints) {
     }
+
+    /** Set in a tint already worked out, as {@link Look#tints} holds them by face and biome. */
+    private static final int KNOWN_TINT = 1 << 24;
 
     private final BlockPalette palette;
     private final FarAppearances appearances;
     private final AtomicReferenceArray<Look> looks = new AtomicReferenceArray<>(1 << 20);
-    private final Map<Long, Integer> tints = new ConcurrentHashMap<>();
     private final BlockColors colors = Minecraft.getInstance().getBlockColors();
 
     public BlockLooks(BlockPalette palette, FarAppearances appearances) {
@@ -82,7 +82,6 @@ public final class BlockLooks implements FaceLooks {
                 looks.set(i, null);
             }
         }
-        tints.clear();
     }
 
     @Override
@@ -161,14 +160,18 @@ public final class BlockLooks implements FaceLooks {
         if (index == UNTINTED) {
             return 0xFFFFFF;
         }
-        long key = state | (long) biome << 20 | (long) face << 36;
-        Integer known = tints.get(key);
-        if (known != null) {
-            return known;
+        // The workers share these without a lock: the worst that comes of it is a tint worked out twice.
+        int[] known = look.tints[face];
+        if (known != null && biome < known.length && known[biome] != 0) {
+            return known[biome] & 0xFFFFFF;
         }
         int tint = index == WATER_TINT ? palette.biomeOf(biome).getWaterColor() : blockTint(palette.stateOf(state), index, biome);
         tint &= 0xFFFFFF;
-        tints.put(key, tint);
+        if (known == null || biome >= known.length) {
+            known = known == null ? new int[biome + 16] : Arrays.copyOf(known, biome + 16);
+            look.tints[face] = known;
+        }
+        known[biome] = tint | KNOWN_TINT;
         return tint;
     }
 
@@ -204,12 +207,12 @@ public final class BlockLooks implements FaceLooks {
             int appearance = appearances.idOf(water ? WATER_SPRITE : LAVA_SPRITE, water ? FarAppearances.FLAG_WATER : 0);
             Arrays.fill(faceAppearances, appearance);
             Arrays.fill(tintIndices, water ? WATER_TINT : UNTINTED);
-            return new Look(kind, false, water ? FarShape.EMPTY : FarShape.WHOLE, faceAppearances, tintIndices, false, false, 0);
+            return new Look(kind, false, water ? FarShape.EMPTY : FarShape.WHOLE, faceAppearances, tintIndices, false, false, 0, new int[7][]);
         }
         List<BakedQuad> quads = modelQuads(state);
         FarShape shape = cover ? FarShape.WHOLE : shapeOf(state, kind, quads);
         if (kind == AIR && shape.type() == FarShape.NONE) {
-            return new Look(AIR, false, FarShape.EMPTY, faceAppearances, tintIndices, false, false, 0);
+            return new Look(AIR, false, FarShape.EMPTY, faceAppearances, tintIndices, false, false, 0, new int[7][]);
         }
         fillFaces(state, quads, faceAppearances, tintIndices);
         boolean iceTop = false;
@@ -225,7 +228,7 @@ public final class BlockLooks implements FaceLooks {
                 }
             }
         }
-        return new Look(kind, cover, shape, faceAppearances, tintIndices, iceTop, kind == SOLID && isGrassy(state), snowLayersOf(state));
+        return new Look(kind, cover, shape, faceAppearances, tintIndices, iceTop, kind == SOLID && isGrassy(state), snowLayersOf(state), new int[7][]);
     }
 
     /** Every quad of the block's model (seed 42, as for the faces). */

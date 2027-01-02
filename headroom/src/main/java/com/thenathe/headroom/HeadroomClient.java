@@ -22,6 +22,7 @@ import com.thenathe.headroom.entity.EntityRows;
 import com.thenathe.headroom.entity.MobInstancing;
 import com.thenathe.headroom.network.client.ChunkLinkClient;
 import com.thenathe.headroom.terrain.LongDistance;
+import com.thenathe.headroom.terrain.MissingChunks;
 import com.thenathe.headroom.terrain.TerrainRows;
 import com.thenathe.headroom.vulkan.CoarseShading;
 import com.thenathe.headroom.vulkan.SafeStart;
@@ -51,6 +52,8 @@ public final class HeadroomClient implements ClientModInitializer {
         StartupRows.SERVER_LIST.onActiveChange(() -> ServerPings.setOn(StartupRows.SERVER_LIST.isActive()));
         WorkNames.setOn(ChartRows.WORK_NAMES.isActive());
         ChartRows.WORK_NAMES.onActiveChange(() -> WorkNames.setOn(ChartRows.WORK_NAMES.isActive()));
+        MissingChunks missingChunks = new MissingChunks();
+        TerrainRows.MISSING_CHUNKS.onActiveChange(missingChunks::startAgain);
         MemoryTrim memoryTrim = new MemoryTrim();
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
             ClientRows.useBackend(!VulkanOnly.switchedOff());
@@ -60,6 +63,7 @@ public final class HeadroomClient implements ClientModInitializer {
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             memoryTrim.tick(client);
+            missingChunks.tick(client);
             IdleCompilers.freeIdle(System.nanoTime());
             IdleTextures.tick(client);
             SpritePixels.tick();

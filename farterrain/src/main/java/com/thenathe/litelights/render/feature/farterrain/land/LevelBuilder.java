@@ -28,15 +28,16 @@ public final class LevelBuilder {
      * with nothing seen). They must all be one level, below the one built.
      */
     public static TileVoxels build(TileVoxels[] children, int level, int minY, int worldHeight, BlockKinds kinds) {
-        TileVoxels parent = new TileVoxels(level, minY, TileVoxels.heightFor(worldHeight, level));
+        TileVoxels parent = TilePool.blank(level, minY, TileVoxels.heightFor(worldHeight, level));
         int[] cellStates = new int[8];
         int[] cellScores = new int[8];
+        byte[] childKinds = new byte[0];
         for (int quadrant = 0; quadrant < 4; quadrant++) {
             TileVoxels child = children[quadrant];
             if (child == null) {
                 continue;
             }
-            byte[] childKinds = child.kinds(kinds);
+            childKinds = child.kinds(kinds, childKinds.length == child.states.length ? childKinds : new byte[child.states.length]);
             int offsetX = (quadrant & 1) * (TileVoxels.SIZE / 2);
             int offsetZ = (quadrant >> 1) * (TileVoxels.SIZE / 2);
             for (int pz = 0; pz < TileVoxels.SIZE / 2; pz++) {

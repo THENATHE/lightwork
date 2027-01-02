@@ -10,6 +10,15 @@ float faceShade(vec3 normal) {
     return share.x * 0.6 + share.z * 0.8 + share.y * (normal.y > 0.0 ? 1.0 : 0.5);
 }
 
+// How fast shade loses the cool tint of the sky as light bounces into it: a quarter of it is gone with light a tenth as bright as
+// white, and next to all with what open ground throws back at noon.
+const float SHADE_WARMS = 3.0;
+
+// How much of that tint is gone, from 0 to 1. Warm light on top of a cool grey looks olive.
+float neutralShade(vec3 bounced) {
+    return 1.0 - exp(-SHADE_WARMS * max(bounced.r, max(bounced.g, bounced.b)));
+}
+
 // The shade is what else darkens the surface, from faceShade or 1. A wall that looks away from the sun is dark because of it
 // and not because of its light, and would get next to nothing of what bounces off the ground in front of it.
 vec3 bounceFill(vec3 bounced, vec3 light, float shade) {

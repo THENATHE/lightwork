@@ -176,12 +176,12 @@ final class FarLandPass implements AutoCloseable {
     }
 
     /**
-     * Draws the water, in its Full or Plain look, then the lights, after water's scene copy. Call
+     * Draws the water (WATER or WATER_PLAIN) or the lights (LIGHTS) after water's scene copy. Call
      * with no render pass open.
      */
-    void drawOverScene(RenderTarget mainTarget, FarGpu gpu, GpuBuffer appearances, FarDrawList water, FarDrawList lights, boolean plainWater,
+    void drawOverScene(RenderTarget mainTarget, FarGpu gpu, GpuBuffer appearances, FarDrawList draws, RenderPipeline pipeline,
                        Matrix4fc viewProjection, float clock, int cameraChunkX, int cameraChunkZ, int seamRadius) {
-        drawLists(mainTarget, gpu, appearances, new FarDrawList[] {water, lights}, new RenderPipeline[] {plainWater ? WATER_PLAIN : WATER, LIGHTS},
+        drawLists(mainTarget, gpu, appearances, new FarDrawList[] {draws}, new RenderPipeline[] {pipeline},
             viewProjection, clock, cameraChunkX, cameraChunkZ, seamRadius);
     }
 

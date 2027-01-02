@@ -68,7 +68,7 @@ public final class SettingsLayout {
                 .section("image", "general.anti_aliasing", "general.smooth_gradients", "general.soft_highlights",
                         "general.natural_foliage", "general.upscaling", "general.render_scale", "general.upscale_sharpness")
                 .section("hdr")
-                .folded("compatibility", "headroom.world.region_repair");
+                .folded("compatibility", "headroom.terrain.missing_chunks", "headroom.world.region_repair");
         plan(Pages.SHADOWS)
                 .section("light_and_shadows", "lighting.mode", "lighting.grid_sunlight", "lighting.traced_sun", "lights.torch_shadows",
                         "lights.dynamic_shadows", "lights.draw_held", "lights.hide_own_shadow")
@@ -77,8 +77,8 @@ public final class SettingsLayout {
                         "shadows.fast_traced_torches", "shadows.traced_most", "shadows.traced_distance")
                 .section("shadows", "shadows.darkness", "shadows.sun_brightness", "shadows.reach",
                         "shadows.reach_render_distance", "shadows.far", "shadows.in_water", "shadows.edge_softening",
-                        "shadows.torch_edge_softening", "shadows.reuse_last_frame", "shadows.refresh", "shadows.sun_resolution",
-                        "shadows.torch_resolution")
+                        "shadows.torch_edge_softening", "shadows.blur_reach", "shadows.reuse_last_frame", "shadows.refresh",
+                        "shadows.sun_resolution", "shadows.sun_resolution_by_window", "shadows.torch_resolution")
                 .section("sunlight", "shadows.light_model", "lights.sunlight_brightness", "shadows.sunlight_colour",
                         "lights.coloured_sunlight")
                 .section("light", "lights.brightness", "lights.flicker", "lights.small_glow", "lights.small_brightness")
@@ -163,7 +163,7 @@ public final class SettingsLayout {
                         "far_terrain.seed_first_fill", "far_terrain.seed_refining", "far_terrain.seed_refine_features",
                         "far_terrain.seed_refine_passes")
                 .section("far_progress", "far_terrain.progress", "far_terrain.progress_style", "far_terrain.progress_position")
-                .folded("far_speed", "far_terrain.video_memory", "far_terrain.threads", "headroom.terrain.long_distance",
+                .folded("far_speed", "far_terrain.build_after", "far_terrain.hold_while_fast", "far_terrain.video_memory", "far_terrain.threads", "headroom.terrain.long_distance",
                         "headroom.terrain.far_pacing", "far_terrain.seed_refine_impact");
         plan(Pages.OUTLINES)
                 .section("outlines", "outlines.enabled", "outlines.colour", "outlines.intensity", "outlines.size", "outlines.menus",
@@ -183,7 +183,8 @@ public final class SettingsLayout {
                         "general.speed_ups.coarse_land",
                         "headroom.client.menu_freeze", "headroom.client.unfocused_fps")
                 .folded("terrain_and_chunks",
-                        "culling.leaves.mode", "far_terrain.threads", "far_terrain.video_memory",
+                        "culling.leaves.mode", "far_terrain.build_after", "far_terrain.hold_while_fast", "far_terrain.threads",
+                        "far_terrain.video_memory",
                         "headroom.terrain.long_distance", "headroom.terrain.far_pacing", "far_terrain.seed_refine_impact")
                 .folded("entities",
                         "culling.density.mode", "culling.density.tiers", "culling.density.per_type", "culling.density.only_living",

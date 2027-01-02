@@ -11,6 +11,7 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import org.jspecify.annotations.Nullable;
@@ -228,11 +229,18 @@ final class LavaSurfaceMap implements AutoCloseable {
     private void readSection(LevelChunk chunk, LevelChunkSection section, int baseY, int slot) {
         int baseX = chunk.getPos().getMinBlockX();
         int baseZ = chunk.getPos().getMinBlockZ();
+        PalettedContainer<BlockState> states = section.getStates();
+        BlockState notLava = null;
         for (int y = 0; y < 16; y++) {
             for (int z = 0; z < 16; z++) {
                 for (int x = 0; x < 16; x++) {
-                    BlockState state = section.getBlockState(x, y, z);
+                    BlockState state = states.get(x, y, z);
+                    // Most blocks are the same as the one before them.
+                    if (state == notLava) {
+                        continue;
+                    }
                     if (!isLava(state)) {
+                        notLava = state;
                         continue;
                     }
                     int worldY = baseY + y;

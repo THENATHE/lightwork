@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.particles;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.thenathe.litelights.LiteLightsClient;
@@ -28,10 +29,14 @@ import com.thenathe.litelights.render.frame.FrameClock;
 import com.thenathe.litelights.render.frame.FrameFlags;
 import com.thenathe.litelights.render.frame.FrameState;
 import com.thenathe.litelights.render.frame.ShownWeather;
+import com.thenathe.litelights.render.pipeline.PassLayouts;
+import com.thenathe.litelights.render.pipeline.PipelineRecipe;
 import com.thenathe.litelights.render.timing.AbTiming;
 import com.thenathe.litelights.util.WorldSeedHash;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -206,6 +211,18 @@ public final class ParticleSystem {
         return INSTANCE;
     }
 
+    /** What the usual particles and the mist are drawn with, to compile it while the world loads. */
+    public static List<PipelineRecipe> recipes() {
+        List<PipelineRecipe> recipes = new ArrayList<>(ParticleLayers.usualOnes().stream()
+            .map(pipeline -> new PipelineRecipe(pipeline, PassLayouts.level())).toList());
+        if (HazeField.anySource()) {
+            for (RenderPipeline pipeline : new RenderPipeline[] {HazeField.MARCH, HazeField.COMPOSITE}) {
+                recipes.add(new PipelineRecipe(pipeline, PassLayouts.precompile(pipeline)));
+            }
+        }
+        return recipes;
+    }
+
     /** Called once from the client entrypoint. */
     public void register() {
         SkyEvents.claimPipelines();
@@ -318,7 +335,7 @@ public final class ParticleSystem {
         }
 
         long part = System.nanoTime();
-        surroundings.update(level, Surroundings.camera(), settings);
+        WorkNames.run("surroundings", () -> surroundings.update(level, Surroundings.camera(), settings));
         boolean running = RenderFeatureStatus.mayRun(RenderFeature.PARTICLES);
         WeatherParticles.setReplacingVanilla(running && surroundings.weatherAllowed && WeatherParticles.wantsToReplaceVanilla(settings));
         updateSky(level, settings);
@@ -416,14 +433,14 @@ public final class ParticleSystem {
     private void spawn(ClientLevel level, long part) {
         try {
             if (surroundings.overworldSky) {
-                grid.update(level, surroundings.cameraX, surroundings.cameraZ);
+                WorkNames.run("column grid", () -> grid.update(level, surroundings.cameraX, surroundings.cameraZ));
             }
             part = mark(PART_GRID, part);
-            WeatherParticles.spawn(surroundings, queue, grid);
+            WorkNames.run("weather", () -> WeatherParticles.spawn(surroundings, queue, grid));
             part = mark(PART_WEATHER, part);
-            AmbientParticles.spawn(surroundings, queue);
+            WorkNames.run("ambient", () -> AmbientParticles.spawn(surroundings, queue));
             part = mark(PART_AMBIENT, part);
-            fire.spawn(surroundings, queue);
+            WorkNames.run("fire", () -> fire.spawn(surroundings, queue));
             part = mark(PART_FIRE, part);
             DimensionAmbience.spawn(surroundings, queue);
             mark(PART_DIMENSION, part);
@@ -644,7 +661,7 @@ public final class ParticleSystem {
             }
             LevelRenderState levelState = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState;
             prepareFrame(levelState.cameraRenderState, levelState.worldPartialTicks, frame, settings);
-            quads.start(renderer.sliceCount());
+            quads.start(renderer.sliceCount(), renderer.isWorthHelpers());
         } catch (RuntimeException error) {
             RenderFeatureStatus.failed(RenderFeature.PARTICLES, error);
         }

@@ -213,6 +213,75 @@ class FarSelectionTest {
         };
     }
 
+    /**
+     * Predicted land of levels 2 and up, with a strip 128 blocks wide along x that the player has flown through: the
+     * finest tiles of it are there, and nothing was built over those yet.
+     */
+    private static class FlownThrough extends Land {
+        FlownThrough() {
+            super(8192);
+        }
+
+        @Override
+        public boolean present(long key) {
+            int z = TileKey.originZ(key);
+            return super.present(key) && (TileKey.level(key) >= 2 || z >= 0 && z < 128);
+        }
+
+        @Override
+        public boolean stored(long key) {
+            return present(key) && TileKey.level(key) != 1;
+        }
+
+        @Override
+        public boolean coversWhole(long key) {
+            return TileKey.level(key) >= 2;
+        }
+    }
+
+    @Test
+    void predictedLandStaysOverAFlightUntilTheFinestTilesAreMeshed() {
+        assertCoveredOnce(drawn(new FlownThrough(), 0, 0, 4000, 256), 2048, 16);
+        assertCoveredOnce(drawn(new FlownThrough() {
+            @Override
+            public boolean ready(long key) {
+                return TileKey.level(key) >= 2;
+            }
+        }, 0, 0, 4000, 256), 2048, 16);
+    }
+
+    @Test
+    void predictedLandStaysWhereAFlightLeftChunksOut() {
+        Set<Long> drawn = drawn(new FlownThrough() {
+            @Override
+            public boolean knownWhole(long key) {
+                return TileKey.originX(key) != 64;
+            }
+        }, 0, 0, 4000, 256);
+        assertTrue(drawn.contains(TileKey.of(2, 0, 0)), "the tile with a gap is drawn coarse");
+        assertTrue(drawn.contains(TileKey.of(0, -1, 0)), "the one beside it is not");
+        assertCoveredOnce(drawn, 2048, 16);
+    }
+
+    @Test
+    void aTileDrawnSplitJoinsAgainOverLandWithNothingToDraw() {
+        Land land = new Land(8192) {
+            @Override
+            public boolean coversWhole(long key) {
+                return TileKey.level(key) >= 1;
+            }
+        };
+        FarSelection selection = new FarSelection();
+        assertCoveredOnce(drawnFrom(selection, land, 0, 0), 2048, 16);
+        // A level-1 tile goes, as with predictions made anew, and the tiles under it are still to be meshed.
+        long gone = TileKey.of(1, 0, 0);
+        land.notStored.add(gone);
+        for (int quadrant = 0; quadrant < 4; quadrant++) {
+            land.notMeshed.add(TileKey.child(gone, quadrant));
+        }
+        assertCoveredOnce(drawnFrom(selection, land, 0, 0), 2048, 16);
+    }
+
     @Test
     void quartersPastTheFarDistanceDontKeepACoarseTile() {
         // Nothing past the far distance is meshed, as nothing there is ever asked for.
@@ -328,5 +397,42 @@ class FarSelectionTest {
         assertEquals(0, bits & 1 << FarQuad.WEST);
         assertTrue((bits & 1 << FarQuad.EAST) != 0);
         assertTrue((bits & 1 << FarQuad.NORTH) != 0 && (bits & 1 << FarQuad.SOUTH) != 0, "inside the box's z range");
+    }
+
+    private static FarSelection walk(Land land) {
+        FarSelection selection = new FarSelection();
+        selection.select(land, EVERYTHING, 0, 100, 0, 4000, 256, (key, visible) -> { }, key -> { });
+        return selection;
+    }
+
+    @Test
+    void aTileWithNoMeshIsBareOnlyWhileNothingStandsInForIt() {
+        Land land = new Land(1024);
+        long near = TileKey.of(0, 1, 1);
+        land.notMeshed.add(near);
+        assertFalse(walk(land).bare(near), "the tile above it is drawn meanwhile");
+
+        for (long key = near; TileKey.level(key) < TileKey.MAX_LEVEL; key = TileKey.parent(key)) {
+            land.notStored.add(TileKey.parent(key));
+        }
+        assertTrue(walk(land).bare(near), "no coarser tile to draw over it");
+        assertFalse(walk(land).bare(TileKey.of(0, 2, 1)), "its neighbour is meshed");
+
+        land.notMeshed.remove(near);
+        assertFalse(walk(land).bare(near));
+    }
+
+    @Test
+    void aCoarseTileWhoseFinerOnesAreAllDrawnIsNotBare() {
+        Land land = new Land(1024);
+        long coarse = TileKey.of(1, 12, 12);
+        for (long key = coarse; TileKey.level(key) < TileKey.MAX_LEVEL; key = TileKey.parent(key)) {
+            land.notStored.add(TileKey.parent(key));
+        }
+        land.notMeshed.add(coarse);
+        assertFalse(walk(land).bare(coarse));
+
+        land.notMeshed.add(TileKey.child(coarse, 2));
+        assertTrue(walk(land).bare(coarse), "a quarter of it has nothing drawn");
     }
 }

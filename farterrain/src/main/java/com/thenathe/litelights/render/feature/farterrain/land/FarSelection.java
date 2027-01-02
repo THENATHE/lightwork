@@ -35,6 +35,10 @@ import java.util.function.LongConsumer;
  * round a player who had travelled). When such a child comes into reach and has no data yet, its
  * tile stays split while the child is in the far half of the distance ({@link #ARRIVING_SHARE}):
  * better its land missing at the horizon for a moment than slabs over all the rest.
+ *
+ * <p>Nor does a tile that covers all of its ground split over a child that leaves part of it empty: one the
+ * player has only flown through, a strip of chunks with nothing coarser built over them yet. It did, and the
+ * land behind a fast flight was a hole until the strip was meshed and the rest predicted.
  */
 public final class FarSelection {
     /** A tile drawn split joins again only past its split distance and this share of it again. */
@@ -65,6 +69,11 @@ public final class FarSelection {
          */
         default boolean coversWhole(long key) {
             return false;
+        }
+
+        /** Whether a finest tile of land that was visited has all of its chunks, and not only those the player came by. */
+        default boolean knownWhole(long key) {
+            return true;
         }
     }
 
@@ -98,6 +107,8 @@ public final class FarSelection {
     /** How far from the camera {@link #nearPending} counts, in blocks; 0 counts nothing. */
     private double nearReach;
     private final LongArrayList nearPendingKeys = new LongArrayList();
+    /** The tiles {@link #bare} tells of. */
+    private final LongOpenHashSet bareKeys = new LongOpenHashSet();
     /** The tiles drawn split in the last walk, and in this one. */
     private LongOpenHashSet splitBefore = new LongOpenHashSet();
     private LongOpenHashSet splitNow = new LongOpenHashSet();
@@ -126,6 +137,7 @@ public final class FarSelection {
         standIns = 0;
         awaitingData = 0;
         nearPendingKeys.clear();
+        bareKeys.clear();
         splitNow.clear();
         int top = TileKey.MAX_LEVEL;
         int span = TileKey.span(top);
@@ -143,25 +155,22 @@ public final class FarSelection {
         splitNow = swap;
     }
 
-
-    private void visit(long key) {
+    /** Returns whether all the land there is of the tile's ground, out to the far distance, has something drawn for it. */
+    private boolean visit(long key) {
         if (!tiles.present(key)) {
-            return;
+            return true;
         }
         int level = TileKey.level(key);
         double distance = distance(key);
         if (distance > farDistance) {
-            return;
+            return true;
         }
         double splitDistance = (double) levelDistance * (1 << level);
         boolean split = level > 0 && (distance < splitDistance || (splitBefore.contains(key) && distance < splitDistance * (1.0 + DEAD_BAND)));
         boolean ready = tiles.stored(key) && tiles.ready(key);
-        if (split && (childrenReady(key) || (splitBefore.contains(key) && !childMissing(key, farDistance * ARRIVING_SHARE)))) {
+        if (split && (childrenReady(key) || (splitBefore.contains(key) && !childMissing(key, farDistance * ARRIVING_SHARE) && !childUndrawn(key)))) {
             splitNow.add(key);
-            for (int quadrant = 0; quadrant < 4; quadrant++) {
-                visit(TileKey.child(key, quadrant));
-            }
-            return;
+            return visitChildren(key);
         }
         if (ready) {
             want.accept(key, false);
@@ -179,20 +188,29 @@ public final class FarSelection {
                     prefetch(TileKey.child(key, quadrant), true);
                 }
             }
-            return;
+            return true;
         }
-        if (tiles.stored(key)) {
+        boolean stored = tiles.stored(key);
+        if (stored) {
             want.accept(key, false);
             // Its own level, not meshed yet (a tile that should split waits for its children instead).
             if (!split && distance < nearReach) {
                 nearPendingKeys.add(key);
             }
         }
-        if (level > 0) {
-            for (int quadrant = 0; quadrant < 4; quadrant++) {
-                visit(TileKey.child(key, quadrant));
-            }
+        boolean drawn = level > 0 && visitChildren(key) && !childMissing(key, farDistance);
+        if (stored && !drawn) {
+            bareKeys.add(key);
         }
+        return drawn;
+    }
+
+    private boolean visitChildren(long key) {
+        boolean drawn = true;
+        for (int quadrant = 0; quadrant < 4; quadrant++) {
+            drawn &= visit(TileKey.child(key, quadrant));
+        }
+        return drawn;
     }
 
     /** Wants a tile under a stand-in, and the tiles under it down to the level its ground will be drawn at. */
@@ -234,6 +252,14 @@ public final class FarSelection {
         return nearPendingKeys.toLongArray();
     }
 
+    /**
+     * Whether the last walk found the tile without a mesh and nothing to stand in for all of its ground, neither a coarser
+     * tile nor finer ones: until it is meshed, there is a hole.
+     */
+    public boolean bare(long key) {
+        return bareKeys.contains(key);
+    }
+
     /** How many tiles the last walk drew coarser than their distance asks for, while finer ones are meshed. */
     public int standIns() {
         return standIns;
@@ -252,7 +278,7 @@ public final class FarSelection {
      * (its own children stand in).
      */
     private boolean childrenReady(long key) {
-        if (childMissing(key, farDistance)) {
+        if (childMissing(key, farDistance) || childUndrawn(key)) {
             return false;
         }
         for (int quadrant = 0; quadrant < 4; quadrant++) {
@@ -266,7 +292,7 @@ public final class FarSelection {
 
     /**
      * A tile covering all its ground with a child no further off than {@code reach} that has nothing
-     * yet: splitting would leave that quarter empty.
+     * yet, or land for only some of it: splitting would leave that quarter empty.
      */
     private boolean childMissing(long key, double reach) {
         if (!tiles.coversWhole(key)) {
@@ -274,11 +300,62 @@ public final class FarSelection {
         }
         for (int quadrant = 0; quadrant < 4; quadrant++) {
             long child = TileKey.child(key, quadrant);
-            if (!tiles.present(child) && distance(child) <= reach) {
+            if (distance(child) <= reach && !filled(child)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** Whether there is land for all of the tile's ground within the far distance, in the tile itself or under it. */
+    private boolean filled(long key) {
+        if (!tiles.present(key)) {
+            return distance(key) > farDistance;
+        }
+        if (tiles.coversWhole(key)) {
+            return true;
+        }
+        if (TileKey.level(key) == 0) {
+            return tiles.knownWhole(key);
+        }
+        for (int quadrant = 0; quadrant < 4; quadrant++) {
+            if (!filled(TileKey.child(key, quadrant))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * A tile covering all its ground with a child that has nothing of its own yet and, under it, tiles
+     * still to be meshed: splitting would show nothing there.
+     */
+    private boolean childUndrawn(long key) {
+        if (!tiles.coversWhole(key)) {
+            return false;
+        }
+        for (int quadrant = 0; quadrant < 4; quadrant++) {
+            long child = TileKey.child(key, quadrant);
+            if (tiles.present(child) && !tiles.stored(child) && !drawable(child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean drawable(long key) {
+        if (!tiles.present(key) || distance(key) > farDistance) {
+            return true;
+        }
+        if (tiles.stored(key)) {
+            return tiles.ready(key);
+        }
+        for (int quadrant = 0; quadrant < 4; quadrant++) {
+            if (!drawable(TileKey.child(key, quadrant))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean visible(long key) {

@@ -27,6 +27,18 @@ public record EdgeTops(int[][] tops) {
         return tops[edge][index];
     }
 
+    /** Whether the land along all four edges has been seen. */
+    boolean known() {
+        for (int[] edge : tops) {
+            for (int top : edge) {
+                if (top == TileVoxels.UNKNOWN_TOP) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     @Override
     public boolean equals(Object other) {
         return other instanceof EdgeTops edges && Arrays.deepEquals(tops, edges.tops);

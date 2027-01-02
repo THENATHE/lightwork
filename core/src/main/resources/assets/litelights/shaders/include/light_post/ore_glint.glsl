@@ -74,6 +74,12 @@ vec3 lite_ore_eye(vec3 normal, vec3 axis, vec3 toEye, vec2 phase, bool still) {
     return normalize(normal + LITE_ORE_WANDER * (axis.yzx * sin(turn.x) + axis.zxy * sin(turn.y)));
 }
 
+// A sparkle as bright as the picture can show it, in its own colour. A picture with 8 bits a channel cuts red, green
+// and blue off at white each for itself, and a sparkle of copper or diamond at its peak would be plain white.
+vec3 lite_ore_within_white(vec3 glint) {
+    return lite_locked(LITE_LIGHT_ABOVE_WHITE) ? glint : glint / max(1.0, max(glint.r, max(glint.g, glint.b)));
+}
+
 vec3 lite_ore_glint(LiteSurface surface) {
     bool crystal = surface.material == LITE_MATERIAL_CRYSTAL;
     if (!crystal && !lite_material_is_ore(surface.material)) {
@@ -133,7 +139,12 @@ vec3 lite_ore_glint(LiteSurface surface) {
     vec3 halfway = normalize(LiteSunDirection.xyz + eye);
     float sun = pow(max(dot(microNormal, halfway), 0.0), shininess) * 1.5
         * lite_lp_sun_power() * surface.shadow * lite_lp_sky_openness(surface.lightCoord);
-    return glow + colour * ((own + sun) * (crystal ? LITE_CRYSTAL_SPARKLE : LITE_ORE_SPARKLE));
+    return lite_ore_within_white(glow + colour * ((own + sun) * (crystal ? LITE_CRYSTAL_SPARKLE : LITE_ORE_SPARKLE)));
+}
+
+// The sparkle on top of what the surface looks like already, which takes up some of the room below white.
+vec3 lite_ore_glint_on(vec3 color, vec3 glint) {
+    return lite_locked(LITE_LIGHT_ABOVE_WHITE) ? glint : glint * (1.0 - min(color, vec3(1.0)));
 }
 
 #endif

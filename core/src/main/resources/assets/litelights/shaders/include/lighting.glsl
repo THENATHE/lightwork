@@ -20,6 +20,30 @@ float lite_light_facing(vec3 normal) {
     return lite_light_facing(dot(normal, LiteShadowLightDirection.xyz));
 }
 
+#if defined(LITE_AMBIENT_HOOK) && defined(BOUNCED_LIGHT)
+// How much of its cool tint the shade of the surface that is drawn gives up to the light that bounces into it, 0 to 1
+// (hooks/ambient.glsl). Terrain sets it before it asks for its light.
+float lite_shade_neutral = 0.0;
+
+// How much of its blue the sky's light keeps then. With none of it the shade of sand is mustard and that of snow greenish, and
+// with all of it that of stone is violet.
+const float LITE_SHADE_BLUE_KEPT = 0.7;
+#endif
+
+// The colour of the sky's light where the sun doesn't reach. Where much light bounces in it is as red as it is green, and as
+// bright as it was: cool shade has little red, which made olive of the yellow that sand throws back.
+vec3 lite_shade_tint() {
+#if defined(LITE_AMBIENT_HOOK) && defined(BOUNCED_LIGHT)
+    const vec3 LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
+    float grey = dot(LiteAmbientColor.rgb, LUMINANCE);
+    float blue = mix(grey, LiteAmbientColor.b, LITE_SHADE_BLUE_KEPT);
+    float rest = (grey - LUMINANCE.b * blue) / (1.0 - LUMINANCE.b);
+    return mix(LiteAmbientColor.rgb, vec3(rest, rest, blue), lite_shade_neutral);
+#else
+    return LiteAmbientColor.rgb;
+#endif
+}
+
 // What a caster leaves of the light of a surface that faces the sun, by how much of the sun it takes
 // away (0 none, 1 all of it): the same step from light to shadow in every lighting mode. In Relit
 // (Enhanced) the shadow takes the sky's colour as well.
@@ -30,7 +54,7 @@ vec3 lite_shadow_share(float missing) {
         return vec3(left);
     }
     vec3 sunlit = LiteSunColor.rgb * (1.0 + 0.1 * strength);
-    vec3 tint = mix(sunlit, LiteAmbientColor.rgb, missing);
+    vec3 tint = mix(sunlit, lite_shade_tint(), missing);
     return left * mix(vec3(1.0), tint, strength) / mix(vec3(1.0), sunlit, strength);
 }
 
@@ -171,7 +195,7 @@ vec4 lite_world_light(sampler2D lightmap, vec2 lightCoord, float visibility, flo
     // this is the same mix as before.
     float lowSun = 1.0 - smoothstep(0.12, 0.45, LiteShadowLightDirection.y);
     float sunColourShare = clamp(1.0 - (1.0 - visibility) * facing - (1.0 - facing) * mix(0.55, 1.0, lowSun), 0.0, 1.0);
-    vec3 tint = mix(LiteAmbientColor.rgb, LiteSunColor.rgb * (1.0 + 0.1 * strength), sunColourShare);
+    vec3 tint = mix(lite_shade_tint(), LiteSunColor.rgb * (1.0 + 0.1 * strength), sunColourShare);
     vec3 left = (1.0 - shadowDepth * missing) * mix(vec3(1.0), tint, strength);
     return vec4(blockOnly + skyShare * min(left, vec3(1.0)) + lite_sun_gain(lightmap, lightCoord, skyShare, left), full.a);
 }

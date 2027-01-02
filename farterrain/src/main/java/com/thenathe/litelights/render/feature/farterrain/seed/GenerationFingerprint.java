@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -30,6 +31,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.resources.RegistryDataLoader;
 import net.minecraft.resources.RegistryOps;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What a world's generation is made of, in a form two sides can compare entry by entry: each
@@ -51,6 +53,9 @@ public final class GenerationFingerprint {
     private static final String PACK = "pack:";
     private static final String MOD = "mod:";
     private static final String CONFIG = "config:";
+    /** The registries that only say where structures go and what they are built of; each has its tags in its entries. */
+    private static final List<String> STRUCTURE_REGISTRIES = List.of("worldgen/structure", "worldgen/structure_set", "worldgen/template_pool",
+        "worldgen/processor_list");
 
     private final SortedMap<String, String> entries;
 
@@ -124,12 +129,12 @@ public final class GenerationFingerprint {
             namespaces.add(namespace);
             MessageDigest digest = byNamespace.computeIfAbsent(namespace, ignored -> sha256());
             part(digest, element.key().identifier().toString());
-            String encoded = encode(data.elementCodec(), ops, element.value());
+            JsonElement encoded = encode(data.elementCodec(), ops, element.value());
             if (encoded == null) {
                 failed = true;
                 entries.put(REGISTRY + name + ":" + namespace, UNKNOWN);
             } else {
-                part(digest, encoded);
+                part(digest, encoded.toString());
             }
         }
         lookup.get().listTags().sorted(Comparator.comparing(tag -> tag.key().location().toString())).forEach(tag -> {
@@ -146,17 +151,18 @@ public final class GenerationFingerprint {
         }
     }
 
-    private static <T> String encode(Codec<T> codec, DynamicOps<JsonElement> ops, T value) {
+    /** A value as its codec writes it, its keys sorted, or null when it can't be written. */
+    static <T> @Nullable JsonElement encode(Codec<T> codec, DynamicOps<JsonElement> ops, T value) {
         try {
             var result = codec.encodeStart(ops, value);
-            return result.result().map(json -> canonical(json).toString()).orElse(null);
+            return result.result().map(GenerationFingerprint::canonical).orElse(null);
         } catch (RuntimeException failure) {
             return null;
         }
     }
 
     /** Keys sorted, so the same values always hash the same. */
-    private static JsonElement canonical(JsonElement value) {
+    static JsonElement canonical(JsonElement value) {
         if (value.isJsonObject()) {
             JsonObject ordered = new JsonObject();
             new TreeMap<>(value.getAsJsonObject().asMap()).forEach((key, child) -> ordered.add(key, canonical(child)));
@@ -221,14 +227,41 @@ public final class GenerationFingerprint {
         return !entries.containsValue(UNKNOWN);
     }
 
-    /** One hash of every entry, for naming what predictions were made with. */
+    /** One hash of every entry. */
     public String hash() {
+        return hash(key -> true);
+    }
+
+    /** One hash of what the land itself is made with, for naming predictions: every entry but those of the structures. */
+    public String landHash() {
+        return hash(key -> !ofStructures(key));
+    }
+
+    /** One hash of the structures' entries, which {@link #landHash} leaves out. */
+    public String structureHash() {
+        return hash(GenerationFingerprint::ofStructures);
+    }
+
+    private String hash(Predicate<String> which) {
         MessageDigest digest = sha256();
         entries.forEach((key, value) -> {
-            part(digest, key);
-            part(digest, value);
+            if (which.test(key)) {
+                part(digest, key);
+                part(digest, value);
+            }
         });
         return HexFormat.of().formatHex(digest.digest());
+    }
+
+    /** Whether an entry is a structure registry's: {@code registry:minecraft:worldgen/structure}, with a namespace after it or not. */
+    private static boolean ofStructures(String key) {
+        for (String registry : STRUCTURE_REGISTRIES) {
+            String name = REGISTRY + "minecraft:" + registry;
+            if (key.equals(name) || key.startsWith(name + ":")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -338,7 +371,7 @@ public final class GenerationFingerprint {
         }
     }
 
-    private static MessageDigest sha256() {
+    static MessageDigest sha256() {
         try {
             return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException impossible) {
@@ -346,7 +379,7 @@ public final class GenerationFingerprint {
         }
     }
 
-    private static void part(MessageDigest digest, String text) {
+    static void part(MessageDigest digest, String text) {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         digest.update((byte) (bytes.length >>> 24));
         digest.update((byte) (bytes.length >>> 16));

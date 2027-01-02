@@ -3,6 +3,7 @@ package com.thenathe.litelights.render.gridrays;
 import com.thenathe.litelights.render.frame.FrameState;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -13,10 +14,19 @@ import java.util.List;
 public final class RecentChanges {
     /** With changes further apart than this, in blocks, every ray is sent again: one ball around them would say little. */
     private static final float WIDEST = 48.0f;
+    /** How many groups of changes the sun's rays are held against, and how large each may get, in blocks from corner to corner. */
+    static final int BALLS = 4;
+    private static final float BALL_ACROSS = 24.0f;
     /** How far around a changed block a ray counts as passing it, in blocks: the block's own corners, and a soft edge. */
     private static final float AROUND = 1.75f;
 
     private record Change(int x, int y, int z, int framesLeft) {
+        double distanceSquared(int fromX, int fromY, int fromZ) {
+            double awayX = x - fromX;
+            double awayY = y - fromY;
+            double awayZ = z - fromZ;
+            return awayX * awayX + awayY * awayY + awayZ * awayZ;
+        }
     }
 
     private final List<Change> changes = new ArrayList<>();
@@ -51,16 +61,44 @@ public final class RecentChanges {
     }
 
     /**
-     * Four floats: the middle of the changed blocks, relative to the corner of the camera's block, and how far around it
-     * a ray has to pass to count. The last is below 0 without a change.
+     * The balls a ray of the sun has to pass to count, four floats each: the middle, relative to the corner of the camera's
+     * block, and how far around it. The last is below 0 for one that isn't there. In a world that is played in some block
+     * changes all the time, a crop here and a furnace there. So these are kept apart, and with more of them than there are
+     * balls the furthest wait for their rays' turn: if every ray were sent again, the whole picture would lose what it has
+     * gathered each time.
      */
     public void write(ByteBuffer push, int at, FrameState frame) {
-        float[] ball = ball(frame.cameraBlockX, frame.cameraBlockY, frame.cameraBlockZ);
-        for (int i = 0; i < 4; i++) {
-            push.putFloat(at + i * 4, ball[i]);
+        List<float[]> balls = balls(frame.cameraBlockX, frame.cameraBlockY, frame.cameraBlockZ);
+        for (int i = 0; i < BALLS * 4; i++) {
+            push.putFloat(at + i * 4, i / 4 < balls.size() ? balls.get(i / 4)[i % 4] : i % 4 == 3 ? -1.0f : 0.0f);
         }
     }
 
+    List<float[]> balls(int cameraBlockX, int cameraBlockY, int cameraBlockZ) {
+        if (framesOfEverything != 0) {
+            return List.of(new float[] {0.0f, 0.0f, 0.0f, 1.0e6f});
+        }
+        List<Group> groups = new ArrayList<>();
+        changes.stream().sorted(Comparator.comparingDouble(change -> change.distanceSquared(cameraBlockX, cameraBlockY, cameraBlockZ))).forEach(change -> {
+            for (Group group : groups) {
+                if (group.across(change) <= BALL_ACROSS) {
+                    group.add(change);
+                    return;
+                }
+            }
+            if (groups.size() < BALLS) {
+                Group group = new Group();
+                group.add(change);
+                groups.add(group);
+            }
+        });
+        return groups.stream().map(group -> group.ball(cameraBlockX, cameraBlockY, cameraBlockZ)).toList();
+    }
+
+    /**
+     * One ball around all changes, for the lamps' rays: the middle of the changed blocks, relative to the corner of the
+     * camera's block, and how far around it a ray has to pass to count. The last is below 0 without a change.
+     */
     float[] ball(int cameraBlockX, int cameraBlockY, int cameraBlockZ) {
         if (framesOfEverything != 0) {
             return new float[] {0.0f, 0.0f, 0.0f, 1.0e6f};
@@ -68,9 +106,21 @@ public final class RecentChanges {
         if (changes.isEmpty()) {
             return new float[] {0.0f, 0.0f, 0.0f, -1.0f};
         }
-        int lowX = Integer.MAX_VALUE, lowY = Integer.MAX_VALUE, lowZ = Integer.MAX_VALUE;
-        int highX = Integer.MIN_VALUE, highY = Integer.MIN_VALUE, highZ = Integer.MIN_VALUE;
-        for (Change change : changes) {
+        Group all = new Group();
+        changes.forEach(all::add);
+        float[] ball = all.ball(cameraBlockX, cameraBlockY, cameraBlockZ);
+        if (ball[3] > WIDEST) {
+            ball[3] = 1.0e6f;
+        }
+        return ball;
+    }
+
+    /** The box around some changes. */
+    private static final class Group {
+        private int lowX = Integer.MAX_VALUE, lowY = Integer.MAX_VALUE, lowZ = Integer.MAX_VALUE;
+        private int highX = Integer.MIN_VALUE, highY = Integer.MIN_VALUE, highZ = Integer.MIN_VALUE;
+
+        void add(Change change) {
             lowX = Math.min(lowX, change.x);
             lowY = Math.min(lowY, change.y);
             lowZ = Math.min(lowZ, change.z);
@@ -78,14 +128,20 @@ public final class RecentChanges {
             highY = Math.max(highY, change.y + 1);
             highZ = Math.max(highZ, change.z + 1);
         }
-        float sizeX = highX - lowX;
-        float sizeY = highY - lowY;
-        float sizeZ = highZ - lowZ;
-        float radius = 0.5f * (float) Math.sqrt(sizeX * sizeX + sizeY * sizeY + sizeZ * sizeZ) + AROUND;
-        if (radius > WIDEST) {
-            radius = 1.0e6f;
+
+        /** How large it would be with another change in it, from corner to corner. */
+        float across(Change with) {
+            return length(Math.max(highX, with.x + 1) - Math.min(lowX, with.x), Math.max(highY, with.y + 1) - Math.min(lowY, with.y),
+                Math.max(highZ, with.z + 1) - Math.min(lowZ, with.z));
         }
-        return new float[] {
-            (lowX + highX) * 0.5f - cameraBlockX, (lowY + highY) * 0.5f - cameraBlockY, (lowZ + highZ) * 0.5f - cameraBlockZ, radius};
+
+        float[] ball(int cameraBlockX, int cameraBlockY, int cameraBlockZ) {
+            return new float[] {(lowX + highX) * 0.5f - cameraBlockX, (lowY + highY) * 0.5f - cameraBlockY, (lowZ + highZ) * 0.5f - cameraBlockZ,
+                0.5f * length(highX - lowX, highY - lowY, highZ - lowZ) + AROUND};
+        }
+
+        private static float length(float x, float y, float z) {
+            return (float) Math.sqrt(x * x + y * y + z * z);
+        }
     }
 }

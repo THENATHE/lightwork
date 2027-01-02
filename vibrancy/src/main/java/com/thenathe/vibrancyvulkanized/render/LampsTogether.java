@@ -39,6 +39,7 @@ import java.util.concurrent.Executors;
 import java.util.function.Function;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
+import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -85,6 +86,8 @@ final class LampsTogether {
     static final int SLOT_IS_NEW = 256;
     /** Added to how often the lamps' pass was halved, for the shader: the pixels of a texel share one answer. */
     static final int TEXELS_SHARE = 4;
+    /** Above that and what {@link MovingLamps} has there for mobs: how many pixels to each side a soft edge looks, 0 without soft edges. */
+    private static final int SOFT_STEP_SHIFT = MovingLamps.HIDDEN_LAMPS_SHIFT + MovingLamps.HIDDEN_LAMPS;
     /** Above the slot and its mark: how far the nearest mob is from the lamp, in quarters of a block (lamp_grid.glsl). */
     static final int MOVERS_FROM_SHIFT = 9;
     static final int MOVERS_FROM_MOST = 127;
@@ -241,7 +244,7 @@ final class LampsTogether {
             }
         }
 
-        if (shading.isEmpty() || !updateGrid()) {
+        if (shading.isEmpty() || !updateGrid(frame.camera)) {
             return;
         }
 
@@ -352,10 +355,10 @@ final class LampsTogether {
     }
 
     /** Returns false if the device can't have buffers that large. */
-    private boolean updateGrid() {
+    private boolean updateGrid(CameraTransform camera) {
         takeSorted();
 
-        if (sorting == null && (gridVersion != shadowMaps.getSolidChanges() || haveGroupsChanged())) {
+        if (sorting == null && (gridVersion != shadowMaps.getSolidChanges() || haveGroupsChanged(camera))) {
             List<RaytracedLight> ready = new ArrayList<>();
             shadowMaps.forEachReady(ready::add);
             gridVersion = shadowMaps.getSolidChanges();
@@ -377,10 +380,25 @@ final class LampsTogether {
             return still.stream().map(List::of).toList();
         }
 
-        List<LampGroups.Lamp> places = still.stream()
-                .map(light -> new LampGroups.Lamp(new Vec3(light.x, light.y, light.z), light.level(), sharingOf(light, level))).toList();
-        return LampGroups.of(places, groupedWithin, (from, to) -> LampGroups.isClear(level, from, to)).stream()
-                .map(group -> group.stream().map(still::get).toList()).toList();
+        List<LampGroups.Lamp> places = new ArrayList<>(still.size());
+
+        for (RaytracedLight light : still) {
+            places.add(new LampGroups.Lamp(placeOf(light), light.level(), sharingOf(light, level)));
+        }
+
+        List<List<Integer>> numbered = LampGroups.of(places, groupedWithin, (from, to) -> LampGroups.isClear(level, from, to));
+        List<List<RaytracedLight>> groups = new ArrayList<>(numbered.size());
+
+        for (List<Integer> group : numbered) {
+            // most lamps stand alone
+            groups.add(group.size() == 1 ? List.of(still.get(group.getFirst())) : group.stream().map(still::get).toList());
+        }
+
+        return groups;
+    }
+
+    private static Vec3 placeOf(RaytracedLight light) {
+        return new Vec3(light.x, light.y, light.z);
     }
 
     private static LampGroups.Sharing sharingOf(RaytracedLight light, ClientLevel level) {
@@ -395,7 +413,7 @@ final class LampsTogether {
     }
 
     /** Whether the player chose another size for them, or a block has changed that some lamps now see one another past, or no longer do. */
-    private boolean haveGroupsChanged() {
+    private boolean haveGroupsChanged(CameraTransform camera) {
         int within = GridRays.torchShadows().sharedWithin();
 
         if (within != groupedWithin) {
@@ -409,8 +427,19 @@ final class LampsTogether {
             return false;
         }
 
-        List<RaytracedLight> lights = grouped.stream().flatMap(List::stream).toList();
-        return !group(lights).equals(grouped);
+        Vec3 changed = new Vec3(camera.intX + refresh.changedX(), camera.intY + refresh.changedY(), camera.intZ + refresh.changedZ());
+        List<List<RaytracedLight>> near = new ArrayList<>();
+        List<RaytracedLight> lights = new ArrayList<>();
+
+        // the cubes that groups are made in have nothing to do with each other, so only those near the change are made again
+        for (List<RaytracedLight> group : grouped) {
+            if (LampGroups.canChange(placeOf(group.getFirst()), within, changed, refresh.changedReach())) {
+                near.add(group);
+                lights.addAll(group);
+            }
+        }
+
+        return !lights.isEmpty() && !group(lights).equals(near);
     }
 
     private void sort(List<RaytracedLight> lights) {
@@ -672,7 +701,7 @@ final class LampsTogether {
                     region.getOriginX() - frame.camera.intX,
                     region.getOriginY() - frame.camera.intY,
                     region.getOriginZ() - frame.camera.intZ,
-                    shadows.areAnswers() ? answersHalvings + (GridRays.torchShadows().sparesRays() ? TEXELS_SHARE : 0) : 0.0F,
+                    shadows.areAnswers() ? howToReadAnswers(answersHalvings) + (GridRays.torchShadows().sparesRays() ? TEXELS_SHARE : 0) : 0.0F,
                     frame.ageOf(region),
                     region.getId(),
                     frame)
@@ -682,6 +711,11 @@ final class LampsTogether {
         });
 
         return true;
+    }
+
+    /** What the shader has to know about the answers of this frame, for u_Origin.w in {@code lamps_together_surface.glsl}. */
+    static int howToReadAnswers(int halvings) {
+        return halvings | GridRays.torchShadows().softStep() << SOFT_STEP_SHIFT;
     }
 
     /** Where a draw has the shadows from. The rays of {@link LampRays} are only sent to what is solid, and to mobs if they are lit after that. */
@@ -762,7 +796,7 @@ final class LampsTogether {
                     (float) (frame.camera.x - frame.camera.intX),
                     (float) (frame.camera.y - frame.camera.intY),
                     (float) (frame.camera.z - frame.camera.intZ),
-                    shadows.areAnswers() ? answersHalvings : 0.0F,
+                    shadows.areAnswers() ? howToReadAnswers(answersHalvings) : 0.0F,
                     0.0F,
                     batch.getLayers(),
                     frame);

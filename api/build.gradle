@@ -2,3 +2,12 @@
 // through, implemented by :core. Nothing here does any work of its own. Never shipped alone: :core
 // merges it into the one jar.
 base { archivesName = 'litelights-api' }
+
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+}

@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.core.Holder;
+import net.minecraft.core.QuartPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -18,6 +19,7 @@ import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.levelgen.GenerationStep;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
@@ -26,6 +28,8 @@ import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.placement.ConcentricRingsStructurePlacement;
+import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Where the game's structures start round predicted land, and their pieces, from the seed alone:
@@ -37,11 +41,14 @@ import net.minecraft.world.level.levelgen.structure.placement.ConcentricRingsStr
  *
  * <p>Left out: structures placed in rings (strongholds, deep underground) and those of the steps
  * Decorations leaves out, whose sets aren't even asked (mineshafts, trial chambers, buried
- * treasure, trail ruins, ancient cities: their pieces are never built, seedspeed-137). Without the server's structure templates (on a server, where the client
- * has none) structures assembled from templates (villages, outposts, igloos and the like) can't be
- * laid out and are left out, named in {@link #failingNames}. The ground under a village isn't
+ * treasure, trail ruins, ancient cities: their pieces are never built, seedspeed-137). Structures assembled from templates (villages,
+ * outposts, igloos and the like) need the templates of the world's server or of the installed packs;
+ * without them they are left out, named in {@link #failingNames}. The ground under a village isn't
  * shaped to it as the game shapes it, so a piece can stand a little over or into the predicted
  * ground on a slope.
+ *
+ * <p>On a server a set may name structures this game doesn't have ({@link StructureDraw}). They take
+ * part in the choice and keep the places they win, where nothing is drawn.
  *
  * <p>One per set of inputs, shared by the worker threads; what each chunk starts is kept, a few
  * thousand chunks at most.
@@ -55,11 +62,20 @@ public final class StructureStarts {
     private final ResourceKey<Level> dimension;
     private final LevelHeightAccessor heights;
     private final ChunkGeneratorStructureState state;
-    private final List<Holder<StructureSet>> sets;
+    private final List<Choice> sets;
     private final Map<Long, List<StructureStart>> byChunk = new ConcurrentHashMap<>();
     private final Map<String, String> failingNames = new ConcurrentSkipListMap<>();
     private final Set<String> failing = ConcurrentHashMap.newKeySet();
     private final AtomicLong started = new AtomicLong();
+    private final AtomicLong layoutNanos = new AtomicLong();
+
+    /** A set and the structures it chooses from. */
+    private record Choice(StructurePlacement placement, List<StructureDraw> draws) {
+        static Choice of(Holder<StructureSet> set, Map<ResourceKey<StructureSet>, List<StructureDraw>> whole) {
+            List<StructureDraw> sent = set.unwrapKey().map(whole::get).orElse(null);
+            return new Choice(set.value().placement(), sent != null ? sent : set.value().structures().stream().map(StructureDraw::of).toList());
+        }
+    }
 
     StructureStarts(PredictionInputs inputs, LevelHeightAccessor heights) {
         this(inputs, heights, false);
@@ -74,6 +90,7 @@ public final class StructureStarts {
         this.sets = state.possibleStructureSets().stream()
             .filter(set -> !(set.value().placement() instanceof ConcentricRingsStructurePlacement))
             .filter(set -> everySet || anyBuilt(set.value()))
+            .map(set -> Choice.of(set, inputs.draws()))
             .toList();
     }
 
@@ -124,42 +141,36 @@ public final class StructureStarts {
         List<StructureStart> starts = new ArrayList<>(1);
         ChunkPos chunk = new ChunkPos(chunkX, chunkZ);
         Climate.Sampler climate = null;
-        for (Holder<StructureSet> set : sets) {
-            if (!set.value().placement().isStructureChunk(state, chunkX, chunkZ)) {
+        for (Choice set : sets) {
+            if (!set.placement().isStructureChunk(state, chunkX, chunkZ)) {
                 continue;
             }
             if (climate == null) {
                 climate = inputs.randomState().createClimateSampler(SamplerContext.builder().enableCaches().build());
             }
-            List<StructureSet.StructureSelectionEntry> entries = set.value().structures();
-            if (entries.size() == 1) {
-                StructureStart start = tryStart(entries.getFirst(), chunk, climate);
-                if (start != null) {
-                    starts.add(start);
-                }
+            if (set.draws().size() == 1) {
+                takesPlace(set.draws().getFirst(), chunk, climate, starts);
                 continue;
             }
-            List<StructureSet.StructureSelectionEntry> left = new ArrayList<>(entries);
+            List<StructureDraw> left = new ArrayList<>(set.draws());
             WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
             random.setLargeFeatureSeed(state.getLevelSeed(), chunkX, chunkZ);
             int total = 0;
-            for (StructureSet.StructureSelectionEntry entry : left) {
-                total += entry.weight();
+            for (StructureDraw draw : left) {
+                total += draw.weight();
             }
             while (!left.isEmpty()) {
                 int pick = random.nextInt(total);
                 int index = 0;
-                for (StructureSet.StructureSelectionEntry entry : left) {
-                    pick -= entry.weight();
+                for (StructureDraw draw : left) {
+                    pick -= draw.weight();
                     if (pick < 0) {
                         break;
                     }
                     index++;
                 }
-                StructureSet.StructureSelectionEntry chosen = left.get(index);
-                StructureStart start = tryStart(chosen, chunk, climate);
-                if (start != null) {
-                    starts.add(start);
+                StructureDraw chosen = left.get(index);
+                if (takesPlace(chosen, chunk, climate, starts)) {
                     break;
                 }
                 left.remove(index);
@@ -169,15 +180,38 @@ public final class StructureStarts {
         return starts;
     }
 
+    /** Whether a set's choice takes the chunk; its start is added when this game has the structure. */
+    private boolean takesPlace(StructureDraw draw, ChunkPos chunk, Climate.Sampler climate, List<StructureStart> starts) {
+        if (draw.structure() == null) {
+            return draw.biomes().contains(surfaceBiome(chunk, climate));
+        }
+        long began = System.nanoTime();
+        StructureStart start = tryStart(draw.structure(), draw.name(), chunk, climate);
+        layoutNanos.addAndGet(System.nanoTime() - began);
+        if (start == null) {
+            return false;
+        }
+        starts.add(start);
+        return true;
+    }
+
+    /** The id of the biome at the ground in the middle of a chunk, where most structures look for theirs. */
+    private String surfaceBiome(ChunkPos chunk, Climate.Sampler climate) {
+        int x = chunk.getMiddleBlockX();
+        int z = chunk.getMiddleBlockZ();
+        int y = inputs.generator().getFirstOccupiedHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, heights, inputs.randomState());
+        return inputs.biomeSource().createResolver(climate).getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z))
+            .getRegisteredName();
+    }
+
     /** The structure laid out from this chunk, or null where it can't start here (or can't be laid out at all on predicted land). */
-    private StructureStart tryStart(StructureSet.StructureSelectionEntry entry, ChunkPos chunk, Climate.Sampler climate) {
-        Structure structure = entry.structure().value();
-        String name = entry.structure().unwrapKey().map(key -> key.identifier().toString()).orElse("an unnamed structure");
+    private @Nullable StructureStart tryStart(Holder<Structure> holder, String name, ChunkPos chunk, Climate.Sampler climate) {
+        Structure structure = holder.value();
         if (failing.contains(name)) {
             return null;
         }
         try {
-            StructureStart start = OneAtATime.get(OneAtATime.waits(structure), () -> structure.generate(entry.structure(), dimension, inputs.access(),
+            StructureStart start = OneAtATime.get(OneAtATime.waits(structure), () -> structure.generate(holder, dimension, inputs.access(),
                 inputs.generator(), inputs.biomeSource(), climate, inputs.randomState(), inputs.templates(), inputs.seed(), chunk, heights,
                 structure.biomes()::contains));
             if (start == null) {
@@ -216,6 +250,11 @@ public final class StructureStarts {
     /** Structures left out, by name, and why. */
     public Map<String, String> failingNames() {
         return Map.copyOf(failingNames);
+    }
+
+    /** The workers' time spent laying structures out, waiting for each other included. */
+    long layoutMillis() {
+        return layoutNanos.get() / 1_000_000L;
     }
 
     /** Structure starts laid out so far. */

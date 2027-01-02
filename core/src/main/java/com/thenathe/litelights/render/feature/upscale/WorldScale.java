@@ -2,15 +2,12 @@ package com.thenathe.litelights.render.feature.upscale;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.hdr.HdrOutput;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.state.GameRenderState;
-import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -129,7 +126,7 @@ public final class WorldScale {
 
     /**
      * Just before the level is drawn: decides whether this frame draws at the render scale and, if
-     * so, readies and clears the render-size target and starts the redirect. Called before anything
+     * so, readies the render-size target and starts the redirect. Called before anything
      * of the frame reads the main target's size.
      */
     public void beginLevel(GameRenderer gameRenderer, RenderSettings settings) {
@@ -156,12 +153,8 @@ public final class WorldScale {
             return;
         }
         try {
+            // What the last level left in it stays: the pass that draws the solid blocks clears it as it begins.
             TextureTarget target = ensureTarget(width, height);
-            GpuTexture colour = target.getColorTexture();
-            GpuTexture depth = target.getDepthTexture();
-            Vector4f clear = state.guiRenderState.clearColorOverride;
-            // As GameRenderer clears the window's target at the start of the frame: reversed depth, 0 is far.
-            RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(colour, clear, depth, 0.0);
             windowTarget = window;
             redirect = target;
             lastLevel = new Drawn(width, height, window.width, window.height, mode);

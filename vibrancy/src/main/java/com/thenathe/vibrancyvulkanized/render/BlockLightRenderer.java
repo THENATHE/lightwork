@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.thenathe.litelights.api.ArrivalBudget;
 import com.thenathe.litelights.api.FrameWork;
 import com.thenathe.litelights.api.GridRays;
 import com.thenathe.litelights.api.ShadowMethod;
@@ -180,12 +181,13 @@ public final class BlockLightRenderer {
             sharesShadows = GridRays.inUse() && (!hasOnlyRays || GridRays.torchShadows().hardwareRaysToo());
 
             for (BlockLightStorage storage : Vibrancy.allBlockLightStorages()) {
-                lights.addAll(storage.raytracedLights.values());
+                // one by one, as a list copies what a map has before it takes it
+                storage.raytracedLights.values().forEach(lights::add);
                 nearestShadows.add(storage.shadowLights.values());
                 nearestLava.add(storage.lavaShadows.values());
 
                 if (sharesShadows) {
-                    lights.addAll(storage.sharedShadows.values());
+                    storage.sharedShadows.values().forEach(lights::add);
                 }
             }
 
@@ -206,13 +208,7 @@ public final class BlockLightRenderer {
         WorkNames.run("sorting", () -> lights.sort(BY_DISTANCE));
         collected = 0;
 
-        for (RaytracedLight light : lights) {
-            if (light.collectDirty && (collected < COLLECTS_PER_FRAME || light.needsMapAtOnce())) {
-                light.collect();
-                collected++;
-            }
-        }
-
+        collectDirty();
         FrameWork.count(FrameWork.Kind.LAMPS_COLLECTED, collected);
 
         for (RaytracedLight light : lights) {
@@ -253,6 +249,42 @@ public final class BlockLightRenderer {
         onScreen.clear();
     }
 
+    /**
+     * Finds the sections around the lights that came in or had one change beside them, the nearest first. A new light is only
+     * drawn from then on, so one that has waited for long goes before the time there is, and one the player sees at once doesn't wait.
+     */
+    private static void collectDirty() {
+        int dirty = 0;
+
+        for (RaytracedLight light : lights) {
+            dirty += light.collectDirty ? 1 : 0;
+        }
+
+        if (dirty == 0) {
+            return;
+        }
+
+        ArrivalBudget budget = ArrivalBudget.shared();
+
+        try (ArrivalBudget.Part part = budget.begin(Math.min(dirty, COLLECTS_PER_FRAME), budget.frame())) {
+            for (RaytracedLight light : lights) {
+                // one that was out of sight or not among the nearest didn't wait for a turn meanwhile
+                if (!light.collectDirty || light.lastInLine < budget.frame() - 1) {
+                    light.waitsSince = budget.frame();
+                }
+
+                light.lastInLine = budget.frame();
+
+                if (light.collectDirty && (light.needsMapAtOnce()
+                        || collected < COLLECTS_PER_FRAME && (budget.isOverdue(light.waitsSince) || part.hasRoom()))) {
+                    light.collect();
+                    light.waitsSince = budget.frame();
+                    collected++;
+                }
+            }
+        }
+    }
+
     /** Takes the lights out that nothing can be seen of from anywhere near the camera. They need no shadows either. */
     private static void leaveOutHidden(LightFrame frame) {
         if (wasHiddenLeftOut != HiddenLight.isLeftOut()) {
@@ -263,6 +295,8 @@ public final class BlockLightRenderer {
                 invalidate(light);
             }
         }
+
+        HiddenLight.tellOfAdded();
 
         if (!lights.isEmpty()) {
             HiddenLight.update(frame.camera, frame.viewProjection);

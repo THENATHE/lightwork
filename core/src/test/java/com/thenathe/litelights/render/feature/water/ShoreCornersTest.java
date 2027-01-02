@@ -105,11 +105,7 @@ class ShoreCornersTest {
         }
     }
 
-    /**
-     * The waterline runs along the blocks' edges, round every corner. Land the waves pass by (thin
-     * land: here the outer stair step, a column two blocks from the island's body) is on the water's
-     * side, as it always was.
-     */
+    /** The waterline runs along the blocks' edges, round every corner. */
     @Test
     void theWaterlineFollowsTheBlocksAllRoundTheIsland() {
         for (double x = -3.0; x <= 19.0; x += 0.05) {
@@ -169,8 +165,9 @@ class ShoreCornersTest {
     }
 
     @Test
-    void theOuterStairStepIsThinLand() {
-        assertTrue(ShoreField.distance(texels[(X + 15) + (Z + 9) * N]) > 0.0f);
+    void theOuterStairStepIsPartOfTheIsland() {
+        // It lies more than two blocks from the island's body, but the step beside it joins it to that.
+        assertTrue(ShoreField.distance(texels[(X + 15) + (Z + 9) * N]) < 0.0f);
         assertTrue(ShoreField.distance(texels[(X + 14) + (Z + 9) * N]) < 0.0f);
     }
 

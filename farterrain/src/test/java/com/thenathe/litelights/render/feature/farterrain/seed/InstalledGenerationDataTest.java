@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mojang.serialization.Codec;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -13,6 +15,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ForkJoinPool;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
@@ -61,6 +65,38 @@ class InstalledGenerationDataTest {
             """.formatted(format, format));
         Files.writeString(pack.resolve("data/brokenmod/test_config/seven.json"), "7");
         Files.writeString(pack.resolve("data/brokenmod/test_user/thing.json"), "\"brokenmod:seven\"");
+    }
+
+    /** Predictions still running when a server is left, or its rules change, go on building from the packs they began with. */
+    @Test
+    void thePacksCloseOnceNothingBuildsFromThem(@TempDir Path zipped) throws IOException {
+        byte[] house;
+        try (InputStream file = InstalledGenerationDataTest.class.getResourceAsStream("/data/minecraft/structure/village/plains/houses/plains_small_house_1.nbt")) {
+            house = file.readAllBytes();
+        }
+        int format = SharedConstants.getCurrentVersion().packVersion(PackType.SERVER_DATA).major();
+        try (ZipOutputStream pack = new ZipOutputStream(Files.newOutputStream(zipped.resolve("houses.zip")))) {
+            pack.putNextEntry(new ZipEntry("pack.mcmeta"));
+            pack.write("""
+                {"pack": {"description": "LiteLights test: templates", "min_format": %d, "max_format": %d}}
+                """.formatted(format, format).getBytes(StandardCharsets.UTF_8));
+            for (String name : List.of("first", "second")) {
+                pack.putNextEntry(new ZipEntry("data/houses/structure/" + name + ".nbt"));
+                pack.write(house);
+            }
+        }
+        InstalledGenerationData data = InstalledGenerationData.load(ServerPacksSource.createPackRepository(zipped, new DirectoryValidator(path -> false)),
+            Runnable::run);
+        var templates = data.inputsFor("minecraft:overworld", 1L).orElseThrow().templates();
+        // An open pack is still read once its file is gone; a closed one would be opened again.
+        Files.delete(zipped.resolve("houses.zip"));
+        data.use();
+        data.use();
+        data.drop();
+        data.done();
+        assertTrue(templates.get(Identifier.parse("houses:first")).isPresent(), "one prediction still builds");
+        data.done();
+        assertTrue(templates.get(Identifier.parse("houses:second")).isEmpty(), "closed with the last one");
     }
 
     @Test

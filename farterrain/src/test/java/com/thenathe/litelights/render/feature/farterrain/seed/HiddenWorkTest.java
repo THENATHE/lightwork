@@ -263,7 +263,7 @@ class HiddenWorkTest {
      * water within the shade's reach of it (through either) or straight under a thin cover
      * (FarMesher's shade, which walks through air only and only under the column's top).
      */
-    private static boolean[] openToView(TileVoxels tile, TableIds ids) {
+    static boolean[] openToView(TileVoxels tile, TableIds ids) {
         int height = tile.height;
         boolean[] open = new boolean[TileVoxels.COLUMNS * height];
         int[] distance = new int[open.length];
@@ -356,6 +356,11 @@ class HiddenWorkTest {
     }
 
     private static int[] findBiome(ResourceKey<Biome> wanted) {
+        return findBiome(inputs, wanted);
+    }
+
+    /** The nearest land of a biome to the origin, about. */
+    static int[] findBiome(PredictionInputs inputs, ResourceKey<Biome> wanted) {
         NoiseBiomeResolver biomes = inputs.biomeSource().createUncachedResolver(inputs.randomState());
         for (int ring = 0; ring < 200; ring++) {
             for (int i = 0; i < 8 * Math.max(ring, 1); i++) {
@@ -367,7 +372,7 @@ class HiddenWorkTest {
                 }
             }
         }
-        throw new AssertionError("no " + wanted + " within 25 km for seed " + SEED);
+        throw new AssertionError("no " + wanted + " within 25 km for seed " + inputs.seed());
     }
 
     private static final class Counts {

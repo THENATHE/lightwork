@@ -16,12 +16,17 @@ final class LayeredNoise {
     private static final int TABLE_STEPS = 256;
     static final int MOST_OCTAVES = 6;
 
+    /** How many equal parts of the noise's range have their first place in the table kept, so a look-up starts beside its value. */
+    private static final int TABLE_PARTS = 1_024;
+
     /** Made once when the class loads, so worker threads only ever read them. */
     private static final float[][] EVEN_SHARE = new float[MOST_OCTAVES + 1][];
+    private static final short[][] FIRST_IN_PART = new short[MOST_OCTAVES + 1][];
 
     static {
         for (int octaves = 1; octaves <= MOST_OCTAVES; octaves++) {
             EVEN_SHARE[octaves] = measure(octaves);
+            FIRST_IN_PART[octaves] = firstInParts(EVEN_SHARE[octaves]);
         }
     }
 
@@ -91,6 +96,14 @@ final class LayeredNoise {
         return sum / total;
     }
 
+    /** The most {@link #fractal} changes by from one point to another, for each unit between them. */
+    static double steepest(int octaves) {
+        // An octave twice as fine and half as strong is as steep: one octave rises by 1 over a unit at the most, along x and
+        // along z, its fade half as fast again in the middle.
+        double total = 2.0 - Math.scalb(1.0, 1 - octaves);
+        return octaves * 1.5 * Math.sqrt(2.0) / total;
+    }
+
     /**
      * Fractal noise as an even share in [0, 1]: over a wide stretch of sky each value is as common
      * as any other, so {@code evenFractal(...) < cover} holds over a {@code cover} share of it.
@@ -105,18 +118,21 @@ final class LayeredNoise {
         return Math.clamp(octaves, 1, MOST_OCTAVES);
     }
 
-    private static double evenShare(double raw, int octaves) {
+    static double evenShare(double raw, int octaves) {
         float[] table = EVEN_SHARE[octaves];
-        int index = Arrays.binarySearch(table, (float) raw);
-        if (index >= 0) {
-            return index / (double) (TABLE_STEPS - 1);
-        }
-        int above = -index - 1;
-        if (above <= 0) {
-            return 0.0;
+        float value = (float) raw;
+        int above = FIRST_IN_PART[octaves][Math.clamp((int) (value * TABLE_PARTS), 0, TABLE_PARTS - 1)];
+        while (above < TABLE_STEPS && table[above] < value) {
+            above++;
         }
         if (above >= TABLE_STEPS) {
             return 1.0;
+        }
+        if (table[above] == value) {
+            return above / (double) (TABLE_STEPS - 1);
+        }
+        if (above == 0) {
+            return 0.0;
         }
         float low = table[above - 1];
         float high = table[above];
@@ -145,6 +161,24 @@ final class LayeredNoise {
             }
         }
         return table;
+    }
+
+    /** For each part of the noise's range, the first place in a table whose value isn't under all of the part. */
+    private static short[] firstInParts(float[] table) {
+        short[] first = new short[TABLE_PARTS];
+        int place = 0;
+        for (int part = 0; part < TABLE_PARTS; part++) {
+            while (place < TABLE_STEPS && table[place] < part / (float) TABLE_PARTS) {
+                place++;
+            }
+            first[part] = (short) place;
+        }
+        return first;
+    }
+
+    /** The table's values, for tests. */
+    static float[] evenShares(int octaves) {
+        return EVEN_SHARE[octaves].clone();
     }
 
     private static double fade(double t) {

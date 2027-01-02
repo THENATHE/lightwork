@@ -2,6 +2,7 @@ package com.thenathe.vibrancyvulkanized.render;
 
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.logging.LogUtils;
 import com.mojang.renderpearl.api.GpuFormat;
@@ -16,6 +17,7 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.thenathe.headroom.vulkan.CoarseShading;
 import com.thenathe.litelights.api.GridRays;
+import com.thenathe.litelights.api.WorldPipelines;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.ambient.AmbientTerrain;
 import com.thenathe.vibrancyvulkanized.rt.RayTracing;
@@ -607,7 +609,7 @@ public final class LightPipelines {
         return add(variant, format, builder);
     }
 
-    /** What nearly every world lights its terrain with. */
+    /** What nearly every world lights its terrain and its mobs with. */
     public static List<RenderPipeline> usualOnes() {
         List<RenderPipeline> usual = new ArrayList<>();
 
@@ -620,12 +622,22 @@ public final class LightPipelines {
             GridRays.TorchShadows chosen = GridRays.torchShadows();
             boolean isCoarse = chosen.coarseLight() && CoarseShading.isAvailable();
             boolean hasHardwareRays = VibrancySettings.hardwareRayTracing && !VibrancySettings.gridRaysOnly && RayTracing.unavailableReason() == null;
-            usual.add(lampsTogether(null, false, true, true, LampShadows.answers(chosen.softEdges(), hasHardwareRays && chosen.hardwareRaysToo()), isCoarse));
+            LampShadows answers = LampShadows.answers(chosen.softEdges(), hasHardwareRays && chosen.hardwareRaysToo());
+            LampShadows onMobs = chosen.mobsRead() ? answers : hasHardwareRays && chosen.hardwareRaysToo() ? LampShadows.HARDWARE_RAYS : LampShadows.GRID_RAYS;
+            usual.add(lampsTogether(null, false, true, true, answers, isCoarse));
             usual.add(lampsTogether(null, false, true, true, LampShadows.GRID_RAYS, false));
             usual.add(lampsTogether(null, true, true, false, LampShadows.GRID_RAYS, false));
+            // the first mob beside a lamp
+            usual.add(lampShade(DefaultVertexFormat.ENTITY, onMobs));
+            usual.add(lampsTogether(DefaultVertexFormat.ENTITY, false, true, false, onMobs, false));
         }
 
         return usual;
+    }
+
+    /** The same for passes that go over the whole screen. */
+    public static List<WorldPipelines.InOwnPass> usualOnesOverTheScreen() {
+        return LampRays.usualOnes();
     }
 
     /** Returns false if the driver rejected the pipeline, in which case whatever needed it is left out. */

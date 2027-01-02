@@ -282,6 +282,24 @@ class ParticleFrameTest {
     }
 
     @Test
+    void aFrameWithFewParticlesIsBuiltWithoutHelpers() {
+        int[] builds = new int[2];
+        QuadHelpers helpers = new QuadHelpers(slice -> builds[slice]++, 2);
+        try {
+            helpers.start(1, false);
+            helpers.finish();
+            assertArrayEquals(new int[] {1, 0}, builds);
+            assertEquals(0, helpers.threadCount(), "no thread was needed");
+            helpers.start(2, true);
+            helpers.finish();
+            assertEquals(2, helpers.threadCount());
+        } finally {
+            helpers.stop();
+        }
+        assertEquals(3, builds[0] + builds[1]);
+    }
+
+    @Test
     void aFailingSliceIsPassedOnAndTheHelpersCarryOn() {
         boolean[] fail = {true};
         QuadHelpers helpers = new QuadHelpers(slice -> {

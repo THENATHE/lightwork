@@ -94,7 +94,8 @@ final class HorizonThinning {
 
     /**
      * Whether thinning could change anything in a rectangle of a grid: whether any of it, or any body reaching into it
-     * from {@code bodyReach} away, lies past where the thinning starts.
+     * from {@code bodyReach} away, lies past where the thinning starts. The level above counts as well: where its clouds
+     * thin, those under it are crowded out less ({@link LayeredField#crowding}).
      */
     boolean reaches(int grid, double minX, double minZ, double maxX, double maxZ, double bodyReach) {
         if (!active()) {
@@ -103,9 +104,12 @@ final class HorizonThinning {
         double farX = Math.max(Math.abs(cameraX - minX), Math.abs(cameraX - maxX));
         double farZ = Math.max(Math.abs(cameraZ - minZ), Math.abs(cameraZ - maxZ));
         double farthest = Math.hypot(farX, farZ);
-        boolean flat = flatWeight[grid] > 0.0 && farthest > flatStart[grid];
         boolean body = grid == 0 && farthest + bodyReach > bodyStart;
-        return flat || body;
+        return body || thinsFlat(grid, farthest) || thinsFlat(grid + 1, farthest + (grid == 0 ? bodyReach : 0.0));
+    }
+
+    private boolean thinsFlat(int grid, double distance) {
+        return grid < flatStart.length && flatWeight[grid] > 0.0 && distance > flatStart[grid];
     }
 
     private double keep(double weight, double start, double x, double z) {

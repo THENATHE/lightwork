@@ -81,6 +81,9 @@ public final class LayeredField {
     private final double[] headingSin = new double[LayeredLevels.GRIDS.size()];
     private final HorizonThinning thinning;
     private final CloudCover cover;
+    /** As one object each, since every body in reach of every chunk is asked for with them. */
+    private final LayeredBodies.Keep kept = this::keep;
+    private final LayeredBodies.Crowding bodyCrowding = this::bodyCrowding;
 
     /**
      * @param seed    the sky's seed (the world's hashed seed, salted)
@@ -170,8 +173,167 @@ public final class LayeredField {
         return fair.puffed() && PuffFlats.drawn(grid) ? PuffFlats.reach(grid) + (double) PuffFlats.AROUND * key.scale() * grid.cell() : 0.0;
     }
 
+    /**
+     * What a chunk is worked out in, used again for the next one: everything in it is written before it is read. One for
+     * each thread.
+     */
+    static final class Scratch {
+        private final LayeredWeather.Sample weather = new LayeredWeather.Sample();
+        private final PuffColumns.Room puffs = new PuffColumns.Room(PuffFlats.COLUMNS);
+        private final RoundedColumns rounded = new RoundedColumns();
+        private final int[] patchSteps = new int[FlatPatch.COLUMNS];
+        private final float[] patchDecks = new float[FlatPatch.COLUMNS];
+        private final float[] patchStorms = new float[FlatPatch.COLUMNS];
+    }
+
     /** Fills a chunk's columns, apron included. Safe to call from many threads at once. */
     public void sample(ChunkKey key, ChunkVoxels into) {
+        sample(key, into, new Scratch());
+    }
+
+    /** The same for a caller that samples many chunks. */
+    void sample(ChunkKey key, ChunkVoxels into, Scratch scratch) {
+        sample(key, into, scratch, bodiesIn(key, scratch));
+    }
+
+    /** The bodies that stand in a chunk or near enough to count there, none but on the low grid. */
+    List<LayeredBodies.Standing> bodiesIn(ChunkKey key, Scratch scratch) {
+        if (key.grid() != 0) {
+            return List.of();
+        }
+        LayeredLevels.Grid grid = LayeredLevels.grid(0);
+        double box = (double) grid.cell() * key.scale();
+        // A raised flat cloud keeps clear of the bodies by a box, so the bodies need finding a box further out.
+        double margin = ridesWave(grid) ? 2.0 * box : box;
+        return bodiesOver(key.minX() - margin, key.minZ() - margin, key.minX() + key.widthBlocks() + margin,
+            key.minZ() + key.widthBlocks() + margin, box, scratch.weather);
+    }
+
+    /** Whether a level's flat clouds ride the height wave in this sky. */
+    private boolean ridesWave(LayeredLevels.Grid grid) {
+        return rounded && !(fair.puffed() && PuffFlats.drawn(grid)) && waves(grid);
+    }
+
+    /** Whether a chunk's weather is that of another sky with no storm near enough in either to count, not even for its bodies. */
+    boolean sameStormlessWeather(ChunkKey key, LayeredWeather other) {
+        double margin = (double) LayeredLevels.grid(key.grid()).cell() * key.scale()
+            + Math.max(fairFarthest() + LayeredBodies.FAIR_SPACING, LayeredBodies.STORM_FARTHEST + LayeredBodies.STORM_SPACING);
+        double minX = key.minX() - margin;
+        double minZ = key.minZ() - margin;
+        double maxX = key.minX() + key.widthBlocks() + margin;
+        double maxZ = key.minZ() + key.widthBlocks() + margin;
+        return weather.sameOvercast(other) && !weather.touches(minX, minZ, maxX, maxZ) && !other.touches(minX, minZ, maxX, maxZ);
+    }
+
+    /** What another weather with everything else the same makes of a chunk. */
+    enum Change {
+        /** Surely the same boxes, as stormy as before. */
+        NONE,
+        /** Surely the same boxes, lighter or darker: {@link LayeredField#darken} is enough. */
+        DARKNESS,
+        ANY
+    }
+
+    /**
+     * What may have changed of a chunk since another weather.
+     *
+     * @param bodies       what {@link #bodiesIn} gives for the chunk now
+     * @param looksBefore  how those it gave then looked
+     */
+    Change changeSince(ChunkKey key, LayeredWeather before, List<LayeredBodies.Standing> bodies, List<LayeredBodies.Look> looksBefore) {
+        if (bodies.size() != looksBefore.size()) {
+            return Change.ANY;
+        }
+        boolean sameLooks = true;
+        for (int index = 0; index < bodies.size(); index++) {
+            LayeredBodies.Standing now = bodies.get(index);
+            LayeredBodies.Look was = looksBefore.get(index);
+            if (!now.shape().equals(was.shape())) {
+                return Change.ANY;
+            }
+            sameLooks &= now.storm() == was.storm();
+        }
+        LayeredLevels.Grid grid = LayeredLevels.grid(key.grid());
+        double box = (double) grid.cell() * key.scale();
+        // The puffs further out than one reaches are read as well, but never get here.
+        double around = fair.puffed() && PuffFlats.drawn(grid) ? PuffFlats.AROUND * box + PuffFlats.reachOfOne(grid) : FLAT_READS_AROUND * box;
+        double minX = key.minX() - around;
+        double minZ = key.minZ() - around;
+        double maxX = key.minX() + key.widthBlocks() + around;
+        double maxZ = key.minZ() + key.widthBlocks() + around;
+        LayeredWeather.Span now = weather.over(minX, minZ, maxX, maxZ);
+        LayeredWeather.Span was = before.over(minX, minZ, maxX, maxZ);
+        boolean sameDeck = now.evenDeck() && was.evenDeck() && now.leastDeck == was.leastDeck;
+        boolean sameStorm = now.evenStorm() && was.evenStorm() && now.leastStorm == was.leastStorm;
+        if (sameDeck && sameStorm || weather.sameStormsOver(before, minX, minZ, maxX, maxZ)) {
+            return sameLooks ? Change.NONE : Change.DARKNESS;
+        }
+        // A deck is thicker the stormier it is, in whole steps; the levels above have none.
+        boolean sameThickness = key.grid() != 0 || deckStormSteps(now.leastStorm) == deckStormSteps(now.mostStorm)
+            && deckStormSteps(was.leastStorm) == deckStormSteps(was.mostStorm)
+            && deckStormSteps(now.leastStorm) == deckStormSteps(was.leastStorm);
+        return sameDeck && sameThickness ? Change.DARKNESS : Change.ANY;
+    }
+
+    /**
+     * Fills a chunk from one with the same boxes, as stormy as this sky has them ({@link Change#DARKNESS}).
+     *
+     * @param overlapping what {@link #bodiesIn} gives for the chunk
+     */
+    void darken(ChunkKey key, ChunkVoxels from, ChunkVoxels into, Scratch scratch, List<LayeredBodies.Standing> overlapping) {
+        System.arraycopy(from.low, 0, into.low, 0, into.low.length);
+        System.arraycopy(from.high, 0, into.high, 0, into.high.length);
+        System.arraycopy(from.weathered, 0, into.weathered, 0, into.weathered.length);
+        LayeredLevels.Grid grid = LayeredLevels.grid(key.grid());
+        int scale = key.scale();
+        double box = (double) grid.cell() * scale;
+        LayeredWeather near = weather.within(key.minX() - box, key.minZ() - box, key.minX() + key.widthBlocks() + box,
+            key.minZ() + key.widthBlocks() + box);
+        LayeredWeather.Sample sample = scratch.weather;
+        for (int z = -1; z <= ChunkKey.CELLS; z++) {
+            for (int x = -1; x <= ChunkKey.CELLS; x++) {
+                int index = ChunkVoxels.index(x, z);
+                if ((into.low[index] | into.high[index]) == 0L) {
+                    into.storm[index] = 0;
+                    continue;
+                }
+                int cellX = key.firstCellX() + x * scale;
+                int cellZ = key.firstCellZ() + z * scale;
+                float bodyStorm = 0.0f;
+                for (int at = 0; at < overlapping.size(); at++) {
+                    LayeredBodies.Body body = overlapping.get(at).body();
+                    if (body.covers(cellX + scale / 2, cellZ + scale / 2)) {
+                        int column = body.index(cellX + scale / 2, cellZ + scale / 2);
+                        if ((body.low()[column] | body.high()[column]) != 0L) {
+                            bodyStorm = Math.max(bodyStorm, overlapping.get(at).storm() / 31.0f);
+                        }
+                    }
+                }
+                near.sample((cellX + scale * 0.5) * grid.cell(), (cellZ + scale * 0.5) * grid.cell(), sample);
+                into.storm[index] = stormLevel(into.weathered[index], sample.storm, bodyStorm);
+            }
+        }
+    }
+
+    /** What a column holds of the weather's clouds ({@link ChunkVoxels#weathered}): none, a flat cloud, or a deck this thick or more. */
+    private static final int NO_WEATHER = 0;
+    private static final int FLAT = 1;
+    private static final int THINNEST_DECK = 2;
+    private static final int DECK_SHADES = 6;
+
+    /** How stormy a column is, 0 to 31: a deck by its thickness, a flat cloud half as much as the sky, a body as its middle. */
+    private static byte stormLevel(int weathered, float storm, float bodyStorm) {
+        float level = switch (weathered) {
+            case NO_WEATHER -> 0.0f;
+            case FLAT -> storm * 0.5f;
+            // Thinner parts of a deck are lighter underneath, so its underside isn't one even slab.
+            default -> storm * (0.55f + 0.45f * ((weathered - THINNEST_DECK) / (float) DECK_SHADES));
+        };
+        return (byte) Math.round(Math.clamp(Math.max(level, bodyStorm), 0.0f, 1.0f) * 31.0f);
+    }
+
+    /** @param overlapping what {@link #bodiesIn} gives for the chunk */
+    void sample(ChunkKey key, ChunkVoxels into, Scratch scratch, List<LayeredBodies.Standing> overlapping) {
         into.clear();
         LayeredLevels.Grid grid = LayeredLevels.grid(key.grid());
         int scale = key.scale();
@@ -185,18 +347,14 @@ public final class LayeredField {
         // The columns only need the storms over the chunk; each body reads the whole sky at its own
         // middle, so it comes out the same from whichever chunk asks for it.
         LayeredWeather near = weather.within(minX - margin, minZ - margin, maxX + margin, maxZ + margin);
-        LayeredWeather.Sample sample = new LayeredWeather.Sample();
+        LayeredWeather.Sample sample = scratch.weather;
         int puffOctaves = flatOctaves(puffFeature[grid.index()], box);
         int patchOctaves = flatOctaves(patchFeature[grid.index()], box);
         int deckOctaves = LayeredNoise.octavesFor(DECK_FEATURE, box);
         boolean puffs = fair.puffed() && PuffFlats.drawn(grid);
-        boolean waved = rounded && !puffs && waves(grid);
-        // A raised flat cloud keeps clear of the bodies by a box, so the bodies need finding a box further out.
-        double bodyMargin = waved ? box : 0.0;
-        List<LayeredBodies.Body> overlapping = key.grid() == 0
-            ? bodiesOver(minX - bodyMargin, minZ - bodyMargin, maxX + bodyMargin, maxZ + bodyMargin, box, sample) : List.of();
-        PuffColumns puffColumns = puffs ? puffFlat(key, grid, puffOctaves, patchOctaves, sample) : null;
-        RoundedColumns roundedColumns = rounded && !puffs ? roundedFlat(key, grid, near, puffOctaves, patchOctaves, sample) : null;
+        boolean waved = ridesWave(grid);
+        PuffColumns puffColumns = puffs ? puffFlat(key, grid, puffOctaves, patchOctaves, scratch) : null;
+        RoundedColumns roundedColumns = rounded && !puffs ? roundedFlat(key, grid, near, puffOctaves, patchOctaves, scratch) : null;
         boolean[] besideBody = waved && !overlapping.isEmpty() ? besideBodies(key, overlapping) : null;
 
         for (int z = -1; z <= ChunkKey.CELLS; z++) {
@@ -214,20 +372,21 @@ public final class LayeredField {
                 }
                 long low = 0L;
                 long high = 0L;
-                float storm = 0.0f;
+                int weathered = NO_WEATHER;
                 long bodyLow = 0L;
                 long bodyHigh = 0L;
                 float bodyStorm = 0.0f;
                 if (key.grid() == 0) {
                     int cellX = baseCellX + scale / 2;
                     int cellZ = baseCellZ + scale / 2;
-                    for (LayeredBodies.Body body : overlapping) {
+                    for (LayeredBodies.Standing standing : overlapping) {
+                        LayeredBodies.Body body = standing.body();
                         if (body.covers(cellX, cellZ)) {
                             int column = body.index(cellX, cellZ);
                             if ((body.low()[column] | body.high()[column]) != 0L) {
                                 bodyLow |= body.low()[column];
                                 bodyHigh |= body.high()[column];
-                                bodyStorm = Math.max(bodyStorm, body.storm() / 31.0f);
+                                bodyStorm = Math.max(bodyStorm, standing.storm() / 31.0f);
                             }
                         }
                     }
@@ -238,7 +397,7 @@ public final class LayeredField {
                 boolean raisedBody = rounded && !puffs && bodyBottom > 0 && bodyBottom <= RoundedSurface.HIGHEST_UNDERSIDE;
                 if (puffColumns != null) {
                     low = puffColumns.low[(x + PuffFlats.AROUND) + (z + PuffFlats.AROUND) * puffColumns.width];
-                    storm = low != 0L ? sample.storm * 0.5f : 0.0f;
+                    weathered = low != 0L ? FLAT : NO_WEATHER;
                 }
                 int flat = puffColumns != null ? 0 : roundedColumns != null ? roundedColumns.flat[index]
                     : flatSteps(grid, pointX, pointZ, puffOctaves, patchOctaves, sample.deck);
@@ -251,7 +410,7 @@ public final class LayeredField {
                         // A thickened middle (since 1.6.0) stays inside its level's room however high the wave lifts it.
                         flat = Math.min(flat, room(grid) - raised);
                         low = StepBits.lowRange(raised, raised + flat);
-                        storm = sample.storm * 0.5f;
+                        weathered = FLAT;
                     }
                 }
                 if (key.grid() == 0) {
@@ -260,9 +419,7 @@ public final class LayeredField {
                         int base = deck >>> 8;
                         int top = deck & 0xFF;
                         low |= StepBits.lowRange(base, top);
-                        // Thinner parts of a deck are lighter underneath, so its underside isn't one even slab.
-                        float thickness = Math.clamp((top - base - 2) / 6.0f, 0.0f, 1.0f);
-                        storm = Math.max(storm, sample.storm * (0.55f + 0.45f * thickness));
+                        weathered = THINNEST_DECK + Math.clamp(top - base - 2, 0, DECK_SHADES);
                         if (raisedBody) {
                             // A deck under a body's lifted underside joins it, so no gap opens between the two: the rain
                             // still falls from one cloud, and the deck's own underside is the ceiling.
@@ -276,11 +433,11 @@ public final class LayeredField {
                         // A flat cloud or a deck a step or two under a body joins it: a slit that thin would read as a crack.
                         low |= StepBits.gapsUpTo(low, high, MOST_JOINED_GAP);
                     }
-                    storm = Math.max(storm, bodyStorm);
                 }
                 into.low[index] = low;
                 into.high[index] = high;
-                into.storm[index] = (byte) Math.round(Math.clamp(storm, 0.0f, 1.0f) * 31.0f);
+                into.weathered[index] = (byte) weathered;
+                into.storm[index] = stormLevel(weathered, sample.storm, bodyStorm);
             }
         }
     }
@@ -293,9 +450,9 @@ public final class LayeredField {
      * column is kept, so the chunk's columns are not sampled twice.
      */
     private RoundedColumns roundedFlat(ChunkKey key, LayeredLevels.Grid grid, LayeredWeather near, int puffOctaves, int patchOctaves,
-                                      LayeredWeather.Sample sample) {
-        FlatPatch patch = new FlatPatch(key, grid, near, puffOctaves, patchOctaves, sample);
-        RoundedColumns columns = new RoundedColumns();
+                                      Scratch scratch) {
+        FlatPatch patch = new FlatPatch(key, grid, near, puffOctaves, patchOctaves, scratch);
+        RoundedColumns columns = scratch.rounded;
         for (int z = -1; z <= ChunkKey.CELLS; z++) {
             for (int x = -1; x <= ChunkKey.CELLS; x++) {
                 int at = patch.at(x, z);
@@ -309,11 +466,12 @@ public final class LayeredField {
     }
 
     /** A chunk's flat clouds as puffs ({@link PuffFlats}), since 1.9.0 on the low and middle levels of the puffed sky. */
-    private PuffColumns puffFlat(ChunkKey key, LayeredLevels.Grid grid, int puffOctaves, int patchOctaves, LayeredWeather.Sample sample) {
+    private PuffColumns puffFlat(ChunkKey key, LayeredLevels.Grid grid, int puffOctaves, int patchOctaves, Scratch scratch) {
+        LayeredWeather.Sample sample = scratch.weather;
         double around = flatReadsAround(key);
         LayeredWeather near = weather.within(key.minX() - around, key.minZ() - around, key.minX() + key.widthBlocks() + around,
             key.minZ() + key.widthBlocks() + around);
-        return PuffFlats.columns(key, grid, gridSeed(grid.index()), headingCos[grid.index()], headingSin[grid.index()], room(grid), (x, z) -> {
+        return PuffFlats.columns(key, grid, gridSeed(grid.index()), headingCos[grid.index()], headingSin[grid.index()], room(grid), scratch.puffs, (x, z) -> {
             near.sample(x, z, sample);
             return patchDepth(grid, x, z, puffOctaves, patchOctaves, sample.deck);
         });
@@ -360,22 +518,27 @@ public final class LayeredField {
         private final int puffOctaves;
         private final int patchOctaves;
         private final LayeredWeather.Sample sample;
-        private final int reach = ROUNDING_REACH + 1;
-        final int span = ChunkKey.CELLS + 2 * reach;
-        private final int[] raw = new int[span * span];
-        final float[] decks = new float[span * span];
-        final float[] storms = new float[span * span];
+        private static final int REACH = ROUNDING_REACH + 1;
+        private static final int SPAN = ChunkKey.CELLS + 2 * REACH;
+        static final int COLUMNS = SPAN * SPAN;
+        final int span = SPAN;
+        private final int[] raw;
+        final float[] decks;
+        final float[] storms;
 
-        FlatPatch(ChunkKey key, LayeredLevels.Grid grid, LayeredWeather near, int puffOctaves, int patchOctaves, LayeredWeather.Sample sample) {
+        FlatPatch(ChunkKey key, LayeredLevels.Grid grid, LayeredWeather near, int puffOctaves, int patchOctaves, Scratch scratch) {
             this.key = key;
             this.grid = grid;
             this.near = near;
             this.puffOctaves = puffOctaves;
             this.patchOctaves = patchOctaves;
-            this.sample = sample;
+            sample = scratch.weather;
+            raw = scratch.patchSteps;
+            decks = scratch.patchDecks;
+            storms = scratch.patchStorms;
             Arrays.fill(raw, UNSAMPLED);
-            for (int z = 1 - reach; z < ChunkKey.CELLS + reach - 1; z++) {
-                for (int x = 1 - reach; x < ChunkKey.CELLS + reach - 1; x++) {
+            for (int z = 1 - REACH; z < ChunkKey.CELLS + REACH - 1; z++) {
+                for (int x = 1 - REACH; x < ChunkKey.CELLS + REACH - 1; x++) {
                     sampleAt(at(x, z));
                 }
             }
@@ -383,7 +546,7 @@ public final class LayeredField {
 
         /** Where a column of the chunk (−1 and {@link ChunkKey#CELLS} the apron) is in the patch. */
         int at(int x, int z) {
-            return (x + reach) + (z + reach) * span;
+            return (x + REACH) + (z + REACH) * span;
         }
 
         int steps(int at) {
@@ -395,8 +558,8 @@ public final class LayeredField {
 
         private void sampleAt(int at) {
             int scale = key.scale();
-            int x = at % span - reach;
-            int z = at / span - reach;
+            int x = at % span - REACH;
+            int z = at / span - REACH;
             double pointX = ((key.firstCellX() / scale + x) * scale + scale * 0.5) * grid.cell();
             double pointZ = ((key.firstCellZ() / scale + z) * scale + scale * 0.5) * grid.cell();
             near.sample(pointX, pointZ, sample);
@@ -639,9 +802,14 @@ public final class LayeredField {
         // Lifted most near the edge, where the deck thins out, and in pockets all over.
         int base = (int) Math.floor(underside * 2.6 + (1.0 - inside) * 0.8);
         base = Math.clamp(base, 0, 2);
-        int thickness = 3 + (int) (inside * 3.0) + Math.round(sample.storm * 2.0f) + (int) Math.round((swell - 0.5) * 4.0);
+        int thickness = 3 + (int) (inside * 3.0) + deckStormSteps(sample.storm) + (int) Math.round((swell - 0.5) * 4.0);
         int top = Math.min(base + Math.max(thickness, 3), LayeredLevels.LOW_LEVEL_STEPS);
         return base << 8 | top;
+    }
+
+    /** How many steps thicker a deck is for how stormy it is. */
+    private static int deckStormSteps(float storm) {
+        return Math.round(storm * 2.0f);
     }
 
     /**
@@ -743,7 +911,7 @@ public final class LayeredField {
      * Which columns of a chunk, apron included (indexed as {@link ChunkVoxels#index}), are a body's or beside one through a
      * side.
      */
-    private static boolean[] besideBodies(ChunkKey key, List<LayeredBodies.Body> overlapping) {
+    private static boolean[] besideBodies(ChunkKey key, List<LayeredBodies.Standing> overlapping) {
         int scale = key.scale();
         int span = ChunkVoxels.SPAN + 2;
         boolean[] body = new boolean[span * span];
@@ -751,7 +919,8 @@ public final class LayeredField {
             for (int x = -2; x <= ChunkKey.CELLS + 1; x++) {
                 int cellX = (key.firstCellX() / scale + x) * scale + scale / 2;
                 int cellZ = (key.firstCellZ() / scale + z) * scale + scale / 2;
-                for (LayeredBodies.Body each : overlapping) {
+                for (LayeredBodies.Standing standing : overlapping) {
+                    LayeredBodies.Body each = standing.body();
                     if (each.covers(cellX, cellZ)) {
                         int column = each.index(cellX, cellZ);
                         if ((each.low()[column] | each.high()[column]) != 0L) {
@@ -792,9 +961,9 @@ public final class LayeredField {
     private static final double DECK_UNDERSIDE = 72.0;
 
     /** The bodies that can reach into a rectangle of cloud space, from both lattices. */
-    private List<LayeredBodies.Body> bodiesOver(double minX, double minZ, double maxX, double maxZ, double box,
-                                                LayeredWeather.Sample scratch) {
-        List<LayeredBodies.Body> found = new ArrayList<>();
+    private List<LayeredBodies.Standing> bodiesOver(double minX, double minZ, double maxX, double maxZ, double box,
+                                                 LayeredWeather.Sample scratch) {
+        List<LayeredBodies.Standing> found = new ArrayList<>();
         double smallest = box * SMALLEST_BODY_SHARE;
         collect(false, LayeredBodies.FAIR_SPACING, fairFarthest(), minX, minZ, maxX, maxZ, smallest, scratch, found);
         // Storm bodies only stand where a storm is.
@@ -806,7 +975,7 @@ public final class LayeredField {
     }
 
     private void collect(boolean storm, int spacing, int farthest, double minX, double minZ, double maxX, double maxZ, double smallest,
-                         LayeredWeather.Sample scratch, List<LayeredBodies.Body> into) {
+                         LayeredWeather.Sample scratch, List<LayeredBodies.Standing> into) {
         int fromX = (int) Math.floor((minX - farthest) / spacing);
         int fromZ = (int) Math.floor((minZ - farthest) / spacing);
         int toX = (int) Math.floor((maxX + farthest) / spacing);
@@ -814,8 +983,9 @@ public final class LayeredField {
         int cell = LayeredLevels.grid(0).cell();
         for (int latticeZ = fromZ; latticeZ <= toZ; latticeZ++) {
             for (int latticeX = fromX; latticeX <= toX; latticeX++) {
-                LayeredBodies.Body body = bodies.get(seed, storm, latticeX, latticeZ, weather, levels, build, scratch, fair,
-                    amounts, this::keep, thinning, this::bodyCrowding);
+                LayeredBodies.Standing standing = bodies.find(seed, storm, latticeX, latticeZ, weather, levels, build, scratch, fair,
+                    amounts, kept, thinning, bodyCrowding);
+                LayeredBodies.Body body = standing != null ? standing.body() : null;
                 if (body == null || body.radiusBlocks() < smallest) {
                     continue;
                 }
@@ -824,7 +994,7 @@ public final class LayeredField {
                 if (bodyMinX > maxX || bodyMinZ > maxZ || bodyMinX + body.width() * cell < minX || bodyMinZ + body.depth() * cell < minZ) {
                     continue;
                 }
-                into.add(body);
+                into.add(standing);
             }
         }
     }

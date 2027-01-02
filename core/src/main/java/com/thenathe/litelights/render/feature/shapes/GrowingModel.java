@@ -18,6 +18,7 @@ import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
@@ -49,7 +50,7 @@ final class GrowingModel extends WrapperBlockStateModel {
         GrowthLight light = new GrowthLight(region, pos);
         for (GrowthRules.Placed placed : growths) {
             BlockPos place = pos.relative(placed.side());
-            for (BakedQuad quad : quads.computeIfAbsent(placed, GrowthQuads::of)) {
+            for (BakedQuad quad : quads.computeIfAbsent(placed, growth -> GrowthQuads.of(growth, state.getBlock() instanceof LeavesBlock))) {
                 emitter.fromBakedQuad(quad);
                 if (placed.growth() == Growth.COBWEB) {
                     light.finishThin(emitter, place);

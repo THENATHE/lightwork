@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.farterrain.land;
 
+import com.thenathe.litelights.api.BackgroundPriority;
 import com.thenathe.litelights.api.LiteLightsApi;
 import com.thenathe.litelights.api.LiteLightsMod;
 import com.thenathe.litelights.render.feature.farterrain.seed.Canopies;
@@ -31,7 +32,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.function.LongPredicate;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BlockTags;
@@ -66,11 +69,16 @@ import org.jspecify.annotations.Nullable;
  * trees, ice spikes, boulders and plants in place of the stand-in trees; which are done is kept
  * in {@link #DECORATED_FILE}.
  *
- * <p><b>Cost.</b> Tasks go on the mesh pool behind every mesh, at most {@link #allowed} at a time;
- * in single player that falls by half while the integrated server's mean tick is over
- * {@link #BUSY_TICK_MILLIS} and rises by one while it is under {@link #EASY_TICK_MILLIS}, so the
- * game's own server keeps its 20 ticks. Only one runs while the camera flies fast or many chunks
- * wait to be stored ({@link FlightHold}).
+ * <p><b>Cost.</b> Tasks go on the mesh pool behind every mesh, as many at a time as there is {@link Room}
+ * for: every worker while land is missing or far too coarse, half of them for what a walk adds, and as
+ * many as Refining impact says for refining and for the land past the Distance. In single player that
+ * falls by half while the integrated server's mean tick is over {@link #BUSY_TICK_MILLIS} and rises
+ * by one while it is under {@link #EASY_TICK_MILLIS}, so the game's own server keeps its 20 ticks.
+ * Only one runs while many chunks wait to be stored.
+ *
+ * <p><b>Moving fast.</b> While the player does ({@link BuildCentre#movingFast}), only the coarse land is
+ * predicted, as Detail Low draws it: finer land is soon left behind, and the game has chunks of its
+ * own to load and build. What was put off is wanted again by the first plan after.
  *
  * <p><b>Accuracy.</b> As visited land arrives, its columns are compared with what was predicted
  * for them (the ground's top, trees left out on both sides); far off is counted, and if most of
@@ -107,11 +115,13 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     private static final long FLUSH_LONGEST_MILLIS = 30_000L;
     private static final long HELD_BYTES = 24L << 20;
     /** The children of a parent are one task: this bit on the parent's key. */
-    private static final long CHILDREN = 1L << 62;
+    static final long CHILDREN = 1L << 62;
     /** A level-1 tile and its children predicted again with the game's features: this bit on its key. */
     private static final long DECORATE = 1L << 61;
     /** In a prediction's folder: the level-1 tiles with the game's features on them, their keys one after another. */
     static final String DECORATED_FILE = "features-placed.bin";
+    /** In a prediction's folder: a hash of what the structures on those tiles were made with. */
+    static final String STRUCTURES_FILE = "structures-made-with.txt";
     /** How far out features are placed at most, whatever the detail: past it a level-1 voxel is under a pixel or two. */
     private static final double MAX_FEATURE_DISTANCE = 2048.0;
     /** Visited tiles compared with a prediction made just for the comparison, in one session at most... */
@@ -136,6 +146,7 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     static final int STEP_FEATURES = 4;
     /** ...and the passes past Detail. */
     static final int STEP_PASSES = 5;
+    private static final String[] STEP_NAMES = {"near", "coarse", "detail", "beyond", "features", "passes"};
     /**
      * Where the land past the Distance (STEP_BEYOND) is ordered: after Keep refining's features and
      * passes, so refining the land drawn never waits for land that isn't (seedgen-124: the land past
@@ -146,7 +157,11 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     static final double STUTTER_SHARE = 0.03;
     /** A frame slower than this isn't slow, however short the median. */
     static final double STUTTER_MIN_MILLIS = 8.0;
-    /** How long refining stays paused after the frame rate or the server's tick was last low. */
+    /** Chunks waiting for the store before the fill makes way: half of what may wait (FarLandSession.MAX_WAITING_COPIES)... */
+    static final int MANY_CHUNKS_WAITING = 128;
+    /** ...and for this long after. */
+    private static final long CHUNKS_LINGER_MILLIS = 2_000L;
+    /** How long refining stays paused after the frame rate or the server's tick was last low, or the player last moved fast. */
     private static final long REFINE_RESUME_MILLIS = 3_000L;
     /**
      * How far past the render distance the first step reaches. There Detail Low draws land with
@@ -164,6 +179,9 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     private final BlockPalette palette;
     private final BlockPalette sessionPalette;
     private final BlockLooks looks;
+    private final HollowsKept hollows;
+    /** Whether far terrain leaves closed caves out here, as where the sky gives light. */
+    private final boolean caveCulling;
     private final PredictionInputs inputs;
     private final Canopies canopies;
     private final @Nullable Decorations decorations;
@@ -173,6 +191,8 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     /** Level-1 tiles round the camera still waiting for the game's features, at the last plan. */
     private volatile int featuresWanted;
     private final AtomicLong tilesDecorated = new AtomicLong();
+    /** Tasks given to the workers, by the step they belong to (the fill's, features and the passes), for QA. */
+    private final AtomicLongArray tasksStarted = new AtomicLongArray(STEP_PASSES + 1);
     private final ThreadPoolExecutor pool;
     /** Works out the plan, one at a time, off the render thread; its thread ends when idle. */
     private final ThreadPoolExecutor planner;
@@ -189,6 +209,8 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
     /** Of those, the refining passes' tasks. */
     private final Set<Long> refiningInFlight = ConcurrentHashMap.newKeySet();
+    /** And those for the land past the Distance. */
+    private final Set<Long> beyondInFlight = ConcurrentHashMap.newKeySet();
     /** Tiles seen whole, by key mixed (as FarStore keeps its metas). */
     private final Set<Long> fullySeen = ConcurrentHashMap.newKeySet();
     /** Predicted tiles to predict again (invalidate), by key mixed, until written again. */
@@ -200,11 +222,14 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     private final AtomicInteger running = new AtomicInteger();
     private final AtomicLong tilesPredicted = new AtomicLong();
     private final AtomicLong sampleNanos = new AtomicLong();
+    private final WorkerCost predictCost = new WorkerCost();
     private final AtomicLong groundPredicted = new AtomicLong();
     private final long[] perLevel = new long[TileKey.MAX_LEVEL + 1];
     private final Accuracy accuracy = new Accuracy();
     /** Stored tiles predicted again other than for the game's features, in every prediction since the game started (QA: should stay 0). */
     private static final AtomicLong PREDICTED_AGAIN = new AtomicLong();
+    private final Runnable finished;
+    private final AtomicBoolean finishedSaid = new AtomicBoolean();
     private volatile boolean opened;
     private volatile boolean stopped;
     /** Written to disk for the last time (close); set under {@link #writeLock}, after which nothing is written. */
@@ -220,9 +245,19 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     /** The frame back-off on for whole fills, every prediction's: off by default (far-122), on through FarLand.fillBackOffForQa. */
     private static volatile boolean frameBackOff;
     private volatile boolean lastStutter;
-    private final FlightHold flightHold = new FlightHold();
-    /** One worker only for now ({@link FlightHold}). */
-    private volatile boolean heldForFlight;
+    private long chunksWaitedUntil;
+    /** One worker only for now: many chunks wait to be stored. */
+    private volatile boolean heldForChunks;
+    /** The player moves fast, so only coarse land is predicted. */
+    private volatile boolean onlyCoarse;
+    /** Land was missing or far too coarse close by at the last plan. */
+    private volatile boolean landMissing;
+    /** Held while tasks are handed to the workers. */
+    private final Object workLock = new Object();
+    /** What the last plan wants, most urgent first; those before {@link #workAt} were handed over. */
+    private List<Wanted> work = List.of();
+    private int workAt;
+    private Room room = Room.NONE;
     private final long[] frameNanos = new long[2048];
     private int frameCount;
     private long lastFrameNanos;
@@ -246,7 +281,7 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     /** The current pass's walk of the fill, null without one. */
     private volatile FillProgress.@Nullable Reading passProgress;
     private long refinePausedUntil;
-    /** Why refining is paused: "frames" or "server", or null while it isn't. */
+    /** Why refining is paused: "frames", "server" or "moving", or null while it isn't. */
     private volatile @Nullable String refinePausedBy;
     /** Tiles predicted at each of the last plans, for the speed: [nanos, count] pairs, oldest first. */
     private final ArrayDeque<long[]> speedSamples = new ArrayDeque<>();
@@ -264,21 +299,26 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     /**
      * Opens the prediction in {@code folder} once {@code after} is done: the session's last closing
      * or deleting of predictions (FarLandSession.onCloser), so no earlier store of the same folder
-     * still writes its regions while this one reads them.
+     * still writes its regions while this one reads them. {@code finished} runs once, when it is
+     * closed or deleted and its workers have stopped.
      */
-    PredictedLand(Path folder, FarStore visited, BlockPalette sessionPalette, BlockLooks looks, ClientLevel level, PredictionInputs inputs,
-                  ThreadPoolExecutor pool, int minY, int worldHeight, CompletableFuture<?> after) {
+    PredictedLand(Path folder, FarStore visited, BlockPalette sessionPalette, BlockLooks looks, HollowsKept hollows, ClientLevel level,
+                  PredictionInputs inputs, String structures, ThreadPoolExecutor pool, int workers, int minY, int worldHeight,
+                  CompletableFuture<?> after, Runnable finished) {
+        this.finished = finished;
         this.store = new FarStore(folder);
         this.visited = visited;
         this.palette = new BlockPalette(store.blocks(), store.biomes(), level);
         this.sessionPalette = sessionPalette;
         this.looks = looks;
+        this.hollows = hollows;
+        this.caveCulling = level.dimensionType().hasSkyLight();
         this.inputs = inputs;
         this.canopies = new Canopies(inputs.seed());
         this.decorations = Decorations.of(inputs, level.dimensionType());
         this.pool = pool;
         this.planner = new ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), runnable -> {
-            Thread thread = new Thread(runnable, "LiteLights seed generation planner");
+            Thread thread = new Thread(BackgroundPriority.behindTheGame(runnable), "LiteLights seed generation planner");
             thread.setDaemon(true);
             thread.setPriority(Thread.NORM_PRIORITY - 1);
             return thread;
@@ -286,14 +326,16 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         planner.allowCoreThreadTimeOut(true);
         this.minY = minY;
         this.worldHeight = worldHeight;
-        this.maxWorkers = pool.getMaximumPoolSize();
+        this.maxWorkers = workers;
         this.allowed = maxWorkers;
         this.frameAllowed = maxWorkers;
-        boolean caveCulling = level.dimensionType().hasSkyLight();
         this.samplers = ThreadLocal.withInitial(() -> new TerrainSampler(inputs, minY, worldHeight, ids, canopies, caveCulling));
         Task open = new Task(-1.0, () -> {
             try {
                 store.open();
+                if (forgetOldStructures(folder, structures)) {
+                    LiteLightsMod.LOG.info("Lightwork: the world's structures aren't those of the land predicted before; its features are placed again");
+                }
                 readDecorated();
                 firstFillPending = firstFill(store);
                 opened = true;
@@ -423,11 +465,20 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     /**
      * Once a frame: steps the back-off by the integrated server's tick, and every half a second
      * (or when the camera has moved 32 blocks) has the planner work out what to predict next and
-     * hand the most urgent to the workers, as many as are allowed to run.
+     * hand the most urgent to the workers, as many as are allowed to run. The camera here is the
+     * point land is built round ({@link BuildCentre}); {@code onlyCoarse} while it moves fast.
      */
-    void plan(double cameraX, double cameraZ, float farDistance, float reach, float levelDistance, double nearDistance, double serverTickMillis,
-              int chunksWaiting, long now, @Nullable Refining refining) {
-        heldForFlight = flightHold.step(cameraX, cameraZ, chunksWaiting, now);
+    void plan(double cameraX, double cameraZ, boolean onlyCoarse, float farDistance, float reach, float levelDistance, double nearDistance,
+              double serverTickMillis, int chunksWaiting, long now, @Nullable Refining refining) {
+        if (chunksWaiting >= MANY_CHUNKS_WAITING) {
+            chunksWaitedUntil = now + CHUNKS_LINGER_MILLIS;
+        }
+        heldForChunks = now < chunksWaitedUntil;
+        if (onlyCoarse != this.onlyCoarse) {
+            this.onlyCoarse = onlyCoarse;
+            // Speeding up drops what is no longer wanted at once, and landing wants all of it again.
+            lastPlan = 0L;
+        }
         stepPressure(serverTickMillis, now);
         stepFrames(now);
         stepRefiningPause(refining, serverTickMillis, now);
@@ -455,7 +506,7 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         try {
             planner.execute(() -> {
                 try {
-                    planAround(cameraX, cameraZ, farDistance, reach, levelDistance, nearDistance, refining);
+                    planAround(cameraX, cameraZ, onlyCoarse, farDistance, reach, levelDistance, nearDistance, refining);
                 } catch (RuntimeException failure) {
                     problem = "Seed generation failed: " + failure;
                     LiteLightsMod.LOG.error("Seed generation's plan failed", failure);
@@ -473,64 +524,134 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
      * on the planner thread, off the render thread (far-perf-120: at Ultra its two walks of the
      * fill took a few milliseconds each half second, on top of a frame).
      */
-    private void planAround(double cameraX, double cameraZ, float farDistance, float reach, float levelDistance, double nearDistance,
+    private void planAround(double cameraX, double cameraZ, boolean onlyCoarse, float farDistance, float reach, float levelDistance, double nearDistance,
                             @Nullable Refining refining) {
         measure(cameraX, cameraZ, farDistance, reach, levelDistance, nearDistance);
         float plannedDistance = measurePass(cameraX, cameraZ, farDistance, levelDistance, nearDistance, refining);
-        FillPlan.Result plan = FillPlan.plan(this::done, cameraX, cameraZ, farDistance, reach, levelDistance, plannedDistance, nearDistance);
         List<Wanted> wanted = new ArrayList<>();
-        for (FillPlan.Task task : plan.tasks()) {
-            wanted.add(new Wanted(task.children() ? task.key() | CHILDREN : task.key(), task.priority(), task.withChildren(), task.refining(),
-                task.step() == STEP_BEYOND));
+        int features = 0;
+        if (onlyCoarse) {
+            wanted.addAll(planCoarse(this::done, cameraX, cameraZ, farDistance, Math.min(levelDistance, COARSE_LEVEL_DISTANCE), nearDistance));
+        } else {
+            FillPlan.Result plan = FillPlan.plan(this::done, cameraX, cameraZ, farDistance, reach, levelDistance, plannedDistance, nearDistance);
+            for (FillPlan.Task task : plan.tasks()) {
+                wanted.add(new Wanted(task.children() ? task.key() | CHILDREN : task.key(), task.priority(), task.withChildren(), task.refining(),
+                    task.step()));
+            }
+            if (plan.covered() && coverAt == 0) {
+                coverAt = System.nanoTime();
+            }
+            int before = wanted.size();
+            if (refining != null && refining.features() && decorations != null && progress.drawnComplete()) {
+                planFeatures(cameraX, cameraZ, reach, Math.min(MAX_FEATURE_DISTANCE, plannedDistance * 4.0), wanted);
+            }
+            features = wanted.size() - before;
         }
-        if (plan.covered() && coverAt == 0) {
-            coverAt = System.nanoTime();
-        }
-        int before = wanted.size();
-        if (refining != null && refining.features() && decorations != null && progress.drawnComplete()) {
-            planFeatures(cameraX, cameraZ, reach, Math.min(MAX_FEATURE_DISTANCE, plannedDistance * 4.0), wanted);
-        }
-        featuresWanted = wanted.size() - before;
+        featuresWanted = features;
         wantedLast = wanted.size();
-        if (featuresWanted > 0) {
-            wanted.sort((a, b) -> Double.compare(a.priority, b.priority));
+        wanted.sort((a, b) -> Double.compare(a.priority, b.priority));
+        // Refining waits for the fill out to the Distance.
+        boolean fillWanted = wanted.stream().anyMatch(next -> !next.refining && next.step != STEP_BEYOND);
+        landMissing = landMissing(progress, onlyCoarse);
+        boolean mayRefine = refining != null && !fillWanted && refinePausedBy == null;
+        synchronized (workLock) {
+            work = wanted;
+            workAt = 0;
+            room = Room.of(maxWorkers, Math.min(allowed, frameAllowed), firstFillPending || landMissing, heldForChunks,
+                refining == null ? 1 : refining.workers(), mayRefine, refinePausedBy != null);
         }
-        // Only as many handed over as may run, the rest waiting here where the next plan can
-        // reorder them; twice as many while nothing holds the workers back, so each has its next
-        // task queued through the half second between plans rather than waiting for the next one
-        // (DECISIONS, seedgen-speed-115). The pool's size keeps how many run.
-        int workers = Math.min(allowed, frameAllowed);
-        if (heldForFlight) {
-            workers = Math.min(workers, 1);
-        }
-        int handOver = workers >= maxWorkers ? workers * 2 : workers;
-        // Refining waits for the fill out to the Distance, and runs only as widely as its impact allows.
-        boolean fillWanted = false;
-        for (Wanted next : wanted) {
-            if (!next.refining && !next.beyond) {
-                fillWanted = true;
-                break;
-            }
-        }
-        int refiningSlots = refining == null || fillWanted || refinePausedBy != null ? 0 : refining.workers();
-        for (Wanted next : wanted) {
-            if (inFlight.size() >= handOver) {
-                break;
-            }
-            if (next.refining && refiningInFlight.size() >= refiningSlots) {
-                continue;
-            }
-            if (inFlight.add(next.key)) {
-                if (next.refining) {
-                    refiningInFlight.add(next.key);
-                }
-                Runnable work = (next.key & DECORATE) != 0 ? () -> decorate(next.key) : () -> predict(next.key, next.withChildren);
-                pool.execute(new Task(FarTask.PREDICTIONS, next.priority, work));
-            }
-        }
+        handOver(true);
         if (!toCompare.isEmpty() && running.get() < allowed) {
             pool.execute(new Task(FarTask.PREDICTIONS, 1.0e6, this::compareSome));
         }
+    }
+
+    /**
+     * What is wanted while the player moves fast: the land out to the Distance as Detail Low draws it, without its full
+     * detail, the coarsest first however far off it is, so there is always something to see ahead.
+     */
+    static List<Wanted> planCoarse(LongPredicate done, double cameraX, double cameraZ, float farDistance, float levelDistance, double nearDistance) {
+        List<Wanted> wanted = new ArrayList<>();
+        for (FillPlan.Task task : FillPlan.plan(done, cameraX, cameraZ, farDistance, farDistance, levelDistance, levelDistance, nearDistance).tasks()) {
+            if (task.madeLevel() > 0) {
+                wanted.add(new Wanted(task.children() ? task.key() | CHILDREN : task.key(),
+                    FillPlan.priority(STEP_NEAR, task.madeLevel(), task.distance(), farDistance), 0, false, STEP_COARSE));
+            }
+        }
+        return wanted;
+    }
+
+    /**
+     * Whether there is land with nothing to draw, or land close by more than a level too coarse: a place just come to, not
+     * a walk. While only coarse land is wanted, the land close by is as it should be.
+     */
+    private static boolean landMissing(FillProgress.Reading reading, boolean onlyCoarse) {
+        return reading.areaNotDrawn() > 0.0 || !onlyCoarse && reading.steps().nearWorstExcess() > 1;
+    }
+
+    /**
+     * How many tasks may be with the workers at once: of all kinds, of refining's, and of those for the land past the
+     * Distance.
+     */
+    record Room(int all, int refining, int beyond) {
+        static final Room NONE = new Room(0, 0, 0);
+
+        /**
+         * All the workers only while land is missing. What a walk adds is a level finer at the edge of what is there: half
+         * of them make it soon enough, and the other half of the processor stays the game's. {@code impact} is how many
+         * the player lets refining have; the land past the Distance, which isn't drawn, may have as many and waits when
+         * refining does.
+         */
+        static Room of(int workers, int allowed, boolean landMissing, boolean chunksWait, int impact, boolean mayRefine, boolean paused) {
+            int all = Math.min(allowed, landMissing ? workers : Math.max(impact, Math.max(1, workers / 2)));
+            if (chunksWait) {
+                all = Math.min(all, 1);
+            }
+            return new Room(all, mayRefine ? Math.min(all, impact) : 0, paused ? 0 : Math.min(all, impact));
+        }
+    }
+
+    /**
+     * Gives the workers the next of what the last plan wants, while there is room: after every plan, and as each task
+     * ends, so that none is idle until the next plan. What is wanted waits here and not in the pool's queue, so a new plan
+     * replaces it whole. A single refining worker goes on only with a plan: each of its tiles has a dozen meshes built
+     * again, which are done by then.
+     */
+    private void handOver(boolean planned) {
+        synchronized (workLock) {
+            while (!stopped && workAt < work.size() && inFlight.size() < room.all) {
+                Wanted next = work.get(workAt);
+                boolean beyond = next.step == STEP_BEYOND;
+                if (next.refining && (refiningInFlight.size() >= room.refining || !planned && room.refining == 1)
+                    || beyond && beyondInFlight.size() >= room.beyond) {
+                    return;
+                }
+                workAt++;
+                if (!inFlight.add(next.key)) {
+                    continue;
+                }
+                if (next.refining) {
+                    refiningInFlight.add(next.key);
+                } else if (beyond) {
+                    beyondInFlight.add(next.key);
+                }
+                tasksStarted.incrementAndGet(next.step);
+                Runnable task = (next.key & DECORATE) != 0 ? () -> decorate(next.key) : () -> predict(next.key, next.withChildren, !beyond);
+                try {
+                    pool.execute(new Task(FarTask.PREDICTIONS, next.priority, task));
+                } catch (RejectedExecutionException closing) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /** A task is done, or found nothing to do: its place is free for the next. */
+    private void taskEnded(long key) {
+        inFlight.remove(key);
+        refiningInFlight.remove(key);
+        beyondInFlight.remove(key);
+        handOver(false);
     }
 
     /** The fill's progress, its speed, and whether the first set of levels is built yet. */
@@ -633,7 +754,7 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
                 if (distance >= reach || decorated.contains(HashCommon.mix(key)) || store.meta(key) == null) {
                     continue;
                 }
-                wanted.add(new Wanted(key | DECORATE, FillPlan.priority(STEP_FEATURES, 1, distance, fillReach), 0, true, false));
+                wanted.add(new Wanted(key | DECORATE, FillPlan.priority(STEP_FEATURES, 1, distance, fillReach), 0, true, STEP_FEATURES));
             }
         }
     }
@@ -659,8 +780,8 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     }
 
     /**
-     * Pauses refining while the frame rate is under its floor or the integrated server's tick is
-     * busy, and for {@link #REFINE_RESUME_MILLIS} after, so it doesn't start and stop with every
+     * Pauses refining while the frame rate is under its floor, the integrated server's tick is
+     * busy or the player moves fast, and for {@link #REFINE_RESUME_MILLIS} after, so it doesn't start and stop with every
      * reading. The fill itself goes on as before.
      */
     private void stepRefiningPause(@Nullable Refining refining, double serverTickMillis, long now) {
@@ -675,6 +796,9 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         } else if (refining.slowFrames()) {
             refinePausedUntil = now + REFINE_RESUME_MILLIS;
             refinePausedBy = "frames";
+        } else if (onlyCoarse) {
+            refinePausedUntil = now + REFINE_RESUME_MILLIS;
+            refinePausedBy = "moving";
         } else if (now >= refinePausedUntil) {
             refinePausedBy = null;
         }
@@ -821,9 +945,9 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
 
     /**
      * A task to hand over: a tile, or a parent's children ({@link #CHILDREN}), with those of them
-     * made with their own children, and whether it is a refining pass's.
+     * made with their own children, whether it is refining's, and the step it belongs to.
      */
-    private record Wanted(long key, double priority, int withChildren, boolean refining, boolean beyond) {
+    record Wanted(long key, double priority, int withChildren, boolean refining, int step) {
     }
 
     /**
@@ -871,8 +995,11 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     /**
      * Predicts a tile, or the four children of a parent, and writes them together; children marked
      * in {@code withChildren} (a level-1 tile's quadrants, madeWithChildren) with their own children.
+     * {@code drawnSoon} is off for land past the Distance, which waits there until the player comes near.
      */
-    private void predict(long work, int withChildren) {
+    private void predict(long work, int withChildren, boolean drawnSoon) {
+        long[] begun = WorkerCost.begin();
+        Map<Long, TileVoxels> made = new LinkedHashMap<>();
         try {
             boolean children = (work & CHILDREN) != 0;
             long key = work & ~CHILDREN;
@@ -884,7 +1011,6 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
             } else {
                 keys.add(key);
             }
-            Map<Long, TileVoxels> made = new LinkedHashMap<>();
             for (int i = 0; i < keys.size(); i++) {
                 long tile = keys.get(i);
                 if (stopped || done(tile)) {
@@ -918,22 +1044,30 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
                 return;
             }
             // Written even if the prediction stopped meanwhile: the work is done, and close waits for it.
-            write(made, false);
+            write(made, false, drawnSoon);
         } finally {
-            inFlight.remove(work);
-            refiningInFlight.remove(work);
+            predictCost.note(begun, made.size());
+            taskEnded(work);
         }
     }
 
     /**
      * Stores tiles just predicted. {@code withFeatures} marks the game's features put on land
      * already predicted (decorate), the one way a stored tile is meant to be made again; any
-     * other tile found already stored is counted as predicted twice.
+     * other tile found already stored is counted as predicted twice. With {@code drawnSoon} their edge hollows are
+     * worked out while they are here, for the meshes beside them. The tiles are given back ({@link TilePool}).
      */
-    private boolean write(Map<Long, TileVoxels> made, boolean withFeatures) {
+    private boolean write(Map<Long, TileVoxels> made, boolean withFeatures, boolean drawnSoon) {
         List<FarStore.Prepared> prepared = new ArrayList<>(made.size());
         for (Map.Entry<Long, TileVoxels> entry : made.entrySet()) {
-            prepared.add(store.prepare(entry.getKey(), entry.getValue(), ids));
+            long key = entry.getKey();
+            FarStore.Prepared ready = store.prepare(key, entry.getValue(), ids);
+            prepared.add(ready);
+            // Where some of it was seen, what is drawn has that land's hollows, and another revision.
+            if (drawnSoon && visited.meta(key) == null) {
+                hollows.keep(key, ready.meta().revision(), FarLandSession.MESHER.get().edgeHollows(entry.getValue(), ids, caveCulling));
+            }
+            TilePool.giveBack(entry.getValue());
         }
         synchronized (writeLock) {
             if (closed) {
@@ -970,6 +1104,10 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     private void decorate(long work) {
         long key = work & ~DECORATE;
         try {
+            if (decorated.contains(HashCommon.mix(key))) {
+                // The plan that wanted it was worked out while it was being made.
+                return;
+            }
             if (stopped || decorations == null || seenWhole(key)) {
                 decorated.add(HashCommon.mix(key));
                 return;
@@ -985,15 +1123,37 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
                     made.put(child, family[quadrant + 1]);
                 }
             }
-            if (write(made, true)) {
+            if (write(made, true, true)) {
                 decorated.add(HashCommon.mix(key));
                 decoratedChanged = true;
                 tilesDecorated.incrementAndGet();
             }
         } finally {
-            inFlight.remove(work);
-            refiningInFlight.remove(work);
+            taskEnded(work);
         }
+    }
+
+    /**
+     * Forgets which tiles have the game's features when their structures were made with something
+     * else than {@code structures}, so those tiles are made again, each shown as it was until then.
+     * The land itself doesn't depend on it and stays. Returns whether there was anything to forget.
+     */
+    static boolean forgetOldStructures(Path folder, String structures) throws IOException {
+        Path madeWith = folder.resolve(STRUCTURES_FILE);
+        String before = null;
+        try {
+            before = Files.readString(madeWith).strip();
+        } catch (IOException missing) {
+            // No file, or one that can't be read: taken as made with something else.
+        }
+        if (structures.equals(before)) {
+            return false;
+        }
+        // The list goes first: if the game stops in between, the file still says it is out of date.
+        boolean any = Files.deleteIfExists(folder.resolve(DECORATED_FILE));
+        Files.createDirectories(folder);
+        Files.writeString(madeWith, structures + "\n");
+        return any;
     }
 
     /** The level-1 tiles with features already, from {@link #DECORATED_FILE}: none where there is no file (a prediction from before). */
@@ -1093,8 +1253,10 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
             if (key == null || stopped) {
                 return;
             }
+            TileVoxels seen = null;
+            TileVoxels guessed = null;
             try {
-                TileVoxels seen = visited.read(key);
+                seen = visited.read(key);
                 if (seen == null || !seen.anyKnown()) {
                     continue;
                 }
@@ -1103,7 +1265,6 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
                     compared.remove(key);
                     continue;
                 }
-                TileVoxels guessed;
                 if (store.meta(key) != null) {
                     guessed = read(key);
                 } else if (TileKey.level(key) > 0) {
@@ -1119,6 +1280,9 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
                 accuracy.add(seen, guessed, sessionPalette, looks, decorated.contains(HashCommon.mix(TileKey.parent(key))), inputs.seaLevel());
             } catch (IOException | RuntimeException failure) {
                 LiteLightsMod.LOG.warn("Couldn't compare far terrain tile {} with its prediction: {}", TileKey.describe(key), failure.toString());
+            } finally {
+                TilePool.giveBack(seen);
+                TilePool.giveBack(guessed);
             }
         }
     }
@@ -1167,6 +1331,11 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         @Override
         public int kind(int state) {
             return state == 0 ? AIR : looks.kind(toSession(state));
+        }
+
+        @Override
+        public boolean iceTop(int state) {
+            return state != 0 && looks.iceTop(toSession(state));
         }
 
         int toSession(int id) {
@@ -1218,6 +1387,7 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         private final long[] treesPredicted = new long[2];
         private final long[] treesBoth = new long[2];
         private final long[] treeColumns = new long[2];
+        private volatile @Nullable Boolean verdict;
 
         Accuracy() {
             for (int level = 0; level < levels.length; level++) {
@@ -1264,6 +1434,8 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
                     treesBoth[kind] += realTree && predictedTree ? 1 : 0;
                 }
             }
+            Reading full = levels[0];
+            verdict = full.columns < VERDICT_COLUMNS ? null : full.sameBiome * 5 >= full.columns * 2;
         }
 
         /**
@@ -1332,13 +1504,10 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
          * null before enough are compared. Biomes, not heights: the right seed gives every column
          * its biome but features the prediction leaves out (ice spikes, boulders) stand tall over
          * the ground, and a wrong seed's sea lies at the same height as the real one. Level 0 only.
+         * Without the lock, as the render thread asks every frame and comparing a tile holds it for milliseconds.
          */
-        synchronized @Nullable Boolean verdict() {
-            Reading full = levels[0];
-            if (full.columns < VERDICT_COLUMNS) {
-                return null;
-            }
-            return full.sameBiome * 5 >= full.columns * 2;
+        @Nullable Boolean verdict() {
+            return verdict;
         }
 
         synchronized Map<String, Object> describe() {
@@ -1529,6 +1698,10 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         return frameAllowed;
     }
 
+    boolean landMissing() {
+        return landMissing;
+    }
+
     int maxWorkers() {
         return maxWorkers;
     }
@@ -1582,7 +1755,12 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         return passProgress;
     }
 
-    /** Why refining is paused now: "frames" or "server"; null while it isn't. */
+    /** Whether only coarse land is predicted now, as the player moves fast. */
+    boolean onlyCoarse() {
+        return onlyCoarse;
+    }
+
+    /** Why refining is paused now: "frames", "server" or "moving"; null while it isn't. */
     @Nullable String refinePausedBy() {
         return refinePausedBy;
     }
@@ -1612,8 +1790,12 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         state.put("tilesPredicted", tilesPredicted.get());
         state.put("predictedAgain", PREDICTED_AGAIN.get());
         state.put("sampleMillis", sampleNanos.get() / 1_000_000L);
+        predictCost.describe(state, "predict");
         state.put("groundKm2", squareKilometres());
         state.put("wanted", wantedLast);
+        for (int step = 0; step < STEP_NAMES.length; step++) {
+            state.put("started_" + STEP_NAMES[step], tasksStarted.get(step));
+        }
         state.put("inFlight", inFlight.size());
         state.put("tilesDecorated", tilesDecorated.get());
         state.put("openings", com.thenathe.litelights.render.feature.farterrain.seed.TerrainSampler.openings());
@@ -1626,6 +1808,7 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
             state.put("featuresFailing", placing.failures());
             state.put("featuresFailingNames", placing.failingNames());
             state.put("structuresStarted", placing.structuresStarted());
+            state.put("structureLayoutMillis", placing.layoutMillis());
             state.put("structurePiecesBuilt", placing.piecesBuilt());
         } else {
             state.put("featuresUnavailable", true);
@@ -1642,7 +1825,9 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         state.put("running", running.get());
         state.put("allowed", allowed);
         state.put("frameAllowed", frameAllowed);
-        state.put("heldForFlight", heldForFlight);
+        state.put("heldForChunks", heldForChunks);
+        state.put("onlyCoarse", onlyCoarse);
+        state.put("room", String.valueOf(room));
         state.put("stuttering", lastStutter);
         state.put("frameBackOff", frameBackOff);
         state.put("maxWorkers", maxWorkers);
@@ -1691,6 +1876,15 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
     public void close() {
         stopped = true;
         planner.shutdown();
+        try {
+            waitForTasks();
+            writeForTheLastTime();
+        } finally {
+            sayFinished();
+        }
+    }
+
+    private void waitForTasks() {
         long deadline = System.currentTimeMillis() + CLOSE_WAIT_MILLIS;
         while (running.get() > 0 && System.currentTimeMillis() < deadline) {
             try {
@@ -1703,6 +1897,9 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
         if (running.get() > 0) {
             LiteLightsMod.LOG.warn("Seed generation closed with {} tiles still being predicted; they are predicted again next time", running.get());
         }
+    }
+
+    private void writeForTheLastTime() {
         synchronized (writeLock) {
             if (closed) {
                 return;
@@ -1735,6 +1932,14 @@ final class PredictedLand implements LandView.Predictions, AutoCloseable {
             } catch (IOException failure) {
                 LiteLightsMod.LOG.error("Couldn't delete seed generation's land in {}", store.folder(), failure);
             }
+        }
+        waitForTasks();
+        sayFinished();
+    }
+
+    private void sayFinished() {
+        if (finishedSaid.compareAndSet(false, true)) {
+            finished.run();
         }
     }
 

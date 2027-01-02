@@ -1,18 +1,16 @@
 package com.thenathe.headroom.mixin.client;
 
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.thenathe.headroom.client.WorkerThreads;
-import java.util.concurrent.ForkJoinWorkerThread;
-import net.minecraft.util.Util;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Only the game's own pool. Mods with one of their own, such as C2ME, set theirs themselves. */
-@Mixin(Util.class)
+/** The threads of the game's own pool (Util.makeExecutor). Mods with one of their own, such as C2ME, set theirs themselves. */
+@Mixin(targets = "net.minecraft.util.Util$2")
 abstract class WorkerThreadsMixin {
-    @ModifyReturnValue(method = "lambda$makeExecutor$0", at = @At("RETURN"))
-    private static ForkJoinWorkerThread headroom$noteWorker(ForkJoinWorkerThread worker) {
-        WorkerThreads.add(worker);
-        return worker;
+    @Inject(method = "onStart", at = @At("HEAD"))
+    private void headroom$noteWorker(CallbackInfo callback) {
+        WorkerThreads.begins();
     }
 }

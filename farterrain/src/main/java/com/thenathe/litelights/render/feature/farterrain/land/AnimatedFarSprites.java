@@ -1,6 +1,7 @@
 package com.thenathe.litelights.render.feature.farterrain.land;
 
 import com.thenathe.litelights.api.LiteLightsMod;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,18 +20,23 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Only the meshes actually drawn count, so nothing Sodium would rightly leave still is animated.
  * The list is worked out again only when the draw lists are (they are kept while nothing changes)
- * or when the atlas is stitched again. Without Sodium nothing here runs, and the Sodium class is
+ * or when the atlas is stitched again, which makes them anew. Without Sodium nothing here runs, and the Sodium class is
  * never loaded: vanilla animates every sprite anyway. Render thread only.
  */
 final class AnimatedFarSprites {
     private static final boolean SODIUM = FabricLoader.getInstance().isModLoaded("sodium");
 
-    /** The appearance ids of the meshes in this frame's draw lists. */
+    /** The meshes in this frame's draw lists that show animated sprites, or may. */
+    private final List<MeshEntry> drawn = new ArrayList<>();
+    /** The animated appearances they show. */
     private final IntOpenHashSet drawnIds = new IntOpenHashSet();
     /** The animated sprites among them, marked each frame far land draws. */
     private final List<TextureAtlasSprite> toMark = new ArrayList<>();
+    /** Appearances found not to be animated. */
+    private final IntOpenHashSet stillIds = new IntOpenHashSet();
     private boolean listStale = true;
-    private int atlasGeneration = -1;
+    /** The atlas {@link #stillIds} and the meshes' own animated ids go by. */
+    private int atlasGeneration;
     private boolean failed;
     private long marks;
 
@@ -39,34 +45,34 @@ final class AnimatedFarSprites {
         return SODIUM;
     }
 
-    /** The draw lists are being made again: forget the ids of the meshes in the old ones. */
-    void listsCleared() {
-        drawnIds.clear();
+    /** The draw lists are being made again, with this generation of the atlas: forget the meshes in the old ones. */
+    void listsCleared(int currentAtlasGeneration) {
+        drawn.clear();
         listStale = true;
+        if (atlasGeneration != currentAtlasGeneration) {
+            atlasGeneration = currentAtlasGeneration;
+            stillIds.clear();
+        }
     }
 
-    /** A mesh's appearances, as it goes into the draw lists. */
-    void meshDrawn(int @Nullable [] appearanceIds) {
-        if (appearanceIds == null) {
-            return;
-        }
-        for (int id : appearanceIds) {
-            drawnIds.add(id);
+    /** A mesh goes into the draw lists. Most show nothing animated, which is found out once. */
+    void meshDrawn(MeshEntry mesh) {
+        if (mesh.appearanceIds != null && (mesh.animatedIds != null || mesh.animatedIdsOf != atlasGeneration)) {
+            drawn.add(mesh);
         }
     }
 
     /**
      * Marks the drawn animated sprites active for Sodium. Called once a frame far land draws; the
-     * list is rebuilt only after the draw lists or the atlas changed.
+     * list is rebuilt only after the draw lists changed, as they do with the atlas.
      */
-    void markDrawn(FarAppearances appearances, TextureAtlas atlas, int currentAtlasGeneration) {
+    void markDrawn(FarAppearances appearances, TextureAtlas atlas) {
         if (!SODIUM || failed) {
             return;
         }
         try {
-            if (listStale || currentAtlasGeneration != atlasGeneration) {
+            if (listStale) {
                 rebuild(appearances, atlas);
-                atlasGeneration = currentAtlasGeneration;
                 listStale = false;
             }
             for (int i = 0, count = toMark.size(); i < count; i++) {
@@ -83,22 +89,46 @@ final class AnimatedFarSprites {
 
     private void rebuild(FarAppearances appearances, TextureAtlas atlas) {
         toMark.clear();
-        var ids = drawnIds.iterator();
-        while (ids.hasNext()) {
-            FarAppearances.Appearance appearance = appearances.appearance(ids.nextInt());
-            if (appearance == null) {
+        drawnIds.clear();
+        for (MeshEntry mesh : drawn) {
+            if (mesh.animatedIdsOf != atlasGeneration) {
+                mesh.animatedIds = animatedOf(mesh.appearanceIds, appearances, atlas);
+                mesh.animatedIdsOf = atlasGeneration;
+            }
+            if (mesh.animatedIds == null) {
                 continue;
             }
-            TextureAtlasSprite sprite = atlas.getSprite(appearance.sprite());
-            if (SodiumSprites.animated(sprite) && !toMark.contains(sprite)) {
-                toMark.add(sprite);
+            for (int id : mesh.animatedIds) {
+                if (drawnIds.add(id)) {
+                    TextureAtlasSprite sprite = atlas.getSprite(appearances.appearance(id).sprite());
+                    if (!toMark.contains(sprite)) {
+                        toMark.add(sprite);
+                    }
+                }
             }
         }
     }
 
+    /** Those of the appearances whose sprites are animated, or null for none. */
+    private int @Nullable [] animatedOf(int[] appearanceIds, FarAppearances appearances, TextureAtlas atlas) {
+        IntArrayList animated = new IntArrayList();
+        for (int id : appearanceIds) {
+            if (stillIds.contains(id)) {
+                continue;
+            }
+            FarAppearances.Appearance appearance = appearances.appearance(id);
+            if (appearance != null && SodiumSprites.animated(atlas.getSprite(appearance.sprite()))) {
+                animated.add(id);
+            } else {
+                stillIds.add(id);
+            }
+        }
+        return animated.isEmpty() ? null : animated.toIntArray();
+    }
+
     /** For the QA probe: how many sprites are marked each frame, and how many marks so far. */
     String describe() {
-        return SODIUM ? (failed ? "failed" : toMark.size() + " animated of " + drawnIds.size() + " drawn appearances, " + marks + " marks")
+        return SODIUM ? (failed ? "failed" : toMark.size() + " animated of " + drawnIds.size() + " appearances drawn, " + marks + " marks")
             : "no Sodium";
     }
 

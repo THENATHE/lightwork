@@ -1,5 +1,167 @@
 # Changelog
 
+## 2.2.3+26.4
+
+**Missing chunks with ScalableLux (branch `wp/ownerpicks`).** docs/QA.md has the numbers.
+
+- **Build missing chunks** (`headroom.terrain.missing_chunks`), a new row on the General page under Compatibility and tools, on by default. With ScalableLux and Sodium a block of chunks near the player can stay missing in the first world after the game starts, with or without Lightwork, as the renderer is never told of them. They are now handed to it about two seconds after the world is there. Without ScalableLux the row does nothing, and it goes away when the fault is repaired there.
+
+**Sunbeams show over the sky again (branch `wp/ownerpicks`).** 2.2.2 took the hard line off their edge, and most of the beam with it.
+
+- In front of the sky and the clouds sunbeams are now nearly three quarters as strong as before 2.2.2, where they were under half. They still fade in over the same width, with no line. Beams in front of land are as they were.
+
+**Background work steps behind the game on Linux too (branch `wp/ownerpicks`).** There is no new setting. No frame rate was timed.
+
+- **The game's own worker threads,** which generate land, and build it without Sodium, were meant to come after the frame you see, but Java's thread priorities do nothing on Linux. They now go by Linux's own, as far terrain's do, a step before far terrain's. While the game starts they still run at full speed.
+
+**Less work for the clouds while it rains (branch `wp/cloudparts`).** There is no new setting. docs/QA.md has the numbers. No frame rate was timed.
+
+- **Only the parts of the sky that changed are worked out again.** Rain and thunderstorms creep on all the time, so as long as it rained, two thirds of Layered clouds were worked out again every three seconds, though about one part in ten came out any different. Now each part is first asked whether the weather could have changed it. Standing in rain or thunder, that takes less than half the processor time and half the garbage for Java to clean up, and rain or thunder coming and going takes a quarter to two fifths less, with about half the garbage. The clouds are the same, face for face, as working out all of them gives.
+- **Fix: patches of cloud that stayed too light in a thunderstorm.** As thunder darkened an overcast, only the clouds near a storm darkened with it, and the rest of the sky kept its old shade.
+- **Fix: far clouds that were a few boxes out of date** after flying on, where clouds thin toward the horizon.
+- **Layered Clouds 1.11.0** is included, and at least needed.
+
+**Far structures follow the server's own rules (branch `wp/genrules`).** There is no new setting. It needs this version of Lightwork on the server too. Older versions on either side work as before.
+
+- **Structures stand where the server builds them.** A server whose mods or data packs change the spacing of structures, which ones there are or their biomes now sends those rules along with the seed, to the players who are given the seed. Before, far terrain went by the player's own packs.
+- **Villages, outposts and other structures made of templates now show on servers,** as they did in single player. They are built from the player's own mods and data packs.
+- **A different version switches nothing off.** What can't be read is left out piece by piece and named in the log once.
+- **Changed structure rules no longer throw away all predicted land.** Only the land with structures on it is made again. After this update predicted land is made once more. Visited land isn't touched.
+- **For other mods:** a signal for rules changed while the server runs (docs/FAR-TERRAIN-API.md).
+
+**Crash on "Back to Game" with hitboxes shown.** With "Hold the picture behind the pause menu" on, the game's debug shapes (hitboxes, chunk borders and the like) piled up for as long as the pause menu stayed open, and after a few minutes the first frame back had more lines than a buffer can hold ("Trying to write too many vertices"). They are now thrown away for every frame the world isn't drawn.
+
+**Distant sun shadows no longer flicker (branch `wp/shadowshimmer`).** There is no new setting, and it works on every Sun shadow resolution and with or without upscaling. docs/QA.md has the numbers. No frame rate was timed.
+
+- **Far away, a shadow is what many rays have found together.** From some 30 to 60 blocks on, a pixel of the screen covers several texels of a block, and each had a single ray to go by. Whether that one got through the leaves or the fence was a matter of chance, and it came out otherwise each time something moved it by a hair, with the camera still too. Now the rays of many frames go to all that the pixel covers, on Full as well, and the answer is the share of them that reached the sun. Shadows nearby are as they were, and so are those that a spyglass brings near.
+- **Fix: a block that changed could make every shadow on screen start anew.** If two blocks changed within a few frames of each other and more than about 100 blocks apart, a crop here and a furnace there, everything that the rays had found before was thrown away on Half and Quarter. In a world that is played in this happens all the time. Only the shadows that such a block can have a part in ask again now.
+- **Fix: the outlines of distant trees and steps of hills took the shadow of what lies behind them** every other frame with FSR 3 or TAA.
+- **Fix: ground above a mob in a cave sent new rays in every frame,** though the mob's shadow could never fall there.
+- Distant shadows are a little softer for it, and follow within a few frames when the camera moves.
+
+**Distant land doesn't sparkle any more (branch `wp/farshimmer`).** There is no new setting, and stored far land stays as it is. docs/QA.md has the numbers. No frame rate was timed.
+
+- **Fix: far land flickered while walking or looking round.** From afar a block is smaller than a pixel, so each pixel showed one of many, a lit top or a dark side, and another one in the next frame. Keep refining makes the blocks smaller still. Such land is now smoothed a little, going by how large its blocks are on the screen. Land close by and land seen through a spyglass are as sharp as before.
+- **Fix: FSR 3 didn't steady the far sea and its shores.** It took them for something see-through that had just appeared, and showed each frame's own pixels instead of gathering them. This was most of the flicker with FSR 3.
+- **Fix: dark dots on the far sea,** other ones in every frame, and dots of sky in distant hills. The land behind showed through hair-thin cracks between far terrain's faces.
+
+**Far fewer holes in far land behind a fast flight (branch `wp/landholes`).** There is no new setting. A few small ones can still show for a moment right after landing, while near chunks are arriving. docs/QA.md has the numbers. No frame rate was timed.
+
+- **Fix: land the near terrain had just left was missing for seconds.** With Seed generation off, a flight over new land left gaps in the strip behind it, and some stayed for ten seconds after the player stopped. Far terrain had the land, but waited for its changes to settle before building it, whether anything stood there meanwhile or not. A piece that leaves a hole is now built at once and before everything else. Right after a flight at 40 blocks a second that is about two chunks missing instead of fifty. Far terrain builds more pieces for it, in its own threads.
+- **Fix: part of a chunk could be missing for a moment in flight.** Far land stepped aside as soon as the near terrain drew the middle of a chunk, even if its lower or higher ground wasn't there yet, and where the ground lay on a section's first layer (y 64, 80 and so on) it asked about the earth below it. It now waits for all of the surface that can be seen.
+
+**Fewer slow frames while flying over new land (branch `wp/intakecap`).** The picture is the same and there is no new setting. docs/QA.md has the numbers. With the whole performance stack, far terrain off and 32 chunks, a minute of flight had 235 frames over 25 ms instead of 437, and 424 to 339 in another pair of runs.
+
+- **One slice of each frame for everything that arrives.** Chunks come in rows, and water, grid lighting, lamps, far terrain's height map and the map of connected air each did their part in the same frame. They now share 8 % of a usual frame, 1.5 ms at most, and the rest waits for the next frames, eight at most. A lamp in new land can light up that many frames later. None is ever left out, and what the player changes close by still shows at once.
+- **The map of water and ground is read beside the game,** on a thread of its own. Only the result is taken over by the game's thread, which spends less than half the time on water in flight.
+- **Lamps are found while land is built.** The game's own thread no longer searches every new section for them, and the groups of lamps are only looked at again where one changed.
+- **Less for Java to clean up** from these parts, about a seventh of what Lightwork throws away in flight. Most of what is thrown away then is the game's world generation, so its pauses are as long as before.
+- **Fix: new land could hold up a frame when the first lamp came near,** as the map of connected air was told of all of it at once.
+
+**Flying over new land takes less of the processor (branch `wp/flightwait`).** The picture is the same and there is no new setting. Measured with the whole performance stack, far terrain off, 3440x1376, on four cores (eight threads) at the lowest priority.
+
+- **Grid lighting's blocks.** For every section that arrives, the room around each of its blocks is worked out 64 blocks at a time instead of one by one. A section takes 13 microseconds instead of 101, and the thread that does it 5 seconds of processor time in a minute of flight instead of 16.
+- **Which lamps are out of sight.** The map of connected air no longer walks through every section it knows each time land leaves, and is gone through as a whole less often while land keeps arriving. A lamp that was just walled in can be drawn for up to four seconds longer, unseen. Reading blocks for it throws less away for Java to clean up.
+- **Fewer small jobs on the game's own thread.** With only a few particles about, no helper thread is woken for them. The far shadows' coarse height map is written once a frame and not once for each chunk. Water texels wait, for eight frames at most, while a chunk beside them is still to be read. The search for lamps and lava reads blocks past a call that other mods slow down.
+
+**Distant far land is predicted sooner (branch `wp/spans`).** docs/QA.md has the numbers. No frame rate was timed.
+
+- **Water in far land.** For the three coarsest levels of detail, most of the time went into the game's rules for where seas, lakes and caves hold water, which work out the ground all around every column. Far terrain now has them work it out only where they ask for it. A tile of these levels takes about a third less processor time and leaves a tenth less for Java to clean up. Filling a fresh world out to 128 chunks takes about a tenth less time. The land is the same, block for block, and land predicted before stays valid. Where another mod changes those rules, far terrain works as before and says so once in the log.
+
+**One clear less with upscaling on (branch `wp/depthcost`).** docs/QA.md has the numbers. No frame rate was timed.
+
+- **The smaller picture that the world is drawn in was emptied twice in each frame,** colour and depth, once by the mod and once by the game as it starts to draw. Now only the game does it. At 3440x1376 and a Render scale of 80 % that is 0.014 ms less of each frame on a Radeon RX 9070 XT, about a third of a percent. The picture is the same. With upscaling off nothing changes.
+
+**Layered clouds cost less with Improved Transparency (branch `wp/cloudlayer`).** docs/QA.md has the numbers. No frame rate was timed.
+
+- **The game's own cloud picture is left alone while it is empty.** Layered clouds draws into the world's picture itself, but the game went on emptying its full-screen cloud picture in every frame and blending it over the world in three steps, with nothing in it. Both are left out now. At 3440x1376 that is about 0.08 ms less of each frame on a Radeon RX 9070 XT at full clock and about 0.05 ms at a Render scale of 80 %, some 2 % of the frame. The picture is the same. As soon as anything draws into that picture, such as another mod, the game does all of it again. Other clouds and classic transparency are as before.
+
+## 2.2.2+26.4
+
+**Sun shadows by the window's size (branch `wp/farshade`).** docs/QA.md has the numbers. No frame rate was timed.
+
+- **Shadow resolution follows the window** (`shadows.sun_resolution_by_window`), a new row in Shadows below Sun shadow resolution, off as before. With upscaling on, Half and Quarter are then a share of the window's size and not of the smaller picture the world is drawn in, so a low Render scale no longer makes the sun's and the moon's shadows coarser. There are 1.6 times as many shadow rays at 80 %, 2.25 times at 67 % and 4 times at 50 %, and as much more to blur. At 3440x1376 that took 0.02 to 0.05 ms more on Quarter and 0.09 to 0.2 ms more on Half on a Radeon RX 9070 XT. Full doesn't change, and neither do the shadows of torches. The row is only there with upscaling on and Sun shadow resolution on Half or Quarter.
+
+**Predicted far land takes less work (branch `wp/farpredict`).** docs/QA.md has the numbers. No frame rate was timed.
+
+- **Ore veins are no longer predicted.** The game puts copper in granite and iron in tuff deep in the rock, and far terrain worked that out for every block that could show. Next to none of it is ever in view from afar. Far land keeps its shape and its light; here and there a block at the foot of a cliff is plain stone now. Land that was predicted before stays as it is and isn't made again.
+- **A new tile's edges are worked out while it is made.** Each tile was read from disk a second time for the tiles beside it. New land takes about a third less time to build into something to draw, and all of it together about an eighth less, with over a third less for Java to clean up. The picture is the same.
+
+**Far terrain takes less of each frame (branch `wp/farcost`).** docs/QA.md has the numbers. No frame rate was timed.
+
+- **Flying and looking round.** In every frame that the camera moves or turns, far terrain goes through all of its tiles to find those in view. That takes about a third to half of the time it took. Near land and far land look the same, tile for tile.
+- **Land changing its detail.** Every half second or so far terrain decides anew which tiles to draw, which held up a frame for 2 to 6 milliseconds on a slow processor. Nearly all of it is now done beside the game.
+- **Standing still while land arrives.** The list of tiles was made again in every frame for a quarter of a second after each such change. It is now made again only when something in it changes.
+- **Fewer, longer draws.** Parts of a tile that lie side by side are drawn in one go, 15 to 28 % fewer draws in all.
+- **Less for Java to clean up.** The memory of tiles of every size is used again, where one size could push out the rest before. While the player stands still or flies, far terrain's own threads throw away about half as much. While new land is predicted, most of what they throw away is the game's own generator's, and that stays.
+- **Fix: with the video memory limit full, a tile still on screen could be drawn with another tile's faces** for a moment, when its memory was given away before the next choice of tiles.
+
+**The colour of shade and the edge of sunbeams (branch `wp/tints`).** docs/QA.md has the numbers.
+
+- **Shade with Bounced light is no longer olive.** The sky gives shade a cool tint, with little red in it. Together with the yellow light that sand throws back that looked green. The more light bounces into a shade, the more of that tint it loses now. It is as bright as before, and the light that bounces keeps its colour. Deep shade stays cool, and with Bounced light off nothing changes.
+- **Sunbeams no longer end at a hard line across the sky** at sunset or sunrise behind a hill. In front of the sky and the clouds they fade in slowly over the whole width, at every quality, and are fainter there. Beams in front of land, as in a forest or a room, are as they were.
+
+**Distant sun shadows on Half and Quarter (branch `wp/farshade`).** Sun shadow resolution on Full looks as before. docs/QA.md has the numbers. No frame rate was timed.
+
+- **Shadows far away keep their shape and their soft edges on Half and Quarter.** From some fifty blocks on they were made of squares, one for each ray, as the blur for soft edges did not reach from one to the next and took the ground a little further on for something else.
+- **They no longer flicker there**, neither as the camera moves nor with TAA or FSR 3, which made whole squares go light and dark with the camera still. Far away the rays of several frames are put together.
+
+**Clouds leave far less for Java to clean up (branch `wp/cloudmem`).** The whole game stops for a moment whenever Java does. docs/QA.md has the numbers. No frame rate was timed.
+
+- **The Layered clouds are worked out in the same memory again and again.** In fair weather they threw away 5 MB a second though nothing about them changed, and 65 to 180 MB a second while it rained or the weather changed, most of all that the game left behind then. Now it is half a MB, and 5 to 25. The clouds look the same, box for box. They are Layered Clouds 1.10.0.
+
+**Fewer hiccups (branch `wp/pacing`).** No frame rate was timed.
+
+- **Shaders are ready before they are first needed, also in the first session.** The first lamp in view, the first mob beside a lamp, the first mist and the first sunbeams each stopped the picture while their shaders were compiled. They are now compiled beside the game while a world loads. The shaders for lamps were already meant to be, but in the wrong variant, so the right one was compiled in the middle of a frame.
+- **Far terrain with Seed generation leaves much less for Java to clean up.** Each tile it read, predicted or built took 2 MB that was thrown away at once, hundreds of times a minute, and the whole game stops while Java collects that. The same memory is used again now.
+- **Far terrain sends its list of tiles once a frame** and not once for every tile that changed.
+- **The list of needed shaders is written beside the game.** Every 30 seconds it could make the game wait for the disk.
+- The game's profiler and Headroom's charts name the work that the mod does on chunk and tick events, and the parts of the particle tick.
+
+**Waves and foam without missing slots in tight shores (branch `wp/wavegaps`).**
+
+- **Fix: single blocks of a wet beach that stayed dry.** Sand, sandstone, dirt, gravel or stone with water under it, common at the edge of a lake, counted as a pier. The water now runs up over it like over the blocks beside it. Planks and built blocks over water stay dry as before.
+- **Fix: waves left out the ends of steps and spits, checkerboards and rows of blocks touching at their corners.** Land that is joined to the shore, by a side or a corner, now belongs to it, so waves break along it and run up on it. Blocks and posts standing by themselves in the water still let the waves pass.
+- **Fix: no edge foam in water between blocks set like a checkerboard.** Blocks of water that touch at a corner now count as one body for "Foam needs more than". A lone block of water still has no foam at 1.
+- **Fix: a line through the surf and dry patches** where two shores are equally near, as in the middle of an inlet.
+- **Fix: no foam along top slabs and upside-down stairs with water in them.** They are now shore like full blocks. Upright stairs with water in them still have no foam against their step.
+
+**Shadows (branch `wp/blurstep`).**
+
+- **Shadow blur reach (new, 100 %).** How far apart the steps of the blur on shadow edges are, from 25 % to 400 %, for "Soften shadow edges" and "Soften torch shadow edges" alike. Larger makes the edges wider and softer. At 100 % shadows are as they were, and no step costs more than another. At very large values thin shadows such as a fence's fade away.
+
+- **Fix: Relief around block edges no longer opens a gap where the edges of two blocks meet.** Where a ceiling, a floor or a step touches the edge of a block and nothing is right behind that edge, its grooves were cut through, and the room or the sky behind showed as a thin bright strip. These edges are closed now, under slabs and stairs that lie on them too. Edges with nothing in front of them look as before.
+
+**The bed of far seas (branch `wp/farfloor`).**
+
+- **Fix: far caves no longer show under the sea.** Far terrain left out the bed of water more than about 15 blocks deep. In its place was a level face you could only see from above, so from under water, and past the edge of the loaded land, you looked down into the caves below. The sea has a floor now at any depth, under ice as well: the real bed as far down as light reaches, and a plain dark one under that, closed at its sides. Stored far land is kept; nothing has to be generated again. In the deep seas measured it draws fewer faces than 2.2.1 did.
+- **Far water shows its surface from under it,** as near water does, instead of ending in open sky at the render distance.
+
+**Far terrain leaves the game alone while you play (branch `wp/farpace`).** docs/QA.md has the numbers.
+
+- **Build new land after (new, 128 blocks).** Far terrain used to be worked out again with every two chunks you went. Now it waits until you are this far from where it was last worked out, so moving about a base builds nothing. The other choices are Every step, 64 and 256 blocks.
+- **Hold back while moving fast (new, On).** Above 20 blocks a second only coarse land is predicted, ahead of you first. Finer land, refining and features wait until you slow down, and are then built round you.
+- **Generation and refining take fewer threads at once.** All Background threads work only while land is missing. Otherwise predicting and building shapes take half of them each at most. Refining impact on Low meant one thread for refining, but the first fill past the Distance took all the others beside it, also while refining was paused. Now that keeps to Refining impact too, so the land past the Distance takes longer to be ready.
+- **On Linux, far terrain's threads now really run behind the game's.** Java's thread priorities do nothing there.
+- **Fix: the picture could stop for a moment while far terrain compared its prediction with land you have seen.** Every frame waited for that comparison to finish.
+- **New land costs the picture less as it arrives.** Which tiles are drawn is worked out half as often while refining, and more of it beside the picture.
+- **Predicting land leaves less garbage,** which the game stops for whenever Java clears it.
+- **Fix: a large hole in the land behind you after flying fast over new land,** through which you saw sky and caves, for some seconds. Coarse far land gave way there before the finer land was ready. It stays now until there is something in its place.
+- **Fix: far land beside chunks that had changed could miss sides** toward caves and overhangs at the edge of its tiles. Whether they had changed was read from the land as it was before.
+
+**No holes in 3D blocks (branch `wp/modelholes`).**
+
+- **Fix: leaves of sugar cane were open boxes from some sides.** The same fault made holes in pointed dripstone, sulfur spikes, icicles, and amethyst buds and clusters. Their back now lies where their sides are.
+- **Fix: gaps between vines, glow lichen and sculk veins side by side,** where the picture of one doesn't go on in the next.
+- **Fix: a gap of a pixel where an arm meets its cactus.**
+- **Fix: hairline gaps in the inner corners of sugar cane, chains and the others made of two crossed pictures,** and specks of light along the edges of all 3D blocks from very close by.
+- **Fix: small icicles under leaves had no top.**
+
+**Faults seen in the showcase pictures (branch `wp/faults`).**
+
+- **Fix: sparkles on ores and crystals turned white at their brightest,** copper's and diamond's above all. They keep the ore's colour now.
+- **Fix: specks in the shadows of cobwebs and other thin things** with "Soften shadow edges" off.
+
 ## 2.2.1+26.4
 
 **Sunbeams at a capped rate, shadows from lava, and coarser land in the dark (branch `wp/pass13-beams-lava`).** Milliseconds are from the GPU breakdown; no whole frame was timed.

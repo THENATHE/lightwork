@@ -16,7 +16,10 @@ import com.thenathe.litelights.api.GridRays;
 import com.thenathe.litelights.api.LiteLightsApi;
 import com.thenathe.litelights.api.RenderPasses;
 import com.thenathe.litelights.api.ScreenTexture;
+import com.thenathe.litelights.api.WorldPipelines;
+import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.rt.LampTable;
+import java.util.List;
 import java.util.Optional;
 import net.typho.vibrancy.Vibrancy;
 import net.typho.vibrancy.storage.RaytracedLight;
@@ -56,6 +59,15 @@ final class LampRays {
         private static RenderPipeline.Builder defineMoving(RenderPipeline.Builder builder, boolean isMoving) {
             return isMoving ? builder.withShaderDefine("MOVING") : builder;
         }
+    }
+
+    /** What the rays of lamps that stay in place are sent with, to compile it while the world loads. */
+    static List<WorldPipelines.InOwnPass> usualOnes() {
+        if (!IS_ALLOWED || isBroken || !VibrancySettings.enabled || !VibrancySettings.raytracedLightsEnabled) {
+            return List.of();
+        }
+
+        return List.of(new WorldPipelines.InOwnPass(PIPELINES.grid().get(), GpuFormat.RGBA32_UINT));
     }
 
     private static RenderPipeline.Builder pipeline(String name, int constants) {

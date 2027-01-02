@@ -75,7 +75,7 @@ public final class LightPost {
         LitePostChain.register(PostSlot.ANTI_ALIASING, outline::drawLevelGlow);
         LitePostChain.register(PostSlot.HEAT_SHIMMER, shimmer);
         LitePostChain.register(PostSlot.TONEMAP, tonemap);
-        ClientTickEvents.END_CLIENT_TICK.register(shimmer::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(client -> WorkNames.run("Lightwork heat shimmer", () -> shimmer.tick(client)));
     }
 
     /** The world was left: nothing of it is kept. */

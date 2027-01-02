@@ -13,13 +13,30 @@ public record TileMeta(int lowestRow, int highestRow, EdgeTops edges, long revis
         return highestRow < lowestRow;
     }
 
+    /** Which of a level-0 tile's four chunks have been seen, a bit each (x in bit 0 of its number, z in bit 1): each has columns along two of the tile's edges. */
+    int chunksKnown() {
+        int known = 0;
+        for (int chunk = 0; chunk < 4; chunk++) {
+            int edge = chunk >> 1 == 0 ? EdgeTops.NORTH : EdgeTops.SOUTH;
+            if (edges.top(edge, (chunk & 1) * 16 + 8) != TileVoxels.UNKNOWN_TOP) {
+                known |= 1 << chunk;
+            }
+        }
+        return known;
+    }
+
     public static TileMeta of(TileVoxels tile, BlockKinds blockKinds, long revision) {
-        byte[] kinds = tile.kinds(blockKinds);
         int lowest = Integer.MAX_VALUE;
         int highest = -1;
         for (int y = 0; y < tile.height; y++) {
+            int lastState = -1;
             for (int column = 0; column < TileVoxels.COLUMNS; column++) {
-                if (kinds[column + y * TileVoxels.COLUMNS] != BlockKinds.AIR) {
+                int state = tile.states[column + y * TileVoxels.COLUMNS];
+                if (state == lastState) {
+                    continue;
+                }
+                lastState = state;
+                if (blockKinds.kind(state) != BlockKinds.AIR) {
                     lowest = Math.min(lowest, y);
                     highest = y;
                     break;

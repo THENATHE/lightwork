@@ -1,7 +1,9 @@
 package com.thenathe.litelights.render.gridrays;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -41,6 +43,47 @@ class GridRecordsTest {
             assertEquals(expected, record[GridFormat.BLOCKS_AT + (block >> 3)] >>> (block & 7) * 4 & 15, x + " " + y + " " + z);
         }
         assertEquals(0, encoder.sides(), "nothing at the section's edges");
+    }
+
+    /** From one block in a whole section to one missing, with every sort of block among them. */
+    @Test
+    void clearRoomIsThatToTheNearestBlockHoweverFullASectionIs() {
+        SectionEncoder encoder = new SectionEncoder();
+        Random random = new Random(27L);
+        for (int filled : new int[] {1, 2, 5, 20, 100, 800, 2500, 4000, 4095}) {
+            int[] expected = new int[GridFormat.BLOCKS];
+            List<int[]> placed = new ArrayList<>();
+            encoder.start();
+            while (placed.size() < filled) {
+                int block = random.nextInt(GridFormat.BLOCKS);
+                int[] place = {block & 15, block >> 8, block >> 4 & 15};
+                if (placed.stream().anyMatch(other -> Arrays.equals(other, place))) {
+                    continue;
+                }
+                placed.add(place);
+                expected[block] = random.nextInt(4);
+                if (expected[block] == GridFormat.BLOCK_SOLID) {
+                    encoder.putSolid(place[0], place[1], place[2]);
+                } else {
+                    encoder.putSpecial(place[0], place[1], place[2], block, expected[block]);
+                }
+            }
+            boolean[] isPlaced = new boolean[GridFormat.BLOCKS];
+            placed.forEach(place -> isPlaced[GridFormat.blockIndex(place[0], place[1], place[2])] = true);
+
+            int[] record = encoder.finish();
+            for (int block = 0; block < GridFormat.BLOCKS; block++) {
+                if (!isPlaced[block]) {
+                    int away = Integer.MAX_VALUE;
+                    for (int[] place : placed) {
+                        int across = Math.max(Math.abs(place[0] - (block & 15)), Math.abs(place[2] - (block >> 4 & 15)));
+                        away = Math.min(away, Math.max(across, Math.abs(place[1] - (block >> 8))));
+                    }
+                    expected[block] = GridFormat.FIRST_CLEAR + Math.min(away - 1, GridFormat.MOST_CLEAR);
+                }
+                assertEquals(expected[block], record[GridFormat.BLOCKS_AT + (block >> 3)] >>> (block & 7) * 4 & 15, filled + " blocks, block " + block);
+            }
+        }
     }
 
     @Test

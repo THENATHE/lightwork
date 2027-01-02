@@ -56,4 +56,36 @@ class WorkPauseTest {
         assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
         assertTrue(ran.get() <= 2, "at most one for each thread");
     }
+
+    @Test
+    void aSmallerPoolStillDoesAllOfTheWorkAndGrowsAgain() throws InterruptedException {
+        AtomicInteger running = new AtomicInteger();
+        AtomicInteger mostAtOnce = new AtomicInteger();
+        CountDownLatch done = new CountDownLatch(20);
+        WorkPause.resize(pool, 1);
+        for (int i = 0; i < 20; i++) {
+            pool.execute(task(() -> {
+                mostAtOnce.accumulateAndGet(running.incrementAndGet(), Math::max);
+                Thread.yield();
+                running.decrementAndGet();
+                done.countDown();
+            }));
+        }
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertEquals(1, mostAtOnce.get());
+        CountDownLatch together = new CountDownLatch(2);
+        WorkPause.resize(pool, 2);
+        for (int i = 0; i < 2; i++) {
+            pool.execute(task(() -> {
+                together.countDown();
+                try {
+                    together.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+        }
+        assertTrue(together.await(10, TimeUnit.SECONDS));
+        pool.shutdown();
+    }
 }

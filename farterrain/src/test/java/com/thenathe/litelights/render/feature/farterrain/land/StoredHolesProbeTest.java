@@ -47,6 +47,7 @@ class StoredHolesProbeTest {
         Random random = new Random(11);
         Map<String, Integer> total = new LinkedHashMap<>();
         int holes = 0;
+        int underWater = 0;
         int tiles = 0;
         long quads = 0;
         List<String> lines = new ArrayList<>();
@@ -68,6 +69,11 @@ class StoredHolesProbeTest {
             for (int count : view.mesh(1, 1).quadCount()) {
                 quads += count;
             }
+            List<SeeThrough.Hole> wet = view.castUnderWater(random, 3000);
+            underWater += wet.size();
+            for (SeeThrough.Hole hole : wet.subList(0, Math.min(3, wet.size()))) {
+                lines.add(TileKey.describe(key) + " " + wet.size() + " under water, e.g. " + hole);
+            }
             SeeThrough.byKind(found).forEach((kind, count) -> total.merge(kind, count, Integer::sum));
             if (!withHollows) {
                 printSpots(key, around[4], found);
@@ -77,7 +83,7 @@ class StoredHolesProbeTest {
             }
         }
         System.out.println("Level " + level + (withHollows ? " (with hollows)" : " (tops only)") + ": " + tiles + " tiles, " + holes + " holes of "
-            + tiles * 9000 + " lines, " + quads + " quads, " + total);
+            + tiles * 9000 + " lines, " + underWater + " seen from under water of at most " + tiles * 3000 + ", " + quads + " quads, " + total);
         lines.stream().sorted((a, b) -> Integer.parseInt(b.split(" ")[2]) - Integer.parseInt(a.split(" ")[2])).limit(8)
             .forEach(line -> System.out.println("   " + line));
     }
@@ -145,6 +151,11 @@ class StoredHolesProbeTest {
         @Override
         public FarShape shape(int state) {
             return kind(state) == BlockKinds.SOLID ? FarShape.WHOLE : FarShape.EMPTY;
+        }
+
+        @Override
+        public boolean iceTop(int state) {
+            return state(state).is(Blocks.ICE) || state(state).is(Blocks.FROSTED_ICE);
         }
 
         @Override

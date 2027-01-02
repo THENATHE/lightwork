@@ -66,6 +66,9 @@ final class PuffFlats {
     private static final double SAG_STEPS = 1.0;
     /** The columns round a chunk that are filled too: its apron, and those the tidying looks at. */
     static final int AROUND = 4;
+    private static final int SPAN = ChunkKey.CELLS + 2 * AROUND;
+    /** How many columns a chunk's puffs are filled into. */
+    static final int COLUMNS = SPAN * SPAN;
     /** The outlines are only tidied while a box is narrower than this share of the spacing; wider ones hold a puff or two. */
     private static final double TIDY_UNDER = 0.3;
 
@@ -86,8 +89,13 @@ final class PuffFlats {
     /** The furthest a puff reaches from its cell's corner, in blocks: how far round a chunk the level's noises are read. */
     static double reach(LayeredLevels.Grid grid) {
         Layout layout = layout(grid);
-        return layout.spacing * (1.5 + ROW_SHIFT + layout.mostRadius * (1.0 + RADIUS_VARIES)
-            * (MOST_LOBE_OUT * Math.sqrt(ROLL_STRETCH) + MOST_LOBE * (1.0 + RIM)));
+        return layout.spacing * (1.5 + ROW_SHIFT) + reachOfOne(grid);
+    }
+
+    /** The furthest a puff reaches from its own middle, its lobes included, in blocks. */
+    static double reachOfOne(LayeredLevels.Grid grid) {
+        Layout layout = layout(grid);
+        return layout.spacing * layout.mostRadius * (1.0 + RADIUS_VARIES) * (MOST_LOBE_OUT * Math.sqrt(ROLL_STRETCH) + MOST_LOBE * (1.0 + RIM));
     }
 
     /**
@@ -109,28 +117,35 @@ final class PuffFlats {
      * @param seed    the level's own
      * @param cos     the level's heading, which its rolls are drawn out along
      * @param room    the steps the clouds may stand in
+     * @param into    the room of {@link #COLUMNS} columns they are filled into, which holds them until it is used again
      */
-    static PuffColumns columns(ChunkKey key, LayeredLevels.Grid grid, long seed, double cos, double sin, int room, Depth depth) {
+    static PuffColumns columns(ChunkKey key, LayeredLevels.Grid grid, long seed, double cos, double sin, int room, PuffColumns.Room into, Depth depth) {
         Layout layout = layout(grid);
         int scale = key.scale();
         int box = grid.cell() * scale;
-        int span = ChunkKey.CELLS + 2 * AROUND;
+        int span = SPAN;
         long puffSeed = LayeredNoise.hash(seed, 0x90FF);
         PuffColumns columns = new PuffColumns(grid.cell(), scale, key.firstCellX() / scale - AROUND, key.firstCellZ() / scale - AROUND, span, span, room,
-            LayeredNoise.hash(puffSeed, 1));
+            LayeredNoise.hash(puffSeed, 1), into);
         double minX = (double) columns.minX * box;
         double minZ = (double) columns.minZ * box;
         double reach = reach(grid);
+        double reachOfOne = reachOfOne(grid);
+        double maxX = minX + span * box;
+        double maxZ = minZ + span * box;
         int fromX = (int) Math.floor((minX - reach) / layout.spacing);
-        int toX = (int) Math.floor((minX + span * box + reach) / layout.spacing);
+        int toX = (int) Math.floor((maxX + reach) / layout.spacing);
         int fromZ = (int) Math.floor((minZ - reach) / layout.spacing);
-        int toZ = (int) Math.floor((minZ + span * box + reach) / layout.spacing);
+        int toZ = (int) Math.floor((maxZ + reach) / layout.spacing);
         for (int cellZ = fromZ; cellZ <= toZ; cellZ++) {
             for (int cellX = fromX; cellX <= toX; cellX++) {
                 long hash = LayeredNoise.hash(puffSeed, cellX, cellZ);
                 double x = (cellX + 0.5 + ((cellZ & 1) == 0 ? 0.0 : ROW_SHIFT) + JITTER * (2.0 * LayeredNoise.unit(LayeredNoise.hash(hash, 1)) - 1.0))
                     * layout.spacing;
                 double z = (cellZ + 0.5 + JITTER * (2.0 * LayeredNoise.unit(LayeredNoise.hash(hash, 2)) - 1.0)) * layout.spacing;
+                if (x < minX - reachOfOne || x > maxX + reachOfOne || z < minZ - reachOfOne || z > maxZ + reachOfOne) {
+                    continue;
+                }
                 double deep = depth.at(x, z);
                 if (deep > 0.0) {
                     Puff puff = puff(layout, grid, seed, hash, x, z, Math.min(deep, 1.0), cos, sin);

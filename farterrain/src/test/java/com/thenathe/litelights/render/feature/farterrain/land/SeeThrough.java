@@ -35,6 +35,11 @@ public final class SeeThrough {
     /** Water's faces: far water is drawn over what lies behind its surface, so a line through it is covered. */
     private final long[] waterFaces;
 
+    /** Tells columns apart. */
+    private interface Columns {
+        boolean test(int x, int z);
+    }
+
     private static EdgeHollows hollowsAt(EdgeHollows[] hollows, int tx, int tz) {
         return tx < 0 || tz < 0 || tx >= TILES || tz >= TILES ? null : hollows[tx + tz * TILES];
     }
@@ -250,6 +255,38 @@ public final class SeeThrough {
         return holes;
     }
 
+    /**
+     * Casts {@code rays} lines of sight from random places in the middle tile's open water, down to its
+     * bed, every way: what a diver sees. The chunk the diver is in (the tile, where that is all the
+     * near terrain can end at) is the near terrain's: its water is as deep as it is, its land is whole
+     * and far land draws nothing in it. Water's faces hide nothing from there, and a line that leaves
+     * the world through its bottom has found a hole.
+     */
+    public List<Hole> castUnderWater(Random random, int rays) {
+        List<Hole> holes = new ArrayList<>();
+        for (int ray = 0; ray < rays; ray++) {
+            int x = TileVoxels.SIZE + random.nextInt(TileVoxels.SIZE);
+            int z = TileVoxels.SIZE + random.nextInt(TileVoxels.SIZE);
+            int top = tops[x + z * SPAN];
+            int bed = top;
+            while (bed >= 0 && medium(x, bed, z) == 'W') {
+                bed--;
+            }
+            if (top < 0 || bed == top) {
+                continue;
+            }
+            int y = bed + 1 + random.nextInt(top - bed);
+            double yaw = random.nextDouble() * Math.PI * 2;
+            double pitch = Math.toRadians(random.nextDouble() * 180 - 90);
+            Hole hole = trace(x + random.nextDouble(), y + random.nextDouble(), z + random.nextDouble(), Math.cos(yaw) * Math.cos(pitch),
+                -Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), nearChunk(x, z));
+            if (hole != null) {
+                holes.add(hole);
+            }
+        }
+        return holes;
+    }
+
     /** One line of sight toward (x, y, z) along (dx, dy, dz), from where it enters the three tiles' box. */
     public Hole castOne(double targetX, double targetY, double targetZ, double dx, double dy, double dz) {
         double far = 4 * SPAN + height;
@@ -286,6 +323,24 @@ public final class SeeThrough {
             // The line starts inside land at the box's side: no view from outside.
             return null;
         }
+        return trace(px, py, pz, dx, dy, dz, null);
+    }
+
+    /** The columns the near terrain draws round a diver at (x, z). */
+    private Columns nearChunk(int x, int z) {
+        int level = tiles[4].level;
+        int size = level > FarMesher.CHUNK_CURTAIN_LEVEL ? TileVoxels.SIZE : 16 >> level;
+        return (nx, nz) -> nx / size == x / size && nz / size == z / size;
+    }
+
+    /**
+     * Follows a line of sight from a place within the box until a face stops it, it leaves the box or it
+     * finds a hole; from the open sky, or with {@code near} from under water in those columns.
+     */
+    private Hole trace(double px, double py, double pz, double dx, double dy, double dz, Columns near) {
+        int x = clamp((int) Math.floor(px), SPAN);
+        int y = clamp((int) Math.floor(py), height);
+        int z = clamp((int) Math.floor(pz), SPAN);
         int stepX = dx > 0 ? 1 : -1;
         int stepY = dy > 0 ? 1 : -1;
         int stepZ = dz > 0 ? 1 : -1;
@@ -297,7 +352,7 @@ public final class SeeThrough {
         double maxZ = (dz > 0 ? z + 1 - pz : pz - z) * deltaZ;
         StringBuilder path = new StringBuilder();
         List<Boolean> edges = new ArrayList<>();
-        char last = 'S';
+        char last = medium(x, y, z);
         for (int steps = 0; steps < 4 * (SPAN * 2 + height); steps++) {
             int face;
             int nx = x;
@@ -316,10 +371,23 @@ public final class SeeThrough {
                 maxZ += deltaZ;
                 face = stepZ > 0 ? FarQuad.NORTH : FarQuad.SOUTH;
             }
-            if (nx < 0 || nz < 0 || nx >= SPAN || nz >= SPAN || ny < 0 || ny >= height) {
+            if (nx < 0 || nz < 0 || nx >= SPAN || nz >= SPAN || ny >= height) {
                 return null;
             }
-            if (hasFace(nx, ny, nz, face) || hasFace(waterFaces, nx, ny, nz, face)) {
+            if (ny < 0) {
+                return near == null ? null : new Hole(x, y, z, "the void", dx, dy, dz);
+            }
+            if (near != null && near.test(nx, nz)) {
+                if (medium(nx, ny, nz) == 'X') {
+                    return null;
+                }
+                last = medium(nx, ny, nz);
+                x = nx;
+                y = ny;
+                z = nz;
+                continue;
+            }
+            if (hasFace(nx, ny, nz, face) || near == null && hasFace(waterFaces, nx, ny, nz, face)) {
                 return null;
             }
             boolean acrossEdge = tileIndex(x, z) != tileIndex(nx, nz);

@@ -22,7 +22,7 @@ package com.thenathe.litelights.render.feature.water;
 public final class GroundLeavesGrid {
     public static final int SIZE = FluidColumnGrid.SIZE;
     private static final int WRAP = SIZE - 1;
-    private static final int RADIUS = 2;
+    static final int RADIUS = 2;
     /** Marks a known canopy colour and a ground column; the low 24 bits hold the colour or the height. */
     private static final int PRESENT = 1 << 24;
     private static final int HEIGHT_MASK = 0xFFF;
@@ -47,6 +47,11 @@ public final class GroundLeavesGrid {
         canopy[index] = canopyColour < 0 ? 0 : PRESENT | (canopyColour & 0xFFFFFF);
         ground[index] = groundY == Integer.MIN_VALUE ? 0 : PRESENT | Math.clamp(groundY - minY, 0, HEIGHT_MASK);
         tints[index] = 0;
+    }
+
+    /** The ground's tint of a recorded column, for when it is known before a texel needs it. */
+    void setTint(int x, int z, int tint) {
+        tints[index(x, z)] = PRESENT | (tint & 0xFFFFFF);
     }
 
     /** Everything recorded of a column in one number, to compare it with what was recorded before (50 bits). */
@@ -78,7 +83,9 @@ public final class GroundLeavesGrid {
                 if (used == 0 || ground[index] == 0) {
                     continue;
                 }
-                tints[index] = PRESENT | (groundTints.tint(worldX, minY + (ground[index] & HEIGHT_MASK), worldZ) & 0xFFFFFF);
+                if (tints[index] == 0) {
+                    tints[index] = PRESENT | (groundTints.tint(worldX, minY + (ground[index] & HEIGHT_MASK), worldZ) & 0xFFFFFF);
+                }
                 if (tints[index] != used) {
                     return false;
                 }

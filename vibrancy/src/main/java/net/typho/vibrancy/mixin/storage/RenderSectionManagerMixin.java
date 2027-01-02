@@ -1,6 +1,7 @@
 package net.typho.vibrancy.mixin.storage;
 
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.vibrancyvulkanized.air.HiddenLight;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
@@ -37,7 +38,7 @@ public class RenderSectionManagerMixin {
             return;
         }
 
-        HiddenLight.onSectionBuilt(section, ((ChunkBuildOutputExt) output).vibrancy$getContents());
+        WorkNames.run("Lightwork hidden lights", () -> HiddenLight.onSectionBuilt(section, ((ChunkBuildOutputExt) output).vibrancy$getContents()));
     }
 
     @Inject(
@@ -71,9 +72,11 @@ public class RenderSectionManagerMixin {
             return;
         }
 
-        for (BuilderTaskOutput result : results) {
-            if (result instanceof ChunkBuildOutput) {
-                Vibrancy.onSectionChanged(result.section);
+        try (var ignored = WorkNames.zone("Lightwork lights of built sections")) {
+            for (BuilderTaskOutput result : results) {
+                if (result instanceof ChunkBuildOutput) {
+                    Vibrancy.onSectionChanged(result.section);
+                }
             }
         }
     }

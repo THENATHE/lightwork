@@ -11,16 +11,21 @@ public final class SectionEncoder {
     public static final int[] ALL_EMPTY = new int[0];
     public static final int[] ALL_SOLID = new int[0];
 
-    /** The section with a block of padding on every side, so that looking around a block never leaves the array. */
-    private static final int PADDED = 18;
-    private static final int LAYER = PADDED * PADDED;
-    /** Further than any block of a section is from another. */
-    private static final byte NOWHERE_NEAR = 64;
-    /** The thirteen neighbours that come before a block when the section is gone through in order; the other thirteen are their opposites. */
-    private static final int[] EARLIER = earlierNeighbours();
+    /** Four rows of 16 blocks along x to a long, z before y, so that a whole section fits in these. */
+    private static final int WORDS = GridFormat.BLOCKS / Long.SIZE;
+    private static final int WORDS_PER_LAYER = WORDS / 16;
+    /** Every block of a long's four rows but the last of each row. */
+    private static final long ALL_BUT_LAST_IN_ROW = 0x7FFF7FFF7FFF7FFFL;
+    /** The lowest bit of each block's four in a record. */
+    private static final long LOWEST_OF_FOUR = 0x1111111111111111L;
+    private static final int BITS_PER_BLOCK = 4;
 
-    /** How far each block is from the nearest one that isn't air, counting a step along a diagonal as one. */
-    private final byte[] distance = new byte[PADDED * LAYER];
+    /** The blocks that aren't air, a bit for each. */
+    private final long[] occupied = new long[WORDS];
+    private final long[] reached = new long[WORDS];
+    private final long[] grown = new long[WORDS];
+    /** One bit of what each empty block has for its four, for all of them: the lowest bits come first. */
+    private final long[][] clear = new long[BITS_PER_BLOCK][WORDS];
     private final int[] special = new int[GridFormat.BLOCKS / 32];
     /** The word of each special block by its place in the section; the record lists them in that order. */
     private final int[] entries = new int[GridFormat.BLOCKS];
@@ -30,28 +35,8 @@ public final class SectionEncoder {
     private int specialCount;
     private int sides;
 
-    private static int[] earlierNeighbours() {
-        int[] offsets = new int[13];
-        int count = 0;
-        for (int y = -1; y <= 1; y++) {
-            for (int z = -1; z <= 1; z++) {
-                for (int x = -1; x <= 1; x++) {
-                    int offset = x + z * PADDED + y * LAYER;
-                    if (offset < 0) {
-                        offsets[count++] = offset;
-                    }
-                }
-            }
-        }
-        return offsets;
-    }
-
-    private static int padded(int x, int y, int z) {
-        return x + 1 + (z + 1) * PADDED + (y + 1) * LAYER;
-    }
-
     public void start() {
-        Arrays.fill(distance, NOWHERE_NEAR);
+        Arrays.fill(occupied, 0L);
         Arrays.fill(special, 0);
         solidCount = 0;
         specialCount = 0;
@@ -85,7 +70,8 @@ public final class SectionEncoder {
     }
 
     private void occupy(int x, int y, int z) {
-        distance[padded(x, y, z)] = 0;
+        int block = GridFormat.blockIndex(x, y, z);
+        occupied[block >> 6] |= 1L << block;
         sides |= atEdge(x, 0) | atEdge(y, 1) | atEdge(z, 2);
     }
 
@@ -110,18 +96,9 @@ public final class SectionEncoder {
                 return ALL_SOLID;
             }
         }
-        measureDistances();
         int[] record = new int[specialCount == 0 ? GridFormat.WORDS_WITHOUT_SPECIALS : GridFormat.ENTRIES_AT + specialCount];
-        for (int block = 0; block < GridFormat.BLOCKS; block++) {
-            int away = distance[padded(block & 15, block >> 8, block >> 4 & 15)];
-            int value;
-            if (away > 0) {
-                value = GridFormat.FIRST_CLEAR + Math.min(away - 1, GridFormat.MOST_CLEAR);
-            } else {
-                value = (special[block >> 5] >>> (block & 31) & 1) != 0 ? sorts[block] : GridFormat.BLOCK_SOLID;
-            }
-            record[GridFormat.BLOCKS_AT + (block >> 3)] |= value << (block & 7) * 4;
-        }
+        measureClearRoom();
+        putClearRoom(record);
         if (specialCount == 0) {
             return record;
         }
@@ -132,36 +109,81 @@ public final class SectionEncoder {
             for (int bits = special[word]; bits != 0; bits &= bits - 1) {
                 int block = word << 5 | Integer.numberOfTrailingZeros(bits);
                 record[GridFormat.ENTRIES_AT + before++] = entries[block];
+                // a block that is neither solid nor empty has nothing there yet, and solid ones keep their zero
+                record[GridFormat.BLOCKS_AT + (block >> 3)] |= sorts[block] << (block & 7) * BITS_PER_BLOCK;
             }
         }
         return record;
     }
 
-    /** Once through the section forwards and once backwards, each block taking one more than the least of its neighbours. */
-    private void measureDistances() {
-        for (int y = 0; y < 16; y++) {
-            for (int z = 0; z < 16; z++) {
-                int at = padded(0, y, z);
-                for (int x = 0; x < 16; x++, at++) {
-                    int least = distance[at];
-                    for (int offset : EARLIER) {
-                        least = Math.min(least, distance[at + offset] + 1);
-                    }
-                    distance[at] = (byte) least;
-                }
+    /**
+     * How far each empty block is from the nearest one that isn't, counting a step along a diagonal as one. What isn't air
+     * grows by a block in every direction at a time, and what is reached with a step is as far away as there were steps.
+     */
+    private void measureClearRoom() {
+        for (long[] bit : clear) {
+            Arrays.fill(bit, 0L);
+        }
+        System.arraycopy(occupied, 0, reached, 0, WORDS);
+        boolean isAllReached = false;
+        for (int room = 0; room < GridFormat.MOST_CLEAR && !isAllReached; room++) {
+            grow();
+            isAllReached = true;
+            for (int word = 0; word < WORDS; word++) {
+                putClear(word, grown[word] & ~reached[word], GridFormat.FIRST_CLEAR + room);
+                reached[word] = grown[word];
+                isAllReached &= grown[word] == -1L;
             }
         }
-        for (int y = 15; y >= 0; y--) {
-            for (int z = 15; z >= 0; z--) {
-                int at = padded(15, y, z);
-                for (int x = 15; x >= 0; x--, at--) {
-                    int least = distance[at];
-                    for (int offset : EARLIER) {
-                        least = Math.min(least, distance[at - offset] + 1);
-                    }
-                    distance[at] = (byte) least;
-                }
+        for (int word = 0; word < WORDS && !isAllReached; word++) {
+            putClear(word, ~reached[word], GridFormat.FIRST_CLEAR + GridFormat.MOST_CLEAR);
+        }
+    }
+
+    private void putClear(int word, long blocks, int value) {
+        for (int bit = 0; bit < BITS_PER_BLOCK; bit++) {
+            if ((value >> bit & 1) != 0) {
+                clear[bit][word] |= blocks;
             }
+        }
+    }
+
+    /** {@link #reached} with every block around it, in {@link #grown}: along x and z within each layer, then from layer to layer. */
+    private void grow() {
+        for (int layer = 0; layer < WORDS; layer += WORDS_PER_LAYER) {
+            long before = 0L;
+            long rows = alongRows(reached[layer]);
+            for (int word = layer; word < layer + WORDS_PER_LAYER; word++) {
+                long after = word + 1 < layer + WORDS_PER_LAYER ? alongRows(reached[word + 1]) : 0L;
+                grown[word] = rows | rows << 16 | before >>> 48 | rows >>> 16 | after << 48;
+                before = rows;
+                rows = after;
+            }
+        }
+        for (int column = 0; column < WORDS_PER_LAYER; column++) {
+            long below = 0L;
+            for (int word = column; word < WORDS; word += WORDS_PER_LAYER) {
+                long here = grown[word];
+                long above = word + WORDS_PER_LAYER < WORDS ? grown[word + WORDS_PER_LAYER] : 0L;
+                grown[word] = below | here | above;
+                below = here;
+            }
+        }
+    }
+
+    private static long alongRows(long rows) {
+        return rows | (rows & ALL_BUT_LAST_IN_ROW) << 1 | rows >>> 1 & ALL_BUT_LAST_IN_ROW;
+    }
+
+    private void putClearRoom(int[] record) {
+        for (int row = 0; row < GridFormat.BLOCKS / 16; row++) {
+            long blocks = 0L;
+            for (int bit = 0; bit < BITS_PER_BLOCK; bit++) {
+                long ofRow = clear[bit][row >> 2] >>> (row & 3) * 16 & 0xFFFFL;
+                blocks |= Long.expand(ofRow, LOWEST_OF_FOUR) << bit;
+            }
+            record[GridFormat.BLOCKS_AT + row * 2] = (int) blocks;
+            record[GridFormat.BLOCKS_AT + row * 2 + 1] = (int) (blocks >>> 32);
         }
     }
 }

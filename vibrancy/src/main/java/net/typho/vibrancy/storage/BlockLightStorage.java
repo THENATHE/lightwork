@@ -2,6 +2,7 @@ package net.typho.vibrancy.storage;
 
 import com.thenathe.litelights.api.SharedBlocks;
 import com.thenathe.vibrancyvulkanized.air.HiddenLight;
+import com.thenathe.vibrancyvulkanized.air.LampPlaces;
 import com.thenathe.vibrancyvulkanized.air.SectionChange;
 import com.thenathe.vibrancyvulkanized.render.LampBox;
 import com.thenathe.vibrancyvulkanized.render.LampPatches;
@@ -23,6 +24,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.typho.vibrancy.BlockLightType;
+import org.jspecify.annotations.Nullable;
 
 /** The raytraced lights in a region. Subtle lights are in {@link SubtleLightStorage}, as they reach into neighbouring sections. */
 public final class BlockLightStorage implements AutoCloseable {
@@ -67,8 +69,8 @@ public final class BlockLightStorage implements AutoCloseable {
         HiddenLight.onRegionRemoved(region);
     }
 
-    /** Called for the sections in this region. */
-    public void updateLights(RenderSection section) {
+    /** Called for the sections in this region. {@code places} is where the lamps are, or null to look at every block. */
+    public void updateLights(RenderSection section, @Nullable LampPlaces places) {
         var old = takeLights(raytracedLights, section);
         var oldShadows = takeLights(shadowLights, section);
         var oldLava = takeLights(lavaShadows, section);
@@ -95,61 +97,64 @@ public final class BlockLightStorage implements AutoCloseable {
         if (yIndex >= 0 && yIndex < chunk.getSections().length) {
             var chunkSection = chunk.getSection(yIndex);
 
-            // the palette can still list blocks that are no longer there
-            boolean maybeRaytraced = chunkSection.maybeHas(registry::containsKey);
-            boolean maybeSubtle = chunkSection.maybeHas(subtleRegistry::containsKey);
-            boolean maybeCasting = chunkSection.maybeHas(casters::containsKey);
             boolean maybeShared = SharedBlocks.mayBeIn(section.getPosition().asLong());
+            // what stands together in one block isn't among the places
+            var lamps = maybeShared ? null : places;
+            // the palette can still list blocks that are no longer there
+            boolean maybeRaytraced = lamps != null || chunkSection.maybeHas(registry::containsKey);
+            boolean maybeSubtle = lamps != null || chunkSection.maybeHas(subtleRegistry::containsKey);
+            boolean maybeCasting = lamps != null || chunkSection.maybeHas(casters::containsKey);
 
-            if (maybeRaytraced || maybeSubtle || maybeCasting || maybeShared) {
+            if (nextPlace(lamps, 0) >= 0 && (maybeRaytraced || maybeSubtle || maybeCasting || maybeShared)) {
+                // read past the section's own getBlockState, which other mods wrap and which is called for every block here
+                var states = chunkSection.getStates();
                 // most blocks are the same as the one before them, so what the registries say is kept from one to the next
                 BlockState last = null;
                 boolean isRaytraced = false;
                 BlockLightType.Subtle.Info lastSubtle = null;
                 ShadowCasters.Caster caster = null;
 
-                for (int x = 0; x < 16; x++) {
-                    for (int y = 0; y < 16; y++) {
-                        for (int z = 0; z < 16; z++) {
-                            BlockState state = chunkSection.getBlockState(x, y, z);
+                for (int index = nextPlace(lamps, 0); index >= 0; index = nextPlace(lamps, index + 1)) {
+                    int x = LampPlaces.x(index);
+                    int y = LampPlaces.y(index);
+                    int z = LampPlaces.z(index);
+                    BlockState state = states.get(x, y, z);
 
-                            if (state != last) {
-                                last = state;
-                                isRaytraced = maybeRaytraced && registry.containsKey(state);
-                                lastSubtle = maybeSubtle ? subtleRegistry.get(state) : null;
-                                caster = maybeCasting ? casters.get(state) : null;
-                            }
+                    if (state != last) {
+                        last = state;
+                        isRaytraced = maybeRaytraced && registry.containsKey(state);
+                        lastSubtle = maybeSubtle ? subtleRegistry.get(state) : null;
+                        caster = maybeCasting ? casters.get(state) : null;
+                    }
 
-                            if (maybeShared && !state.isAir()) {
-                                var pos = new BlockPos(x + section.getOriginX(), y + section.getOriginY(), z + section.getOriginZ());
-                                var pieces = SharedBlocks.at(level, pos, state);
+                    if (maybeShared && !state.isAir()) {
+                        var pos = new BlockPos(x + section.getOriginX(), y + section.getOriginY(), z + section.getOriginZ());
+                        var pieces = SharedBlocks.at(level, pos, state);
 
-                                if (!pieces.isEmpty()) {
-                                    sharedSpaces.add(new SharedSpace(pos, pieces));
-                                    continue;
-                                }
-                            }
-
-                            if (caster != null) {
-                                var pos = new BlockPos(x + section.getOriginX(), y + section.getOriginY(), z + section.getOriginZ());
-
-                                if (!caster.isLiquid()) {
-                                    glowing.add(new ShadowSpots.Glowing(pos, state, caster));
-                                } else if (y < 15 ? chunkSection.getBlockState(x, y + 1, z).isAir() : level.getBlockState(pos.above()).isAir()) {
-                                    lava.add(new ShadowSpots.Glowing(pos, state, caster));
-                                }
-                            }
-
-                            if (isRaytraced) {
-                                lights.add(new LightBlock(new BlockPos(x + section.getOriginX(), y + section.getOriginY(), z + section.getOriginZ()), state));
-                            }
-
-                            var subtle = lastSubtle;
-
-                            if (subtle != null) {
-                                subtleLights.add(x, y, z, subtle);
-                            }
+                        if (!pieces.isEmpty()) {
+                            sharedSpaces.add(new SharedSpace(pos, pieces));
+                            continue;
                         }
+                    }
+
+                    if (caster != null) {
+                        var pos = new BlockPos(x + section.getOriginX(), y + section.getOriginY(), z + section.getOriginZ());
+
+                        if (!caster.isLiquid()) {
+                            glowing.add(new ShadowSpots.Glowing(pos, state, caster));
+                        } else if (y < 15 ? chunkSection.getBlockState(x, y + 1, z).isAir() : level.getBlockState(pos.above()).isAir()) {
+                            lava.add(new ShadowSpots.Glowing(pos, state, caster));
+                        }
+                    }
+
+                    if (isRaytraced) {
+                        lights.add(new LightBlock(new BlockPos(x + section.getOriginX(), y + section.getOriginY(), z + section.getOriginZ()), state));
+                    }
+
+                    var subtle = lastSubtle;
+
+                    if (subtle != null) {
+                        subtleLights.add(x, y, z, subtle);
                     }
                 }
 
@@ -189,6 +194,15 @@ public final class BlockLightStorage implements AutoCloseable {
         oldLava.values().forEach(RaytracedLight::close);
         oldShared.values().forEach(RaytracedLight::close);
         SubtleLightStorage.setLights(section.getPosition(), subtleLights.build());
+    }
+
+    /** The first place from {@code index} on that has to be looked at, or -1 if there is no other. */
+    private static int nextPlace(@Nullable LampPlaces places, int index) {
+        if (places != null) {
+            return places.next(index);
+        }
+
+        return index < LampPlaces.BLOCKS ? index : -1;
     }
 
     /**

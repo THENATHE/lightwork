@@ -49,9 +49,9 @@ final class MovingLamps {
     private static final int WALLS_SHOWN_SHIFT = 24;
     private static final int NOT_LIT = -1;
     /** How many lamps an entity can be out of sight for, the first ones ({@code moving_lamps.glsl}). */
-    private static final int HIDDEN_LAMPS = 16;
+    static final int HIDDEN_LAMPS = 16;
     /** Where the bits for those are, above {@link #answersHalvings}. */
-    private static final int HIDDEN_LAMPS_SHIFT = 2;
+    static final int HIDDEN_LAMPS_SHIFT = 2;
     /** Models of blocks can reach out of their section by this much. */
     private static final double MODEL_SLACK = 1.0;
 
@@ -261,7 +261,7 @@ final class MovingLamps {
                     region.getOriginX() - frame.camera.intX,
                     region.getOriginY() - frame.camera.intY,
                     region.getOriginZ() - frame.camera.intZ,
-                    shadows.areAnswers() ? answersHalvings + (GridRays.torchShadows().sparesRays() ? LampsTogether.TEXELS_SHARE : 0) : 0.0F,
+                    shadows.areAnswers() ? LampsTogether.howToReadAnswers(answersHalvings) + (GridRays.torchShadows().sparesRays() ? LampsTogether.TEXELS_SHARE : 0) : 0.0F,
                     frame.ageOf(region),
                     region.getId(),
                     frame)
@@ -337,7 +337,7 @@ final class MovingLamps {
                         (float) (frame.camera.x - frame.camera.intX),
                         (float) (frame.camera.y - frame.camera.intY),
                         (float) (frame.camera.z - frame.camera.intZ),
-                        lampsLeftOut << HIDDEN_LAMPS_SHIFT | (shadows.areAnswers() ? answersHalvings : 0),
+                        lampsLeftOut << HIDDEN_LAMPS_SHIFT | (shadows.areAnswers() ? LampsTogether.howToReadAnswers(answersHalvings) : 0),
                         0.0F,
                         batch.getLayers(),
                         frame);

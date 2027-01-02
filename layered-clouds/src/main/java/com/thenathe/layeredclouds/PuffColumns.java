@@ -21,8 +21,10 @@ final class PuffColumns {
     final int minZ;
     final int width;
     final int depth;
+    /** The columns' steps, in arrays that may be longer than the patch is. */
     final long[] low;
     final long[] high;
+    private final int columns;
     /** The grid's cells, which the noise is measured in, and how wide a column is, in blocks. */
     private final int cell;
     private final int box;
@@ -36,6 +38,11 @@ final class PuffColumns {
      * @param mostSteps the step no cloud reaches past
      */
     PuffColumns(int cell, int scale, int minX, int minZ, int width, int depth, int mostSteps, long seed) {
+        this(cell, scale, minX, minZ, width, depth, mostSteps, seed, Room.ofThread(width * depth));
+    }
+
+    /** In arrays another patch was filled into before, which is gone with this. */
+    PuffColumns(int cell, int scale, int minX, int minZ, int width, int depth, int mostSteps, long seed, Room room) {
         this.cell = cell;
         box = cell * scale;
         this.minX = minX;
@@ -44,8 +51,55 @@ final class PuffColumns {
         this.depth = depth;
         this.mostSteps = mostSteps;
         this.seed = seed;
-        low = new long[width * depth];
-        high = new long[width * depth];
+        low = room.low;
+        high = room.high;
+        columns = width * depth;
+        Arrays.fill(low, 0, columns, 0L);
+        Arrays.fill(high, 0, columns, 0L);
+    }
+
+    /** What a patch of so many columns, or fewer, is filled into. */
+    static final class Room {
+        private static final ThreadLocal<Room> OF_THREAD = ThreadLocal.withInitial(() -> new Room(0));
+
+        private final long[] low;
+        private final long[] high;
+
+        Room(int columns) {
+            low = new long[columns];
+            high = new long[columns];
+        }
+
+        /** The calling thread's own, for a patch that is read before the thread fills another. */
+        private static Room ofThread(int columns) {
+            Room room = OF_THREAD.get();
+            if (room.low.length < columns) {
+                room = new Room(columns);
+                OF_THREAD.set(room);
+            }
+            return room;
+        }
+    }
+
+    /** Steps by column for the time a patch is evened out, each at least as long as it has columns and with anything in it. */
+    private static final class Work {
+        private static final ThreadLocal<Work> OF_THREAD = ThreadLocal.withInitial(Work::new);
+
+        private long[] low = new long[0];
+        private long[] high = low;
+        private long[] otherLow = low;
+        private long[] otherHigh = low;
+
+        static Work with(int columns) {
+            Work work = OF_THREAD.get();
+            if (work.low.length < columns) {
+                work.low = new long[columns];
+                work.high = new long[columns];
+                work.otherLow = new long[columns];
+                work.otherHigh = new long[columns];
+            }
+            return work;
+        }
     }
 
     /**
@@ -152,15 +206,17 @@ final class PuffColumns {
         for (int pass = 0; pass < STAIR_PASSES; pass++) {
             cutStairs();
         }
-        long[] beforeLow = low.clone();
-        long[] beforeHigh = high.clone();
+        // Not in the array that tidying works in.
+        Work work = Work.with(columns);
+        System.arraycopy(low, 0, work.otherLow, 0, columns);
+        System.arraycopy(high, 0, work.otherHigh, 0, columns);
         long boxes = count();
         tidyOutlines();
         if (count() < boxes * (1.0 - MOST_TIDIED)) {
-            System.arraycopy(beforeLow, 0, low, 0, low.length);
-            System.arraycopy(beforeHigh, 0, high, 0, high.length);
+            System.arraycopy(work.otherLow, 0, low, 0, columns);
+            System.arraycopy(work.otherHigh, 0, high, 0, columns);
         }
-        for (int index = 0; index < low.length; index++) {
+        for (int index = 0; index < columns; index++) {
             closeSlits(index);
         }
         keepLargestPiece();
@@ -178,8 +234,11 @@ final class PuffColumns {
 
     /** Takes the top box off every upright stretch of three with open air over it, and the lowest off one with air under it. */
     private void cutStairs() {
-        long[] cutLow = new long[low.length];
-        long[] cutHigh = new long[low.length];
+        Work work = Work.with(columns);
+        long[] cutLow = work.low;
+        long[] cutHigh = work.high;
+        Arrays.fill(cutLow, 0, columns, 0L);
+        Arrays.fill(cutHigh, 0, columns, 0L);
         for (int z = 0; z < depth; z++) {
             for (int x = 0; x < width; x++) {
                 int index = x + z * width;
@@ -206,7 +265,7 @@ final class PuffColumns {
                 }
             }
         }
-        for (int index = 0; index < low.length; index++) {
+        for (int index = 0; index < columns; index++) {
             low[index] &= ~cutLow[index];
             high[index] &= ~cutHigh[index];
         }
@@ -227,7 +286,8 @@ final class PuffColumns {
 
     /** Keeps the boxes with at least four of their eight neighbours, counted for all the steps of a column at once. */
     private void dropKnobs(long[] steps) {
-        long[] before = steps.clone();
+        long[] before = Work.with(columns).low;
+        System.arraycopy(steps, 0, before, 0, columns);
         for (int z = 0; z < depth; z++) {
             for (int x = 0; x < width; x++) {
                 long here = before[x + z * width];
@@ -257,7 +317,8 @@ final class PuffColumns {
 
     /** Keeps the boxes with two side neighbours at least, and fills the holes with four. */
     private void tidy(long[] steps) {
-        long[] before = steps.clone();
+        long[] before = Work.with(columns).low;
+        System.arraycopy(steps, 0, before, 0, columns);
         for (int z = 0; z < depth; z++) {
             for (int x = 0; x < width; x++) {
                 long west = at(before, x - 1, z);
@@ -279,7 +340,7 @@ final class PuffColumns {
 
     private long count() {
         long boxes = 0;
-        for (int index = 0; index < low.length; index++) {
+        for (int index = 0; index < columns; index++) {
             boxes += Long.bitCount(low[index]) + Long.bitCount(high[index]);
         }
         return boxes;
@@ -287,15 +348,20 @@ final class PuffColumns {
 
     /** Drops every box not joined through faces to the piece with the most boxes. */
     private void keepLargestPiece() {
-        long[] leftLow = low.clone();
-        long[] leftHigh = high.clone();
-        long[] pieceLow = new long[low.length];
-        long[] pieceHigh = new long[low.length];
+        Work work = Work.with(columns);
+        long[] leftLow = work.low;
+        long[] leftHigh = work.high;
+        long[] pieceLow = work.otherLow;
+        long[] pieceHigh = work.otherHigh;
+        System.arraycopy(low, 0, leftLow, 0, columns);
+        System.arraycopy(high, 0, leftHigh, 0, columns);
+        Arrays.fill(pieceLow, 0, columns, 0L);
+        Arrays.fill(pieceHigh, 0, columns, 0L);
         long most = 0;
         long left = count();
-        Arrays.fill(low, 0L);
-        Arrays.fill(high, 0L);
-        for (int start = 0; start < leftLow.length && left > most; start++) {
+        Arrays.fill(low, 0, columns, 0L);
+        Arrays.fill(high, 0, columns, 0L);
+        for (int start = 0; start < columns && left > most; start++) {
             while ((leftLow[start] | leftHigh[start]) != 0L) {
                 long boxes = takePiece(leftLow, leftHigh, start, pieceLow, pieceHigh);
                 left -= boxes;
@@ -303,7 +369,7 @@ final class PuffColumns {
                 if (largest) {
                     most = boxes;
                 }
-                for (int index = 0; index < pieceLow.length; index++) {
+                for (int index = 0; index < columns; index++) {
                     if (largest) {
                         low[index] = pieceLow[index];
                         high[index] = pieceHigh[index];

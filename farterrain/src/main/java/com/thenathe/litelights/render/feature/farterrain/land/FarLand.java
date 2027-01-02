@@ -2,6 +2,7 @@ package com.thenathe.litelights.render.feature.farterrain.land;
 
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.thenathe.litelights.api.CameraView;
 import com.thenathe.litelights.api.FarTerrainState;
 import com.thenathe.litelights.api.FeatureStates;
 import com.thenathe.litelights.api.FrameAccess;
@@ -19,6 +20,7 @@ import com.thenathe.litelights.api.RenderPasses;
 import com.thenathe.litelights.api.WorkProgress;
 import com.thenathe.litelights.api.WorldIdentity;
 import com.thenathe.litelights.render.feature.farterrain.FarLandSnow;
+import com.thenathe.litelights.seedhelper.RulesSignal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -56,6 +58,7 @@ public final class FarLand implements FarTerrainState {
     private @Nullable SeedGeneration seedGeneration;
     private final FarLandPass pass = new FarLandPass();
     private final FarBeams beams = new FarBeams();
+    private final FarSmoothing smoothing = new FarSmoothing();
     /** The visual snow's Snow on far terrain. */
     private final FarLandSnow snow = new FarLandSnow();
     private @Nullable FarLandSession session;
@@ -102,6 +105,11 @@ public final class FarLand implements FarTerrainState {
         return List.of(FarLandPass.OPEN, FarLandPass.SEAM, FarLandPass.CARDS, FarLandPass.WATER, FarLandPass.LIGHTS);
     }
 
+    /** What smooths distant land, for the first frames' pipelines: it draws in a pass of its own, without depth. */
+    public static RenderPipeline smoothingPipeline() {
+        return FarSmoothing.PIPELINE;
+    }
+
     /** Declares the rows and listens to the world. Called once, as the far terrain module starts. */
     public static void register() {
         FarLand land = INSTANCE;
@@ -109,7 +117,7 @@ public final class FarLand implements FarTerrainState {
         land.seedGeneration = new SeedGeneration(land.settings);
         FeatureStates features = LiteLightsApi.features();
         features.claimPipelines(ModuleFeature.FAR_TERRAIN, FarLandPass.OPEN, FarLandPass.SEAM, FarLandPass.CARDS, FarLandPass.WATER, FarLandPass.WATER_PLAIN,
-            FarLandPass.LIGHTS, FarLandPass.OPEN_SNOW, FarLandPass.SEAM_SNOW, FarLandPass.CARDS_SNOW, FarBeams.PIPELINE);
+            FarLandPass.LIGHTS, FarLandPass.OPEN_SNOW, FarLandPass.SEAM_SNOW, FarLandPass.CARDS_SNOW, FarBeams.PIPELINE, FarSmoothing.PIPELINE);
         LiteLightsApi.provideFarTerrain(land);
         // Other mods' hooks (far terrain's API), and the API they read far terrain through.
         FarTerrainExtensions.load();
@@ -141,13 +149,13 @@ public final class FarLand implements FarTerrainState {
         ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
             FarLandSession open = land.session;
             if (open != null) {
-                open.chunkLoaded(chunk.getPos().x(), chunk.getPos().z());
+                WorkNames.run("Lightwork far terrain", () -> open.chunkLoaded(chunk.getPos().x(), chunk.getPos().z()));
             }
         });
         ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> {
             FarLandSession open = land.session;
             if (open != null) {
-                open.chunkUnloading(level, chunk);
+                WorkNames.run("Lightwork far terrain", () -> open.chunkUnloading(level, chunk));
             }
         });
         ModuleEvents.BLOCK_CHANGED.register((level, pos, oldState, newState) -> {
@@ -163,7 +171,12 @@ public final class FarLand implements FarTerrainState {
             }
         });
         ModuleEvents.LEVEL_CHANGED.register(level -> land.closeSession("the level changed"));
-        ModuleEvents.WORLD_LEFT.register(() -> land.closeSession("the world was left"));
+        ModuleEvents.WORLD_LEFT.register(() -> {
+            land.closeSession("the world was left");
+            if (land.seedGeneration != null) {
+                land.seedGeneration.worldLeft();
+            }
+        });
         ModuleEvents.BLOCK_ATLAS_STITCHED.register(atlas -> {
             FarLandSession open = land.session;
             if (open != null) {
@@ -193,7 +206,17 @@ public final class FarLand implements FarTerrainState {
             if (land.seedGeneration != null) {
                 land.seedGeneration.helperReplied(reply);
             }
+        }, packed -> {
+            if (land.seedGeneration != null) {
+                land.seedGeneration.rulesSent(packed);
+            }
         });
+        // Another mod changed the structure rules of the world played in single player.
+        RulesSignal.listen(server -> Minecraft.getInstance().execute(() -> {
+            if (land.seedGeneration != null) {
+                land.seedGeneration.worldsRulesChanged(server);
+            }
+        }));
         // The game's own /seed reply on a server, read only while the player is waiting for one.
         ClientSendMessageEvents.COMMAND.register(command -> {
             if (land.session != null && land.seedGeneration != null) {
@@ -402,6 +425,11 @@ public final class FarLand implements FarTerrainState {
         if (!wantsPass() || settings == null || !settings.ambientOcclusion.on()) {
             return 0.0f;
         }
+        return landFrom();
+    }
+
+    /** Where far land starts, in blocks across from the camera: the render distance's edge. */
+    private static float landFrom() {
         return Minecraft.getInstance().options.getEffectiveRenderDistance() * 16.0f;
     }
 
@@ -428,10 +456,9 @@ public final class FarLand implements FarTerrainState {
         }
     }
 
-    /** Whether far water, lights or beacon beams are drawn this frame, over water's scene copy. */
+    /** Whether anything is drawn this frame over water's scene copy: far water, lights and beacon beams, or smoothed land. */
     public boolean wantsPassOverScene() {
-        FarLandSession open = session;
-        return drawn && open != null && open.drawsOverScene();
+        return wantsPass();
     }
 
     private boolean drawsWater() {
@@ -439,7 +466,10 @@ public final class FarLand implements FarTerrainState {
         return drawn && open != null && open.drawsWater();
     }
 
-    /** Draws the far water over the copied scene, then the lights and beacon beams, just before translucent terrain. */
+    /**
+     * Draws the far water over the copied scene, smooths distant land and water, then draws the lights and beacon beams, which
+     * stay sharp, just before translucent terrain.
+     */
     public void drawOverScene(RenderTarget mainTarget) {
         FarLandSession open = session;
         if (!drawn || open == null) {
@@ -449,7 +479,11 @@ public final class FarLand implements FarTerrainState {
         // the A/B tool's GPU frame time covers both.
         try {
             boolean plain = settings != null && settings.waterLook.get() == FarLandSettings.WaterLook.PLAIN;
-            open.drawOverScene(mainTarget, pass, beams, LiteLightsApi.frame().camera(), LiteLightsApi.nearTerrain(), plain, farDistance());
+            CameraView camera = LiteLightsApi.frame().camera();
+            NearTerrain near = LiteLightsApi.nearTerrain();
+            open.drawWater(mainTarget, pass, camera, near, plain);
+            smoothing.draw(mainTarget, camera.drawViewProjection(), landFrom(), open.chosenLevelDistance(), farDistance());
+            open.drawLights(mainTarget, pass, beams, camera, near, farDistance());
         } catch (RuntimeException failure) {
             LiteLightsApi.features().failed(ModuleFeature.FAR_TERRAIN, failure);
         }
@@ -523,6 +557,7 @@ public final class FarLand implements FarTerrainState {
         }
         pass.close();
         beams.close();
+        smoothing.close();
     }
 
     /**
@@ -690,10 +725,32 @@ public final class FarLand implements FarTerrainState {
         return open != null && open.seamCovered(chunkX, chunkZ);
     }
 
+    /** For QA: what there is of far land in a block column, level by level, and whether the near terrain covers it. */
+    public List<String> columnForQa(int x, int z) {
+        FarLandSession open = session;
+        return open == null ? List.of() : open.columnForQa(x, z);
+    }
+
+    /** For QA: the chunks within {@code reach} blocks that nothing is drawn for, by why (FarLandSession.undrawnForQa); empty without a session. */
+    public Map<String, List<Long>> undrawnForQa(int reach) {
+        FarLandSession open = session;
+        ClientLevel level = Minecraft.getInstance().level;
+        return open == null || level == null ? Map.of()
+            : open.undrawnForQa(LiteLightsApi.nearTerrain(), level, LiteLightsApi.frame().camera(), reach);
+    }
+
     /** For QA: has Keep refining take the frame rate as under its pause floor, or read it again. */
     public void slowFramesForQa(boolean slow) {
         if (seedGeneration != null) {
             seedGeneration.slowFramesForQa = slow;
+        }
+    }
+
+    /** For QA: far terrain's readings of its own work on the render thread start again. */
+    public void resetFrameWorkForQa() {
+        FrameWork.readProcessorForQa = true;
+        if (session != null) {
+            session.resetFrameWork();
         }
     }
 

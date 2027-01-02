@@ -10,6 +10,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.headroom.client.WorldOpening;
 import com.thenathe.headroom.culling.FaceCulling;
+import com.thenathe.litelights.api.FrameLog;
 import com.thenathe.litelights.api.GpuSections;
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.RoundShadows;
@@ -271,13 +272,14 @@ public final class Vibrancy implements ClientModInitializer {
             for (RenderSection section : ((RenderRegionAccessor) region).vibrancy$sections()) {
                 // the others are looked through when they have their mesh
                 if (section != null && section.isBuilt()) {
-                    blockLightStorage(region).updateLights(section);
+                    blockLightStorage(region).updateLights(section, null);
                 }
             }
         }
     }
 
     public static void onSectionAdded(RenderSection section) {
+        FrameLog.add("n sections added", 1);
         sectionsChangedThisFrame++;
         HiddenLight.onSectionAdded(section);
         // there is no mesh yet, but the lights have to know whose it will be
@@ -295,6 +297,7 @@ public final class Vibrancy implements ClientModInitializer {
 
     /** When it has a new mesh, which is most often because its light changed. */
     public static void onSectionChanged(RenderSection section) {
+        FrameLog.add("n sections meshed", 1);
         sectionsChangedThisFrame++;
 
         if (section.getRegion() == null) {
@@ -303,7 +306,7 @@ public final class Vibrancy implements ClientModInitializer {
 
         RenderRegionExt region = (RenderRegionExt) section.getRegion();
         region.vibrancy$onGeometryChanged();
-        region.vibrancy$getBlockLightStorage().updateLights(section);
+        region.vibrancy$getBlockLightStorage().updateLights(section, region.vibrancy$getContents().lampsOf(section.getSectionIndex()));
         SectionChange change = region.vibrancy$getContents().takeChange(section.getSectionIndex());
 
         if (!change.isNone()) {
@@ -320,15 +323,18 @@ public final class Vibrancy implements ClientModInitializer {
         }
 
         DynamicLights.onSectionChanged(section, change);
-        var seen = new ArrayList<RenderRegion>();
 
-        for (int i = 0; i < SubtleLightStorage.NEIGHBORS; i++) {
-            var pos = SubtleLightStorage.neighbor(section.getPosition(), i);
-            var region = sectionManager.regions.getForChunk(pos.x(), pos.y(), pos.z());
+        // most often one region, and at most eight where a corner of the section is theirs as well
+        for (int x = section.getChunkX() - 1 >> RenderRegion.REGION_WIDTH_SH; x <= section.getChunkX() + 1 >> RenderRegion.REGION_WIDTH_SH; x++) {
+            for (int y = section.getChunkY() - 1 >> RenderRegion.REGION_HEIGHT_SH; y <= section.getChunkY() + 1 >> RenderRegion.REGION_HEIGHT_SH; y++) {
+                for (int z = section.getChunkZ() - 1 >> RenderRegion.REGION_LENGTH_SH; z <= section.getChunkZ() + 1 >> RenderRegion.REGION_LENGTH_SH; z++) {
+                    var region = sectionManager.regions.getForChunk(
+                            x << RenderRegion.REGION_WIDTH_SH, y << RenderRegion.REGION_HEIGHT_SH, z << RenderRegion.REGION_LENGTH_SH);
 
-            if (region != null && !seen.contains(region)) {
-                seen.add(region);
-                blockLightStorage(region).updateNear(section, change);
+                    if (region != null) {
+                        blockLightStorage(region).updateNear(section, change);
+                    }
+                }
             }
         }
     }
@@ -570,6 +576,7 @@ public final class Vibrancy implements ClientModInitializer {
         ReflectionRays.offer(new TracedReflections());
         LightReport.offer(LightReports::read);
         WorldPipelines.expect(LightPipelines::usualOnes);
+        WorldPipelines.expectInOwnPass(LightPipelines::usualOnesOverTheScreen);
         FaceCulling.keepBeside(state -> BlockLightType.Raytraced.registry.containsKey(state));
 
         ClientTickEvents.END_CLIENT_TICK.register(minecraft -> {
@@ -583,8 +590,10 @@ public final class Vibrancy implements ClientModInitializer {
             if (minecraft.level == null) {
                 stop();
             } else {
-                DynamicLights.tick(minecraft);
-                BlockLightInfoLoader.followShadowRows();
+                WorkNames.run("Lightwork light", () -> {
+                    DynamicLights.tick(minecraft);
+                    BlockLightInfoLoader.followShadowRows();
+                });
             }
         });
 

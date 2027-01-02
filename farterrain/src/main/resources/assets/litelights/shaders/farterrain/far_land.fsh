@@ -22,9 +22,8 @@ uniform sampler2D FarLightmap;
 // Past that, the sky's reflection is all a ray finds worth the cost.
 #define LITE_WATER_TRACE_CAP(position) (lite_far_trace_fade(position) > 0.0 ? 12 : 0)
 #define LITE_WATER_TRACE_FADE(position) lite_far_trace_fade(position)
-// The floor of deep far water isn't meshed (no light reaches it); since 1.3.0 a cap at the depth
-// where the light runs out stands in for it (FarMesher), and where there is none the copy holds
-// whatever lies far beyond, the sky or land. The near water has its dark floor under it.
+// Deep far water shows a deep floor's own colour under it whatever the copy holds: the floor
+// meshed there (FarMesher) is a plain one that lies higher in one place than in the next, which shouldn't show.
 #define LITE_WATER_SCENE_BEHIND(scene, position) lite_far_floor_behind(scene, position)
 // Far water covers the scene instead of blending over it (lite_far_water_cover), so it looks over
 // the floor it says lies beneath as the near water looks over its real floor.
@@ -60,22 +59,25 @@ float lite_far_trace_fade(vec3 position) {
 }
 
 // What lies under far water, as the water code sees through it: the copied scene where it is a
-// floor within reach of the light, and the dark of a deep floor where the copy holds something
-// further down the ray than any meshed floor (FarMesher leaves out floors no light reaches, about
-// fifteen blocks down, and caps the water there in a deep floor's light).
-// How far under the surface the deep floor stands in (FarMesher's cap, about fifteen blocks), and
-// the sky light it gets there, for the air in front of it.
+// floor within reach of the light, and the even dark of a deep floor where it is further down the
+// ray than that, about fifteen blocks.
+// How far under the surface the deep floor stands, and the sky light it gets there, for the air in
+// front of it.
 const float LITE_FAR_DEEP_FLOOR_DEPTH = 16.0;
 const float LITE_FAR_DEEP_FLOOR_SKY_LIGHT = 64.0 / 240.0;
 
-// A deep floor about as the near terrain draws it: rock, gravel and sand in the little sky light
-// that reaches the floors far terrain leaves out (sky light 4, matched against near water's deep
-// floors with Biome and depth colour off, where most of the floor shows through).
+// A deep floor about as the near terrain draws it: rock, gravel and sand in very little sky light
+// (sky light 4, matched against near water's deep floors with Biome and depth colour off, where most
+// of the floor shows through).
 vec3 lite_far_deep_floor() {
     return lite_world_light(FarLightmap, vec2(0.0, 64.0), 1.0, 1.0).rgb * 0.55;
 }
 
 vec4 lite_far_floor_behind(vec4 scene, vec3 position) {
+    if (position.y > 0.0) {
+        // Seen from under the surface: what lies behind it is the sky or land over the water.
+        return scene;
+    }
     float surfaceW = 1.0 / gl_FragCoord.w;
     float along = max(scene.a - surfaceW, 0.0) * length(position) / surfaceW;
     vec3 view = normalize(position - lite_view_origin());
@@ -264,6 +266,11 @@ vec4 lite_far_sample_like_near(vec2 uv, vec2 du, vec2 dv, vec2 pixelSize) {
 // The depth each water top face's class stands for, in blocks (FarQuad.WATER_DEPTHS); class 0, a
 // face with none given, is deep.
 const float LITE_FAR_WATER_DEPTHS[16] = float[](64.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 24.0, 32.0, 48.0, 64.0);
+// The water under this face, in blocks; none seen from under the surface, where the sky or the land over
+// the water lies behind it.
+float lite_far_depth_under() {
+    return cameraRelative.y > 0.0 ? 0.0 : LITE_FAR_WATER_DEPTHS[waterDepthClass];
+}
 // Past the render distance's edge the near water's own look eases into the Plain one over this
 // many blocks, so the hand-over has no line.
 const float LITE_FAR_PLAIN_EASE = 96.0;
@@ -298,8 +305,8 @@ vec4 lite_far_plain_water(vec3 tintLight, float alpha, LiteSurface surface, floa
         }
         opacity = lite_water_depth_opacity(thickness, alpha, realistic);
     }
-    // Deep floors aren't meshed (no light reaches them), so the blend would show what lies beyond
-    // instead of their dark: the water covers that share with a deep floor's colour.
+    // Over a deep floor the water covers the blend's share with a deep floor's even dark, as the Full
+    // look does (lite_far_floor_behind).
     float floorMissing = smoothstep(10.0, 16.0, depth);
     float reflectance = 0.0;
     vec3 reflection = vec3(0.0);
@@ -348,7 +355,7 @@ void lite_far_plain_only(vec3 normal) {
     surface.shadow = 1.0;
     vec4 worldLight = lite_world_light(FarLightmap, lightCoord, surface.shadow, surface.facing);
     float alpha = texelFetch(FarAtlas, sprite.xy >> lastLevel, lastLevel).a;
-    vec4 plain = lite_far_plain_water(tint.rgb * worldLight.rgb, alpha, surface, LITE_FAR_WATER_DEPTHS[waterDepthClass]);
+    vec4 plain = lite_far_plain_water(tint.rgb * worldLight.rgb, alpha, surface, lite_far_depth_under());
     vec4 color = vec4(plain.rgb / max(plain.a, 1.0e-4), plain.a);
     lite_light_surface(color, surface);
     lite_far_shine(color, surface, LITE_SHINE_WATER);
@@ -541,7 +548,7 @@ void main() {
         // The near water's look where it hands over, easing into the Plain one past the edge. Both
         // are blended over the scene by their alpha, so they mix as premultiplied colours.
         float nearLook = 1.0 - smoothstep(lite_far_edge(), lite_far_edge() + LITE_FAR_PLAIN_EASE, length(cameraRelative.xz));
-        vec4 plain = lite_far_plain_water(tint.rgb * worldLight.rgb, color.a, surface, LITE_FAR_WATER_DEPTHS[waterDepthClass]);
+        vec4 plain = lite_far_plain_water(tint.rgb * worldLight.rgb, color.a, surface, lite_far_depth_under());
         if (nearLook > 0.0) {
             vec4 full = color;
             lite_shade_water(full, surface, dpdx, dpdy, duvdx, duvdy);

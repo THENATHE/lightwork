@@ -35,7 +35,9 @@ import net.minecraft.world.level.levelgen.placement.FeaturePlacer;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -76,6 +78,8 @@ public final class Decorations {
     /** The structures built in each step, in the registry's order, as the game's decoration step takes them (their index is part of their seed). */
     private final List<List<Structure>> structuresByStep;
     private final AtomicLong piecesBuilt = new AtomicLong();
+    /** Structures with a piece that can't be built here; their other pieces are built one by one. */
+    private final Set<Structure> pieceByPiece = ConcurrentHashMap.newKeySet();
     /** Whether the guard holds on the integrated server's level, found out on the first square placed; null until then. */
     private volatile @Nullable Boolean guardHolds;
 
@@ -246,16 +250,52 @@ public final class Decorations {
                     random.setFeatureSeed(decorationSeed, index, step);
                     seeded = true;
                 }
-                try {
-                    OneAtATime.run(OneAtATime.waits(structure), () -> start.placeInChunk(level, null, inputs.generator(), random, writable, chunk));
-                    piecesBuilt.incrementAndGet();
-                } catch (RuntimeException failure) {
-                    String name = registries.lookupOrThrow(Registries.STRUCTURE).getResourceKey(structure)
-                        .map(key -> key.identifier().toString()).orElse("an unnamed structure");
-                    failingNames.putIfAbsent(name, failure.toString());
+                if (!pieceByPiece.contains(structure)) {
+                    try {
+                        OneAtATime.run(OneAtATime.waits(structure), () -> start.placeInChunk(level, null, inputs.generator(), random, writable, chunk));
+                        piecesBuilt.incrementAndGet();
+                        continue;
+                    } catch (RuntimeException failure) {
+                        // One piece that can't be built stops the game's own loop over them: this one goes round it.
+                        pieceByPiece.add(structure);
+                        random.setFeatureSeed(decorationSeed, index, step);
+                    }
                 }
+                OneAtATime.run(OneAtATime.waits(structure), () -> buildPieces(level, random, start, writable, chunk));
             }
         }
+    }
+
+    /** What {@link StructureStart#placeInChunk} does, but for the pieces that fail on predicted land (a processor that asks for the server's level). */
+    private void buildPieces(ColumnsLevel level, WorldgenRandom random, StructureStart start, BoundingBox writable, ChunkPos chunk) {
+        List<StructurePiece> pieces = start.getPieces();
+        if (pieces.isEmpty()) {
+            return;
+        }
+        BoundingBox first = pieces.getFirst().getBoundingBox();
+        BlockPos reference = new BlockPos(first.getCenter().getX(), first.minY(), first.getCenter().getZ());
+        for (StructurePiece piece : pieces) {
+            if (!piece.getBoundingBox().intersects(writable)) {
+                continue;
+            }
+            try {
+                piece.postProcess(level, null, inputs.generator(), random, writable, chunk, reference);
+                piecesBuilt.incrementAndGet();
+            } catch (RuntimeException failure) {
+                structureFailed(start.getStructure(), failure);
+            }
+        }
+        try {
+            start.getStructure().afterPlace(level, null, inputs.generator(), random, writable, chunk, new PiecesContainer(pieces));
+        } catch (RuntimeException failure) {
+            structureFailed(start.getStructure(), failure);
+        }
+    }
+
+    private void structureFailed(Structure structure, RuntimeException failure) {
+        String name = registries.lookupOrThrow(Registries.STRUCTURE).getResourceKey(structure).map(key -> key.identifier().toString())
+            .orElse("an unnamed structure");
+        failingNames.putIfAbsent(name, failure.toString());
     }
 
     /** The biomes at the tops of the columns of a chunk and the chunks round it that the square holds, of those the generator can make. */
@@ -349,6 +389,11 @@ public final class Decorations {
     /** Structures laid out round predicted land, and their pieces built into it, chunk by chunk. */
     public long structuresStarted() {
         return structures.started();
+    }
+
+    /** The workers' time spent laying structures out, in milliseconds. */
+    public long layoutMillis() {
+        return structures.layoutMillis();
     }
 
     public long piecesBuilt() {

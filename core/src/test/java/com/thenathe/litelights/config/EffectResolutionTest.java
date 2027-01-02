@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.thenathe.litelights.config.LiteLightsOptions.EffectResolution;
 import com.thenathe.litelights.config.LiteLightsOptions.LightingMode;
 import com.thenathe.litelights.config.LiteLightsOptions.ShadowEdges;
+import com.thenathe.litelights.config.LiteLightsOptions.Upscaling;
 import com.thenathe.litelights.render.gridrays.ShadowMaskPass;
 import java.nio.file.Path;
 import java.util.List;
@@ -60,6 +61,56 @@ class EffectResolutionTest {
         assertEquals(1720, EffectResolution.HALF.of(3441));
         assertEquals(860, EffectResolution.QUARTER.of(3441));
         assertEquals(1, EffectResolution.QUARTER.of(2));
+    }
+
+    /** What the world is drawn in at 80, 67 and 50 % of a window 3440 pixels wide. */
+    @Test
+    void byTheWindowAPictureIsAShareOfItButNeverLargerThanWhatIsDrawn() {
+        assertEquals(860, EffectResolution.QUARTER.of(2752, 3440));
+        assertEquals(860, EffectResolution.QUARTER.of(2293, 3440));
+        assertEquals(860, EffectResolution.QUARTER.of(1720, 3440));
+        assertEquals(1720, EffectResolution.HALF.of(2752, 3440));
+        assertEquals(1720, EffectResolution.HALF.of(1720, 3440));
+        assertEquals(1721, EffectResolution.HALF.of(1721, 3441), "one short of it is only the rounding");
+        for (int drawn : new int[] {3440, 2752, 2293, 1720}) {
+            assertEquals(drawn, EffectResolution.FULL.of(drawn, 3440));
+        }
+    }
+
+    @Test
+    void byTheWindowNothingChangesWhereTheWorldIsDrawnAtItsSize() {
+        for (EffectResolution resolution : EffectResolution.values()) {
+            for (int size : new int[] {720, 1376, 1377, 3440, 3441}) {
+                assertEquals(resolution.of(size), resolution.of(size, size));
+            }
+        }
+    }
+
+    @Test
+    void anOlderFileHasTheSunsShadowsGoByWhatIsDrawn() {
+        game.write(LiteLightsConfig.FILE_NAME, """
+            {"schema": %d, "options": {"shadows.sun_resolution": "quarter", "general.upscaling": "fsr3", "general.render_scale": 80}}"""
+            .formatted(ConfigMigrations.CURRENT_SCHEMA)).start();
+        assertEquals(EffectResolution.QUARTER, LiteLightsOptions.SUN_SHADOW_RESOLUTION.get());
+        assertFalse(LiteLightsOptions.SUN_RESOLUTION_BY_WINDOW.get());
+        assertFalse(LiteLightsOptions.SUN_RESOLUTION_BY_WINDOW.on());
+        LiteLightsOptions.SUN_RESOLUTION_BY_WINDOW.set(true);
+        game.file.save();
+        assertTrue(game.options().get("shadows.sun_resolution_by_window").getAsBoolean());
+    }
+
+    @Test
+    void goingByTheWindowIsOnlyThereWhereItMakesADifference() {
+        game.start();
+        LiteLightsOptions.LIGHTING_MODE.set(LightingMode.LITE);
+        LiteLightsOptions.UPSCALING.set(Upscaling.FSR3);
+        LiteLightsOptions.SUN_SHADOW_RESOLUTION.set(EffectResolution.HALF);
+        assertTrue(LiteLightsOptions.SUN_RESOLUTION_BY_WINDOW.active());
+        LiteLightsOptions.SUN_SHADOW_RESOLUTION.set(EffectResolution.FULL);
+        assertFalse(LiteLightsOptions.SUN_RESOLUTION_BY_WINDOW.active());
+        LiteLightsOptions.SUN_SHADOW_RESOLUTION.set(EffectResolution.HALF);
+        LiteLightsOptions.UPSCALING.set(Upscaling.OFF);
+        assertFalse(LiteLightsOptions.SUN_RESOLUTION_BY_WINDOW.active());
     }
 
     /** Without the blur and Reuse last frame every surface sends its own ray, unless the picture is to be smaller. */

@@ -81,6 +81,13 @@ public final class RegionContents {
         }
     }
 
+    /** Where light comes from in a section, or null if all of its blocks have to be looked at for that. */
+    public @Nullable LampPlaces lampsOf(int index) {
+        SectionContents section = contents[index];
+        LampPlaces lamps = section == null ? null : section.lamps();
+        return lamps != null && lamps.isCurrent() ? lamps : null;
+    }
+
     /** Whether light of the sky gets to any face of a section. */
     public boolean isSkylit(int index) {
         SectionContents section = contents[index];

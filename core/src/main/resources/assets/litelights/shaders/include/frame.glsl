@@ -21,7 +21,7 @@ layout(std140) uniform LiteFrame {
     ivec4 LiteCameraBlock;           // camera block position, w = dimension kind (see LITE_DIMENSION_*)
     vec4 LiteCameraFraction;         // camera position minus LiteCameraBlock; w unused
     vec4 LiteTime;                   // x day fraction 0..1, y seconds wrapped at 3600, z the falling-star or meteor-shower preview's elevation in radians (0 = no preview), w its bearing (radians from north, turning east)
-    vec4 LiteWeather;                // x rain 0..1, y thunder 0..1, z how much of it falls on the land around the camera, as rain or snow (0 in a desert); w unused
+    vec4 LiteWeather;                // x rain 0..1, y thunder 0..1, z how much of it falls on the land around the camera, as rain or snow (0 in a desert); w how far over the camera the clouds begin, in blocks (out of reach without any)
     // Lightning (storm099, render.feature.lightning.CloudLightning; see include/skyfog/lightning.glsl).
     // [0] xyz unit vector toward the flashes lighting the air, w how much they light it (0 with Hide Lightning Flashes);
     // [1], [2] the two flashes shown in the clouds: xyz camera-relative centre at the cloud base, w strength;
@@ -125,6 +125,8 @@ const int LITE_LOCK_LIGHT_RAYS = 16;
 const int LITE_REUSED_SHADOWS = 4;
 // Hardware rays had their say in that picture where a mob was in the way, so it answers there as well.
 const int LITE_REUSED_MOB_SHADOWS = 8;
+// The picture is drawn in half floats (HDR, Soft highlights): light above white keeps its colour and isn't cut off.
+const int LITE_LIGHT_ABOVE_WHITE = 32;
 // For measuring where the time of grid rays goes (-Dlitelights.gridrays.test): every ray answers that its light is
 // seen without taking a step, or every block that isn't empty is a whole cube.
 const int LITE_TEST_NO_RAYS = 64;

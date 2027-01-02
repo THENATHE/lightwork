@@ -1,5 +1,6 @@
 package com.thenathe.vibrancyvulkanized.air;
 
+import com.thenathe.litelights.api.ArrivalBudget;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -55,15 +56,21 @@ final class UnbuiltAir {
             }
         }
 
+        if (waiting.isEmpty()) {
+            return;
+        }
+
         List<Blocks> read = new ArrayList<>();
 
-        while (!waiting.isEmpty() && read.size() < READ_PER_FRAME) {
-            AirMap.Section section = waiting.poll();
-            section.isWaiting = false;
+        try (ArrivalBudget.Part part = ArrivalBudget.shared().begin(Math.min(waiting.size(), READ_PER_FRAME), ArrivalBudget.shared().frame())) {
+            while (!waiting.isEmpty() && read.size() < READ_PER_FRAME && part.hasRoom()) {
+                AirMap.Section section = waiting.poll();
+                section.isWaiting = false;
 
-            if (!section.isGone && !section.isBuilt) {
-                section.request++;
-                read(level, section, read);
+                if (!section.isGone && !section.isBuilt) {
+                    section.request++;
+                    read(level, section, read);
+                }
             }
         }
 
@@ -92,6 +99,6 @@ final class UnbuiltAir {
     }
 
     private static Answer work(Blocks blocks, ClosedStates states) {
-        return new Answer(blocks.section, blocks.request, SectionAir.of((x, y, z) -> states.isClosed(blocks.states.get(x, y, z))));
+        return new Answer(blocks.section, blocks.request, SectionAir.of(states.of(blocks.states::get)));
     }
 }

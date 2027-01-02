@@ -33,7 +33,10 @@ public final class ShoreField {
     public static final float DISTANCE_OFFSET = 8.0f;
     public static final float FARTHEST = (255.0f / DISTANCE_STEPS) - DISTANCE_OFFSET;
 
-    /** Land this close to the water (in blocks) is thin: a post, a pier, a wall. Waves pass it by. */
+    /**
+     * Land this close to the water (in blocks) is thin: a post, a pier, a wall. Waves pass it by, unless
+     * it is joined to the shore.
+     */
     static final float THIN_LAND = 2.0f;
     /** The swash reaches at most this far up a beach; columns further inland get no wave data. */
     static final float BEACH_REACH = 4.0f;
@@ -96,11 +99,46 @@ public final class ShoreField {
         propagate(mask, nearest);
         fillDistances(nearest, scratch);
         for (int i = 0; i < CELLS; i++) {
-            land[i] = land[i] && scratch[i] <= THIN_LAND + 0.01f;
+            boolean kept = land[i] && scratch[i] <= THIN_LAND + 0.01f;
+            mask[i] = land[i] && !kept && (kinds[i] & OceanColumns.DECK) == 0;
+            land[i] = kept;
         }
+        keepLandJoinedToTheShore();
         signedDistances();
         swellStrength(columns, kinds);
         directionsAndTexels(columns, texels);
+    }
+
+    /**
+     * Thin land that touches the land kept so far, by a side or only a corner, belongs to the shore:
+     * the end of a stair step or a spit, a checkerboard of blocks, a row of them touching at their
+     * corners. Left out, each such block broke the surf's line along the coast and stayed dry between
+     * its wet neighbours. {@link #mask} holds the thin land to look at, which leaves out decks: waves
+     * still pass under a pier. Posts and islets that stand by themselves stay thin.
+     */
+    private void keepLandJoinedToTheShore() {
+        // Kept land first, then whatever joins it, each column queued once.
+        int[] queue = nearest;
+        int queued = 0;
+        for (int i = 0; i < CELLS; i++) {
+            if (land[i]) {
+                queue[queued++] = i;
+            }
+        }
+        for (int head = 0; head < queued; head++) {
+            int x = queue[head] & (N - 1);
+            int z = queue[head] >>> SHIFT;
+            for (int nz = Math.max(z - 1, 0); nz <= Math.min(z + 1, N - 1); nz++) {
+                for (int nx = Math.max(x - 1, 0); nx <= Math.min(x + 1, N - 1); nx++) {
+                    int neighbour = nx + nz * N;
+                    if (mask[neighbour]) {
+                        mask[neighbour] = false;
+                        land[neighbour] = true;
+                        queue[queued++] = neighbour;
+                    }
+                }
+            }
+        }
     }
 
     /**

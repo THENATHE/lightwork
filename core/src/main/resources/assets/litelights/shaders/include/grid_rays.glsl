@@ -23,6 +23,8 @@
 
 // How far a ray starts in front of its surface, in blocks, so that it starts in the block the surface looks into.
 const float GRID_LIFT = 0.008;
+// how many places there are along a block for a ray of a surface to start from
+const float GRID_PLACES = 1024.0;
 // how far past its box a mob can be drawn, in blocks
 const float GRID_AROUND_MOVER = 0.75;
 // How far past the boxes that stand for it a mob's own surface can be: an arm or a leg in mid swing, armour, the top
@@ -405,6 +407,32 @@ bool lite_grid_passes_movers(vec3 point, vec3 lamp) {
     return false;
 }
 
+// The same for the way from a place to the sun or moon. Most places that lite_grid_sun_movers has groups for are only in
+// line with one, as the ground above a mob in a cave is, and nothing that moves ever comes between them and the light.
+bool lite_grid_sun_passes_movers(vec3 origin, vec3 direction) {
+    uvec2 near = lite_grid_sun_movers(origin);
+    if (near == uvec2(0u)) {
+        return false;
+    }
+    uint groups = LiteGridTable.z;
+    GridWords movers = lite_grid_at(GridWords(LiteTracedSun.zw), GRID_MOVERS);
+    vec3 inverse = 1.0 / mix(direction, vec3(1.0e-6), lessThan(abs(direction), vec3(1.0e-6)));
+    for (uint group = 0u; group < GRID_MOST_MOVER_GROUPS; group++) {
+        if (group >= groups) {
+            break;
+        }
+        if ((near[group >> 5] >> (group & 31u) & 1u) == 0u) {
+            continue;
+        }
+        uint at = GRID_MOVER_GROUPS_AT + group * GRID_MOVER_GROUP_WORDS;
+        vec2 all = lite_grid_through(lite_grid_vec3(movers, at) - GRID_AROUND_MOVER, lite_grid_vec3(movers, at + 3u) + GRID_AROUND_MOVER, origin, inverse);
+        if (max(all.x, 0.0) <= all.y) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Whether a place is in a box, or no further than around from its sides or its top. Not from what is under it: that
 // is the ground a mob stands on, which its shadow falls on.
 bool lite_grid_is_near(vec3 place, vec3 low, vec3 high, float around) {
@@ -580,8 +608,14 @@ float lite_grid_sun_from(vec3 origin) {
 }
 
 // How much of the sun or moon a point of a surface sees, by its place relative to the camera.
+//
+// The place is often the middle of a texel, which every pixel of that texel works out from its own derivatives and gets
+// a hair's breadth aside. Where the ray from there passes right along the edge of something, some of them found it in
+// the way and others didn't: specks in the shadow of a cobweb. So it starts from the nearest GRID_PLACES-th of a block,
+// on which lie the middles of the texels of any texture up to 512 pixels wide.
 float lite_grid_sun(vec3 cameraRelative, vec3 normal) {
-    return lite_grid_sun_from(lite_block_local(cameraRelative) + normal * GRID_LIFT);
+    vec3 place = round(lite_block_local(cameraRelative) * GRID_PLACES) / GRID_PLACES;
+    return lite_grid_sun_from(place + normal * GRID_LIFT);
 }
 
 // The same from where a ray starts, for what asks about many places: sunbeams for the air they cross and for the
@@ -696,6 +730,10 @@ float lite_grid_sun_hard(vec3 origin) {
 }
 
 bool lite_grid_sun_meets_movers(vec3 origin) {
+    return false;
+}
+
+bool lite_grid_sun_passes_movers(vec3 origin, vec3 direction) {
     return false;
 }
 

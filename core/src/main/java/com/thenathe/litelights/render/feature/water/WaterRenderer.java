@@ -146,14 +146,16 @@ public final class WaterRenderer {
         PipelineOwners.claim(RenderFeature.CAMERA_WATER_FOG, CameraWaterFog.PIPELINE);
         Reflections.register();
         LiteRenderEvents.FRAME_UPDATE.register((frame, settings) -> WorkNames.run("water", () -> onFrameUpdate(frame, settings)));
-        LiteRenderEvents.AFTER_LEVEL.register((target, frame) -> afterLevel());
+        LiteRenderEvents.AFTER_LEVEL.register((target, frame) -> WorkNames.run("water", this::afterLevel));
         // Reflections are traced in the water shader itself; only the depth blur and the water of a
         // small body the camera is in are post passes.
         LitePostChain.register(PostSlot.UNDERWATER, this::drawUnderwater);
-        ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> onChunkChanged(chunk.getPos().x(), chunk.getPos().z()));
-        ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> onChunkChanged(chunk.getPos().x(), chunk.getPos().z()));
+        ClientChunkEvents.CHUNK_LOAD.register((level, chunk) ->
+            WorkNames.run("Lightwork water", () -> onChunkChanged(chunk.getPos().x(), chunk.getPos().z())));
+        ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) ->
+            WorkNames.run("Lightwork water", () -> onChunkChanged(chunk.getPos().x(), chunk.getPos().z())));
         ClientTickEvents.END_CLIENT_TICK.register(client -> WorkNames.run("Lightwork water", () -> clientTick(client)));
-        ClientTickEvents.END_CLIENT_TICK.register(CameraWaterBody.get()::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(client -> WorkNames.run("Lightwork water", () -> CameraWaterBody.get().tick(client)));
         markCompatibility();
     }
 

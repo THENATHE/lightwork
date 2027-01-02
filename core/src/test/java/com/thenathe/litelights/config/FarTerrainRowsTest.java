@@ -261,6 +261,17 @@ class FarTerrainRowsTest {
     }
 
     @Test
+    void newLandWaitsForAWayGoneAndForSlowingDown() {
+        Map<String, Option<?>> options = options();
+        Option<?> buildAfter = options.get("far_terrain.build_after");
+        assertEquals("BLOCKS_128", buildAfter.defaultValue().toString());
+        assertEquals(options.get("far_terrain.enabled"), buildAfter.needs());
+        Option<?> holdWhileFast = options.get("far_terrain.hold_while_fast");
+        assertEquals(true, holdWhileFast.defaultValue());
+        assertEquals(options.get("far_terrain.seed_generation"), holdWhileFast.needs(), "it holds back what is predicted from the seed");
+    }
+
+    @Test
     void firstFillReachesPastTheDistanceBySeedGeneration() {
         Map<String, Option<?>> options = options();
         Option<?> firstFill = options.get("far_terrain.seed_first_fill");

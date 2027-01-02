@@ -618,6 +618,8 @@ public final class LayeredClouds {
         };
         boolean keepLeaving = how == LayeredFade.Takeover.WHOLE;
         draw.swap(keepLeaving);
+        // The card has its faces now, and nothing here reads them again: the next build may be written over them.
+        builder.takeBack(ready);
         changedFrom = how == LayeredFade.Takeover.CHANGE ? shown : null;
         leaving = keepLeaving ? shown : null;
         leavingPlacement = keepLeaving ? shownPlacement : null;

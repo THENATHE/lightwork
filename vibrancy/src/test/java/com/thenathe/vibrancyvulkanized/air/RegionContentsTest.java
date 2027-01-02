@@ -18,7 +18,7 @@ class RegionContentsTest {
     private static SectionContents section(int shape, boolean isSkylit) {
         ByteBuffer quad = ByteBuffer.allocate(4 * CompactChunkVertex.STRIDE);
         quad.putInt(CompactChunkVertex.STRIDE + 12, shape);
-        return new SectionContents(SectionAir.OPEN, null, isSkylit, MeshPrint.of(List.of(quad), false), MeshPrint.EMPTY);
+        return new SectionContents(SectionAir.OPEN, null, isSkylit, MeshPrint.of(List.of(quad), false), MeshPrint.EMPTY, null);
     }
 
     @Test

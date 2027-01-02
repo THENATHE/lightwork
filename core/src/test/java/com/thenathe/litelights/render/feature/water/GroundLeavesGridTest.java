@@ -132,4 +132,21 @@ class GroundLeavesGridTest {
         assertFalse(ground.hasSameTints(0, 0, before, MIN_Y, (x, y, z) -> 0xFFFFFF));
         assertTrue(ground.hasSameTints(0, 0, new int[256], MIN_Y, (x, y, z) -> 0xFFFFFF), "no texel was made with it");
     }
+
+    @Test
+    void aTintThatTheScanReadIsUsedAsIfItWasReadForTheTexel() {
+        GroundLeavesGrid.Tints nobodyAsks = (x, y, z) -> {
+            throw new AssertionError("the tint is known");
+        };
+        GroundLeavesGrid ground = groundAround(0, 0, OAK);
+        int expected = ground.texel(1, 1, MIN_Y, columns(0, 0), GRASS);
+        ground.set(1, 1, -1, 70, MIN_Y);
+        ground.setTint(1, 1, GRASS_TINT);
+        assertEquals(expected, ground.texel(1, 1, MIN_Y, columns(0, 0), nobodyAsks));
+        int[] before = new int[256];
+        ground.copyTints(0, 0, before);
+        assertTrue(ground.hasSameTints(0, 0, before, MIN_Y, nobodyAsks));
+        ground.setTint(1, 1, 0xFFFFFF);
+        assertFalse(ground.hasSameTints(0, 0, before, MIN_Y, nobodyAsks));
+    }
 }

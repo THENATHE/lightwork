@@ -1,5 +1,8 @@
 package com.thenathe.litelights.render.feature.farterrain.seed;
 
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.Holder;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeResolver;
 import net.minecraft.world.level.block.state.BlockState;
@@ -10,6 +13,11 @@ import net.minecraft.world.level.levelgen.densityfunction.DensitySamplerSet;
 import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.material.MaterialRuleContext;
 import net.minecraft.world.level.levelgen.material.MaterialSystem;
+import net.minecraft.world.level.levelgen.material.rule.ConditionRule;
+import net.minecraft.world.level.levelgen.material.rule.MaterialRule;
+import net.minecraft.world.level.levelgen.material.rule.OreVeinRule;
+import net.minecraft.world.level.levelgen.material.rule.SequenceRule;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The game's material rule context and surface extensions, as its terrain step uses them, so the
@@ -19,6 +27,40 @@ import net.minecraft.world.level.levelgen.material.MaterialSystem;
  */
 final class MaterialContexts {
     private MaterialContexts() {
+    }
+
+    /**
+     * The dimension's rule without its ore veins, whoever's they are. They come before every other rule in
+     * the overworld, so each block asks their noise first, and all they do is put granite, tuff and ore
+     * in place of the rock, in patches: no block becomes solid or empty by them. What far away is left of
+     * that are a few blocks of a cliff's foot or the sea's bed in another grey.
+     */
+    static MaterialRule withoutOreVeins(MaterialRule rule) {
+        MaterialRule rest = leaveOutOreVeins(rule);
+        return rest == null ? rule : rest;
+    }
+
+    /** Null where nothing is left of the rule. Kinds of rule the game hasn't got are left as they are. */
+    private static @Nullable MaterialRule leaveOutOreVeins(MaterialRule rule) {
+        return switch (rule) {
+            case OreVeinRule vein -> null;
+            case MaterialRule.HolderHolder(Holder<MaterialRule> held) -> leaveOutOreVeins(held.value());
+            case SequenceRule(List<MaterialRule> sequence) -> {
+                List<MaterialRule> rest = new ArrayList<>(sequence.size());
+                for (MaterialRule part : sequence) {
+                    MaterialRule left = leaveOutOreVeins(part);
+                    if (left != null) {
+                        rest.add(left);
+                    }
+                }
+                yield rest.isEmpty() ? null : new SequenceRule(rest);
+            }
+            case ConditionRule condition -> {
+                MaterialRule then = leaveOutOreVeins(condition.thenRun());
+                yield then == null ? null : new ConditionRule(condition.ifTrue(), then);
+            }
+            default -> rule;
+        };
     }
 
     static MaterialRuleContext create(MaterialSystem system, RandomState randomState, DensityVolume expectedVolume, DensitySamplerSet samplers,

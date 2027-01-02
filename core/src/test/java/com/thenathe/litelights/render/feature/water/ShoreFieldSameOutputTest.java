@@ -9,7 +9,8 @@ import org.junit.jupiter.api.Test;
 /**
  * The shore field's texels for a few made-up windows (a coast, a lake, an inland forest with no
  * water, scattered posts and unknown columns), against what 1.1.9 worked out for them: the field's
- * speed-ups must not change a single texel.
+ * speed-ups must not change a single texel. The coast and the posts are as worked out since thin
+ * land joined to the shore counts as shore (the round after 2.2.1); the other two are still 1.1.9's.
  */
 class ShoreFieldSameOutputTest {
     private static final int N = ShoreField.SIZE;
@@ -53,8 +54,8 @@ class ShoreFieldSameOutputTest {
         }
     }
 
-    private static final long EXPECTED_0 = 1690409773L;
+    private static final long EXPECTED_0 = 601897141L;
     private static final long EXPECTED_1 = 495296396L;
     private static final long EXPECTED_2 = 1378099201L;
-    private static final long EXPECTED_3 = 823911766L;
+    private static final long EXPECTED_3 = 2084070607L;
 }

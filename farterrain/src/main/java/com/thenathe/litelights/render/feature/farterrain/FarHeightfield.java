@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.thenathe.litelights.api.ArrivalBudget;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -26,7 +27,8 @@ import org.lwjgl.system.MemoryUtil;
  * distance (32 chunks either way). Each slot remembers which chunk it holds. A chunk is written when
  * it loads, when a block in it changes and when the texture is first made; it is cleared when it
  * unloads. Never rebuilt from scratch per frame: at most {@link #CHUNKS_PER_FRAME} chunks are
- * written a frame. 8 MiB of video memory while Advanced is chosen, none otherwise.
+ * written a frame, fewer where the {@link ArrivalBudget} has no time for them. 8 MiB of video memory
+ * while Advanced is chosen, none otherwise.
  *
  * <p>Heights come from the client chunks' own WORLD_SURFACE heightmaps, which the server sends and
  * the client keeps up to date as blocks change: the highest block that isn't air, leaves included.
@@ -49,7 +51,8 @@ final class FarHeightfield implements AutoCloseable {
     private @Nullable GpuTextureView view;
     private @Nullable GpuTexture maxima;
     private @Nullable GpuTextureView maximaView;
-    private @Nullable ByteBuffer slotTexel;
+    private @Nullable ByteBuffer maximaTexels;
+    private boolean maximaChanged;
     private @Nullable ClientLevel level;
     private @Nullable ByteBuffer chunkTexels;
     private int minY;
@@ -67,11 +70,17 @@ final class FarHeightfield implements AutoCloseable {
             create(currentLevel);
             queueLoaded(currentLevel, cameraChunkX, cameraChunkZ, renderDistance);
         }
-        int written = 0;
-        while (!pending.isEmpty() && written < CHUNKS_PER_FRAME) {
-            long key = pending.removeFirstLong();
-            write(currentLevel, ChunkPos.getX(key), ChunkPos.getZ(key));
-            written++;
+        if (!pending.isEmpty()) {
+            int most = Math.min(pending.size(), CHUNKS_PER_FRAME);
+            try (ArrivalBudget.Part part = ArrivalBudget.shared().begin(most, ArrivalBudget.shared().frame())) {
+                for (int written = 0; written < most && part.hasRoom(); written++) {
+                    long key = pending.removeFirstLong();
+                    write(currentLevel, ChunkPos.getX(key), ChunkPos.getZ(key));
+                }
+            }
+        }
+        if (maximaChanged) {
+            uploadMaxima();
         }
     }
 
@@ -122,7 +131,8 @@ final class FarHeightfield implements AutoCloseable {
             slots = new char[slotCount];
         }
 
-        void note(int slot, char value) {
+        /** Returns whether the slot's value is another than before. */
+        boolean note(int slot, char value) {
             char before = slots[slot];
             slots[slot] = value;
             if (value >= highest) {
@@ -131,6 +141,7 @@ final class FarHeightfield implements AutoCloseable {
                 // The slot that held the highest texel came down: the rest may all be lower.
                 stale = true;
             }
+            return value != before;
         }
 
         char slot(int index) {
@@ -166,13 +177,14 @@ final class FarHeightfield implements AutoCloseable {
                 GpuFormat.R16_UNORM, SLOTS, SLOTS, 1, 1);
             maximaView = device.createTextureView(maxima);
             chunkTexels = MemoryUtil.memAlloc(16 * 16 * 2).order(ByteOrder.LITTLE_ENDIAN);
-            slotTexel = MemoryUtil.memAlloc(4).order(ByteOrder.LITTLE_ENDIAN);
+            maximaTexels = MemoryUtil.memAlloc(SLOTS * SLOTS * 2).order(ByteOrder.LITTLE_ENDIAN);
         }
         level = currentLevel;
         minY = currentLevel.getMinY();
         Arrays.fill(slotChunk, EMPTY);
         highest.clear();
         pending.clear();
+        maximaChanged = false;
         clearTexture();
     }
 
@@ -193,7 +205,7 @@ final class FarHeightfield implements AutoCloseable {
     /** Writes a chunk's 16 x 16 heights into its slot, or clears the slot if the chunk isn't loaded. */
     private void write(ClientLevel currentLevel, int chunkX, int chunkZ) {
         ByteBuffer texels = chunkTexels;
-        if (texture == null || texels == null || maxima == null || slotTexel == null) {
+        if (texture == null || texels == null) {
             return;
         }
         int slot = (chunkZ & (SLOTS - 1)) * SLOTS + (chunkX & (SLOTS - 1));
@@ -215,15 +227,25 @@ final class FarHeightfield implements AutoCloseable {
                 }
             }
         }
-        highest.note(slot, slotHighest(texels));
-        // The slot is written with its neighbour in the pair, from the values kept here: a write of
-        // two bytes put the uploads after it out of four-byte step, which lost the GPU device.
-        int pairStart = slot & ~1;
-        slotTexel.putShort(0, (short) highest.slot(pairStart));
-        slotTexel.putShort(2, (short) highest.slot(pairStart + 1));
-        var encoder = RenderSystem.getDevice().createCommandEncoder();
-        encoder.writeToTexture(texture, texels, 0, 0, (chunkX & (SLOTS - 1)) * 16, (chunkZ & (SLOTS - 1)) * 16, 16, 16);
-        encoder.writeToTexture(maxima, slotTexel, 0, 0, (chunkX & (SLOTS - 1)) & ~1, chunkZ & (SLOTS - 1), 2, 1);
+        maximaChanged |= highest.note(slot, slotHighest(texels));
+        RenderSystem.getDevice().createCommandEncoder()
+            .writeToTexture(texture, texels, 0, 0, (chunkX & (SLOTS - 1)) * 16, (chunkZ & (SLOTS - 1)) * 16, 16, 16);
+    }
+
+    /**
+     * All slots in one write, as each write costs the render thread the same whatever its size. Never a single slot: its
+     * two bytes would put the uploads after it out of four-byte step, which lost the GPU device.
+     */
+    private void uploadMaxima() {
+        ByteBuffer texels = maximaTexels;
+        if (maxima == null || texels == null) {
+            return;
+        }
+        for (int slot = 0; slot < SLOTS * SLOTS; slot++) {
+            texels.putShort(slot * 2, (short) highest.slot(slot));
+        }
+        RenderSystem.getDevice().createCommandEncoder().writeToTexture(maxima, texels, 0, 0, 0, 0, SLOTS, SLOTS);
+        maximaChanged = false;
     }
 
     /** The highest of a chunk's 256 texels (unsigned). */
@@ -290,9 +312,9 @@ final class FarHeightfield implements AutoCloseable {
             MemoryUtil.memFree(chunkTexels);
             chunkTexels = null;
         }
-        if (slotTexel != null) {
-            MemoryUtil.memFree(slotTexel);
-            slotTexel = null;
+        if (maximaTexels != null) {
+            MemoryUtil.memFree(maximaTexels);
+            maximaTexels = null;
         }
         level = null;
         pending.clear();

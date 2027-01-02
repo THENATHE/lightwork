@@ -6,6 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Random;
+import org.joml.Matrix4f;
+import org.joml.Vector2f;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -88,5 +92,72 @@ class FarTerrainMathTest {
         values.writeForShadows(buffer);
         assertEquals(1008.0f, buffer.getFloat(20));
         assertEquals(1.9f, buffer.getFloat(60));
+    }
+
+    private static final float OVERLAP = 0.01f;
+
+    /** lite_far_overlap (far_land.vsh): how far a corner goes out along the face's two axes, in blocks, for a pixel this many blocks wide. */
+    private static Vector2f overlap(Vector3f position, Vector3f axisA, Vector3f axisB, float pixel) {
+        Vector3f view = new Vector3f(position).normalize();
+        float flatness = Math.max(Math.abs(new Vector3f(axisA).cross(axisB).dot(view)), OVERLAP);
+        return new Vector2f(new Vector3f(axisB).cross(view).length(), new Vector3f(axisA).cross(view).length()).mul(pixel * OVERLAP / flatness);
+    }
+
+    /** How far a step leaves the line through the place along the edge, as seen: the step's share across the line of sight and the edge. */
+    private static float seenAcross(Vector3f position, Vector3f step, Vector3f edge) {
+        Vector3f view = new Vector3f(position).normalize();
+        Vector3f across = new Vector3f(edge).cross(view).normalize();
+        return Math.abs(across.dot(step));
+    }
+
+    @Test
+    void edgesOfFarFacesOverlapByTheSameOnTheScreenHoweverFlatTheyAreSeen() {
+        Random random = new Random(11);
+        Vector3f[] axes = {new Vector3f(1, 0, 0), new Vector3f(0, 1, 0), new Vector3f(0, 0, 1)};
+        for (int i = 0; i < 2_000; i++) {
+            Vector3f position = new Vector3f(random.nextFloat() * 8_000 - 4_000, random.nextFloat() * 500 - 400, random.nextFloat() * 8_000 - 4_000);
+            float pixel = position.length() / 983.0f;
+            int without = random.nextInt(3);
+            Vector3f axisA = axes[without == 0 ? 1 : 0];
+            Vector3f axisB = axes[without == 2 ? 1 : 2];
+            Vector2f out = overlap(position, axisA, axisB, pixel);
+            float flatness = Math.abs(new Vector3f(axisA).cross(axisB).dot(new Vector3f(position).normalize()));
+            if (flatness > OVERLAP) {
+                assertEquals(OVERLAP, seenAcross(position, new Vector3f(axisA).mul(out.x), axisB) / pixel, 5.0e-4f);
+                assertEquals(OVERLAP, seenAcross(position, new Vector3f(axisB).mul(out.y), axisA) / pixel, 5.0e-4f);
+            }
+            assertTrue(out.x <= pixel * 1.001f && out.y <= pixel * 1.001f, "no more than a pixel's width in blocks");
+        }
+    }
+
+    /** lite_far_smoothing (far_smooth.fsh, FarSmoothing) for a picture this high, the projection's scale and how far out land is made of single blocks. */
+    private static float smoothing(float distance, float height, float scale, float levelDistance) {
+        float blockPixels = scale * height * 0.5f * Math.max(1.0f / distance, 0.7f / levelDistance);
+        float t = Math.clamp((blockPixels - 1.5f) / 1.5f, 0.0f, 1.0f);
+        return 1.0f - t * t * (3.0f - 2.0f * t);
+    }
+
+    @Test
+    void landIsSmoothedWhereItsBlocksAreSmallAndNotThroughASpyglass() {
+        float wide = (float) (1.0 / Math.tan(Math.toRadians(35.0)));
+        float spyglass = (float) (1.0 / Math.tan(Math.toRadians(3.5)));
+        assertEquals(0.0f, smoothing(256.0f, 1376.0f, wide, 2_048.0f));
+        assertEquals(1.0f, smoothing(700.0f, 1376.0f, wide, 2_048.0f));
+        assertEquals(1.0f, smoothing(4_096.0f, 1376.0f, wide, 2_048.0f));
+        assertEquals(0.0f, smoothing(3_000.0f, 1376.0f, spyglass, 2_048.0f));
+        float unrefined = smoothing(4_096.0f, 1376.0f, wide, 256.0f);
+        assertTrue(unrefined > 0.0f && unrefined < 0.5f, "larger blocks are smoothed less, however far off: " + unrefined);
+    }
+
+    /** One over the distance along the view, which lite_far_block_pixels takes from the inverse matrix's last row. */
+    @Test
+    void theMatrixsLastRowGivesTheDistance() {
+        Matrix4f projection = new Matrix4f().perspective((float) Math.toRadians(70.0), 2.5f, 4_608.0f, 0.05f, true);
+        Matrix4f inverse = new Matrix4f(projection).rotateX(0.3f).rotateY(2.0f).translate(0.1f, -0.2f, 0.05f).invert();
+        for (float distance : new float[] {300.0f, 1_000.0f, 4_096.0f}) {
+            Vector4f clip = projection.transform(new Vector4f(0.0f, 0.0f, -distance, 1.0f));
+            float nearness = inverse.m23() * (clip.z / clip.w) + inverse.m33();
+            assertEquals(1.0f, nearness * distance, 0.01f);
+        }
     }
 }

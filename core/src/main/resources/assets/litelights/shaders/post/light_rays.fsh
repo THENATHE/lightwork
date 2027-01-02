@@ -8,6 +8,7 @@
 #include <litelights:clouds/cloud_shade.glsl>
 #include <litelights:light_post/ray_pattern.glsl>
 #include <litelights:light_post/rays_composite.glsl>
+#include <litelights:light_post/rays_sky.glsl>
 
 // Sunbeams, drawn at a quarter, half or the full resolution. Each pixel walks its line of sight
 // through a run of slices at growing distances and adds, for each slice, the sunlight scattered
@@ -30,7 +31,8 @@
 // looked at, alpha how far the level's surface is from the camera (the composite's depth test reads
 // it instead of the depth). Air that is lit all the way (open ground, over a forest, the sky) only
 // makes a flat haze, not beams, so in air the composite shows rays only where a good part of the
-// view line is shaded: under trees, through windows, at cave mouths.
+// view line is shaded: under trees, through windows, at cave mouths. Before the sky and the clouds they
+// come in more slowly, for which the shaded length is changed here (light_post/rays_gate.glsl).
 
 uniform sampler2D DepthSampler;
 
@@ -120,7 +122,8 @@ void main() {
     vec3 direction = lite_view_direction(texCoord);
 
     LiteRayLine line;
-    float surface = depth <= 0.0 ? 1.0e9 : length(lite_position_from_depth(texCoord, depth) - eye);
+    vec3 end = lite_position_from_depth(texCoord, depth);
+    float surface = depth <= 0.0 ? 1.0e9 : length(end - eye);
     line.underwater = Medium.z > 0.5;
     float surfaceFromCamera = lite_rays_distance(centre, depth);
     line.dither = Light.y > 4.0 ? dither5(ivec2(gl_FragCoord.xy)) : dither3(ivec2(gl_FragCoord.xy));
@@ -153,6 +156,9 @@ void main() {
             sums += lite_rays_slice(line, Slices.y + way * lite_rays_slice_at(slice, parts),
                 Slices.y + way * lite_rays_slice_at(slice + 1, parts), float(apart));
         }
+    }
+    if (!line.underwater && lite_rays_end_in_sky(depth, end, direction)) {
+        sums.y = lite_rays_shaded_before_sky(sums.y, sums.z);
     }
     vec3 travel = lite_lp_ray_direction(line.underwater);
     float scatter = mix(phase(dot(direction, -travel), Light.w), 0.08, Medium.w);

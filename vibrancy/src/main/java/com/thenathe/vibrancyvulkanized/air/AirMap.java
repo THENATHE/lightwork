@@ -3,6 +3,7 @@ package com.thenathe.vibrancyvulkanized.air;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -20,6 +21,10 @@ import org.jspecify.annotations.Nullable;
 public final class AirMap {
     /** How long to wait with going through everything after the last time, while sections keep changing. */
     static final long REST_NANOS = 250_000_000L;
+    /** And at least this many times as long as that took, as sections never stop changing in flight. */
+    private static final long REST_TIMES_WORK = 200L;
+    /** But never longer than this, whatever else the processor was busy with meanwhile. */
+    private static final long MOST_REST_NANOS = 4_000_000_000L;
     private static final int STEPS_PER_LOOK_AT_CLOCK = 32;
 
     private static final int[] SIDE_X = {-1, 1, 0, 0, 0, 0};
@@ -40,27 +45,66 @@ public final class AirMap {
         /** For {@link UnbuiltAir}: whether it is about to be read, and how many times it was. */
         boolean isWaiting;
         int request;
-        /** By number of the {@link Spread}. */
-        final long[][] reached = new long[2][];
-        final int[] turn = new int[2];
+        private final Reached first = new Reached();
+        private final Reached second = new Reached();
 
         Section(int x, int y, int z) {
             this.x = x;
             this.y = y;
             this.z = z;
         }
+
+        private boolean isAtOutside() {
+            for (Section other : beside) {
+                if (other == null) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /** Which pockets of a section a {@link Spread} has got to, as long as the turn is its own. */
+    private static final class Reached {
+        private int turn;
+        private long pockets;
+        /** Those from the 65th on, for the few sections with so many. */
+        private long @Nullable [] more;
+
+        private boolean has(int pocket) {
+            return ((pocket < 64 ? pockets : more[(pocket >> 6) - 1]) >>> pocket & 1L) != 0L;
+        }
+
+        private void begin(int turn, int count) {
+            this.turn = turn;
+            pockets = 0L;
+            more = count <= 64 ? null : new long[(count - 1) / 64];
+        }
+
+        private void add(int pocket) {
+            if (pocket < 64) {
+                pockets |= 1L << pocket;
+            } else {
+                more[(pocket >> 6) - 1] |= 1L << pocket;
+            }
+        }
     }
 
     /** All that connects to the camera, or the part of it that was found so far. */
     private final class Spread {
-        final int index;
+        private final boolean isFirst;
         int turn = 1;
         boolean reachesOutside;
         final ObjectArrayList<Section> sections = new ObjectArrayList<>();
         final IntArrayList pockets = new IntArrayList();
 
-        Spread(int index) {
-            this.index = index;
+        Spread(boolean isFirst) {
+            this.isFirst = isFirst;
+        }
+
+        private Reached of(Section section) {
+            return isFirst ? section.first : section.second;
         }
 
         void begin() {
@@ -71,31 +115,24 @@ public final class AirMap {
         }
 
         boolean isReached(Section section, int pocket) {
-            return section.turn[index] == turn && (section.reached[index][pocket >> 6] >>> pocket & 1L) != 0L;
+            Reached reached = of(section);
+            return reached.turn == turn && reached.has(pocket);
         }
 
         void forget(Section section) {
-            section.turn[index] = 0;
+            of(section).turn = 0;
         }
 
         void reach(Section section, int pocket) {
-            if (isReached(section, pocket)) {
+            Reached reached = of(section);
+
+            if (reached.turn != turn) {
+                reached.begin(turn, section.air.count());
+            } else if (reached.has(pocket)) {
                 return;
             }
 
-            int words = (section.air.count() + 63) / 64;
-
-            if (section.turn[index] != turn) {
-                section.turn[index] = turn;
-
-                if (section.reached[index] == null || section.reached[index].length != words) {
-                    section.reached[index] = new long[words];
-                } else {
-                    Arrays.fill(section.reached[index], 0L);
-                }
-            }
-
-            section.reached[index][pocket >> 6] |= 1L << pocket;
+            reached.add(pocket);
             sections.add(section);
             pockets.add(pocket);
         }
@@ -107,7 +144,7 @@ public final class AirMap {
 
             reachesOutside = true;
 
-            for (Section section : known.values()) {
+            for (Section section : atOutside) {
                 for (int side = 0; side < SectionAir.SIDES; side++) {
                     if (section.beside[side] == null) {
                         reachFromOutside(section, side);
@@ -192,14 +229,19 @@ public final class AirMap {
     }
 
     private final Long2ObjectOpenHashMap<Section> known = new Long2ObjectOpenHashMap<>();
-    private Spread answer = new Spread(0);
-    private Spread next = new Spread(1);
+    /** Those of them with nothing known on some side. */
+    private final ReferenceOpenHashSet<Section> atOutside = new ReferenceOpenHashSet<>();
+    private Spread answer = new Spread(true);
+    private Spread next = new Spread(false);
     /** Whether {@link #answer} was ever finished. Everything counts as connected until then. */
     private boolean hasAnswer;
     private boolean isNextGoing;
     /** Whether something may have closed since {@link #next} began. */
     private boolean isStale = true;
     private long lastBegin = Long.MIN_VALUE;
+    /** How long {@link #next} has been at work, in all frames together. */
+    private long workNanos;
+    private long restNanos = REST_NANOS;
 
     private final List<AirSpot> camera = new ArrayList<>();
     private boolean isCameraInBlock;
@@ -220,8 +262,14 @@ public final class AirMap {
             Section other = find(x + SIDE_X[side], y + SIDE_Y[side], z + SIDE_Z[side]);
             section.beside[side] = other;
 
-            if (other != null) {
+            if (other == null) {
+                atOutside.add(section);
+            } else {
                 other.beside[side ^ 1] = section;
+
+                if (!other.isAtOutside()) {
+                    atOutside.remove(other);
+                }
             }
         }
 
@@ -237,6 +285,7 @@ public final class AirMap {
         }
 
         section.isGone = true;
+        atOutside.remove(section);
         isStale = true;
 
         for (int side = 0; side < SectionAir.SIDES; side++) {
@@ -244,6 +293,7 @@ public final class AirMap {
 
             if (other != null) {
                 other.beside[side ^ 1] = null;
+                atOutside.add(other);
                 leadOutside(answer, other, side ^ 1);
 
                 if (isNextGoing) {
@@ -322,17 +372,22 @@ public final class AirMap {
             answer.go(now + Long.MAX_VALUE / 2);
         }
 
-        if (!isNextGoing && isStale && (!hasAnswer || now - lastBegin >= REST_NANOS)) {
+        if (!isNextGoing && isStale && (!hasAnswer || now - lastBegin >= restNanos)) {
             isNextGoing = true;
             isStale = false;
             lastBegin = now;
+            workNanos = 0L;
             next.begin();
         }
 
         if (isNextGoing) {
+            long started = System.nanoTime();
             reachFromCamera(next);
+            boolean isDone = next.go(now + budgetNanos);
+            workNanos += System.nanoTime() - started;
 
-            if (next.go(now + budgetNanos)) {
+            if (isDone) {
+                restNanos = Math.clamp(workNanos * REST_TIMES_WORK, REST_NANOS, MOST_REST_NANOS);
                 Spread old = answer;
                 answer = next;
                 next = old;

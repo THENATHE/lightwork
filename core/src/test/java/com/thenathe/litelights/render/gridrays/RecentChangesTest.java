@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class RecentChangesTest {
@@ -38,6 +39,30 @@ class RecentChangesTest {
         changes.add(0, 64, 0);
         changes.add(200, 64, 0);
         assertEquals(1.0e6f, changes.ball(0, 0, 0)[3]);
+    }
+
+    @Test
+    void changesFarApartEachHaveABallForTheSun() {
+        RecentChanges changes = new RecentChanges();
+        changes.add(0, 64, 0);
+        changes.add(200, 64, 0);
+        changes.add(3, 64, 0);
+        List<float[]> balls = changes.balls(0, 64, 0);
+        assertEquals(2, balls.size());
+        assertArrayEquals(new float[] {2.0f, 0.5f, 0.5f, 0.5f * (float) Math.sqrt(18.0) + 1.75f}, balls.get(0), 1.0e-4f);
+        assertEquals(200.5f, balls.get(1)[0]);
+    }
+
+    @Test
+    void withMoreChangesThanBallsTheNearestHaveThem() {
+        RecentChanges changes = new RecentChanges();
+        for (int i = 9; i > 0; i--) {
+            changes.add(i * 50, 64, 0);
+        }
+        List<float[]> balls = changes.balls(0, 64, 0);
+        assertEquals(RecentChanges.BALLS, balls.size());
+        assertEquals(50.5f, balls.getFirst()[0]);
+        assertEquals(200.5f, balls.getLast()[0]);
     }
 
     @Test

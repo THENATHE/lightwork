@@ -45,10 +45,14 @@ public final class Optimization {
     public record Place(String page, String section) {
     }
 
-    /** A mod the row can't work without. */
-    private record Requirement(String modId, String modName, String lowestVersion) {
+    /** A mod the row can't work without, in any version if none is given. */
+    private record Requirement(String modId, String modName, @Nullable String lowestVersion) {
         boolean isMet(InstalledMods mods) {
-            return mods.isInstalled(modId) && mods.isAtLeast(modId, lowestVersion);
+            return mods.isInstalled(modId) && (lowestVersion == null || mods.isAtLeast(modId, lowestVersion));
+        }
+
+        String describe() {
+            return "needs " + modName + (lowestVersion == null ? "" : " " + lowestVersion + " or newer");
         }
     }
 
@@ -63,7 +67,7 @@ public final class Optimization {
     private final List<Place> places;
     private final List<Setting<?>> details;
     private final List<StandDown> standDowns;
-    private final @Nullable Requirement requirement;
+    private final List<Requirement> requirements;
     private final List<String> commonMixins;
     private final List<String> clientMixins;
     private final boolean isAwaitingNumber;
@@ -100,7 +104,7 @@ public final class Optimization {
         this.places = List.copyOf(builder.places);
         this.details = List.copyOf(builder.details);
         this.standDowns = List.copyOf(builder.standDowns);
-        this.requirement = builder.requirement;
+        this.requirements = List.copyOf(builder.requirements);
         this.commonMixins = List.copyOf(builder.commonMixins);
         this.clientMixins = List.copyOf(builder.clientMixins);
         this.isAwaitingNumber = builder.isAwaitingNumber;
@@ -146,8 +150,7 @@ public final class Optimization {
         }
         mixins = List.copyOf(all);
         applying = standDowns.stream().filter(rule -> rule.applies(mods)).toList();
-        missing = requirement != null && !requirement.isMet(mods)
-                ? "needs " + requirement.modName() + " " + requirement.lowestVersion() + " or newer" : null;
+        missing = requirements.stream().filter(mod -> !mod.isMet(mods)).findFirst().map(Requirement::describe).orElse(null);
         this.isOffByCommand = isOffByCommand;
         RowStatus atStart = workOut();
         startedOn = atStart instanceof RowStatus.On;
@@ -371,7 +374,7 @@ public final class Optimization {
         private final List<Place> places = new ArrayList<>();
         private final List<Setting<?>> details = new ArrayList<>();
         private final List<StandDown> standDowns = new ArrayList<>();
-        private @Nullable Requirement requirement;
+        private final List<Requirement> requirements = new ArrayList<>();
         private final List<String> commonMixins = new ArrayList<>();
         private final List<String> clientMixins = new ArrayList<>();
         private boolean isAwaitingNumber;
@@ -420,9 +423,15 @@ public final class Optimization {
             return this;
         }
 
-        /** A mod it can't work without. Its mixins may name that mod's classes. */
+        /** A mod it can't work without. Its mixins may name that mod's classes. Of several, the first that is missing is named on the row. */
         public Builder needs(String modId, String modName, String lowestVersion) {
-            requirement = new Requirement(modId, modName, lowestVersion);
+            requirements.add(new Requirement(modId, modName, lowestVersion));
+            return this;
+        }
+
+        /** The same for a mod whose version doesn't matter. */
+        public Builder needs(String modId, String modName) {
+            requirements.add(new Requirement(modId, modName, null));
             return this;
         }
 

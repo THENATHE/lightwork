@@ -131,9 +131,11 @@ uniform sampler2D u_MaterialTex;
 #ifdef LAMP_ANSWERS
 uniform usampler2D u_LampAnswers;
 
-// u_Origin.w: how often the size of the pass was halved, and 4 more where the pixels of a texel share an answer
+// u_Origin.w: how often the size of the pass was halved, 4 more where the pixels of a texel share an answer, and above
+// that and the bits of moving_lamps.glsl how many pixels to each side a soft edge looks
 const int HALVINGS = 3;
 const int TEXELS_SHARE = 4;
+const int SOFT_STEP_SHIFT = 18;
 #endif
 
 #ifdef TERRAIN
@@ -145,7 +147,7 @@ layout(location = 0) out vec4 fragColor;
 #ifdef LAMP_ANSWERS
 // Whether what the pass found is of the surface that is drawn, by how far away it is and which way it faces. A mob takes
 // whatever the pass knows to be a mob, and so does a plant that the wind has moved out of its block.
-bool isOfSurface(uvec4 found, float facing) {
+bool isOfSurface(uvec4 found, float facing, float slack) {
     float foundFacing = float(lampFacingOf(found)) / 8.0;
 #ifdef TERRAIN
     bool canBeMob = facing > 0.45;
@@ -153,7 +155,11 @@ bool isOfSurface(uvec4 found, float facing) {
     const bool canBeMob = true;
 #endif
     facing = canBeMob && foundFacing == LAMP_FACING_OF_MOBS ? foundFacing : facing;
-    return found.w != 0u && lite_mask_same_surface(1.0 / gl_FragCoord.w, facing, uintBitsToFloat(found.z), foundFacing);
+    return found.w != 0u && lite_mask_same_surface(1.0 / gl_FragCoord.w, facing, uintBitsToFloat(found.z), foundFacing, slack);
+}
+
+bool isOfSurface(uvec4 found, float facing) {
+    return isOfSurface(found, facing, 1.0);
 }
 
 #ifdef LAMP_TINTS
@@ -242,9 +248,11 @@ uvec2 lampAnswersHere(vec3 normal, vec2 toTexel) {
 
 #ifdef LAMP_SOFT
 // "Soften torch shadow edges": how much of every lamp is seen, from the pixel's own answer, which counts twice, and from
-// what the pass found four pixels to each side, where that is of the same surface. The five are read once and added up
-// for all lamps together, as binary numbers of three digits with the digits of a slot in three pairs of words.
+// what the pass found four pixels to each side ("Shadow blur reach" says how many), where that is of the same surface.
+// The five are read once and added up for all lamps together, as binary numbers of three digits with the digits of a slot
+// in three pairs of words.
 const int SOFT_WEIGHT_BITS = 3;
+const int USUAL_SOFT_STEP = 4;
 
 struct SoftAnswers {
     uvec2 ones;
@@ -255,14 +263,16 @@ struct SoftAnswers {
 
 SoftAnswers softLampAnswers(uvec2 answers, vec3 normal) {
     int halvings = int(u_Origin.w) & HALVINGS;
-    ivec2 place = ivec2(gl_FragCoord.xy) >> halvings;
+    int away = int(u_Origin.w) >> SOFT_STEP_SHIFT;
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
     ivec2 last = textureSize(u_LampAnswers, 0) - 1;
     float facing = lite_mask_facing(normal);
+    float slack = max(1.0, float(away) / float(USUAL_SOFT_STEP));
     SoftAnswers soft = SoftAnswers(uvec2(0u), answers, uvec2(0u), 2u);
     for (int i = 0; i < 4; i++) {
-        ivec2 aside = (i < 2 ? ivec2(4 >> halvings, 0) : ivec2(0, 4 >> halvings)) * ((i & 1) * 2 - 1);
-        uvec4 beside = texelFetch(u_LampAnswers, clamp(place + aside, ivec2(0), last), 0);
-        if (isOfSurface(beside, facing)) {
+        ivec2 aside = (i < 2 ? ivec2(away, 0) : ivec2(0, away)) * ((i & 1) * 2 - 1);
+        uvec4 beside = texelFetch(u_LampAnswers, clamp(pixel + aside >> halvings, ivec2(0), last), 0);
+        if (isOfSurface(beside, facing, slack)) {
             uvec2 toTwos = soft.ones & beside.xy;
             soft.ones ^= beside.xy;
             soft.fours |= soft.twos & toTwos;

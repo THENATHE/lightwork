@@ -1,6 +1,7 @@
 package com.thenathe.litelights.render.feature.farterrain.land;
 
 import com.mojang.blaze3d.platform.FramerateLimitTracker;
+import com.thenathe.litelights.api.BackgroundPriority;
 import com.thenathe.litelights.api.CameraView;
 import com.thenathe.litelights.api.LiteLightsApi;
 import com.thenathe.litelights.api.LiteLightsMod;
@@ -11,6 +12,7 @@ import com.thenathe.litelights.api.ModuleSettings.Step;
 import com.thenathe.litelights.api.ModuleSettings.StepState;
 import com.thenathe.litelights.api.WorldIdentity;
 import com.thenathe.litelights.render.feature.farterrain.seed.GenerationFingerprint;
+import com.thenathe.litelights.render.feature.farterrain.seed.GenerationRules;
 import com.thenathe.litelights.render.feature.farterrain.seed.InstalledGenerationData;
 import com.thenathe.litelights.render.feature.farterrain.seed.NoticeAnswers;
 import com.thenathe.litelights.render.feature.farterrain.seed.PredictionInputs;
@@ -19,6 +21,7 @@ import com.thenathe.litelights.render.feature.farterrain.seed.SelfCheck;
 import com.thenathe.litelights.render.feature.farterrain.seed.SeedNoticeScreen;
 import com.thenathe.litelights.render.feature.farterrain.seed.ServerSeeds;
 import com.thenathe.litelights.render.feature.farterrain.seed.UnreadableData;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -30,8 +33,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -46,6 +51,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.BiomeManager;
@@ -62,7 +68,9 @@ import org.jspecify.annotations.Nullable;
  *   <li><b>Single player and the LAN host:</b> the integrated server's own generator, random
  *   state and seed, taken on the server thread: no notice, nothing to check.</li>
  *   <li><b>A server with LiteLights' seed helper:</b> the seed and the server's world-generation
- *   fingerprint from the helper; no notice when the fingerprints agree, else one naming what differs.</li>
+ *   fingerprint from the helper; no notice when the fingerprints agree, else one naming what differs.
+ *   The helper also sends the world's structure rules, which take the place of this client's own
+ *   ({@link GenerationRules}); new ones in the middle of play start the predictions again.</li>
  *   <li><b>Another server:</b> a seed the player typed on the Far Terrain page, or the game's own
  *   {@code /seed} reply (its structured message, within 30 seconds of the player running it),
  *   kept per server. The client's own data is generated with; the notice says the server's mods
@@ -81,6 +89,9 @@ final class SeedGeneration {
      */
     static final int SAMPLER_VERSION = 2;
     private static final long CAPTURE_NANOS = 30_000_000_000L;
+    private static final CompletableFuture<@Nullable GenerationRules> NO_RULES = CompletableFuture.completedFuture(null);
+    /** Lines in the log about one server's structure rules, at most. */
+    private static final int MOST_LEFT_OUT_SAID = 200;
     /** The Doing now row is worked out again at most this often. */
     private static final long ACTIVITY_NANOS = 250_000_000L;
     static final String NOW = "litelights.option.far_terrain.seed_now.";
@@ -95,8 +106,15 @@ final class SeedGeneration {
     enum Phase { OFF, WAITING_FOR_HELPER, WAITING_FOR_SEED, PREPARING, ASKING, DECLINED, RUNNING, UNSUPPORTED, OTHER_LAND, MISMATCH, FAILED }
 
     /** What predictions start from, worked out away from the client thread; {@code notice} is null in single player. */
-    private record Prepared(@Nullable PredictionInputs inputs, @Nullable String identity, @Nullable Notice notice,
-                            @Nullable String unsupported) {
+    private record Prepared(@Nullable PredictionInputs inputs, @Nullable String identity, @Nullable String structures, @Nullable Notice notice,
+                            @Nullable InstalledGenerationData data, @Nullable String unsupported) {
+        static Prepared unsupported(String why) {
+            return new Prepared(null, null, null, null, null, why);
+        }
+
+        static Prepared of(PredictionInputs inputs, GenerationFingerprint fingerprint, @Nullable Notice notice, @Nullable InstalledGenerationData data) {
+            return new Prepared(inputs, SeedGeneration.identity(inputs, fingerprint), SeedGeneration.structures(inputs, fingerprint), notice, data, null);
+        }
     }
 
     /**
@@ -127,6 +145,19 @@ final class SeedGeneration {
     private @Nullable Prepared ready;
     private @Nullable Object installedDataConnection;
     private @Nullable CompletableFuture<InstalledGenerationData> installedData;
+    /** The structure rules the installed data was loaded with. */
+    private CompletableFuture<@Nullable GenerationRules> installedRules = NO_RULES;
+    /** The last structure rules the server's helper sent on this connection; null inside when none could be read. */
+    private CompletableFuture<@Nullable GenerationRules> serverRules = NO_RULES;
+    private @Nullable Object serverRulesConnection;
+    /** What couldn't be used of them and was said in the log on this connection. */
+    private final Set<String> leftOutSaid = ConcurrentHashMap.newKeySet();
+    /** The hash of the structure rules of the world played in single player, as it was last predicted with. */
+    private volatile String worldRules = "";
+    /** The connection predictions were started on: started again there, nothing is asked. */
+    private @Nullable Object startedConnection;
+    /** What the notice waits for an answer about was made with structure rules that are no longer the server's. */
+    private boolean outdatedWhileAsking;
     private long captureUntil;
     private boolean mismatchSaid;
     private SeedHelperClient.@Nullable Reply helperReply;
@@ -201,13 +232,13 @@ final class SeedGeneration {
             preparing = server.submit(() -> fromServer(server, dimension))
                 .thenApplyAsync(inputs -> {
                     if (inputs == null) {
-                        return new Prepared(null, null, null, "noise");
+                        return Prepared.unsupported("noise");
                     }
                     if (!passesSelfCheck(inputs, aroundX, aroundZ)) {
-                        return new Prepared(null, null, null, "self-check");
+                        return Prepared.unsupported("self-check");
                     }
-                    return new Prepared(inputs, identity(inputs, GenerationFingerprint.of(inputs.registries(), server.getPackRepository().getSelectedIds())),
-                        null, null);
+                    worldRules = GenerationRules.of(inputs.registries()).hash();
+                    return Prepared.of(inputs, GenerationFingerprint.of(inputs.registries(), server.getPackRepository().getSelectedIds()), null, null);
                 }, loader());
             phase = Phase.PREPARING;
             return;
@@ -231,12 +262,12 @@ final class SeedGeneration {
         preparing = installedData(minecraft).thenApplyAsync(data -> {
             Optional<PredictionInputs> made = data.inputsFor(dimension, chosen);
             if (made.isEmpty()) {
-                return new Prepared(null, null, null, "noise");
+                return Prepared.unsupported("noise");
             }
             PredictionInputs inputs = made.get();
             GenerationFingerprint fingerprint = GenerationFingerprint.of(inputs.registries(), data.packs());
             Notice notice = notice(inputs, fingerprint, chosen, hashed, serverBiomes, helper);
-            return new Prepared(inputs, identity(inputs, fingerprint), notice, null);
+            return Prepared.of(inputs, fingerprint, notice, data);
         }, loader());
         phase = Phase.PREPARING;
     }
@@ -260,9 +291,11 @@ final class SeedGeneration {
                 LiteLightsMod.LOG.error("Seed generation couldn't get ready", cause);
             }
             phase = Phase.FAILED;
+            stopPredictions();
             return;
         }
         if (prepared.inputs() == null) {
+            stopPredictions();
             phase = "self-check".equals(prepared.unsupported()) ? Phase.OTHER_LAND : Phase.UNSUPPORTED;
             return;
         }
@@ -273,7 +306,7 @@ final class SeedGeneration {
             serverParts = notice.parts();
             serverPartsConnection = connection;
         }
-        if (notice == null || (answeredConnection == connection && answeredGenerate)) {
+        if (notice == null || startedConnection == connection || (answeredConnection == connection && answeredGenerate)) {
             start(minecraft);
             return;
         }
@@ -299,8 +332,13 @@ final class SeedGeneration {
         if (prepared == null || open == null || minecraft.level == null) {
             return;
         }
-        open.startPredictions(prepared.inputs(), prepared.identity(), minecraft.level);
+        InstalledGenerationData data = prepared.data();
+        if (data != null) {
+            data.use();
+        }
+        open.startPredictions(prepared.inputs(), prepared.identity(), prepared.structures(), minecraft.level, data == null ? () -> { } : data::done);
         phase = Phase.RUNNING;
+        startedConnection = minecraft.getConnection();
         // Never the seed: where it came from and what predictions are kept under.
         LiteLightsMod.LOG.info("Lightwork: seed generation predicting {} from {}, kept as {}", prepared.inputs().dimension(),
             prepared.inputs().fromWorld() ? "the world's own generator" : "this game's own world-generation data", prepared.identity());
@@ -323,7 +361,10 @@ final class SeedGeneration {
             } else {
                 answeredConnection = minecraft.getConnection();
             }
-            if (answeredGenerate) {
+            if (answeredGenerate && outdatedWhileAsking) {
+                // Prepared again with the server's new rules, and started without asking twice.
+                phase = Phase.OFF;
+            } else if (answeredGenerate) {
                 start(minecraft);
             } else {
                 phase = Phase.DECLINED;
@@ -339,11 +380,15 @@ final class SeedGeneration {
 
     /** Seed generation switched off: predictions stop and stop showing; what was visited stays. */
     void off() {
+        stopPredictions();
+        reset();
+    }
+
+    private void stopPredictions() {
         FarLandSession open = session;
         if (open != null) {
             open.stopPredictions();
         }
-        reset();
     }
 
     /** The session closed (a new world, dimension, or far terrain off). */
@@ -358,17 +403,102 @@ final class SeedGeneration {
         ready = null;
         pendingNotice = null;
         pendingAnswer = null;
+        outdatedWhileAsking = false;
         mismatchSaid = false;
     }
 
     /** Something about the seed changed (typed, captured, the helper replied): prepare again. */
     void seedChanged() {
-        FarLandSession open = session;
-        if (open != null) {
-            open.stopPredictions();
-        }
+        stopPredictions();
         answeredConnection = null;
+        startedConnection = null;
         reset();
+    }
+
+    /**
+     * The structure rules changed while the player is here: everything is prepared again with the
+     * new ones. What is predicted stays shown until then, and the notice's answer stands.
+     */
+    private void rulesChanged() {
+        switch (phase) {
+            case RUNNING, PREPARING, FAILED -> {
+                preparing = null;
+                phase = Phase.OFF;
+            }
+            case ASKING -> outdatedWhileAsking = true;
+            default -> {
+                // Nothing is predicted with the old rules, and whatever starts later takes the new ones.
+            }
+        }
+    }
+
+    /** The server's helper sent its structure rules, zipped (on the client thread). */
+    void rulesSent(byte[] packed) {
+        Object connection = Minecraft.getInstance().getConnection();
+        if (serverRulesConnection != connection) {
+            serverRulesConnection = connection;
+            serverRules = NO_RULES;
+            leftOutSaid.clear();
+        }
+        // Read in the order they came, on the one loader thread, so the ones before are always done.
+        CompletableFuture<@Nullable GenerationRules> before = serverRules;
+        CompletableFuture<@Nullable GenerationRules> sent = CompletableFuture.supplyAsync(() -> {
+            try {
+                return GenerationRules.unpack(packed);
+            } catch (IOException | RuntimeException unreadable) {
+                sayOnce("the whole of them can't be read: " + unreadable.getMessage());
+                return before.join();
+            }
+        }, loader());
+        serverRules = sent;
+        // They come before the seed and are taken as this game's own data is loaded. Any that come later are a change.
+        sent.thenAcceptAsync(rules -> {
+            if (serverRules == sent && installedData != null && installedDataConnection == connection
+                && !hash(rules).equals(hash(installedRules.join()))) {
+                dropInstalledData();
+                rulesChanged();
+            }
+        }, Minecraft.getInstance());
+    }
+
+    private static String hash(@Nullable GenerationRules rules) {
+        return rules == null ? "" : rules.hash();
+    }
+
+    /** A mod says it changed the structure rules of the world played in single player (on the client thread). */
+    void worldsRulesChanged(@Nullable MinecraftServer server) {
+        if (server == null || server != Minecraft.getInstance().getSingleplayerServer() || session == null) {
+            return;
+        }
+        CompletableFuture.supplyAsync(() -> GenerationRules.of(server.registryAccess()).hash(), loader()).thenAcceptAsync(hash -> {
+            if (!hash.equals(worldRules) && server == Minecraft.getInstance().getSingleplayerServer()) {
+                rulesChanged();
+            }
+        }, Minecraft.getInstance());
+    }
+
+    /** One line in the log for each part of a server's rules that can't be used, once a connection. */
+    private void sayOnce(String leftOut) {
+        if (leftOutSaid.size() < MOST_LEFT_OUT_SAID && leftOutSaid.add(leftOut)) {
+            LiteLightsMod.LOG.info("Lightwork: of the server's structure rules, left out: {}", leftOut);
+        }
+    }
+
+    /** The server or world was left: nothing of it is kept in memory, and the packs read for it are closed. */
+    void worldLeft() {
+        dropInstalledData();
+        serverRules = NO_RULES;
+        serverRulesConnection = null;
+        startedConnection = null;
+    }
+
+    private void dropInstalledData() {
+        CompletableFuture<InstalledGenerationData> held = installedData;
+        installedData = null;
+        installedDataConnection = null;
+        if (held != null) {
+            held.thenAccept(InstalledGenerationData::drop);
+        }
     }
 
     /** Deletes every prediction for this world and dimension and starts again. */
@@ -415,13 +545,22 @@ final class SeedGeneration {
             true, server.registryAccess(), server.getStructureTemplateManager(), serverLevel);
     }
 
-    /** This client's own world generation, loaded once a connection, off the client thread. */
+    /** This client's own world generation with the server's structure rules in it, loaded once a connection (and again when they change), off the client thread. */
     private CompletableFuture<InstalledGenerationData> installedData(Minecraft minecraft) {
         Object connection = minecraft.getConnection();
         if (installedData == null || installedDataConnection != connection) {
+            dropInstalledData();
             installedDataConnection = connection;
             Path datapacks = InstalledGenerationData.datapackFolder(FabricLoader.getInstance().getGameDir());
-            installedData = CompletableFuture.supplyAsync(() -> InstalledGenerationData.load(datapacks, Runnable::run), loader());
+            installedRules = serverRulesConnection == connection ? serverRules : NO_RULES;
+            installedData = installedRules.thenApplyAsync(rules -> {
+                InstalledGenerationData data = InstalledGenerationData.load(datapacks, Runnable::run);
+                if (rules != null) {
+                    data.follow(rules).forEach(this::sayOnce);
+                    LiteLightsMod.LOG.info("Lightwork: far terrain places structures by the server's rules: {}", rules);
+                }
+                return data;
+            }, loader());
         }
         return installedData;
     }
@@ -475,8 +614,8 @@ final class SeedGeneration {
     boolean holdsFarLand() {
         FarLandSession open = session;
         PredictedLand predicted = open == null ? null : open.predictions();
-        return settings.seedGeneration.on() && settings.waitForDetail.on() && phase == Phase.RUNNING && predicted != null
-            && predicted.firstFillPending();
+        return settings.seedGeneration.on() && settings.waitForDetail.on() && (phase == Phase.RUNNING || phase == Phase.PREPARING)
+            && predicted != null && predicted.firstFillPending();
     }
 
     /**
@@ -569,11 +708,22 @@ final class SeedGeneration {
         return FabricLoader.getInstance().getModContainer(id).map(mod -> mod.getMetadata().getName()).orElse(id);
     }
 
-    /** The folder name predictions are kept under: the dimension, the seed, the fingerprint and the sampler, hashed. */
+    /** The folder name predictions are kept under: the dimension, the seed, what the land is made with and the sampler, hashed. */
     static String identity(PredictionInputs inputs, GenerationFingerprint fingerprint) {
+        return hashed(inputs.dimension() + "\n" + inputs.seed() + "\n" + fingerprint.landHash() + "\n" + SAMPLER_VERSION);
+    }
+
+    /**
+     * What a prediction's structures are made with, hashed, kept in its folder: a change makes only
+     * the tiles that can hold structures again (PredictedLand.forgetOldStructures).
+     */
+    static String structures(PredictionInputs inputs, GenerationFingerprint fingerprint) {
+        return hashed(fingerprint.structureHash() + "\n" + (inputs.templates() == null ? "no templates" : "templates") + "\n" + inputs.drawsText());
+    }
+
+    private static String hashed(String text) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            String text = inputs.dimension() + "\n" + inputs.seed() + "\n" + fingerprint.hash() + "\n" + SAMPLER_VERSION;
             return HexFormat.of().formatHex(digest.digest(text.getBytes(StandardCharsets.UTF_8))).substring(0, 16);
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
@@ -626,7 +776,7 @@ final class SeedGeneration {
     private ThreadPoolExecutor loader() {
         if (loader == null) {
             ThreadPoolExecutor made = new ThreadPoolExecutor(1, 1, 20, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), runnable -> {
-                Thread thread = new Thread(runnable, "LiteLights seed generation loader");
+                Thread thread = new Thread(BackgroundPriority.behindTheGame(runnable), "LiteLights seed generation loader");
                 thread.setDaemon(true);
                 thread.setPriority(Thread.NORM_PRIORITY - 2);
                 return thread;
@@ -935,6 +1085,9 @@ final class SeedGeneration {
             lines.add(Component.translatable(NOW + "frames_stutter", predicted.frameAllowedWorkers(), predicted.maxWorkers()));
             facts.add(new Fact(Component.translatable(NOW + "fact.frames_stutter", predicted.frameAllowedWorkers(), predicted.maxWorkers()),
                 FactTone.HELD));
+        } else if (predicted.onlyCoarse()) {
+            lines.add(Component.translatable(NOW + "only_coarse"));
+            facts.add(new Fact(Component.translatable(NOW + "fact.only_coarse"), FactTone.HELD));
         } else if (predicted.waitingBehindMeshes()) {
             lines.add(Component.translatable(NOW + "behind_meshes"));
             facts.add(new Fact(Component.translatable(NOW + "fact.behind_meshes"), FactTone.HELD));
@@ -1022,6 +1175,9 @@ final class SeedGeneration {
             String tick = String.format(Locale.ROOT, "%.0f", predicted.serverTickMillis());
             lines.add(Component.translatable(NOW + "refining.paused_server", tick));
             facts.add(new Fact(Component.translatable(NOW + "fact.paused_server", tick), FactTone.HELD));
+        } else if ("moving".equals(pausedBy)) {
+            lines.add(Component.translatable(NOW + "refining.paused_moving"));
+            facts.add(new Fact(Component.translatable(NOW + "fact.paused_moving"), FactTone.HELD));
         } else {
             double tilesPerSecond = predicted.tilesPerSecond();
             if (tilesPerSecond >= 0.0) {
@@ -1111,6 +1267,10 @@ final class SeedGeneration {
         state.put("noticeWarns", ready != null && ready.notice() != null ? ready.notice().warns() : null);
         state.put("remembered", remembered(Minecraft.getInstance()).name());
         List<GenerationFingerprint.Part> parts = serverParts();
+        GenerationRules rules = installedRules.getNow(null);
+        state.put("serverRules", rules == null ? null : rules + " " + rules.hash().substring(0, 8));
+        state.put("structures", ready == null ? null : ready.structures());
+        state.put("rulesLeftOut", leftOutSaid.size());
         state.put("serverParts", parts == null ? null : parts.stream().map(part -> part.id() + ":" + part.standing()).toList());
         return state;
     }

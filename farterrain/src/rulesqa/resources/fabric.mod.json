@@ -1,0 +1,9 @@
+{
+    "schemaVersion": 1,
+    "id": "lightwork_rulesqa",
+    "version": "1",
+    "name": "Lightwork structure rules QA (development only)",
+    "environment": "*",
+    "entrypoints": { "main": ["com.thenathe.litelights.rulesqa.StructureRulesQa"] },
+    "depends": { "lightwork": "*" }
+}

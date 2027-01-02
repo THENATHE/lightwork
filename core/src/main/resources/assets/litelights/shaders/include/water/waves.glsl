@@ -195,8 +195,9 @@ LiteSwell lite_ocean_swell(vec3 surfacePosition) {
     float shorePhase = LiteWaveInfo.z * max(field.distance, 0.0) + LiteWaveInfo.y + lite_wave_along_shore(anchored);
     float shoreHeight = cos(shorePhase) * shoreSeen;
     vec2 shoreSlope = sin(shorePhase) * LiteWaveInfo.z * field.toShore * shoreSeen;
-    float nearShore = (1.0 - smoothstep(5.0, 22.0, field.distance)) * step(1.0e-3, dot(field.toShore, field.toShore))
-        * lite_wave_shore_known(surfacePosition, max(field.distance, 0.0));
+    // Where two shores pull alike (the middle of an inlet, between blocks set like a checkerboard)
+    // the direction cancels out. The waves have no slope there, but their crests and foam go on.
+    float nearShore = (1.0 - smoothstep(5.0, 22.0, field.distance)) * lite_wave_shore_known(surfacePosition, max(field.distance, 0.0));
     float height = mix(windHeight, shoreHeight, nearShore);
 
     // Storm waves break further out. The swell grows as the water shallows toward the break, and
@@ -291,7 +292,8 @@ float lite_swash_film_foam(float u, float draining, float lacing, float thicknes
 // Round a corner of the land that way can run into the land instead: behind an inside corner, where
 // the beach meets a spit or a jetty at its level, the waves' way runs down the spit, and off the
 // end of a spit it runs diagonally into the spit's own corner. The swash stopped there along a
-// straight line, leaving a slice of the beach dry (water-124). So when it finds no water, the nearest
+// straight line, leaving a slice of the beach dry (water-124). On a spit one block wide there is no
+// way at all: the water on both sides pulls alike. So when it finds no water, the nearest
 // water column round the point is taken, searching only as far as the point lies from the water.
 LiteFluidColumn lite_swash_source(vec3 position, vec2 toShore, float run) {
     vec3 seaward = position - vec3(toShore.x, 0.0, toShore.y) * (run + 0.6);
@@ -340,7 +342,7 @@ void lite_ocean_swash(inout vec4 color, LiteSurface surface) {
     LiteShoreField field = lite_shore_field(position);
     float run = -field.distance;
     float sea = field.strength * lite_wave_map_fade(worldColumn) * lite_wave_distance_fade(position);
-    if (run < 0.0 || run > 3.0 || sea < 0.01 || field.toShore == vec2(0.0)) {
+    if (run < 0.0 || run > 3.0 || sea < 0.01) {
         return;
     }
     // The water the swash comes from: its surface must be just under this face.

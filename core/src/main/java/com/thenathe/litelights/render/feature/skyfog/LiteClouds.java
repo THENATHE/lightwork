@@ -84,6 +84,11 @@ public final class LiteClouds {
         return active;
     }
 
+    /** Whether they are the Layered ones, which leave the game's own cloud target empty ({@link GameCloudTarget}). */
+    public boolean layeredThisFrame() {
+        return active && layered;
+    }
+
     /**
      * The cloud style to use this frame, given vanilla's setting. While LiteLights is in charge its
      * own setting wins: Off, Flat (vanilla's Fast) or Fancy.

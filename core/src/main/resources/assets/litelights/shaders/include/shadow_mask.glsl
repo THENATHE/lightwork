@@ -12,7 +12,13 @@
 //
 // A pixel of the picture: red is how much of the sun gets there, green how many pixels wide the blur of a soft edge
 // is there (post/shadow_mask_blur.fsh), blue how far in front of the camera its surface is, and alpha which way that
-// surface faces (0 where there is none).
+// surface faces (0 where there is none), with a little more than that on top (lite_mask_with_count).
+//
+// Far away a pixel covers more than one texel of a block, and a single ray says little about it. What casts shadows
+// is full of holes, steps and edges as small as that, so whether the ray gets through is a matter of chance, and another
+// place to start from or a sun that has moved on by a hair turns it over: with every pixel doing that at its own time the
+// shadows flicker, also with the camera still. So there the picture has what the rays to all a pixel covers find together
+// over many frames (lite_mask_averages says from where on), and nearby it has one answer for each texel.
 
 // 1 to 3 for a surface that faces along x, y or z, and 4 for any other, in eighths. A place only takes the answer of
 // a surface of the same kind, which keeps a wall's shadow off the floor it stands on.
@@ -25,9 +31,56 @@ float lite_mask_facing(vec3 normal) {
     return (size.x == most ? 1.0 : (size.y == most ? 2.0 : 3.0)) / 8.0;
 }
 
-// Whether two surfaces are near enough in depth and face the same way.
+// The axis a surface of this kind faces along, 0 to 2, and 3 for one that faces along none.
+int lite_mask_axis(float facing) {
+    return int(facing * 8.0 + 0.5) - 1;
+}
+
+// How much longer than wide the piece of a surface is that a pixel covers, for how flat it is looked at.
+float lite_mask_slant(vec3 cameraRelative, float facing) {
+    int axis = lite_mask_axis(facing);
+    return axis < 3 ? length(cameraRelative) / max(abs(cameraRelative[axis]), 0.05) : 1.0;
+}
+
+// How many blocks a pixel is wide, of a picture with that many pixels from top to bottom.
+float lite_mask_blocks_to_a_pixel(float inFront, float height) {
+    return 2.0 * inFront / (height * length(vec3(LiteViewProjection[0][1], LiteViewProjection[1][1], LiteViewProjection[2][1])));
+}
+
+// How far a place is into the distance where the pixels of the screen are wider than the texels of blocks, from 0 to 1. At
+// the usual angle of view and 1100 pixels from top to bottom that is from 30 to 65 blocks. It goes by the screen and not by
+// the picture, so that shadows nearby are the same whatever size that has, and through a spyglass it is far away.
+float lite_mask_distant(float inFront) {
+    return smoothstep(0.6, 1.3, 16.0 * lite_mask_blocks_to_a_pixel(inFront, LiteScreen.y));
+}
+
+// How much of the answer for a place is what many rays found together. Ground that is looked at from low above it gets there
+// sooner, as a pixel covers several texels one behind another.
+float lite_mask_averages(vec3 cameraRelative, float inFront, float facing, float height) {
+    float slant = min(lite_mask_slant(cameraRelative, facing), 2.0);
+    float onScreen = smoothstep(0.6, 1.3, 16.0 * slant * lite_mask_blocks_to_a_pixel(inFront, LiteScreen.y));
+    return height < LiteScreen.y ? max(onScreen, smoothstep(1.0, 2.0, 16.0 * lite_mask_blocks_to_a_pixel(inFront, height))) : onScreen;
+}
+
+// Whether two kinds of surface take each other's answers. In the distance grass and the ground between it do: each pixel
+// of a meadow shows either, by chance and as the wind has it, and alone none of them would have a neighbour to go by.
+bool lite_mask_same_kind(float facing, float otherFacing, float distant) {
+    return abs(otherFacing - facing) < 0.05 || distant > 0.1 && otherFacing > 0.0 && max(facing, otherFacing) > 0.45;
+}
+
+// Whether two surfaces are near enough in depth and face the same way. A blur that reaches further than usual
+// (Shadow blur reach) gives slack above 1: along the ground each pixel lies deeper than the one below it, and
+// without that it would only get wider sideways.
+bool lite_mask_same_depth(float depth, float otherDepth, float slack) {
+    return abs(otherDepth - depth) < (0.02 * depth + 0.03) * slack;
+}
+
+bool lite_mask_same_surface(float depth, float facing, float otherDepth, float otherFacing, float slack) {
+    return abs(otherFacing - facing) < 0.05 && lite_mask_same_depth(depth, otherDepth, slack);
+}
+
 bool lite_mask_same_surface(float depth, float facing, float otherDepth, float otherFacing) {
-    return abs(otherFacing - facing) < 0.05 && abs(otherDepth - depth) < 0.02 * depth + 0.03;
+    return lite_mask_same_surface(depth, facing, otherDepth, otherFacing, 1.0);
 }
 
 // Where a place was on the screen of the frame before, as the picture of that frame has it: the level may have been
@@ -68,8 +121,84 @@ bool lite_mask_before(sampler2D picture, vec3 cameraRelative, float facing, out 
     return false;
 }
 
+// How many frames' answers the one of a pixel is made of, up to 32, goes along with the way its surface faces: too little
+// to be taken for another one.
+float lite_mask_with_count(float facing, float count) {
+    return facing + count / 1024.0;
+}
+
+float lite_mask_count(float facing) {
+    return (facing * 8.0 - round(facing * 8.0)) * 128.0;
+}
+
+// The same as lite_mask_before for the distance and for a picture that is smaller than the screen: what lies between the
+// four answers around the place, leaving out those of other surfaces. From one alone, each pixel of the picture would show
+// as a square where it is larger than a block's texel, which is from some ten blocks away on. Nearer by, all of a texel
+// asks for the same place and still gets one answer. at is where in the picture to look, in its pixels, a whole number in
+// the middle of one.
+//
+// In the distance what none of the four knows is looked for among the twelve around those. The outline of a tree and the
+// things narrower than a pixel of the picture are there in one frame and not in the next (LiteJitter), and would show the
+// answer of what is behind them every other time.
+//
+// found has the answer, how wide its blur is and how many frames' answers it is made of.
+bool lite_mask_between(sampler2D picture, vec2 at, vec3 cameraRelative, float inFront, float facing, out vec3 found) {
+    found = vec3(1.0, 0.0, 0.0);
+    ivec2 size = textureSize(picture, 0);
+    ivec2 first = ivec2(floor(at));
+    vec2 part = at - vec2(first);
+
+    // Along ground that is seen at a slant the next pixel of the picture lies blocks further away.
+    float slack = 0.02 * inFront + 0.03 + lite_mask_blocks_to_a_pixel(inFront, float(size.y)) * min(lite_mask_slant(cameraRelative, facing), 50.0);
+    float distant = lite_mask_distant(inFront);
+
+    vec3 sum = vec3(0.0);
+    float total = 0.0;
+    for (int i = 0; i < 4; i++) {
+        ivec2 corner = ivec2(i & 1, i >> 1);
+        vec4 other = texelFetch(picture, clamp(first + corner, ivec2(0), size - 1), 0);
+        if (lite_mask_same_kind(facing, other.a, distant) && abs(other.b - inFront) < slack) {
+            vec2 near = mix(1.0 - part, part, vec2(corner));
+            sum += vec3(other.rg, lite_mask_count(other.a)) * near.x * near.y;
+            total += near.x * near.y;
+        }
+    }
+    vec4 around = vec4(0.0);
+    for (int i = 0; i < 16 && total <= 0.01 && distant > 0.1; i++) {
+        ivec2 corner = ivec2(i & 3, i >> 2) - 1;
+        vec4 other = texelFetch(picture, clamp(first + corner, ivec2(0), size - 1), 0);
+        if (lite_mask_same_kind(facing, other.a, distant) && abs(other.b - inFront) < slack) {
+            vec2 near = max(2.0 - abs(vec2(corner) - part), 0.0);
+            around += vec4(other.rg, lite_mask_count(other.a), 1.0) * near.x * near.y;
+        }
+    }
+    if (around.a > 0.01) {
+        sum = around.rgb;
+        total = around.a;
+    }
+    found = total > 0.01 ? sum / total : found;
+    return total > 0.01;
+}
+
 // The same for whoever only asks how much of the sun gets there.
 bool lite_mask_kept(sampler2D picture, vec3 cameraRelative, float facing, out float lit) {
+    lit = 1.0;
+    vec2 onScreen;
+    float inFront;
+    if (!lite_mask_where(cameraRelative, onScreen, inFront)) {
+        return false;
+    }
+    vec2 size = vec2(textureSize(picture, 0));
+    bool isSmaller = size.x < LiteScreen.x;
+    if (isSmaller || lite_mask_averages(cameraRelative, inFront, facing, size.y) > 0.0) {
+        // Each answer is for where the surface is seen with nothing drawn aside (post/shadow_mask.fsh), and that of a smaller
+        // picture for a pixel of the screen half a pixel before the middle of the picture's own.
+        vec2 at = (onScreen - LiteJitter.zw + (isSmaller ? 0.5 : 0.0) * LiteScreen.zw) * size - 0.5;
+        vec3 found;
+        bool isBetween = lite_mask_between(picture, at, cameraRelative, inFront, facing, found);
+        lit = found.x;
+        return isBetween;
+    }
     vec4 kept;
     bool isKept = lite_mask_before(picture, cameraRelative, facing, kept);
     lit = isKept ? kept.r : 1.0;

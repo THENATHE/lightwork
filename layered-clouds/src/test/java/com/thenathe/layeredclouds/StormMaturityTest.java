@@ -149,7 +149,7 @@ class StormMaturityTest {
                 }
                 domes++;
                 LayeredBodies.Body again = bodies.get(SEED, true, x, z, storm, 4, 1, scratch, fair, amounts, clear, HorizonThinning.NONE);
-                assertTrue(west == again, "a dome is kept and handed out again");
+                assertTrue(west.low() == again.low() && west.high() == again.high(), "a dome is kept and handed out again");
                 differ += upperShift(east, EAST) > upperShift(west, EAST) ? 1 : 0;
             }
         }

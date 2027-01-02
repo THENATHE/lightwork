@@ -1,6 +1,8 @@
 package com.thenathe.vibrancyvulkanized.render;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -9,7 +11,9 @@ import java.util.List;
 import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class LampGroupsTest {
@@ -72,6 +76,61 @@ class LampGroupsTest {
             Collections.shuffle(lamps, random);
             assertEquals(expected, firstAndRest(lamps));
         }
+    }
+
+    @Test
+    void aBlockThatChangesGroupsIsNeverTooFarAwayForIt() {
+        Random random = new Random(11);
+        int split = 0;
+        for (int trial = 0; trial < 4000; trial++) {
+            List<LampGroups.Lamp> lamps = new ArrayList<>();
+            for (int i = 0; i < 12; i++) {
+                lamps.add(torch(random.nextInt(16) - 8, random.nextInt(4), random.nextInt(16) - 8));
+            }
+            int size = 2 + random.nextInt(7);
+            Vec3 block = new Vec3(random.nextInt(30) - 15 + 0.5, random.nextInt(4) + 0.5, random.nextInt(30) - 15 + 0.5);
+            AABB wall = AABB.ofSize(block, 1.0, 1.0, 1.0);
+            boolean changes = !LampGroups.of(lamps, size, OPEN).equals(LampGroups.of(lamps, size, (from, to) -> wall.clip(from, to).isEmpty()));
+            if (changes) {
+                split++;
+                assertTrue(lamps.stream().anyMatch(lamp -> LampGroups.canChange(lamp.place(), size, block, 0.0)));
+            }
+        }
+        assertTrue(split > 10, "some blocks stand between lamps of a group");
+        assertTrue(LampGroups.canChange(new Vec3(0.5, 64.0, 0.5), 4, new Vec3(-1.0, 64.0, 0.5), 0.0));
+        assertFalse(LampGroups.canChange(new Vec3(0.0, 64.0, 0.0), 4, new Vec3(40.0, 64.0, 0.0), 2.0));
+    }
+
+    @Test
+    @DisplayName("grouping only the lamps near a changed block finds the same changes as grouping all of them")
+    void onlyNearTheChange() {
+        Random random = new Random(11);
+        int changed = 0;
+        for (int trial = 0; trial < 3000; trial++) {
+            List<LampGroups.Lamp> lamps = new ArrayList<>();
+            for (int i = 0; i < 14; i++) {
+                lamps.add(torch(random.nextInt(20) - 10, random.nextInt(4), random.nextInt(20) - 10));
+            }
+            int size = 2 + random.nextInt(7);
+            Vec3 block = new Vec3(random.nextInt(20) - 9.5, random.nextInt(4) + 0.5, random.nextInt(20) - 9.5);
+            AABB wall = AABB.ofSize(block, 1.0, 1.0, 1.0);
+            LampGroups.Sight sight = (from, to) -> wall.clip(from, to).isEmpty();
+            List<List<LampGroups.Lamp>> before = grouped(lamps, size, OPEN);
+            if (!grouped(before.stream().flatMap(List::stream).toList(), size, OPEN).equals(before)) {
+                // two lamps as near to the middle as each other, which comes out the other way round in another order
+                continue;
+            }
+            List<List<LampGroups.Lamp>> near = before.stream()
+                    .filter(group -> LampGroups.canChange(group.getFirst().place(), size, block, 0.0)).toList();
+            boolean changes = !grouped(before.stream().flatMap(List::stream).toList(), size, sight).equals(before);
+            changed += changes ? 1 : 0;
+            assertEquals(changes, !grouped(near.stream().flatMap(List::stream).toList(), size, sight).equals(near));
+        }
+        assertTrue(changed > 10, "some blocks stand between lamps of a group");
+    }
+
+    private static List<List<LampGroups.Lamp>> grouped(List<LampGroups.Lamp> lamps, int size, LampGroups.Sight sight) {
+        return LampGroups.of(lamps, size, sight).stream().map(group -> group.stream().map(lamps::get).toList()).toList();
     }
 
     /** The lamp of each group that goes first, and how many are in it. */

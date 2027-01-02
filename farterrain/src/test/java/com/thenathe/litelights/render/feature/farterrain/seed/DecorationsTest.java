@@ -13,6 +13,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
 import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.levelgen.structure.Structure;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -76,7 +77,7 @@ class DecorationsTest {
     @Test
     void aStructureBuiltOfItsOwnPiecesStandsInItsChunks() {
         StructureStarts starts = new StructureStarts(inputs, net.minecraft.world.level.LevelHeightAccessor.create(MIN_Y, HEIGHT));
-        // Structures that aren't made of templates, which a unit test has none of: temples and huts.
+        // Structures that aren't made of templates: temples and huts.
         java.util.List<String> wanted = java.util.List.of("desert_pyramid", "jungle_pyramid", "swamp_hut");
         net.minecraft.world.level.levelgen.structure.StructureStart found = null;
         for (int ring = 0; ring < 12 && found == null; ring++) {
@@ -107,6 +108,72 @@ class DecorationsTest {
             }
         }
         assertTrue(stone > 10, "the structure's own blocks in its tile: " + stone);
+    }
+
+    /** As on a server, where there is no world to ask for anything: the installed packs' templates alone. */
+    @Test
+    void aVillageIsBuiltFromTheInstalledPacksTemplates() {
+        StructureStarts starts = new StructureStarts(inputs, net.minecraft.world.level.LevelHeightAccessor.create(MIN_Y, HEIGHT));
+        net.minecraft.world.level.levelgen.structure.StructureStart village = null;
+        for (int reach = 512; reach <= 6144 && village == null; reach += 512) {
+            for (var start : starts.touching(-reach, -reach, reach, reach)) {
+                if (inputs.access().lookupOrThrow(Registries.STRUCTURE).getKey(start.getStructure()).getPath().startsWith("village_")) {
+                    village = start;
+                    break;
+                }
+            }
+        }
+        assertNotNull(village, "a village within 6 km of the origin for seed " + SEED);
+        assertTrue(village.getPieces().size() > 20, "houses, paths and lamps: " + village.getPieces().size());
+        assertTrue(starts.failingNames().isEmpty(), "nothing of vanilla's left out: " + starts.failingNames());
+        var middle = village.getPieces().getFirst().getBoundingBox().getCenter();
+        long tile = TileKey.of(1, Math.floorDiv(middle.getX(), 64), Math.floorDiv(middle.getZ(), 64));
+        Decorations decorations = Decorations.of(inputs, overworld);
+        BlockState[][] built = decorated(new TerrainColumns(inputs, MIN_Y, HEIGHT), tile, decorations);
+        int beds = 0;
+        int paths = 0;
+        for (BlockState[] column : built) {
+            for (BlockState state : column) {
+                if (state != null && state.is(BlockTags.BEDS)) {
+                    beds++;
+                } else if (state != null && (state.is(net.minecraft.world.level.block.Blocks.DIRT_PATH)
+                    || state.is(net.minecraft.world.level.block.Blocks.SMOOTH_SANDSTONE))) {
+                    paths++;
+                }
+            }
+        }
+        System.out.println("A village of " + village.getPieces().size() + " pieces at " + middle.toShortString() + ": " + decorations.piecesBuilt()
+            + " chunks' worth built in its middle tile, " + beds + " halves of beds, " + paths + " blocks of path");
+        assertTrue(beds > 0 && paths > 20, beds + " halves of beds, " + paths + " blocks of path, left out " + decorations.failingNames());
+        assertTrue(decorations.failingNames().keySet().stream().noneMatch(name -> name.contains("village")), decorations.failingNames().toString());
+    }
+
+    /**
+     * The capped processor asks for the server's level, which there is none of on a server's client. In
+     * vanilla only trail ruins have it, and they are underground; here they are made a surface structure.
+     */
+    @Test
+    void piecesThatNeedTheServersLevelAreLeftOutAlone() {
+        InstalledGenerationData data = VanillaGenerationData.fresh();
+        Structure ruins = data.generationRegistries().lookupOrThrow(Registries.STRUCTURE).getValueOrThrow(
+            net.minecraft.world.level.levelgen.structure.BuiltinStructures.TRAIL_RUINS);
+        ruins.settings = new Structure.StructureSettings(ruins.settings.biomes(), ruins.settings.spawnOverrides(),
+            net.minecraft.world.level.levelgen.GenerationStep.Decoration.SURFACE_STRUCTURES, ruins.settings.terrainAdaptation());
+        PredictionInputs there = data.inputsFor("minecraft:overworld", SEED).orElseThrow();
+        StructureStarts starts = new StructureStarts(there, net.minecraft.world.level.LevelHeightAccessor.create(MIN_Y, HEIGHT));
+        net.minecraft.world.level.levelgen.structure.StructureStart found = null;
+        for (int reach = 512; reach <= 6144 && found == null; reach += 512) {
+            for (var start : starts.touching(-reach, -reach, reach, reach)) {
+                found = start.getStructure() == ruins ? start : found;
+            }
+        }
+        assertNotNull(found, "trail ruins within 6 km of the origin for seed " + SEED);
+        var middle = found.getPieces().getFirst().getBoundingBox().getCenter();
+        Decorations decorations = Decorations.of(there, overworld);
+        decorated(new TerrainColumns(there, MIN_Y, HEIGHT), TileKey.of(1, Math.floorDiv(middle.getX(), 64), Math.floorDiv(middle.getZ(), 64)), decorations);
+        System.out.println("Trail ruins of " + found.getPieces().size() + " pieces: " + decorations.piecesBuilt() + " built, left out " + decorations.failingNames());
+        assertTrue(decorations.failingNames().containsKey("minecraft:trail_ruins"), "said by name: " + decorations.failingNames());
+        assertTrue(decorations.piecesBuilt() > 0, "the pieces without it stand");
     }
 
     @Test

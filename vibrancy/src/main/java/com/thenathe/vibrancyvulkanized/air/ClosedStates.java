@@ -43,7 +43,39 @@ final class ClosedStates {
 
     boolean isClosed(BlockState state) {
         // the rest of the blocks don't need to be remembered
-        return state.isSolidRender() && known.computeIfAbsent(state, this::isDrawnClosed);
+        if (!state.isSolidRender()) {
+            return false;
+        }
+
+        // asked first, as handing over how to work it out makes garbage for every block there is
+        Boolean isClosed = known.get(state);
+        return isClosed == null ? known.computeIfAbsent(state, this::isDrawnClosed) : isClosed;
+    }
+
+    /** What a section is made of. */
+    @FunctionalInterface
+    interface SectionStates {
+        BlockState get(int x, int y, int z);
+    }
+
+    /** Most blocks are the same as the one before them, so only others are looked up. For one thread, which goes through them once. */
+    SectionAir.ClosedBlocks of(SectionStates section) {
+        return new SectionAir.ClosedBlocks() {
+            private @Nullable BlockState last;
+            private boolean isLastClosed;
+
+            @Override
+            public boolean isClosed(int x, int y, int z) {
+                BlockState state = section.get(x, y, z);
+
+                if (state != last) {
+                    last = state;
+                    isLastClosed = ClosedStates.this.isClosed(state);
+                }
+
+                return isLastClosed;
+            }
+        };
     }
 
     private boolean isDrawnClosed(BlockState state) {

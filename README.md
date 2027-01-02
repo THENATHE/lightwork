@@ -121,6 +121,8 @@ Lite and Realtime have become Grid, and the shadow maps they drew are gone. Shad
 - **Far shadows** on far terrain: from hills on screen, or with Advanced (default) also from hills that aren't, such as a mountain behind you.
 - **Shadows in water.**
 - **Soften shadow edges:** the sun's and the moon's shadows get a soft edge that is wider the further a shadow falls from what casts it: sharp at the foot of a post, blurred at the far end of its shadow. No more rays are sent for it. **Soften torch shadow edges** does the same for lamps' shadows on blocks. *Off by default for torches.*
+- **Shadow blur reach** sets how far apart the steps of that blur are, from 25 % for crisp edges to 400 % for very wide and soft ones, for the sun, the moon and torches alike. It costs the same at every setting. *100 % by default.*
+- Distant sun shadows stay steady: far away each pixel's shadow is gathered from many rays over several frames, at every shadow resolution and with upscaling on. Shadows there are a little softer, and near shadows are as crisp as before.
 - **Mob shadows** from the sun and moon, from torches, or both. The shadow is that of the box around the mob, and the game's round shadow goes away where there is a real one.
 - **Mob shadow distance:** how far away mobs cast shadows.
 - **Sunlight on mobs**, and **even shading on mobs**. *Even shading is off by default.*
@@ -136,6 +138,7 @@ Lite and Realtime have become Grid, and the shadow maps they drew are gone. Shad
 | Torch shadow culling | At every spot only the 8, 16, 32 or 64 lamps that light it most send a shadow ray | 32 |
 | Most torch shadows | The nearest lamps cast shadows, up to this many | 400 |
 | Sun shadow resolution | The same choice as for torches, for the sun's and the moon's rays | Full |
+| Shadow resolution follows the window | With upscaling on, Half and Quarter of Sun shadow resolution go by the window's size, so a low Render scale doesn't make the sun's shadows coarser. Costs more the lower the scale | Off |
 | Reuse last frame | The sun's rays are sent once the world is drawn and used in the next frame. Much faster, and every shadow is a frame late | Off |
 | Shadow refresh | Half or Quarter of the screen sends new rays each frame and the rest keeps its answer. Mobs' shadows and changed blocks are always found at once | Every frame |
 | Torches take turns half as often, Misc torch optimizations | Two rows that aren't meant to be seen | On |
@@ -247,7 +250,10 @@ Relief and shine are worked out once for all torches, lamps and held lights toge
 - In single player it also reads the chunks saved in your world. It never changes them.
 - Settings for distance, detail, video memory and background threads, far lights at night, far shading, far water, fading into the fog and grass on all sides of slopes.
 - **Seed generation:** shows land you haven't visited yet, worked out on your computer from the seed of the world. *Off by default. Experimental.* On a server it needs the seed: from Lightwork on the server, typed in by you, or from `/seed` if you may use it.
+- On a server with Lightwork, far structures stand where the server really builds them, even if its mods or data packs changed their spacing, removed some or moved them to other biomes. Villages, outposts and other structures built from templates show there too, made from your own packs. With an older Lightwork on the server, far terrain goes by your own packs as before.
 - **Keep refining:** works that land out more and more finely in the background, with trees and other features. *Off by default. Experimental.*
+- Far terrain stays out of the way while you play. It builds new land only once you have gone 128 blocks (**Build new land after**: Every step, 64, 128 or 256 blocks), and while you move fast it builds only coarse land ahead and fills in the detail when you slow down (**Hold back while moving fast**, on by default). With Seed generation it reuses its memory, so the game pauses less often to clean up. It also takes much less of each frame while you fly or look around. New far land is ready sooner as well: predicting it takes about an eighth less processor time and leaves over a third less for Java to clean up.
+- Distant land stays calm while you move: blocks too small to show are smoothed instead of sparkling, and stay sharp through a spyglass. Hair-thin cracks between far faces are closed, and FSR 3 now steadies far water and shores.
 - When far land doesn't fit into its video memory, it gets a little coarser with distance instead of going missing; Automatic memory follows the detail setting, up to 1 GB.
 - A progress display in three styles.
 
@@ -357,6 +363,10 @@ The rows for torches and for the sun's rays are listed under Lighting and shadow
 | Fewer frames in the background | Limits the frame rate while you are in another window, and loading screens run at 30 frames a second | Automatic |
 | Render distance up to 64 | The slider goes to 48 with 4 GB of memory for the game and to 64 with 6 GB. For real chunks that far away; far terrain shows land much further for far less | On |
 | Far terrain keeps to a share of the frame | Spreads far terrain's work over more frames while land fills in | On |
+| Shaders prepared while loading | Shaders for lamps, lit mobs, mist, particles and sunbeams are made while a world loads, so the first one you meet no longer stops the picture | Always |
+| Clouds reuse their memory | The game pauses less often for Java's clean-up, most of all in rain and storms | Always |
+| Clouds redo only what changed | While it rains or thunders, only the parts of the cloud layer that a storm changed are worked out again, for less than half the processor time | Always |
+| Arriving land shares one slice of the frame | Everything Lightwork does for newly arrived chunks (water, lamps, Grid lighting) fits a small slice of each frame and the rest carries over for a few frames, so flying over new land has fewer slow frames. Water is mapped on a thread of its own | Always |
 | Cheaper glowing outlines | Works out the outline of glowing creatures at half size | Off |
 | Cheaper menu blur | Blurs the world behind menus at half size | Off |
 | Hold the picture behind the pause menu | Keeps the picture instead of drawing it again | Off |
@@ -517,6 +527,8 @@ Lithium, ScalableLux and C2ME also take over a few rows. Weather Glass is looked
 
 </details>
 
+**Build missing chunks** (General, Compatibility and tools; on by default): with ScalableLux and Sodium, some chunks near you can stay missing in the first world after the game starts, leaving a hole in the land. Lightwork notices them within a few seconds and has them built. It does nothing without ScalableLux, and will be removed once the fault is repaired there.
+
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) has the versions, the runs and the reasons.
 
 ## Known faults and limits
@@ -574,6 +586,8 @@ Lithium, ScalableLux and C2ME also take over a few rows. Weather Glass is looked
 - A beacon's beam on far terrain can be missing after you teleport away from a beacon you stood at for more than half a minute.
 - **3D Details:** farmed cacti get arms like wild ones; a wall of logs that touches living leaves counts as a tree and can grow branches; roots, twigs and pebbles vanish under real snow layers; and moving one of the "how many" sliders builds the chunks around you again.
 - FSR 3 can leave a faint trail behind moving creatures.
+- Right after a fast flight a few small holes can show in far land for a moment, while the chunks near you are still arriving.
+- The quicker prediction of the farthest land switches itself off where another mod changes the game's rules for water underground. This was seen with the whole performance stack installed; which mod does it has not been tracked down. Far terrain then works as it did in 2.2.2.
 - Packs finer than 256 pixels a block, and packs by other authors, have not been tried with the effects that follow the pack's pixels. Hand-drawn 16-pixel art in them gets more pixels, not more detail.
 
 ## For servers
@@ -582,6 +596,7 @@ Players can join any server with Lightwork, and players without it can join a se
 
 - **Optimizations** under World and server and Network. The server reads `config/headroom.json`.
 - **Seed helper:** sends the seed of the world to players whose Lightwork asks for it, so that seed generation works for them. A seed lets players find structures and ores. You can limit it to operators or to players you name, or switch it off, in `config/litelights-seed-helper.json`.
+- With the seed it also sends where the server's structures generate (its structure sets and their biomes, about 2 KB), to the same players only. A mod that changes structure rules while the server runs can tell Lightwork with one call: see [docs/FAR-TERRAIN-API.md](docs/FAR-TERRAIN-API.md).
 
 ## For resource pack makers
 

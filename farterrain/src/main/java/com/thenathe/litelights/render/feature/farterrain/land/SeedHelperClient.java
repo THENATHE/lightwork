@@ -1,6 +1,7 @@
 package com.thenathe.litelights.render.feature.farterrain.land;
 
 import com.thenathe.litelights.api.LiteLightsApi;
+import com.thenathe.litelights.seedhelper.RulesPayload;
 import com.thenathe.litelights.seedhelper.SeedPayloads;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -35,8 +36,8 @@ final class SeedHelperClient {
     private SeedHelperClient() {
     }
 
-    /** Listens for the helper's reply, as the module starts. */
-    static void register(Consumer<Reply> replied) {
+    /** Listens for the helper's reply and for the structure rules it sends (zipped, GenerationRules), as the module starts. */
+    static void register(Consumer<Reply> replied, Consumer<byte[]> rulesSent) {
         SeedPayloads.register();
         ClientPlayNetworking.registerGlobalReceiver(SeedPayloads.Reply.TYPE, (reply, context) -> {
             Map<String, String> fingerprint = reply.fingerprint().isEmpty() ? null : Map.copyOf(reply.fingerprint());
@@ -46,6 +47,7 @@ final class SeedHelperClient {
             }
             replied.accept(new Reply(reply.shared() ? reply.seed() : null, fingerprint, reply.refusal()));
         });
+        ClientPlayNetworking.registerGlobalReceiver(RulesPayload.TYPE, (rules, context) -> rulesSent.accept(rules.packed()));
     }
 
     /** Whether this server's LiteLights can be asked: it registered the channel. */

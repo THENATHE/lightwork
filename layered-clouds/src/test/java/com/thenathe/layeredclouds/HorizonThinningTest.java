@@ -108,7 +108,7 @@ class HorizonThinningTest {
             for (int z = -3; z <= 3; z++) {
                 LayeredBodies.Body thinned = bodies.get(SEED, true, x, z, storm, 4, 1, scratch, ROUNDED, amounts, clear, thinning);
                 LayeredBodies.Body whole = bodies.get(SEED, true, x, z, storm, 4, 1, scratch, ROUNDED, amounts, clear, HorizonThinning.NONE);
-                assertSame(whole, thinned, "storm cell " + x + ", " + z);
+                assertEquals(whole, thinned, "storm cell " + x + ", " + z);
                 domes += whole != null ? 1 : 0;
             }
         }

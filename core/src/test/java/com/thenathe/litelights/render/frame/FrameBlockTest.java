@@ -4,9 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
@@ -14,14 +17,12 @@ import org.junit.jupiter.api.Test;
 
 class FrameBlockTest {
     private static final Pattern MEMBER = Pattern.compile("(?m)^    (mat4|vec4|ivec4|uvec4) (\\w+)(?:\\[(\\d+)])?;");
+    private static final Pattern CONSTANT = Pattern.compile("(?m)^const int LITE_(\\w+) = (\\d+);");
 
     @Test
     @DisplayName("the buffer is as large as the shaders' LiteFrame, which ends with the block grid and how far aside the level is drawn")
     void sizeMatchesTheShaders() throws IOException {
-        String source;
-        try (var file = getClass().getResourceAsStream("/assets/litelights/shaders/include/frame.glsl")) {
-            source = new String(file.readAllBytes(), StandardCharsets.UTF_8);
-        }
+        String source = frameSource();
         String block = source.substring(source.indexOf("uniform LiteFrame {"), source.indexOf("\n};"));
         Matcher member = MEMBER.matcher(block);
         List<String> names = new ArrayList<>();
@@ -35,5 +36,32 @@ class FrameBlockTest {
         assertTrue(names.size() > 40, names::toString);
         assertEquals(List.of("LiteGridLow", "LiteGridHigh", "LiteGridTable", "LiteGridFootprint", "LiteJitter"), names.subList(names.size() - 5, names.size()));
         assertEquals(FrameUniforms.SIZE, size);
+    }
+
+    @Test
+    @DisplayName("bits that the shaders name like FrameFlags does have the same value there, and the pixel lock bits don't overlap")
+    void bitsMatchTheShaders() throws IOException, ReflectiveOperationException {
+        Matcher constant = CONSTANT.matcher(frameSource());
+        Map<String, Integer> shared = new TreeMap<>();
+        while (constant.find()) {
+            Field field;
+            try {
+                field = FrameFlags.class.getField(constant.group(1));
+            } catch (NoSuchFieldException onlyInShaders) {
+                continue;
+            }
+            int value = Integer.parseInt(constant.group(2));
+            assertEquals(field.getInt(null), value, constant.group(1));
+            shared.put(constant.group(1), value);
+        }
+        List<String> pixelLockBits = List.of("LOCK_SHADOWS", "LOCK_LIGHT_RAYS", "LIGHT_ABOVE_WHITE", "REUSED_SHADOWS", "REUSED_MOB_SHADOWS", "TEST_NO_RAYS", "TEST_CUBES");
+        assertTrue(shared.keySet().containsAll(pixelLockBits), shared::toString);
+        assertEquals(pixelLockBits.size(), Integer.bitCount(pixelLockBits.stream().mapToInt(shared::get).reduce(0, (a, b) -> a | b)));
+    }
+
+    private static String frameSource() throws IOException {
+        try (var file = FrameBlockTest.class.getResourceAsStream("/assets/litelights/shaders/include/frame.glsl")) {
+            return new String(file.readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 }

@@ -205,7 +205,8 @@ public final class TileCodec {
     public static TileVoxels decode(byte[] data) throws IOException {
         Header header = header(data);
         int height = header.height;
-        TileVoxels tile = new TileVoxels(header.level, header.minY, height);
+        // every voxel is written below, or this fails
+        TileVoxels tile = TilePool.unfilled(header.level, header.minY, height);
         tile.hasInsets = header.version >= VERSION;
         Reader in = inflate(data);
         long[] known = readKnown(in);

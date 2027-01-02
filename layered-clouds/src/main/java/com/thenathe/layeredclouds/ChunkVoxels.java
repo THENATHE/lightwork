@@ -15,6 +15,11 @@ public final class ChunkVoxels {
     final long[] high = new long[SPAN * SPAN];
     /** How stormy each column is, 0 to 31. */
     final byte[] storm = new byte[SPAN * SPAN];
+    /**
+     * Which of the weather's clouds a column holds, for the field to tell its storminess again from the weather alone
+     * ({@link LayeredField#darken}): nothing to do with what is drawn, so {@link #sameAs} leaves it out.
+     */
+    final byte[] weathered = new byte[SPAN * SPAN];
 
     /** The index of a column, with -1 and {@link ChunkKey#CELLS} the apron. */
     static int index(int x, int z) {
@@ -74,9 +79,26 @@ public final class ChunkVoxels {
         return Arrays.equals(low, other.low) && Arrays.equals(high, other.high) && Arrays.equals(storm, other.storm);
     }
 
+    /**
+     * Whether the change from another chunk to this one shows at once, as all of its boxes stay and are only lighter or
+     * darker. A column that is no longer stormy at all keeps its storminess while the change is shown ({@link LayeredMesher}).
+     */
+    boolean onlyDarkerThan(ChunkVoxels before) {
+        if (!Arrays.equals(low, before.low) || !Arrays.equals(high, before.high)) {
+            return false;
+        }
+        for (int index = 0; index < storm.length; index++) {
+            if (storm[index] == 0 && before.storm[index] != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void clear() {
         Arrays.fill(low, 0L);
         Arrays.fill(high, 0L);
         Arrays.fill(storm, (byte) 0);
+        Arrays.fill(weathered, (byte) 0);
     }
 }

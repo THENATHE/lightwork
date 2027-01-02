@@ -13,11 +13,15 @@ import com.thenathe.litelights.LiteLightsClient;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.litelights.api.WorldPipelines;
 import com.thenathe.litelights.mixin.render.PipelineCacheAccessor;
+import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.feature.clouds.LayeredClouds;
 import com.thenathe.litelights.render.feature.lightpost.LightPost;
+import com.thenathe.litelights.render.feature.particles.ParticleSystem;
 import com.thenathe.litelights.render.feature.water.WaterRenderer;
 import com.thenathe.litelights.render.feature.weather.SkyEvents;
+import com.thenathe.litelights.render.gridrays.ShadowMaskPass;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -69,7 +73,8 @@ public final class EarlyPipelines {
     /** Sodium's terrain takes by far the longest of all. */
     private static final List<String> SODIUM_TERRAIN = List.of("sodium:pipeline/terrain_solid", "sodium:pipeline/terrain_cutout", "sodium:pipeline/terrain_translucent");
     private static final List<Supplier<List<PipelineRecipe>>> EXPECTED = List.of(
-        EarlyPipelines::terrain, LightPost::recipes, SkyEvents::recipes, LayeredClouds::recipes, WaterRenderer::recipes, EarlyPipelines::ofModules);
+        EarlyPipelines::terrain, LightPost::recipes, SkyEvents::recipes, LayeredClouds::recipes, WaterRenderer::recipes, ShadowMaskPass::recipes,
+        EarlyPipelines::ofModules, EarlyPipelines::ofModulesInOwnPasses, ParticleSystem::recipes);
     /** What was started for the current pipeline cache and not yet taken, by recipe. */
     private static final Map<String, Early> EARLY = new ConcurrentHashMap<>();
     /** What {@link #isReady} started, by the pipeline as the cache knows it. Render thread only, like all below. */
@@ -87,7 +92,8 @@ public final class EarlyPipelines {
     private static int ticksUnsaved;
     private static int taken;
     private static int waitedFor;
-    private static int leftToTheGame;
+    /** The locations of those the game compiled itself, in the order it did. */
+    private static final List<String> LEFT_TO_THE_GAME = new ArrayList<>();
 
     static {
         POOL.allowCoreThreadTimeOut(true);
@@ -137,7 +143,7 @@ public final class EarlyPipelines {
         ClientTickEvents.END_LEVEL_TICK.register(level -> {
             if (++ticksUnsaved >= TICKS_BETWEEN_SAVES) {
                 ticksUnsaved = 0;
-                list().save();
+                list().saveMeanwhile();
             }
         });
     }
@@ -165,6 +171,13 @@ public final class EarlyPipelines {
 
     private static List<PipelineRecipe> ofModules() {
         return WorldPipelines.expected().stream().flatMap(pipelines -> pipelines.get().stream()).map(EarlyPipelines::inLevel).toList();
+    }
+
+    private static List<PipelineRecipe> ofModulesInOwnPasses() {
+        return WorldPipelines.expectedInOwnPass().stream().flatMap(pipelines -> pipelines.get().stream())
+            .map(own -> new PipelineRecipe(own.pipeline(),
+                own.target() == null ? PassLayouts.precompile(own.pipeline()) : PassLayouts.only(PassLayouts.color(own.target()))))
+            .toList();
     }
 
     private static PipelineRecipe inLevel(RenderPipeline pipeline) {
@@ -195,6 +208,8 @@ public final class EarlyPipelines {
                 DONE.add(line);
             }
         }
+        // The lamps' pipelines go by these, and no frame has said them yet.
+        LiteLightsRenderer.sayTorchShadows();
         for (Supplier<List<PipelineRecipe>> feature : EXPECTED) {
             try {
                 for (PipelineRecipe recipe : feature.get()) {
@@ -259,7 +274,7 @@ public final class EarlyPipelines {
         Early early = EARLY.remove(line);
         if (early == null || early.claimed.compareAndSet(false, true)) {
             if (Minecraft.getInstance().level != null) {
-                leftToTheGame++;
+                LEFT_TO_THE_GAME.add(pipeline.getLocation().toString());
             }
             return null;
         }
@@ -270,7 +285,7 @@ public final class EarlyPipelines {
         if (compiled != null) {
             taken++;
         } else {
-            leftToTheGame++;
+            LEFT_TO_THE_GAME.add(pipeline.getLocation().toString());
         }
         return compiled;
     }
@@ -341,8 +356,14 @@ public final class EarlyPipelines {
     /** For the start-up log and QA. */
     public static String summary() {
         return taken + " pipelines compiled ahead on workers in " + TimeUnit.NANOSECONDS.toMillis(WORKED_NANOS.get()) + " ms were used so far, "
-            + waitedFor + " of them waited for; " + EARLY.size() + " are left; the game compiled " + leftToTheGame
+            + waitedFor + " of them waited for; " + EARLY.size() + " are left; the game compiled " + LEFT_TO_THE_GAME.size()
             + " itself in the frames of a world that first drew with them";
+    }
+
+    /** For QA: the pipelines that held up a frame of a world, by location, and those that were compiled ahead and not drawn with yet. */
+    public static Map<String, List<String>> locationsForQa() {
+        return Map.of("compiledInFrames", List.copyOf(LEFT_TO_THE_GAME),
+            "notUsedYet", EARLY.values().stream().map(early -> early.recipe.pipeline().getLocation().toString()).sorted().toList());
     }
 
     private static EarlyPipelineList list() {

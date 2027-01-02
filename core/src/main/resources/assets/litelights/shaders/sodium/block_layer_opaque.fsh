@@ -263,6 +263,9 @@ void main() {
 
     #ifndef OIT_ALPHA_ONLY
     #ifdef LITE_TERRAIN_SHADOWS
+    #if defined(LITE_AMBIENT_HOOK) && defined(BOUNCED_LIGHT)
+    lite_shade_neutral = lite_material_is_emissive(material) ? 0.0 : lite_ambient_neutral_shade();
+    #endif
     vec4 light = lite_world_light(u_LightTex, lightCoord, surface.shadow, surface.facing, blockGain);
     #else
     vec4 light = lite_sample_lightmap(u_LightTex, lightCoord, blockGain);

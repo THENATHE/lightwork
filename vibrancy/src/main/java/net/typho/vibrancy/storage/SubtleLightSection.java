@@ -91,12 +91,13 @@ public class SubtleLightSection implements AutoCloseable {
         return grid;
     }
 
-    /** Takes what the worker came up with. Returns false if it isn't done. */
-    public boolean finishUpdate() {
-        if (work == null || !work.isDone()) {
-            return false;
-        }
+    /** Whether the worker is done with it. */
+    public boolean hasUpdate() {
+        return work != null && work.isDone();
+    }
 
+    /** Takes what the worker came up with, once it {@link #hasUpdate}. */
+    public void finishUpdate() {
         SubtleLightGrid grid = work.join();
         work = null;
 
@@ -106,7 +107,6 @@ public class SubtleLightSection implements AutoCloseable {
         }
 
         grid.release();
-        return true;
     }
 
     private void show(SubtleLightGrid grid) {

@@ -99,6 +99,15 @@ What it holds:
   as one before faces are joined. The boxes are the same, with 1 to 6 % fewer faces. `LayeredUnderside.around` says how near a
   point is to the underside of the clouds round it, how much cloud lies over that and how stormy it is, evenly from block to
   block, so that a camera that rises into a cloud goes from its grey base into the white and doesn't jump.
+- **Little to clean up** (since 1.10.0): a build used to leave Java 20 MB to clear away when nothing had changed and 300 MB and
+  more as rain closed in, and the whole game stops for a moment whenever Java clears. Now it is under 1 and about 35 MB, for the
+  same clouds box for box (`BuilderReuseTest`, `LayeredMemoryProbe`). What chunks are worked out in is used again, a build that
+  changed nothing shares the lists of the one before, and a caller that has sent a build's faces to the graphics card can hand
+  their list back with `LayeredBuilder.takeBack`, for the next build to be written into.
+- **Only what changed** (since 1.11.0): storms creep all the time, but few chunks look any different for it from one build
+  to the next. Each chunk near a storm is first asked whether the weather could have changed it, so standing in rain or
+  thunder takes less than half the processor time and about half the garbage, for the same clouds face for face
+  (`PartialBuildsTest`).
 - **Detail** (since 1.4.0): how far the full-size boxes reach before they widen with the distance, 50 to 300 % of the
   160 boxes every earlier version kept (`LayeredChunks.select`, the build request's `detail`, `Holder.detail`); 100 %
   chooses exactly the chunks earlier versions chose. Far chunks leave out noise finer than their boxes and bodies
@@ -127,7 +136,8 @@ Each mod nests the library's jar (Fabric's jar-in-jar, Loom's `include`) and dep
 `>=1.3.0` for clear patches and `LayeredFade`, `>=1.4.0` for the rounded shapes, the detail and `LayeredInside`,
 `>=1.5.0` for `LayeredWeather.withWind` and the build request's camera height, `>=1.7.0` for
 `LayeredBuild.cloudBaseAround` and `ChunkVoxels.lowest`, `>=1.8.0` for `LayeredBuild.markClouds`
-and `CloudCover`, `>=1.9.0` for the puffed shapes, `>=1.9.1` for `LayeredUnderside`).
+and `CloudCover`, `>=1.9.0` for the puffed shapes, `>=1.9.1` for `LayeredUnderside`, `>=1.10.0` for
+`LayeredBuilder.takeBack`, `>=1.11.0` for `LayeredBuilder.lastWork`).
 With both mods installed, Fabric Loader keeps one copy, the newest. Within 1.x the API only gains: `ApiOneZeroTest` makes
 every 1.0.0 call and must keep compiling and passing unchanged, so an older mod runs on a newer library, and draws the
 same fair-weather sky on it (storms take the newer library's shapes). A holder from a 1.0.0 mod has no fair-weather settings (`fairClouds()` is null), and a screen leaves
@@ -148,7 +158,7 @@ JAVA_HOME=<a Java 25 JDK> ./gradlew build
 
 The jar is written to `build/libs/`. `-Playeredclouds.preview=<folder>` draws pictures of the field from the tests,
 with sheets of the rounded and the puffed clouds side by side; `-Playeredclouds.probe=true` prints the cost probe's
-readings and the two sets' shapes in numbers (`ShapeProbe`).
+and the memory probe's readings and the two sets' shapes in numbers (`ShapeProbe`).
 
 ## Licence
 

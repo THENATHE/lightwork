@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 /** A mod some settings do nothing without, and what their rows say while it is missing. */
 public enum RequiredMod {
     SODIUM("sodium", false),
+    SCALABLELUX("scalablelux", false),
     LAMB_DYNAMIC_LIGHTS("lambdynlights", true);
 
     private static final Predicate<String> LOADER = id -> FabricLoader.getInstance().isModLoaded(id);

@@ -2,11 +2,13 @@ package com.thenathe.litelights.mixin.render;
 
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.frontend.FrontendRenderPass;
+import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
 import com.thenathe.litelights.api.VulkanOnly;
 import com.thenathe.litelights.render.pipeline.AttachmentAwarePass;
 import com.thenathe.litelights.render.timing.AbTiming;
 import java.util.HashMap;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -19,14 +21,16 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  * the map grew once in every pass the game opened; it starts at room for 24 instead. What is
  * bound, and the order the pass applies it in, are unchanged.
  *
- * <p>It also answers which textures the pass draws into (AttachmentAwarePass), which LiteLights'
- * default bindings need since 26.4.
+ * <p>It also answers which textures the pass draws into and whether it drew anything
+ * (AttachmentAwarePass), which LiteLights' default bindings and GameCloudTarget need since 26.4.
  */
 @Mixin(FrontendRenderPass.class)
 abstract class FrontendRenderPassMixin implements AttachmentAwarePass {
     @Shadow
     @Final
     private List<GpuTexture> attachmentTextures;
+    @Shadow
+    private @Nullable FrontendRenderPipeline boundPipeline;
 
     /** A/B switch: side B starts every pass's uniform map at the default size, as before cpu-122. */
     private static final String DEFAULT_SIZE = "passes.uniform_map_default";
@@ -43,5 +47,10 @@ abstract class FrontendRenderPassMixin implements AttachmentAwarePass {
     @Override
     public boolean litelights$drawsInto(GpuTexture texture) {
         return attachmentTextures.contains(texture);
+    }
+
+    @Override
+    public boolean litelights$drewNothing() {
+        return boundPipeline == null;
     }
 }

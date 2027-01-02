@@ -7,7 +7,8 @@
 // hooks/relief.glsl), so it uses nothing but the two uniforms below. For opaque terrain only.
 //
 // With RELIEF_EDGES grooves go on around the edge of a block. What is solid there is what lies below the relief of both faces, so
-// a line of sight is followed in three dimensions, and where it leads out of the block again nothing is drawn (isOpen).
+// a line of sight is followed in three dimensions, and where it leads out of the block again nothing is drawn (isOpen). Unless the
+// edge touches that of a block that stands out in front of it: that is a corner, where nobody can look past the block.
 //
 // From straight ahead no column hides another, and a light straight ahead has no shadows. What is left of the relief then is
 // its form (SurfaceForm): hollows and the feet of steps get less light than edges, and slopes more or less by where they face.
@@ -53,7 +54,7 @@ struct Relief {
     ivec2 origin;
     ivec2 last; // texel of the sprite, which is one less than a power of two
     bool hasEdges; // whether it is known what is next to the block
-    uint block; // which of u_ReliefBlocks this is, and above that which ways along u and v lead among them
+    uint block; // which of u_ReliefBlocks this is, and above that which ways along u, along v and out of the face lead among them
 };
 
 // How far below the face the top of a column is, in 255ths of the deepest there is. The sprite goes on past its edges.
@@ -94,6 +95,7 @@ void reliefGrid(vec2 place, vec2 rate, out vec2 next, out vec2 between) {
 #ifdef RELIEF_EDGES
 const uint RELIEF_NOTHING = 0u;
 const uint RELIEF_WHOLE_BLOCK = 2u;
+const uint RELIEF_WHOLE_BELOW = 3u; // only its underside is that of a whole block
 // In the upper byte of the last channel: the sprite covers a whole face, and goes on around the block's upright edges or all of them
 const uint RELIEF_WHOLE_FACE = 2u;
 const uint RELIEF_UPRIGHT_EDGES = 4u;
@@ -105,17 +107,22 @@ uint reliefBlockAt(ivec3 cell) {
     return uint(cell.y << 10 | cell.z << 5 | cell.x);
 }
 
-// The ways that the texture's u and v go, five bits each: where the axis is among the bits of a block, and whether it is backwards.
+// The ways that the texture's u and v and the face's normal go, five bits each: where the axis is among the bits of a block, and
+// whether it is backwards.
 const uint RELIEF_WAY_U = 15u;
 const uint RELIEF_WAY_V = 20u;
+const uint RELIEF_WAY_OUT = 25u;
 
-uint reliefWays(vec3 u, vec3 v) {
-    uvec2 at = uvec2(dot(abs(u.yz), vec2(10.0, 5.0)), dot(abs(v.yz), vec2(10.0, 5.0)));
-    return (at.x | (u.x + u.y + u.z < 0.0 ? 16u : 0u)) << RELIEF_WAY_U | (at.y | (v.x + v.y + v.z < 0.0 ? 16u : 0u)) << RELIEF_WAY_V;
+uint reliefWayOf(vec3 axis) {
+    return uint(dot(abs(axis.yz), vec2(10.0, 5.0))) | (axis.x + axis.y + axis.z < 0.0 ? 16u : 0u);
 }
 
-uint reliefBlockBeside(uint block, bool isAlongU, bool isForward) {
-    uint way = block >> (isAlongU ? RELIEF_WAY_U : RELIEF_WAY_V);
+uint reliefWays(vec3 u, vec3 v, vec3 normal) {
+    return reliefWayOf(u) << RELIEF_WAY_U | reliefWayOf(v) << RELIEF_WAY_V | reliefWayOf(normal) << RELIEF_WAY_OUT;
+}
+
+uint reliefBlockBeside(uint block, uint axis, bool isForward) {
+    uint way = block >> axis;
     uint at = way & 15u;
     uint next = block + (isForward == ((way & 16u) == 0u) ? 1u << at : 31u << at);
     return block & ~(31u << at) | next & 31u << at;
@@ -123,6 +130,14 @@ uint reliefBlockBeside(uint block, bool isAlongU, bool isForward) {
 
 uint reliefContent(uint block) {
     return u_ReliefBlocks[block >> 6 & 511u][block >> 4 & 3u] >> (block & 15u) * 2u & 3u;
+}
+
+// Whether what is in front of the block beside this one lies on the edge between the two. The edge is a corner then and not an
+// outline, and all that could be seen through a groove there is what the blocks hide. Only the underside of some blocks reaches it.
+bool isReliefCorner(uint block, uint beside) {
+    uint front = reliefBlockBeside(beside, RELIEF_WAY_OUT, true);
+    uint content = reliefContent(front);
+    return content == RELIEF_WHOLE_BLOCK || content == RELIEF_WHOLE_BELOW && ((front >> 10) - (block >> 10) & 31u) == 1u;
 }
 
 // alongU or alongV as an axis. Only for a sprite on the whole face of a block, where there are as many texels to a block as it has.
@@ -139,10 +154,12 @@ bool stepsIntoTheOpen(inout Relief relief, ivec2 cell, bool isAcross, vec2 rate)
         return false;
     }
 
-    relief.block = reliefBlockBeside(relief.block, isAcross, isForward);
-    uint content = reliefContent(relief.block);
-    relief.hasEdges = content == RELIEF_WHOLE_BLOCK;
-    return content == RELIEF_NOTHING;
+    uint beside = reliefBlockBeside(relief.block, isAcross ? RELIEF_WAY_U : RELIEF_WAY_V, isForward);
+    uint content = reliefContent(beside);
+    bool isCorner = isReliefCorner(relief.block, beside);
+    relief.block = beside;
+    relief.hasEdges = content == RELIEF_WHOLE_BLOCK && !isCorner;
+    return content == RELIEF_NOTHING && !isCorner;
 }
 
 // The faces of the block that this one ends at along u and along v, one of each, as bits: three to tell how the texture lies
@@ -168,21 +185,22 @@ vec3 reliefSideNormal(Relief relief, vec3 along, int side) {
     return reliefAxis(relief, along) * ((side & RELIEF_SIDE_AT_END) != 0 ? 1.0 : -1.0);
 }
 
-bool isReliefSideOpen(uint block, bool isAlongU, int side) {
-    return reliefContent(reliefBlockBeside(block, isAlongU, (side & RELIEF_SIDE_AT_END) != 0)) == RELIEF_NOTHING;
+bool isReliefSideOpen(uint block, uint axis, int side) {
+    uint beside = reliefBlockBeside(block, axis, (side & RELIEF_SIDE_AT_END) != 0);
+    return reliefContent(beside) == RELIEF_NOTHING && !isReliefCorner(block, beside);
 }
 
 // place and size are in texels, rate in texels for each block of the line of sight, and reach how many of those it gets
 // before it is as deep as this face's relief. isStandard and isUpright are what SpriteEdges says of the sprite: only with one
 // of them is it known what that face looks like.
-int findSide(Relief relief, float place, float rate, vec3 along, vec3 alongEdge, vec3 normal, float reach, bool isAlongU, bool isStandard, bool isUpright) {
+int findSide(Relief relief, float place, float rate, vec3 along, vec3 alongEdge, vec3 normal, float reach, uint axis, bool isStandard, bool isUpright) {
     float size = float(relief.last.x + 1);
     bool isAtEnd = place > size * 0.5;
     int side = isAtEnd ? RELIEF_SIDE_AT_END : 0;
     float inwards = isAtEnd ? size - place : place;
     bool isOutwards = isAtEnd ? rate > 0.0 : rate < 0.0;
 
-    if (!(isStandard || isUpright) || inwards >= reliefDeepest(relief) * size + (isOutwards ? reach : 0.0) || !isReliefSideOpen(relief.block, isAlongU, side)) {
+    if (!(isStandard || isUpright) || inwards >= reliefDeepest(relief) * size + (isOutwards ? reach : 0.0) || !isReliefSideOpen(relief.block, axis, side)) {
         return side;
     }
 
@@ -272,16 +290,21 @@ ivec2 followEdge(inout Relief relief, vec3 rate, vec3 normal, ivec2 sides) {
 
         // into the next block, whose texture is taken to go on like this one's
         if (crossed != 3 && (cube[crossed - 1] & relief.last.x) == (ahead > 0 ? 0 : relief.last.x)) {
-            relief.block = reliefBlockBeside(relief.block, crossed == 1, ahead > 0);
-            uint content = reliefContent(relief.block);
+            uint beside = reliefBlockBeside(relief.block, crossed == 1 ? RELIEF_WAY_U : RELIEF_WAY_V, ahead > 0);
+            uint content = reliefContent(beside);
+            bool isCorner = isReliefCorner(relief.block, beside);
+            relief.block = beside;
 
-            if (content != RELIEF_WHOLE_BLOCK) {
-                relief.isOpen = content == RELIEF_NOTHING;
+            if (content != RELIEF_WHOLE_BLOCK && !(content == RELIEF_NOTHING && isCorner)) {
+                relief.isOpen = content == RELIEF_NOTHING && relief.hasEdges;
                 break;
             }
 
-            sides.x &= isReliefSideOpen(relief.block, true, sides.x) ? ~0 : ~RELIEF_SIDE_IS_THERE;
-            sides.y &= isReliefSideOpen(relief.block, false, sides.y) ? ~0 : ~RELIEF_SIDE_IS_THERE;
+            // beyond a corner nothing opens any more
+            relief.hasEdges = relief.hasEdges && !isCorner;
+
+            sides.x &= isReliefSideOpen(relief.block, RELIEF_WAY_U, sides.x) ? ~0 : ~RELIEF_SIDE_IS_THERE;
+            sides.y &= isReliefSideOpen(relief.block, RELIEF_WAY_V, sides.y) ? ~0 : ~RELIEF_SIDE_IS_THERE;
         }
     }
 
@@ -368,7 +391,7 @@ bool knowsEdges(Relief relief, uint sprite, vec3 view) {
 ivec2 followSightAndEdges(inout Relief relief, uint drop, uint sprite, vec3 view, vec3 rate, vec3 normal) {
     vec2 size = vec2(relief.last + 1);
     vec3 centre = u_ReliefCamera.xyz + view + reliefWay(relief, size * 0.5 - relief.place) - normal * 0.5;
-    relief.block = reliefBlockAt(ivec3(floor(centre))) | reliefWays(reliefAxis(relief, relief.alongU), reliefAxis(relief, relief.alongV));
+    relief.block = reliefBlockAt(ivec3(floor(centre))) | reliefWays(reliefAxis(relief, relief.alongU), reliefAxis(relief, relief.alongV), round(normal));
 
     // most of a face is too far from its edges for them to matter, except to the light
     float deepest = reliefDeepest(relief);
@@ -381,8 +404,8 @@ ivec2 followSightAndEdges(inout Relief relief, uint drop, uint sprite, vec3 view
         bool isStandard = (sprite & RELIEF_ALL_EDGES) != 0u;
         bool isUpright = (sprite & RELIEF_UPRIGHT_EDGES) != 0u && abs(normal.y) < 0.5 && abs(relief.alongV.y) > size.y * 0.5;
         ivec2 sides = ivec2(
-            findSide(relief, relief.place.x, rate.x, relief.alongU, relief.alongV, normal, reach.x, true, isStandard, isUpright),
-            findSide(relief, relief.place.y, rate.y, relief.alongV, relief.alongU, normal, reach.y, false, isStandard, false)
+            findSide(relief, relief.place.x, rate.x, relief.alongU, relief.alongV, normal, reach.x, RELIEF_WAY_U, isStandard, isUpright),
+            findSide(relief, relief.place.y, rate.y, relief.alongV, relief.alongU, normal, reach.y, RELIEF_WAY_V, isStandard, false)
         );
 
         if (((sides.x | sides.y) & RELIEF_SIDE_IS_THERE) != 0) {

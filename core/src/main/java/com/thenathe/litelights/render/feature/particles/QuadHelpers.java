@@ -75,8 +75,15 @@ final class QuadHelpers {
         return cores >= 6 ? 1 : 0;
     }
 
-    /** Starts a frame's slices; render thread, after the frame's inputs are in place. */
     void start(int slices) {
+        start(slices, true);
+    }
+
+    /**
+     * Starts a frame's slices; render thread, after the frame's inputs are in place. Without
+     * {@code wakeHelpers} the render thread builds them all in {@link #finish}.
+     */
+    void start(int slices, boolean wakeHelpers) {
         finish();
         if (slices == 0) {
             return;
@@ -90,7 +97,7 @@ final class QuadHelpers {
         }
         // Publishes the frame's inputs to the helpers: they read them only after claiming a slice.
         claims.set((long) slices << 32);
-        if (helperCount == 0) {
+        if (helperCount == 0 || !wakeHelpers) {
             return;
         }
         ensureStarted();

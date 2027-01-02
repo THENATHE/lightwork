@@ -4,10 +4,12 @@ import java.nio.ByteBuffer;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -27,6 +29,8 @@ final class ReliefBlocks {
     /** Not a whole block, or not known. */
     static final int SOMETHING = 1;
     static final int WHOLE_BLOCK = 2;
+    /** Something whose underside covers that of a whole block, such as a slab or stairs that aren't upside down. */
+    static final int WHOLE_BELOW = 3;
 
     /** Finds out what is at a place. */
     interface Source {
@@ -161,6 +165,8 @@ final class ReliefBlocks {
     /**
      * What a groove opens into has to be seen through and must not hide any side of the block: snow that covers the top of it
      * has no collision either. The side of water that touches a block isn't drawn, so there would be air in it.
+     *
+     * <p>What stands out in front of an edge closes it as well, where it lies on that edge and can't be seen through.
      */
     static int of(BlockState state) {
         if (state.isSolidRender()) {
@@ -169,6 +175,11 @@ final class ReliefBlocks {
 
         boolean isEmpty = state.isAir() || state.getFluidState().isEmpty() && state.getOcclusionShape().isEmpty()
                 && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
-        return isEmpty ? NOTHING : SOMETHING;
+
+        if (isEmpty) {
+            return NOTHING;
+        }
+
+        return state.canOcclude() && Block.isFaceFull(state.getOcclusionShape(), Direction.DOWN) ? WHOLE_BELOW : SOMETHING;
     }
 }

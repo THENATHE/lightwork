@@ -50,6 +50,9 @@ public final class FrameWork {
 
     public static void count(Kind kind, long amount) {
         COUNTS[kind.ordinal()] += amount;
+        if (FrameLog.isOn()) {
+            FrameLog.add("n " + kind, amount);
+        }
     }
 
     public static long total(Kind kind) {

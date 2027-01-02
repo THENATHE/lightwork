@@ -14,6 +14,7 @@
 #include <litelights:clouds/cloud_shade.glsl>
 #include <litelights:light_post/ray_pattern.glsl>
 #include <litelights:light_post/rays_composite.glsl>
+#include <litelights:light_post/rays_sky.glsl>
 
 // Ray traced sunbeams and lamp shafts, at half the resolution unless its row says otherwise. Like
 // light_rays.fsh each pixel walks its line of sight, but at every step a ray goes to the sun, so beams have the edges and the colours of
@@ -360,7 +361,8 @@ void main() {
     float depth = texture(DepthSampler, centre).r;
     vec3 eye = lite_view_origin();
     vec3 direction = lite_view_direction(centre);
-    float surface = depth <= 0.0 ? 1.0e9 : length(lite_position_from_depth(centre, depth) - eye);
+    vec3 end = lite_position_from_depth(centre, depth);
+    float surface = depth <= 0.0 ? 1.0e9 : length(end - eye);
 
     float distance = lite_rays_distance(centre, depth);
     vec2 before = Target.w > 0.5 ? shadeBefore(eye + direction * min(distance, LITE_RAYS_AIR_DISTANCE), distance) : vec2(0.0);
@@ -373,7 +375,8 @@ void main() {
         light = sunbeams(eye, direction, surface, joined < Spread.x, shadedNow);
         shaded = mix(before.x, shadedNow, 1.0 / joined);
         // Air that is lit all the way is only a haze, which is drawn already (light_rays.fsh).
-        light *= smoothstep(0.15, 0.55, shaded);
+        vec2 gate = lite_rays_end_in_sky(depth, end, direction) ? LITE_RAYS_SKY_GATE : LITE_RAYS_GATE;
+        light *= smoothstep(gate.x, gate.y, shaded);
     }
     if (Scene.zw != uvec2(0u)) {
         light += lampShafts(eye, direction, surface);

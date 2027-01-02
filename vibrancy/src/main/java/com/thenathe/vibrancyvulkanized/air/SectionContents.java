@@ -21,10 +21,12 @@ import org.jspecify.annotations.Nullable;
  * @param isSkylit whether light of the sky gets to any face
  * @param solid what the shadows of all that isn't translucent depend on, or null if that isn't known
  * @param translucent the same for the rest
+ * @param lamps where light comes from, or null if that isn't known
  */
-public record SectionContents(SectionAir air, long @Nullable [] tinted, boolean isSkylit, @Nullable MeshPrint solid, @Nullable MeshPrint translucent) {
-    static final SectionContents EMPTY = new SectionContents(SectionAir.OPEN, MeshContents.touchedBy(null), false, MeshPrint.EMPTY, MeshPrint.EMPTY);
-    static final SectionContents UNKNOWN = new SectionContents(SectionAir.OPEN, null, true, null, null);
+public record SectionContents(SectionAir air, long @Nullable [] tinted, boolean isSkylit, @Nullable MeshPrint solid, @Nullable MeshPrint translucent,
+                              @Nullable LampPlaces lamps) {
+    static final SectionContents EMPTY = new SectionContents(SectionAir.OPEN, MeshContents.touchedBy(null), false, MeshPrint.EMPTY, MeshPrint.EMPTY, LampPlaces.NONE);
+    static final SectionContents UNKNOWN = new SectionContents(SectionAir.OPEN, null, true, null, null, null);
 
     /** On a meshing thread, right after the mesh was built. */
     public static SectionContents read(RenderSection section, ChunkBuildContext context, ChunkBuildOutput output) {
@@ -33,13 +35,15 @@ public record SectionContents(SectionAir air, long @Nullable [] tinted, boolean 
         int originX = section.getOriginX();
         int originY = section.getOriginY();
         int originZ = section.getOriginZ();
-        SectionAir air = SectionAir.of((x, y, z) -> states.isClosed(blocks.getBlockState(originX + x, originY + y, originZ + z)));
+        LampPlaces.Finder lamps = new LampPlaces.Finder((x, y, z) -> blocks.getBlockState(originX + x, originY + y, originZ + z));
+        SectionAir air = SectionAir.of(states.of(lamps));
 
         BuiltSectionMeshParts translucent = output.getMesh(DefaultTerrainRenderPasses.TRANSLUCENT);
         ByteBuffer tinting = translucent == null ? null : translucent.getVertexData().getDirectBuffer();
         boolean isSkylit = output.meshes.values().stream().anyMatch(mesh -> MeshContents.isSkylit(mesh.getVertexData().getDirectBuffer()));
         MeshPrint solid = print(output, false, DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT);
-        return new SectionContents(air, MeshContents.touchedBy(tinting), isSkylit, solid, print(output, true, DefaultTerrainRenderPasses.TRANSLUCENT));
+        MeshPrint seeThrough = print(output, true, DefaultTerrainRenderPasses.TRANSLUCENT);
+        return new SectionContents(air, MeshContents.touchedBy(tinting), isSkylit, solid, seeThrough, lamps.found());
     }
 
     private static MeshPrint print(ChunkBuildOutput output, boolean hasColor, TerrainRenderPass... passes) {

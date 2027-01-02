@@ -1,5 +1,6 @@
 package com.thenathe.litelights.render.feature.farterrain.land;
 
+import com.thenathe.litelights.api.BackgroundPriority;
 import com.thenathe.litelights.api.LiteLightsMod;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -81,7 +82,7 @@ final class SavedLand implements AutoCloseable {
         this.minY = level.getMinY();
         this.height = level.getHeight();
         this.skyLight = level.dimensionType().hasSkyLight();
-        this.thread = new Thread(this::run, "LiteLights far terrain saved land");
+        this.thread = new Thread(BackgroundPriority.behindTheGame(this::run), "LiteLights far terrain saved land");
         thread.setDaemon(true);
         thread.setPriority(Thread.MIN_PRIORITY);
     }

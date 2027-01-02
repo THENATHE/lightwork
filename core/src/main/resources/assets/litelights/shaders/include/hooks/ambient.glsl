@@ -42,6 +42,13 @@ void lite_read_ambient_bounce(vec3 cameraRelative, vec3 normal) {
 #endif
 }
 
+#if defined(LITE_AMBIENT_HOOK) && defined(BOUNCED_LIGHT) && !defined(OIT_ALPHA_ONLY)
+// How much of the sky's cool tint the shade here gives up to what bounces into it (lite_shade_neutral in lighting.glsl).
+float lite_ambient_neutral_shade() {
+    return neutralShade(lite_keptBounce);
+}
+#endif
+
 // After the shadows have taken their part: adds bounced light, more of it the darker the place is, so
 // it fills shadows and leaves what is lit. facing is lite_light_facing: sides turned away from the light get theirs as well.
 vec3 lite_ambient_bounce(vec3 light, vec3 normal, float facing) {

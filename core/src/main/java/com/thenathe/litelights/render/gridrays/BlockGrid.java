@@ -9,6 +9,7 @@ import com.thenathe.headroom.vulkan.DeviceCopies;
 import com.thenathe.headroom.vulkan.DeviceMemory;
 import com.thenathe.headroom.vulkan.OptionalFeatures;
 import com.thenathe.litelights.LiteLightsClient;
+import com.thenathe.litelights.api.ArrivalBudget;
 import com.thenathe.litelights.api.FrameWork;
 import com.thenathe.litelights.api.GpuSections;
 import com.thenathe.litelights.api.GridRays;
@@ -70,9 +71,9 @@ public final class BlockGrid implements AutoCloseable {
         () -> true);
 
     private static final int BUFFER_USAGE = DeviceMemory.STORAGE | DeviceCopies.TARGET;
-    /** Sections whose blocks are copied for the workers in one frame, and the time that may take. */
+    /** Chunks and sections whose blocks are copied for the workers in one frame, if the {@link ArrivalBudget} lets it. */
+    private static final int MOST_COLUMNS_PER_FRAME = 32;
     private static final int MOST_STARTS_PER_FRAME = 384;
-    private static final long START_BUDGET_NANOS = 400_000L;
     /** The same while a loading screen is up, which waits for the blocks near the player ({@link #isReadyAround}). */
     private static final long LOADING_START_BUDGET_NANOS = 4_000_000L;
     private static final int MOST_IN_FLIGHT = 768;
@@ -789,18 +790,24 @@ public final class BlockGrid implements AutoCloseable {
     private void startBuilds(ClientLevel current) {
         BlockKinds builtWith = kinds;
         boolean isLoading = Minecraft.getInstance().gui.screen() instanceof LevelLoadingScreen;
-        long deadline = System.nanoTime() + (isLoading ? LOADING_START_BUDGET_NANOS : START_BUDGET_NANOS);
+        long deadline = System.nanoTime() + LOADING_START_BUDGET_NANOS;
         int started = 0;
         while (!urgent.isEmpty() && inFlight.size() < MOST_IN_FLIGHT) {
             start(current, urgent.removeLong(urgent.size() - 1), builtWith);
         }
-        while (!dirtyColumns.isEmpty() && inFlight.size() < MOST_IN_FLIGHT && started < MOST_STARTS_PER_FRAME && System.nanoTime() < deadline) {
-            long column = dirtyColumns.firstLongKey();
-            long sections = dirtyColumns.removeFirstLong();
-            for (int height = 0; height < sectionsInHeight; height++) {
-                if ((sections >>> height & 1L) != 0L) {
-                    start(current, SectionPos.asLong(columnX(column), lowestSection + height, columnZ(column)), builtWith);
-                    started++;
+        if (dirtyColumns.isEmpty()) {
+            return;
+        }
+        try (ArrivalBudget.Part part = ArrivalBudget.shared().begin(Math.min(dirtyColumns.size(), MOST_COLUMNS_PER_FRAME), ArrivalBudget.shared().frame())) {
+            while (!dirtyColumns.isEmpty() && inFlight.size() < MOST_IN_FLIGHT && started < MOST_STARTS_PER_FRAME
+                && (isLoading ? System.nanoTime() < deadline : part.hasRoom())) {
+                long column = dirtyColumns.firstLongKey();
+                long sections = dirtyColumns.removeFirstLong();
+                for (int height = 0; height < sectionsInHeight; height++) {
+                    if ((sections >>> height & 1L) != 0L) {
+                        start(current, SectionPos.asLong(columnX(column), lowestSection + height, columnZ(column)), builtWith);
+                        started++;
+                    }
                 }
             }
         }
@@ -891,11 +898,18 @@ public final class BlockGrid implements AutoCloseable {
             int originZ = SectionPos.sectionToBlockCoord(SectionPos.z(sectionKey));
             SharedKinds shared = builtWith.shared();
             SpacesOfSection spaces = shared == null ? null : new SpacesOfSection(shared.around(originX, originY, originZ), sectionKey, reachingIn);
+            // most blocks are the same as the one before them, so what its kind is need not be looked up again
+            BlockState last = null;
+            int lastCode = GridFormat.CODE_NOTHING;
             for (int y = 0; y < 16 && states != null; y++) {
                 for (int z = 0; z < 16; z++) {
                     for (int x = 0; x < 16; x++) {
                         BlockState state = states.get(x, y, z);
-                        int code = state.isAir() ? GridFormat.CODE_NOTHING : builtWith.codeOf(state);
+                        if (state != last) {
+                            last = state;
+                            lastCode = state.isAir() ? GridFormat.CODE_NOTHING : builtWith.codeOf(state);
+                        }
+                        int code = lastCode;
                         if (code == GridFormat.CODE_SOLID) {
                             encoder.putSolid(x, y, z);
                             continue;

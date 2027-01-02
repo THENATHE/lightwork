@@ -15,12 +15,33 @@ import org.jspecify.annotations.Nullable;
  * where they end. Everything keeps the quad's own sprite and tint, so it follows the resource packs and animations.
  */
 final class SheetQuads {
-    /** The most walls a sheet gets. A finer picture is taken at half its resolution until it needs no more. */
+    /**
+     * The most walls a sheet gets. A finer picture is taken at half its resolution until it needs no more, but never one with the
+     * game's own size of texels: walls that don't follow the picture leave gaps.
+     */
     static final int MOST_WALLS = 160;
     private static final int CORNERS = 4;
     private static final float PIXELS = 16.0F;
+    /**
+     * Walls stand this far inside the texels they belong to, in texels. On the screen the picture may be cut out a little off its
+     * texels' edges, and a wall right on such an edge leaves specks of light from close by.
+     */
+    private static final float TUCKED_IN = 0.02F;
 
     private SheetQuads() {
+    }
+
+    /** {@code joints} are the ends of what goes on in the next block, if that has the same picture in the same place. */
+    record Walls(List<BakedQuad> always, List<BakedQuad> joints) {
+        int size() {
+            return always.size() + joints.size();
+        }
+
+        List<BakedQuad> all() {
+            List<BakedQuad> all = new ArrayList<>(always);
+            all.addAll(joints);
+            return all;
+        }
     }
 
     /** The unit vector a quad looks along, by the order of its corners. */
@@ -46,12 +67,21 @@ final class SheetQuads {
      * the picture isn't laid on it texel by texel.
      */
     static @Nullable List<BakedQuad> walls(BakedQuad quad, TexelMask mask, float top, float bottom) {
+        Walls walls = splitWalls(quad, mask, top, bottom, false);
+        return walls == null ? null : walls.all();
+    }
+
+    /**
+     * The same, with those apart that aren't needed beside a block with the same picture. What {@code isLying} on a block has the
+     * foot of its walls right at the edges of its texels, where its shadow starts: any further in, a line of light shows between them.
+     */
+    static @Nullable Walls splitWalls(BakedQuad quad, TexelMask mask, float top, float bottom, boolean isLying) {
         Vector3f normal = normalOf(quad);
-        List<BakedQuad> walls = walls(quad, mask, normal, top, bottom);
+        Walls walls = walls(quad, mask, normal, top, bottom, isLying);
         TexelMask used = mask;
-        while (walls != null && walls.size() > MOST_WALLS && used.halved() != used) {
+        while (walls != null && walls.size() > MOST_WALLS && used.width() > PIXELS && used.halved() != used) {
             used = used.halved();
-            List<BakedQuad> fewer = walls(quad, used, normal, top, bottom);
+            Walls fewer = walls(quad, used, normal, top, bottom, isLying);
             if (fewer == null) {
                 break;
             }
@@ -60,21 +90,32 @@ final class SheetQuads {
         return walls;
     }
 
-    private static @Nullable List<BakedQuad> walls(BakedQuad quad, TexelMask mask, Vector3f normal, float top, float bottom) {
+    private static @Nullable Walls walls(BakedQuad quad, TexelMask mask, Vector3f normal, float top, float bottom, boolean isLying) {
         TexelFace face = faceOf(quad, mask, normal);
         if (face.isUneven() || !face.hasAny()) {
             return null;
         }
-        List<BakedQuad> walls = new ArrayList<>();
+        Walls walls = new Walls(new ArrayList<>(), new ArrayList<>());
         Vector3f up = new Vector3f(normal).mul(top * PIXELS);
         Vector3f down = new Vector3f(normal).mul(bottom * PIXELS);
-        QuadWriter writer = new QuadWriter(quad, walls);
-        face.forEachWall(TexelFace.ALWAYS_OPEN, wall -> {
-            Vector3f from = face.place(wall.column(false), wall.row(false));
-            Vector3f to = face.place(wall.column(true), wall.row(true));
-            face.write(wall, new Vector3f(from).add(up), new Vector3f(to).add(up), from.add(down), to.add(down), writer);
+        float footIn = isLying ? 0.0F : TUCKED_IN;
+        TexelFace.CornerOutput always = new QuadWriter(quad, walls.always());
+        TexelFace.CornerOutput joints = new QuadWriter(quad, walls.joints());
+        face.forEachWall((column, row) -> !face.goesOnInNextBlock(column, row), wall -> writeWall(face, wall, up, down, footIn, always));
+        face.forEachWall(face::goesOnInNextBlock, wall -> {
+            if (face.isAtEdge(wall)) {
+                writeWall(face, wall, up, down, footIn, joints);
+            }
         });
         return walls;
+    }
+
+    private static void writeWall(TexelFace face, TexelFace.Wall wall, Vector3f up, Vector3f down, float footIn, TexelFace.CornerOutput output) {
+        Vector3f from = face.placeInside(wall, false, TUCKED_IN);
+        Vector3f to = face.placeInside(wall, true, TUCKED_IN);
+        Vector3f footFrom = face.placeInside(wall, false, footIn);
+        Vector3f footTo = face.placeInside(wall, true, footIn);
+        face.write(wall, from.add(up), to.add(up), footFrom.add(down), footTo.add(down), output);
     }
 
     /** Only the drawn texels of a quad, each row in as few pieces as it takes, moved by {@code offset} blocks along its normal. */

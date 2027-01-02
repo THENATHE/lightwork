@@ -3,8 +3,8 @@ package com.thenathe.litelights.render.feature.farterrain.seed;
 import com.thenathe.litelights.render.feature.farterrain.land.BlockKinds;
 import com.thenathe.litelights.render.feature.farterrain.land.FarTerrainExtensions;
 import com.thenathe.litelights.render.feature.farterrain.land.TileKey;
+import com.thenathe.litelights.render.feature.farterrain.land.TilePool;
 import com.thenathe.litelights.render.feature.farterrain.land.TileVoxels;
-import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import net.minecraft.world.level.block.Blocks;
@@ -45,7 +45,7 @@ public final class TerrainSampler {
     private final BlockState snowCover = Blocks.SNOW.defaultBlockState();
     private final Map<BlockState, Integer> idCache = new IdentityHashMap<>();
     private int[][] columnIds = new int[0][];
-    private final IntArrayFIFOQueue lightQueue = new IntArrayFIFOQueue();
+    private final VoxelQueue lightQueue = new VoxelQueue();
 
     public TerrainSampler(PredictionInputs inputs, int minY, int height, TileIds ids, @Nullable Canopies canopies) {
         this(inputs, minY, height, ids, canopies, true);
@@ -88,7 +88,7 @@ public final class TerrainSampler {
             addProvided();
         }
         columns.freezeTops(seaLevel, snowCover);
-        TileVoxels tile = new TileVoxels(level, columns.minY(), TileVoxels.heightFor(columns.height(), level));
+        TileVoxels tile = TilePool.blank(level, columns.minY(), TileVoxels.heightFor(columns.height(), level));
         toIds();
         voxelize(tile, 0, 0);
         light(tile);
@@ -126,12 +126,12 @@ public final class TerrainSampler {
         columns.freezeTops(seaLevel, snowCover);
         toIds();
         TileVoxels[] tiles = new TileVoxels[5];
-        tiles[0] = new TileVoxels(1, columns.minY(), TileVoxels.heightFor(columns.height(), 1));
+        tiles[0] = TilePool.blank(1, columns.minY(), TileVoxels.heightFor(columns.height(), 1));
         voxelize(tiles[0], 0, 0);
         light(tiles[0]);
         for (int quadrant = 0; quadrant < 4; quadrant++) {
             long child = TileKey.child(key, quadrant);
-            TileVoxels tile = new TileVoxels(0, columns.minY(), TileVoxels.heightFor(columns.height(), 0));
+            TileVoxels tile = TilePool.blank(0, columns.minY(), TileVoxels.heightFor(columns.height(), 0));
             voxelize(tile, TileKey.originX(child) - originX, TileKey.originZ(child) - originZ);
             light(tile);
             tiles[quadrant + 1] = tile;
@@ -176,12 +176,12 @@ public final class TerrainSampler {
         columns.freezeTops(seaLevel, snowCover);
         toIds();
         TileVoxels[] tiles = new TileVoxels[5];
-        tiles[0] = new TileVoxels(1, columns.minY(), TileVoxels.heightFor(columns.height(), 1));
+        tiles[0] = TilePool.blank(1, columns.minY(), TileVoxels.heightFor(columns.height(), 1));
         voxelize(tiles[0], border, border);
         light(tiles[0]);
         for (int quadrant = 0; quadrant < 4; quadrant++) {
             long child = TileKey.child(key, quadrant);
-            TileVoxels tile = new TileVoxels(0, columns.minY(), TileVoxels.heightFor(columns.height(), 0));
+            TileVoxels tile = TilePool.blank(0, columns.minY(), TileVoxels.heightFor(columns.height(), 0));
             voxelize(tile, border + TileKey.originX(child) - originX, border + TileKey.originZ(child) - originZ);
             light(tile);
             tiles[quadrant + 1] = tile;
@@ -360,11 +360,11 @@ public final class TerrainSampler {
         lightQueue.clear();
         for (int index = 0; index < tile.states.length; index++) {
             if (tile.states[index] == 0 && tile.skyLight(index) > fall) {
-                lightQueue.enqueue(index);
+                lightQueue.add(index);
             }
         }
         while (!lightQueue.isEmpty()) {
-            int index = lightQueue.dequeueInt();
+            int index = lightQueue.take();
             int next = tile.skyLight(index) - fall;
             if (next <= 0) {
                 continue;
@@ -398,7 +398,7 @@ public final class TerrainSampler {
     private void spread(TileVoxels tile, int index, int light) {
         if (tile.states[index] == 0 && tile.skyLight(index) < light) {
             tile.light[index] = (byte) (light << 4);
-            lightQueue.enqueue(index);
+            lightQueue.add(index);
         }
     }
 }

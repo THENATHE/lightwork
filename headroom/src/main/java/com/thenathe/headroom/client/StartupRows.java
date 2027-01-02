@@ -85,7 +85,7 @@ public final class StartupRows {
             .mixins("client.LoadingLimitMixin")
             .alwaysOn()
             .build();
-    /** Threads get a higher priority while resources are loaded. */
+    /** The game's workers come after the frame, but not while resources are loaded (WorkerThreads). */
     public static final Optimization WORKER_PRIORITY = Optimization.automatic("client.worker_priority")
             .in(OptimizationGroup.WORLD_AND_MEMORY)
             .givesWay(ClientRows.AFTERBURNER)

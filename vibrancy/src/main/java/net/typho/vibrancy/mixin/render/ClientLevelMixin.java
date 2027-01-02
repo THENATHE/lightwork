@@ -1,6 +1,7 @@
 package net.typho.vibrancy.mixin.render;
 
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.vibrancyvulkanized.dynamic.DynamicLights;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -24,14 +25,14 @@ public class ClientLevelMixin {
     @Inject(method = "setSectionDirtyWithNeighbors", at = @At("HEAD"))
     private void lightSent(int sectionX, int sectionY, int sectionZ, CallbackInfo ci) {
         if (!VulkanOnly.switchedOff()) {
-            sectionsChanged(sectionX, sectionY, sectionZ, sectionX, sectionY, sectionZ);
+            WorkNames.run("Lightwork light", () -> sectionsChanged(sectionX, sectionY, sectionZ, sectionX, sectionY, sectionZ));
         }
     }
 
     @Inject(method = "setSectionRangeDirty", at = @At("HEAD"))
     private void chunkSent(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, CallbackInfo ci) {
         if (!VulkanOnly.switchedOff()) {
-            sectionsChanged(minX, minY, minZ, maxX, maxY, maxZ);
+            WorkNames.run("Lightwork light", () -> sectionsChanged(minX, minY, minZ, maxX, maxY, maxZ));
         }
     }
 

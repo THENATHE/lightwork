@@ -22,6 +22,9 @@ import org.joml.Vector3fc;
  * same tree, the skin of the same cactus, a mushroom's cap, stone that has come loose. Texels are as large as on the block.
  */
 final class GrowthQuads {
+    /** How far the thorns of a cactus stand out from it, in blocks. */
+    private static final float THORNS = 1.0F / 16.0F;
+
     private GrowthQuads() {
     }
 
@@ -64,21 +67,27 @@ final class GrowthQuads {
         return picturesOf(Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state));
     }
 
-    /** In the space of the block it grows out of. Empty if there is no model to take a picture from. */
-    static List<BakedQuad> of(GrowthRules.Placed placed) {
+    /**
+     * In the space of the block it grows out of. Empty if there is no model to take a picture from. A block with holes in it
+     * ({@code isSeenThrough}), as leaves have, doesn't hide what is against it.
+     */
+    static List<BakedQuad> of(GrowthRules.Placed placed, boolean isSeenThrough) {
         Growth growth = placed.growth();
         if (growth == Growth.COBWEB) {
             return cobweb(placed);
         }
         Map<Direction, BakedQuad.MaterialInfo> pictures = growth == Growth.FUNGUS ? mushroomPictures(placed.looks()) : picturesOf(placed.looks());
-        if (pictures.size() < Direction.values().length) {
-            return List.of();
-        }
+        return pictures.size() < Direction.values().length ? List.of() : boxes(placed, pictures, isSeenThrough);
+    }
+
+    static List<BakedQuad> boxes(GrowthRules.Placed placed, Map<Direction, BakedQuad.MaterialInfo> pictures, boolean isSeenThrough) {
+        Growth growth = placed.growth();
+        float margin = growth == Growth.CACTUS_ARM ? THORNS : 0.0F;
         List<BakedQuad> quads = new ArrayList<>();
         for (float[] box : growth.boxes(placed.side(), placed.turn(), placed.variant())) {
             for (Direction face : Direction.values()) {
-                if (!isHidden(placed, box, face)) {
-                    quads.add(face(box, face, placed.side().getUnitVec3f(), pictures.get(pictureSide(growth, placed, face))));
+                if (isSeenThrough || !isHidden(placed, box, face)) {
+                    quads.add(face(box, face, placed.side().getUnitVec3f(), pictures.get(pictureSide(growth, placed, face)), margin));
                 }
             }
         }
@@ -154,7 +163,7 @@ final class GrowthQuads {
         return face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? box[axis + 3] >= 1.0F : box[axis] <= 0.0F;
     }
 
-    private static BakedQuad face(float[] box, Direction face, Vector3fc offset, BakedQuad.MaterialInfo picture) {
+    private static BakedQuad face(float[] box, Direction face, Vector3fc offset, BakedQuad.MaterialInfo picture, float margin) {
         Vector3f normal = new Vector3f(face.getUnitVec3f());
         Vector3f down = face.getAxis() == Direction.Axis.Y ? new Vector3f(0.0F, 0.0F, normal.y()) : new Vector3f(0.0F, -1.0F, 0.0F);
         Vector3f right = new Vector3f(normal).cross(down);
@@ -172,8 +181,8 @@ final class GrowthQuads {
             vs[corner] = along(place, down);
             places[corner] = place.add(offset);
         }
-        moveIntoPicture(us);
-        moveIntoPicture(vs);
+        moveIntoPicture(us, margin);
+        moveIntoPicture(vs, margin);
         TextureAtlasSprite sprite = picture.sprite();
         long[] uvs = new long[corners.length];
         for (int corner = 0; corner < corners.length; corner++) {
@@ -190,11 +199,14 @@ final class GrowthQuads {
         return direction.x() + direction.y() + direction.z() > 0.0F ? distance : 1.0F + distance;
     }
 
-    /** An arm goes a little into the cactus, and so past the edge of the picture. */
-    private static void moveIntoPicture(float[] places) {
+    /**
+     * An arm goes a little into the cactus, and so past the edge of the picture. The outermost {@code margin} of a picture is left
+     * out as well: on a cactus only the thorns are drawn there.
+     */
+    private static void moveIntoPicture(float[] places, float margin) {
         float least = Math.min(Math.min(places[0], places[1]), Math.min(places[2], places[3]));
         float most = Math.max(Math.max(places[0], places[1]), Math.max(places[2], places[3]));
-        float move = least < 0.0F ? -least : most > 1.0F ? 1.0F - most : 0.0F;
+        float move = least < margin ? margin - least : most > 1.0F - margin ? 1.0F - margin - most : 0.0F;
         for (int corner = 0; corner < places.length; corner++) {
             places[corner] = Math.clamp(places[corner] + move, 0.0F, 1.0F);
         }

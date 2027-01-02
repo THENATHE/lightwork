@@ -73,7 +73,8 @@ class TorchShadowRowsTest {
         game.start();
         List<String> shadows = rowsOf("shadows");
         int refresh = shadows.indexOf("shadows.refresh");
-        assertEquals(List.of("shadows.sun_resolution", "shadows.torch_resolution"), shadows.subList(refresh + 1, refresh + 3));
+        assertEquals(List.of("shadows.sun_resolution", "shadows.sun_resolution_by_window", "shadows.torch_resolution"),
+                shadows.subList(refresh + 1, refresh + 4));
         List<String> more = rowsOf("fine_tuning");
         assertEquals(List.of("lights.torch_slower_turns", "lights.torch_misc_optimizations", "lights.mobs_share_torch_rays",
                         "lights.torch_light_resolution", "lights.share_torch_shadows", "lights.torch_shadow_culling"),

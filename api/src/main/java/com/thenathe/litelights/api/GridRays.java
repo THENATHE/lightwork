@@ -70,6 +70,8 @@ public final class GridRays {
      * @param sparesRays  "Misc torch optimizations": no ray for a lamp whose light on a surface is too faint to be
      *                    drawn and whose shadow takes nothing from the game's own light there, and with Shadow
      *                    refresh plants keep their answers between their turns like flat sides do
+     * @param softStep    how many pixels of the screen to each side the answers lie that a soft edge is made from, or 0 for
+     *                    hard edges ("Soften torch shadow edges" and "Shadow blur reach")
      * @param sharedWithin lamps in the same cube of this many blocks a side send one ray for all of them to ground that
      *                    is further than that from them; 1 for a ray each ("Share torch shadows")
      * @param coarseLight the light on blocks is worked out once for two by two pixels ("Torch light resolution")
@@ -77,10 +79,16 @@ public final class GridRays {
      * @param hardwareRaysToo in Ray Traced the lamps' hardware rays are sent for the screen as well, so that all of the above holds
      *                    for them, and not by whatever is drawn ("Faster torch rays")
      */
-    public record TorchShadows(int halvings, boolean slowerTurns, int strongest, boolean sparesRays, boolean softEdges, int sharedWithin, boolean coarseLight,
+    public record TorchShadows(int halvings, boolean slowerTurns, int strongest, boolean sparesRays, int softStep, int sharedWithin, boolean coarseLight,
                                boolean mobsRead, boolean hardwareRaysToo) {
+        /** {@link #softStep} at a Shadow blur reach of 100%. */
+        public static final int USUAL_SOFT_STEP = 4;
         /** Every ray of every lamp in every pixel. */
-        public static final TorchShadows PLAIN = new TorchShadows(0, false, 0, false, false, 1, false, false, false);
+        public static final TorchShadows PLAIN = new TorchShadows(0, false, 0, false, 0, 1, false, false, false);
+
+        public boolean softEdges() {
+            return softStep > 0;
+        }
     }
 
     private GridRays() {

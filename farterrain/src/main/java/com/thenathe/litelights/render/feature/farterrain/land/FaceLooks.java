@@ -21,14 +21,6 @@ public interface FaceLooks extends BlockKinds {
     int lightColour(int state);
 
     /**
-     * Whether the block's top is drawn with far water, as ice over water (FarAppearances.FLAG_ICE):
-     * its appearance carries the flag and its tint is the biome's water colour.
-     */
-    default boolean iceTop(int state) {
-        return false;
-    }
-
-    /**
      * Whether the block's sides may take its top's look where a slope goes on in it (Grass on all
      * sides): a grass block, mycelium or podzol with no snow on it.
      */

@@ -17,6 +17,8 @@ import com.thenathe.litelights.api.RenderPasses;
 import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.api.WorldPipelines;
 import com.thenathe.litelights.render.feature.farterrain.land.FarLand;
+import java.util.List;
+import java.util.stream.Stream;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -83,12 +85,22 @@ public final class FarTerrain implements ModuleEvents.BeforeTranslucents {
         features.claimPipelines(ModuleFeature.FAR_SHADOWS, FarTerrainPass.MAIN, FarShadows.SCREEN, FarShadows.ADVANCED);
         FarLand.register();
         WorldPipelines.expect(FarLand::firstPipelines);
+        WorldPipelines.expectInOwnPass(FarTerrain::firstPipelines);
         ModuleEvents.FRAME_UPDATE.register((frame, settings) -> WorkNames.run("far terrain", () -> INSTANCE.onFrameUpdate(frame, settings)));
         ModuleEvents.BEFORE_TRANSLUCENTS.register(INSTANCE);
         ModuleEvents.BLOCK_CHANGED.register(INSTANCE::onBlockChanged);
         ModuleEvents.WORLD_LEFT.register(INSTANCE::onWorldLeft);
         ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> INSTANCE.shadows.heightfield().chunkChanged(chunk.getPos().x(), chunk.getPos().z()));
         ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> INSTANCE.shadows.heightfield().chunkChanged(chunk.getPos().x(), chunk.getPos().z()));
+    }
+
+    /** Far shadows, the far land's ambient occlusion and its smoothing, which go together with far land. */
+    private static List<WorldPipelines.InOwnPass> firstPipelines() {
+        if (FarLand.firstPipelines().isEmpty()) {
+            return List.of();
+        }
+        return Stream.of(FarTerrainPass.MAIN, FarShadows.SCREEN, FarShadows.ADVANCED, FarLand.smoothingPipeline())
+            .map(pipeline -> new WorldPipelines.InOwnPass(pipeline, null)).toList();
     }
 
     /** The name of an installed far terrain mod whose support was dropped, or null. */

@@ -74,6 +74,15 @@ final class TerrainColumns {
     private static final int CEILING_DEPTH = 4;
     /** From this grid step up each column gets an aquifer of its own (see {@link #sample(int, int, int, int, int)}). */
     private static final int COLUMN_AQUIFER_STEP = 64;
+    /**
+     * From this grid step up (level 5) searched columns share one aquifer moved from column to column
+     * ({@link ColumnAquifer}). Closer columns have centres in common, which one over the grid works out once.
+     */
+    private static final int MOVED_AQUIFER_STEP = 32;
+    /** A sampler's first moved aquifer is checked on one column in so many... */
+    private static final int FIRST_CHECK_STRIDE = 8;
+    /** ...and its later ones on one column, which goes on by this much a tile so every part of the grid has its turn. */
+    private static final int LATER_CHECK_STRIDE = 397;
     /** Bits a long: the voxel row masks below are this many voxel rows a word. */
     private static final int ROWS_A_WORD = 64;
     /** From this grid step up (level 3, voxels of 8 blocks) a column is sampled only round its ground ({@link #searchColumns}). */
@@ -106,6 +115,7 @@ final class TerrainColumns {
     private final LevelHeightAccessor heights;
     private final VerticalAnchor.Context anchors;
     private final BlockState defaultBlock;
+    private final MaterialRule ruleWithoutVeins;
     private final NoiseBiomeResolver resolver;
     private final Long2ObjectOpenHashMap<Holder<Biome>> noiseBiomes = new Long2ObjectOpenHashMap<>();
     private final BiomeManager biomeManager;
@@ -140,8 +150,18 @@ final class TerrainColumns {
     boolean rulesOnEveryRow;
     /** For the test that predicted land is the game's: the rules on every solid block, as the game runs them. */
     boolean rulesOnEveryBlock;
+    /** For the same test, and for how much they show: the dimension's ore veins too, as up to 2.2.1 ({@link MaterialContexts#withoutOreVeins}). */
+    boolean oreVeins;
     /** For the test that predicted land is the same: one aquifer over the whole grid, as up to 1.2.3. */
     boolean oneAquifer;
+    /** For the same test, and for readings: aquifers made as the game makes them, as up to 2.2.2. */
+    boolean plainAquifers;
+    /** Whether the dimension's aquifer can be moved ({@link ColumnAquifer#fits}). */
+    private final boolean aquiferMoves;
+    /** The private fields a moved aquifer needs, null where they aren't as known; the tests change them. */
+    ColumnAquifer.@Nullable Parts aquiferParts = ColumnAquifer.PARTS;
+    /** Tiles whose columns shared a moved aquifer, for tests and for choosing the columns checked. */
+    long movedAquifers;
     /**
      * A level-1 square whose level-0 tiles are made from it too (TerrainSampler.sampleWithChildren):
      * the rules also run where full detail runs them.
@@ -200,6 +220,8 @@ final class TerrainColumns {
     /** The searched columns' windows: where each starts, and its density row by row. */
     private int[] windowBottoms = new int[0];
     private float[][] windowDensities = new float[0][];
+    /** Room for the column a moved aquifer is checked on. */
+    private BlockState[] checkedColumn;
 
     private final BlockPos.MutableBlockPos scratch = new BlockPos.MutableBlockPos();
     /** Nanoseconds in each step ({@link SeedTimings.Step}) since the sampler last handed them on to SeedTimings. */
@@ -209,15 +231,18 @@ final class TerrainColumns {
         this.inputs = inputs;
         this.minY = minY;
         this.height = height;
+        this.checkedColumn = new BlockState[height];
         this.settings = inputs.settings();
         this.fluids = fluidPicker(inputs.generator(), settings);
         this.aquiferRandom = inputs.randomState().getOrCreateRandomFactory(Identifier.withDefaultNamespace("aquifer"));
+        this.aquiferMoves = settings.aquifers().isPresent() && ColumnAquifer.fits(settings.aquifers().get(), fluids, minY + height);
         this.heights = LevelHeightAccessor.create(minY, height);
         this.anchors = inputs.randomState().verticalAnchors();
         var estimateRange = settings.noiseRouter().chunkSurfaceLevel().range();
         this.estimateVaries = estimateRange.min() < estimateRange.max();
         this.groundEstimate = inputs.randomState().samplersWithContext(SamplerContext.EMPTY_UNCACHED).get(settings.noiseRouter().chunkSurfaceLevel());
         this.defaultBlock = restingMaterial(settings.materialRule().value());
+        this.ruleWithoutVeins = MaterialContexts.withoutOreVeins(settings.materialRule().value());
         SamplerContext climateContext = SamplerContext.builder().enableCaches().build();
         NoiseBiomeResolver uncached = inputs.biomeSource().createResolver(inputs.randomState().createClimateSampler(climateContext));
         int lowestQuart = QuartPos.fromBlock(minY);
@@ -256,12 +281,13 @@ final class TerrainColumns {
      * The game's carvers over the square, chunk by chunk, as its terrain step runs them
      * (NoiseBasedChunkGenerator.generateCarvingMask): every carver of each chunk within eight
      * chunks round (by the biome at that chunk's corner, at y 0) that starts there, with the seed
-     * the game gives it, cuts what reaches this chunk into the chunk's mask. Null for a chunk
-     * nothing cuts into. The walk down each column then opens the cut blocks ({@link #surfaceColumn}).
+     * the game gives it, cuts what reaches this chunk into the chunk's mask. Returned by column of the
+     * square, null in a chunk nothing cuts into; each is made once, as the walk down a column asks its
+     * neighbours at every block. That walk then opens the cut blocks ({@link #surfaceColumn}).
      */
-    private CarvingMask[] carvingMasks() {
+    private CarvingMask.Column[] carvedColumns() {
         int chunks = size >> 4;
-        CarvingMask[] masks = new CarvingMask[chunks * chunks];
+        CarvingMask.Column[] carved = new CarvingMask.Column[size * size];
         WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
         long seed = inputs.randomState().seed();
         int bottomY = Math.max(anchors.minY(), heights.getMinY()) + 1;
@@ -285,19 +311,17 @@ final class TerrainColumns {
                         }
                     }
                 }
-                masks[chunkX + chunkZ * chunks] = mask.isEmpty() ? null : mask;
+                if (mask.isEmpty()) {
+                    continue;
+                }
+                for (int z = 0; z < 16; z++) {
+                    for (int x = 0; x < 16; x++) {
+                        carved[(chunkX << 4) + x + ((chunkZ << 4) + z) * size] = mask.getColumn(x, z);
+                    }
+                }
             }
         }
-        return masks;
-    }
-
-    /** The carving mask's column for a column of the square, or null where nothing cuts. */
-    private static CarvingMask.@Nullable Column carvedColumn(CarvingMask @Nullable [] masks, int squareSize, int x, int z) {
-        if (masks == null) {
-            return null;
-        }
-        CarvingMask mask = masks[(x >> 4) + (z >> 4) * (squareSize >> 4)];
-        return mask == null ? null : mask.getColumn(x & 15, z & 15);
+        return carved;
     }
 
     /** Columns whose top the carvers lowered by {@link #OPENING_DEPTH} or more, for QA (TerrainSampler.openings). */
@@ -375,7 +399,8 @@ final class TerrainColumns {
         // aquifer of its own: an aquifer works out the surface level over its whole volume, every
         // four blocks, when it is made, which over a level-7 tile's 4,096 blocks square was most of
         // the tile's time (seedgen-124: 1.95 s a tile against 0.27). Its answers at a block don't
-        // depend on the volume. On narrower grids one aquifer for all costs less.
+        // depend on the volume. On narrower grids one aquifer for all costs less. Searched columns
+        // from MOVED_AQUIFER_STEP up do better still with one moved from column to column.
         boolean aquiferPerColumn = step >= COLUMN_AQUIFER_STEP && !oneAquifer;
         boolean search = surfaceSearch && step >= SEARCH_STEP && estimateVaries;
         boolean banded = verticalBand && step < SEARCH_STEP && !carving && estimateVaries;
@@ -460,12 +485,12 @@ final class TerrainColumns {
                 markSeenRows();
             }
             clock = lap(SeedTimings.Step.SEEN_ROWS, clock);
-            CarvingMask[] masks = carving && step == 1 ? carvingMasks() : null;
-            if (masks != null) {
+            CarvingMask.Column[] carved = carving && step == 1 ? carvedColumns() : null;
+            if (carved != null) {
                 clock = lap(SeedTimings.Step.CARVERS, clock);
             }
-            int[] uncut = masks != null ? tops.clone() : null;
-            buildSurfaces(noise, masks);
+            int[] uncut = carved != null ? tops.clone() : null;
+            buildSurfaces(noise, carved);
             if (uncut != null) {
                 noteOpenings(uncut);
             }
@@ -509,7 +534,7 @@ final class TerrainColumns {
                     int ground = Mth.floor(estimates.get(plane.indexUnchecked(x, 0, z)));
                     int bottom = Math.max(minY, Math.floorDiv(ground - WINDOW_BELOW - minY, CELL_HEIGHT) * CELL_HEIGHT + minY);
                     int top = Math.min(worldTop, bottom + WINDOW_BELOW + WINDOW_ABOVE + CELL_HEIGHT - 1);
-                    float[] window = sampleWindow(density, blockX, blockZ, bottom, top);
+                    float[] window = sampleWindow(density, blockX, blockZ, bottom, top, windowDensities[index]);
                     while (true) {
                         if (window[window.length - 1] > 0.0f && top < worldTop) {
                             top = Math.min(worldTop, top + WIDEN);
@@ -519,7 +544,7 @@ final class TerrainColumns {
                             break;
                         }
                         windowsWidened++;
-                        window = sampleWindow(density, blockX, blockZ, bottom, top);
+                        window = sampleWindow(density, blockX, blockZ, bottom, top, windowDensities[index]);
                     }
                     windowBottoms[index] = bottom;
                     windowDensities[index] = window;
@@ -529,25 +554,20 @@ final class TerrainColumns {
             }
         }
         clock = lap(SeedTimings.Step.NOISE, clock);
-        Aquifer shared = aquiferPerColumn ? null
-            : aquiferOver(noise, new DensityVolume(size, bandTop - bandBottom + 1, size, originX, bandBottom, originZ, step, 1, step));
-        for (int z = 0; z < size; z++) {
-            for (int x = 0; x < size; x++) {
-                int index = x + z * size;
-                int blockX = originX + x * step;
-                int blockZ = originZ + z * step;
-                int bottom = windowBottoms[index];
-                float[] window = windowDensities[index];
-                Aquifer aquifer = shared != null ? shared : aquiferOver(noise, new DensityVolume(1, window.length, 1, blockX, bottom, blockZ));
-                fillSearchedColumn(index, blockX, blockZ, bottom, window, aquifer);
+        if (step < MOVED_AQUIFER_STEP || !aquiferMoves || plainAquifers || !fillWithMovedAquifer(noise, bandBottom, bandTop)) {
+            Aquifer shared = aquiferPerColumn ? null
+                : aquiferOver(noise, new DensityVolume(size, bandTop - bandBottom + 1, size, originX, bandBottom, originZ, step, 1, step));
+            for (int index = 0; index < count; index++) {
+                fillSearchedColumn(index, shared != null ? shared : aquiferOver(noise, index));
             }
         }
         lap(SeedTimings.Step.COLUMNS, clock);
     }
 
-    private float[] sampleWindow(DensitySampler.Bound density, int blockX, int blockZ, int bottom, int top) {
+    /** The densities from {@code bottom} to {@code top}, in the array of the window there before where that has the length. */
+    private static float[] sampleWindow(DensitySampler.Bound density, int blockX, int blockZ, int bottom, int top, float @Nullable [] before) {
         DensityVolume window = new DensityVolume(1, top - bottom + 1, 1, blockX, bottom, blockZ);
-        float[] values = new float[window.sizeY()];
+        float[] values = before != null && before.length == window.sizeY() ? before : new float[window.sizeY()];
         try (ScopedDensityBuffer sampled = density.sampleVolume(window)) {
             for (int row = 0; row < values.length; row++) {
                 values[row] = sampled.get(window.indexUnchecked(0, row, 0));
@@ -565,14 +585,62 @@ final class TerrainColumns {
         return false;
     }
 
+    /**
+     * The searched columns' blocks by one aquifer moved from column to column. Some of the columns
+     * are done again with an aquifer of their own, and must come out the same: one in eight on a
+     * sampler's first such tile, then one a tile, a thousandth of the work. False when they didn't,
+     * or when there is no such aquifer: all the columns are then still to do.
+     */
+    private boolean fillWithMovedAquifer(NoiseChunk noise, int bandBottom, int bandTop) {
+        ColumnAquifer moved = ColumnAquifer.over(aquiferParts, settings.aquifers().orElseThrow(), noise.cachingSamplers(), aquiferRandom,
+            new DensityVolume(1, bandTop - bandBottom + 1, 1, originX, bandBottom, originZ), fluids);
+        if (moved == null) {
+            return false;
+        }
+        int count = size * size;
+        try {
+            for (int index = 0; index < count; index++) {
+                moved.moveTo(originX + index % size * step, originZ + index / size * step);
+                fillSearchedColumn(index, moved.aquifer());
+            }
+        } catch (IllegalAccessException | RuntimeException failed) {
+            ColumnAquifer.giveUp(failed.toString());
+            return false;
+        }
+        boolean first = movedAquifers == 0;
+        int checkStride = first ? FIRST_CHECK_STRIDE : count;
+        for (int index = first ? 0 : (int) (movedAquifers * LATER_CHECK_STRIDE % count); index < count; index += checkStride) {
+            BlockState[] made = columns[index];
+            columns[index] = checkedColumn;
+            checkedColumn = made;
+            fillSearchedColumn(index, aquiferOver(noise, index));
+            if (!Arrays.equals(made, columns[index])) {
+                ColumnAquifer.giveUp("a column came out different");
+                return false;
+            }
+        }
+        movedAquifers++;
+        return true;
+    }
+
+    /** An aquifer as the game makes it, over one searched column's window. */
+    private Aquifer aquiferOver(NoiseChunk noise, int index) {
+        return aquiferOver(noise, new DensityVolume(1, windowDensities[index].length, 1,
+            originX + index % size * step, windowBottoms[index], originZ + index / size * step));
+    }
+
     private Aquifer aquiferOver(NoiseChunk noise, DensityVolume volume) {
         return settings.aquifers().isPresent() ? settings.aquifers().get().create(noise.cachingSamplers(), aquiferRandom, volume, fluids)
             : Aquifer.createDisabled(fluids);
     }
 
     /** A searched column: rock under its window, the aquifer's substances in it, the open air or the sea over it. */
-    private void fillSearchedColumn(int index, int blockX, int blockZ, int bottom, float[] window, Aquifer aquifer) {
+    private void fillSearchedColumn(int index, Aquifer aquifer) {
         BlockState[] column = columns[index];
+        int blockX = originX + index % size * step;
+        int blockZ = originZ + index / size * step;
+        int bottom = windowBottoms[index];
+        float[] window = windowDensities[index];
         int firstRow = bottom - minY;
         int lastRow = firstRow + window.length - 1;
         int top = -1;
@@ -698,28 +766,28 @@ final class TerrainColumns {
      * walk. The gradients the steep rule reads come from the columns either side, as the game takes
      * them from the chunk's noise heights (within the chunk at step 1, across the grid otherwise).
      */
-    private void buildSurfaces(NoiseChunk noise, CarvingMask @Nullable [] masks) {
+    private void buildSurfaces(NoiseChunk noise, CarvingMask.Column @Nullable [] allCarved) {
         MaterialSystem system = inputs.randomState().materialSystem();
         // A one-block expected volume: the rules' prefilled densities then fall back to sampling
         // per block, which the game does too wherever a block is outside its chunk's volume.
         DensityVolume expected = new DensityVolume(1, 1, 1, originX, minY, originZ);
         MaterialRuleContext context = MaterialContexts.create(system, inputs.randomState(), expected, noise.cachingSamplers(), this::zoomedBiome);
-        RuleEvaluator rule = settings.materialRule().value().compile(context);
+        RuleEvaluator rule = (oreVeins ? settings.materialRule().value() : ruleWithoutVeins).compile(context);
         int[] heightsBefore = Arrays.copyOf(tops, tops.length);
         for (int z = 0; z < size; z++) {
             for (int x = 0; x < size; x++) {
-                surfaceColumn(system, context, rule, x, z, heightsBefore, masks, noise.aquifer());
+                surfaceColumn(system, context, rule, x, z, heightsBefore, allCarved, noise.aquifer());
             }
         }
     }
 
     private void surfaceColumn(MaterialSystem system, MaterialRuleContext context, RuleEvaluator rule, int x, int z, int[] heightsBefore,
-                               CarvingMask @Nullable [] masks, Aquifer aquifer) {
+                               CarvingMask.Column @Nullable [] allCarved, Aquifer aquifer) {
         int index = x + z * size;
         BlockState[] blocks = columns[index];
         int blockX = originX + x * step;
         int blockZ = originZ + z * step;
-        CarvingMask.Column carved = carvedColumn(masks, size, x, z);
+        CarvingMask.Column carved = allCarved == null ? null : allCarved[index];
         int startingHeight = minY + tops[index] + 1;
         Holder<Biome> surfaceBiome = zoomedBiome(blockX, startingHeight, blockZ);
         if (surfaceBiome.is(Biomes.ERODED_BADLANDS)) {
@@ -761,7 +829,7 @@ final class TerrainColumns {
             // The rules are the game's own and cost the most of all this; they are only run where a
             // voxel's look comes from: the top block of each voxel's rows (the one a coarse voxel
             // shows), at full detail every block a face can show, and every block a cut opens or bares.
-            boolean shows = cut || carvedTopBlock || openedAbove || carvedBeside(masks, x, z, y)
+            boolean shows = cut || carvedTopBlock || openedAbove || carvedBeside(allCarved, x, z, y)
                 || seen(blocks, x, z, row, solidAboveDepth, solidBelowDepth);
             openedAbove = false;
             if (!shows) {
@@ -812,18 +880,18 @@ final class TerrainColumns {
     }
 
     /** A block the carvers cut out of a column beside it at the same height: a cave's wall. */
-    private boolean carvedBeside(CarvingMask @Nullable [] masks, int x, int z, int y) {
-        if (masks == null) {
+    private boolean carvedBeside(CarvingMask.Column @Nullable [] allCarved, int x, int z, int y) {
+        if (allCarved == null) {
             return false;
         }
-        return cutAt(masks, x - 1, z, y) || cutAt(masks, x + 1, z, y) || cutAt(masks, x, z - 1, y) || cutAt(masks, x, z + 1, y);
+        return cutAt(allCarved, x - 1, z, y) || cutAt(allCarved, x + 1, z, y) || cutAt(allCarved, x, z - 1, y) || cutAt(allCarved, x, z + 1, y);
     }
 
-    private boolean cutAt(CarvingMask[] masks, int x, int z, int y) {
+    private boolean cutAt(CarvingMask.Column[] allCarved, int x, int z, int y) {
         if (x < 0 || z < 0 || x >= size || z >= size) {
             return false;
         }
-        CarvingMask.Column column = carvedColumn(masks, size, x, z);
+        CarvingMask.Column column = allCarved[x + z * size];
         return column != null && column.isCarved(y);
     }
 

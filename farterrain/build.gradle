@@ -3,6 +3,19 @@
 // alone: :core merges it into the one jar.
 base { archivesName = 'litelights-farterrain' }
 
+// The one jar has one access widener, and it is in the vibrancy module; far terrain's entries are at its end.
+loom {
+    accessWidenerPath = rootProject.file('vibrancy/src/main/resources/vibrancy.accesswidener')
+}
+
+// Development only, never released: a mod that changes a world's structure rules and says where its structures really are
+// (docs/QA.md, "Structure rules").
+sourceSets {
+    rulesqa {
+        compileClasspath += sourceSets.main.compileClasspath
+    }
+}
+
 dependencies {
     implementation project(':api')
     // Almanac's public API, for far snow's data side (the far-terrain lookups, the bare lines and the
@@ -20,6 +33,8 @@ def shaders = 'src/main/resources/assets/litelights/shaders'
 
 test {
     useJUnitPlatform()
+    // The tests that predict land hold the game's registries and whole squares of it; Gradle's 512 MB are just about full of them.
+    maxHeapSize = '1g'
     systemProperty 'java.awt.headless', 'true'
     // ShaderIncludesTest: the module's shaders include only their own files and the API's list.
     inputs.file(rootProject.file('api/shader-includes.txt'))
@@ -33,5 +48,18 @@ test {
     systemProperty 'litelights.vibrancyShaders', rootProject.file('vibrancy/src/main/resources/assets/vibrancy/shaders').absolutePath
     // Seed generation's cost per level (TerrainSamplerTest.probeCostPerLevel), only when asked for.
     systemProperty 'litelights.farterrain.probe', findProperty('litelights.farterrain.probe') ?: 'false'
+    ['probeLevel', 'probeRaise'].each {
+        def name = "litelights.farterrain.$it".toString()
+        if (project.hasProperty(name)) {
+            systemProperty name, project.property(name)
+        }
+    }
     testLogging { showStandardStreams = findProperty('litelights.farterrain.probe') == 'true' }
+}
+
+tasks.register('rulesqaJar', Jar) {
+    archiveBaseName = 'lightwork-rules-qa'
+    archiveVersion = '1'
+    destinationDirectory = rootProject.layout.buildDirectory.dir('rulesqa')
+    from sourceSets.rulesqa.output
 }

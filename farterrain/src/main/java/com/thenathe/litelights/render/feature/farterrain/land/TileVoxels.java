@@ -32,12 +32,16 @@ public final class TileVoxels {
     public boolean hasInsets = true;
 
     public TileVoxels(int level, int minY, int height) {
+        this(level, minY, height, new int[COLUMNS * height], new byte[COLUMNS * height]);
+    }
+
+    /** With the voxels of a tile that is no longer in use ({@link TilePool}). */
+    TileVoxels(int level, int minY, int height, int[] states, byte[] light) {
         this.level = level;
         this.minY = minY;
         this.height = height;
-        int voxels = COLUMNS * height;
-        this.states = new int[voxels];
-        this.light = new byte[voxels];
+        this.states = states;
+        this.light = light;
         this.biomes = new short[COLUMNS];
     }
 
@@ -106,7 +110,11 @@ public final class TileVoxels {
 
     /** Every voxel's kind ({@link BlockKinds}), for code that asks about each voxel many times. */
     public byte[] kinds(BlockKinds kinds) {
-        byte[] result = new byte[states.length];
+        return kinds(kinds, new byte[states.length]);
+    }
+
+    /** The same into an array with a place for each voxel, which is returned. */
+    byte[] kinds(BlockKinds kinds, byte[] result) {
         int lastState = -1;
         byte lastKind = 0;
         for (int i = 0; i < states.length; i++) {

@@ -76,14 +76,36 @@ final class LayeredBodies {
         int index(int cellX, int cellZ) {
             return (cellX - minX) + (cellZ - minZ) * width;
         }
+
+        /** The same boxes, this dark. */
+        private Body darkened(int storm) {
+            return storm == this.storm ? this : new Body(minX, minZ, width, depth, low, high, storm, radiusBlocks);
+        }
+    }
+
+    /**
+     * A body as it stands in a sky.
+     *
+     * @param shape what its boxes were made from: two with the same are the same, box for box
+     * @param storm how dark it is there, 0 to 31
+     * @param body  its boxes, as they are in a bright sky
+     */
+    record Standing(Key shape, int storm, Body body) {
+        /** What there is to know of it once its boxes are forgotten. */
+        Look look() {
+            return new Look(shape, storm);
+        }
+    }
+
+    record Look(Key shape, int storm) {
     }
 
     /**
      * The size settings and their meaning are part of a fair-weather body's key; a storm body's sizes are 0, and its shapes
-     * null but for the puffed ones. How many bodies there are never changes a shape.
+     * null but for the puffed ones. How many bodies there are never changes a shape, nor does how dark the sky is.
      */
-    private record Key(long seed, boolean storm, int latticeX, int latticeZ, int lift, int darkness, int levels, int largest, int variation,
-                       FairClouds.@Nullable Shapes shapes, int downwind) {
+    record Key(long seed, boolean storm, int latticeX, int latticeZ, int lift, int levels, int largest, int variation,
+               FairClouds.@Nullable Shapes shapes, int downwind) {
     }
 
     private static final class Entry {
@@ -114,6 +136,14 @@ final class LayeredBodies {
     @Nullable Body get(long seed, boolean storm, int latticeX, int latticeZ, LayeredWeather weather, int levels, long build,
                        LayeredWeather.Sample scratch, FairClouds fair, FairAmounts amounts, Keep kept,
                        HorizonThinning thinning, Crowding crowding) {
+        Standing standing = find(seed, storm, latticeX, latticeZ, weather, levels, build, scratch, fair, amounts, kept, thinning, crowding);
+        return standing != null ? standing.body.darkened(standing.storm) : null;
+    }
+
+    /** The same with what it was made from. */
+    @Nullable Standing find(long seed, boolean storm, int latticeX, int latticeZ, LayeredWeather weather, int levels, long build,
+                            LayeredWeather.Sample scratch, FairClouds fair, FairAmounts amounts, Keep kept,
+                            HorizonThinning thinning, Crowding crowding) {
         int spacing = storm ? STORM_SPACING : FAIR_SPACING;
         long cellHash = LayeredNoise.hash(seed, storm ? 0x5704L : 0xFA14L, LayeredNoise.hash(latticeX, latticeZ));
         double middleX = (latticeX + 0.15 + 0.7 * LayeredNoise.unit(LayeredNoise.hash(cellHash, 1))) * spacing;
@@ -145,28 +175,30 @@ final class LayeredBodies {
         }
         // A storm's dome leans and spreads its anvil downwind, the wind's direction read in sixteenths of a turn.
         int downwind = storm ? Math.floorMod((int) Math.round(weather.downwind() / (Math.PI * 2.0) * WIND_DIRECTIONS), WIND_DIRECTIONS) : 0;
-        Key key = storm ? new Key(seed, true, latticeX, latticeZ, lift, darkness, levels, 0, 0, fair.puffed() ? fair.shapes() : null, downwind)
-            : new Key(seed, false, latticeX, latticeZ, lift, darkness, levels, fair.largest(), fair.variation(), fair.shapes(), 0);
+        Key key = storm ? new Key(seed, true, latticeX, latticeZ, lift, levels, 0, 0, fair.puffed() ? fair.shapes() : null, downwind)
+            : new Key(seed, false, latticeX, latticeZ, lift, levels, fair.largest(), fair.variation(), fair.shapes(), 0);
         Entry entry = bodies.get(key);
         if (entry == null) {
-            Body made;
-            if (storm) {
-                double maturity = LayeredNoise.value(LayeredNoise.hash(seed, 0x3A7), middleX / MATURITY_SIZE, middleZ / MATURITY_SIZE);
-                double heading = downwind * Math.PI * 2.0 / WIND_DIRECTIONS;
-                made = fair.puffed() ? makePuffedStorm(cellHash, middleX, middleZ, lift / (float) LIFT_STEPS, darkness / (float) LIFT_STEPS, levels,
-                    maturity, heading) : makeDome(cellHash, middleX, middleZ, lift / (float) LIFT_STEPS, darkness / (float) LIFT_STEPS, levels,
-                    maturity, heading);
-            } else {
-                made = make(cellHash, false, middleX, middleZ, lift / (float) LIFT_STEPS, darkness / (float) LIFT_STEPS, levels, fair);
-            }
-            entry = new Entry(made, build);
-            Entry raced = bodies.putIfAbsent(key, entry);
-            if (raced != null) {
-                entry = raced;
-            }
+            // The chunks round it are built at the same time and want it too: made once, while the others wait for it.
+            entry = bodies.computeIfAbsent(key, missing -> new Entry(make(missing, cellHash, middleX, middleZ, fair), build));
         }
         entry.usedInBuild = build;
-        return entry.body;
+        if (entry.body == null) {
+            return null;
+        }
+        // Bodies are kept as bright ones, so a sky that only darkens has no shape to make again.
+        return new Standing(key, Math.round(darkness / (float) LIFT_STEPS * 31.0f), entry.body);
+    }
+
+    private static @Nullable Body make(Key key, long cellHash, double middleX, double middleZ, FairClouds fair) {
+        float lift = key.lift / (float) LIFT_STEPS;
+        if (!key.storm) {
+            return make(cellHash, false, middleX, middleZ, lift, 0.0f, key.levels, fair);
+        }
+        double maturity = LayeredNoise.value(LayeredNoise.hash(key.seed, 0x3A7), middleX / MATURITY_SIZE, middleZ / MATURITY_SIZE);
+        double heading = key.downwind * Math.PI * 2.0 / WIND_DIRECTIONS;
+        return fair.puffed() ? makePuffedStorm(cellHash, middleX, middleZ, lift, 0.0f, key.levels, maturity, heading)
+            : makeDome(cellHash, middleX, middleZ, lift, 0.0f, key.levels, maturity, heading);
     }
 
     /** The share of its fair-weather cloud a point of cloud space keeps. */
@@ -422,7 +454,8 @@ final class LayeredBodies {
 
     /**
      * The body in the smallest box of columns that holds all of it: the box it is laid out in allows for the furthest
-     * any tier might reach, and a ragged body fills only part of it, so bodies kept between builds take less memory.
+     * any tier might reach, and a ragged body fills only part of it, so bodies kept between builds take less memory. In
+     * arrays of its own, as the ones it is laid out in are used again.
      */
     static Body trimmed(Body body) {
         int fromX = body.width();
@@ -442,9 +475,6 @@ final class LayeredBodies {
         }
         int width = toX - fromX + 1;
         int depth = toZ - fromZ + 1;
-        if (width == body.width() && depth == body.depth()) {
-            return body;
-        }
         long[] low = new long[width * depth];
         long[] high = new long[width * depth];
         for (int z = 0; z < depth; z++) {

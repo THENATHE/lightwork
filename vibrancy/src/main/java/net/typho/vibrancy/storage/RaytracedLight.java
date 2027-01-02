@@ -1,5 +1,6 @@
 package net.typho.vibrancy.storage;
 
+import com.thenathe.litelights.api.ArrivalBudget;
 import com.thenathe.litelights.api.SharedBlocks;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import com.thenathe.vibrancyvulkanized.air.HiddenLight;
@@ -67,6 +68,10 @@ public class RaytracedLight implements AutoCloseable {
 
     /** Set when sections were added or changed nearby, but not when only their light did. */
     public boolean collectDirty = true;
+    /** The frame since which it is {@link #collectDirty}, as {@link ArrivalBudget#frame} counts them. */
+    public int waitsSince = ArrivalBudget.shared().frame();
+    /** The last frame in which it was among the lights that are asked whether they are. */
+    public int lastInLine;
 
     private boolean isChangedByPlayer;
 

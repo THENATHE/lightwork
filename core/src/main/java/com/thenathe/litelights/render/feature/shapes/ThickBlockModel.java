@@ -12,6 +12,7 @@ import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.renderer.block.dispatch.WeightedVariants;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -58,9 +59,8 @@ final class ThickBlockModel extends WrapperBlockStateModel {
         }
         List<BlockStateModelPart> chosen = new ArrayList<>();
         collectParts(random, chosen);
-        // ladder on ladder and cane on cane go on into each other
-        Predicate<@Nullable Direction> isHidden = direction -> cullTest.test(direction)
-            || direction != null && region.getBlockState(pos.relative(direction)) == state;
+        // ladder on ladder and cane on cane go on into each other, unless each block has a model of its own by chance
+        Predicate<Direction> hasSame = direction -> !(wrapped instanceof WeightedVariants) && region.getBlockState(pos.relative(direction)) == state;
         for (BlockStateModelPart part : chosen) {
             if (part instanceof ThickPart thick && SharedSpaces.isReadingShapes()) {
                 for (BakedQuad quad : thick.shadowFaces()) {
@@ -68,7 +68,8 @@ final class ThickBlockModel extends WrapperBlockStateModel {
                 }
                 continue;
             }
-            part.emitQuads(emitter, part instanceof ThickPart ? isHidden : cullTest);
+            BlockStateModelPart placed = part instanceof ThickPart thick ? thick.joinedTo(hasSame) : part;
+            placed.emitQuads(emitter, cullTest);
         }
     }
 

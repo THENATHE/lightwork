@@ -14,15 +14,35 @@ import org.junit.jupiter.api.Test;
 /** The same sum as bounceFill in bounce_fill.glsl, with the number from there. */
 class BounceFillTest {
     private double mostFilled;
+    private double shadeWarms;
 
     @BeforeEach
     void readShader() throws IOException {
         String shader = Files.readString(Path.of("src/main/resources/assets/vibrancy/shaders/include/bounce_fill.glsl"));
-        var number = Pattern.compile("const float MOST_FILLED = ([0-9.]+);").matcher(shader);
-        assertTrue(number.find());
-        mostFilled = Double.parseDouble(number.group(1));
+        mostFilled = number(shader, "MOST_FILLED");
+        shadeWarms = number(shader, "SHADE_WARMS");
         assertTrue(shader.contains("mix(1.0, MOST_FILLED, shade)"), "this test has to follow the shader");
         assertTrue(shader.contains("most * (1.0 - exp(-brightest / most))"), "this test has to follow the shader");
+        assertTrue(shader.contains("1.0 - exp(-SHADE_WARMS * max(bounced.r, max(bounced.g, bounced.b)))"), "this test has to follow the shader");
+    }
+
+    private static double number(String shader, String name) {
+        var number = Pattern.compile("const float " + name + " = ([0-9.]+);").matcher(shader);
+        assertTrue(number.find(), name);
+        return Double.parseDouble(number.group(1));
+    }
+
+    @Test
+    @DisplayName("shade keeps its cool tint where nothing bounces, and loses more of it the more does")
+    void shadeWarmsWithTheLightInIt() {
+        double before = -1;
+        for (double bounced = 0; bounced <= 2; bounced += 0.05) {
+            double neutral = 1 - Math.exp(-shadeWarms * bounced);
+            assertTrue(neutral > before && neutral < 1, "at " + bounced);
+            before = neutral;
+        }
+        assertEquals(0, 1 - Math.exp(-shadeWarms * 0), 0.0);
+        assertTrue(1 - Math.exp(-shadeWarms * 0.02) < 0.1, "a little light from afar leaves the shade cool");
     }
 
     @Test

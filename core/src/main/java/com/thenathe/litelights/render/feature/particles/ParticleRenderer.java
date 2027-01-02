@@ -23,6 +23,8 @@ final class ParticleRenderer {
     /** Most slices a frame is cut into, and the particles walked per slice before another is worth it. */
     static final int MAX_SLICES = 8;
     private static final int PARTICLES_PER_SLICE = 2048;
+    /** With no more particles than this, waking a helper thread takes the render thread longer than building their quads. */
+    private static final int FEW_PARTICLES = 384;
     private static final int NOT_DRAWN = 0;
     private static final int DRAWN = 1;
     /** Rain streak length as a multiple of the distance a drop falls in one tick. */
@@ -166,6 +168,11 @@ final class ParticleRenderer {
     /** Particles this frame walks: the cull list's, or every live one. */
     int walkCount() {
         return walkCount;
+    }
+
+    /** Whether the frame has enough particles to be worth a helper thread. */
+    boolean isWorthHelpers() {
+        return walkCount > FEW_PARTICLES;
     }
 
     /** Render-thread time vanilla's particle renderer spent building these batches' vertices since last asked. */

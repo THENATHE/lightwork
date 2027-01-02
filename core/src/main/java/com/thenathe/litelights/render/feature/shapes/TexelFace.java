@@ -47,6 +47,8 @@ final class TexelFace {
     private static final float TEXEL_INSET = 0.05F;
     /** Lengths below this are none, in pixels. */
     private static final float NONE = 1.0e-3F;
+    /** The side of a block, in pixels. */
+    private static final float BLOCK = 16.0F;
 
     private final TexelMask mask;
     private final Vector3f start;
@@ -124,12 +126,59 @@ final class TexelFace {
         return new Vector3f(start).fma(column / across, alongAcross).fma(row / down, alongDown);
     }
 
+    /**
+     * An end of a wall that is moved into its texels by {@code inset}. The walls it meets have moved as well, so it gets longer by as
+     * much where another texel touches its end, if only with a corner, and shorter otherwise. What is at the edge of the face stays, as
+     * the face itself ends there too, and never gets shorter, as a texel of the next block may touch it.
+     */
+    Vector3f placeInside(Wall wall, boolean isSecond, float inset) {
+        boolean isAtEdge = isAtEdge(wall);
+        float line = wall.atEnd() ? wall.line() + 1 : wall.line();
+        if (!isAtEdge) {
+            line += wall.atEnd() ? -inset : inset;
+        }
+        float end = isSecond ? wall.to() : wall.from();
+        if (end > 0.0F && end < (wall.isColumn() ? down : across)) {
+            int next = isSecond ? wall.to() : wall.from() - 1;
+            int beside = wall.line() + (wall.atEnd() ? 1 : -1);
+            boolean isTouched = wall.isColumn() ? isDrawn(wall.line(), next) || isDrawn(beside, next) : isDrawn(next, wall.line()) || isDrawn(next, beside);
+            float longer = isTouched ? inset : isAtEdge ? 0.0F : -inset;
+            end += isSecond ? longer : -longer;
+        }
+        return wall.isColumn() ? place(line, end) : place(end, line);
+    }
+
     float u(float column, float row) {
         return (startU + acrossU * column / across + downU * row / down) / mask.width();
     }
 
     float v(float column, float row) {
         return (startV + acrossV * column / across + downV * row / down) / mask.height();
+    }
+
+    /**
+     * Whether the picture, laid beside itself, goes on past the edge of the face that is given as for an {@link EdgeRule}. Only
+     * where the face goes from one side of the block straight to the other, as another block with the same picture has it there.
+     */
+    boolean goesOnInNextBlock(float middleColumn, float middleRow) {
+        if (middleColumn == 0.0F || middleColumn == across) {
+            return isAcrossBlock(alongAcross, middleColumn, middleRow) && isDrawn(middleColumn == 0.0F ? across - 1 : 0, (int) middleRow);
+        }
+        return isAcrossBlock(alongDown, middleColumn, middleRow) && isDrawn((int) middleColumn, middleRow == 0.0F ? down - 1 : 0);
+    }
+
+    private boolean isAcrossBlock(Vector3f along, float column, float row) {
+        for (int axis = 0; axis < 3; axis++) {
+            if (Math.abs(Math.abs(along.get(axis)) - BLOCK) < 0.01F && Math.abs(along.length() - BLOCK) < 0.01F) {
+                float edge = place(column, row).get(axis);
+                return Math.abs(edge) < 0.01F || Math.abs(edge - BLOCK) < 0.01F;
+            }
+        }
+        return false;
+    }
+
+    boolean isAtEdge(Wall wall) {
+        return wall.atEnd() ? wall.line() + 1 == (wall.isColumn() ? across : down) : wall.line() == 0;
     }
 
     /** Every wall there has to be, the longest stretches in one piece. */

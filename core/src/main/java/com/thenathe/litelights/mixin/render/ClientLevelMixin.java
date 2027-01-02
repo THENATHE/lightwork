@@ -2,6 +2,7 @@ package com.thenathe.litelights.mixin.render;
 
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.compat.SharedSections;
 import com.thenathe.litelights.render.compat.SharedSpaces;
@@ -61,6 +62,6 @@ abstract class ClientLevelMixin {
         if (VulkanOnly.switchedOff()) {
             return;
         }
-        LiteLightsRenderer.get().onSectionsDirty(minX, minY, minZ, maxX, maxY, maxZ);
+        WorkNames.run("Lightwork block grid", () -> LiteLightsRenderer.get().onSectionsDirty(minX, minY, minZ, maxX, maxY, maxZ));
     }
 }

@@ -50,4 +50,16 @@ final class WorkPause {
             }
         };
     }
+
+    /** Lets {@code pool} have so many threads. One too many finishes what it does first, and nothing in the queue is lost. */
+    static void resize(ThreadPoolExecutor pool, int threads) {
+        int now = pool.getMaximumPoolSize();
+        if (threads > now) {
+            pool.setMaximumPoolSize(threads);
+            pool.setCorePoolSize(threads);
+        } else if (threads < now) {
+            pool.setCorePoolSize(threads);
+            pool.setMaximumPoolSize(threads);
+        }
+    }
 }

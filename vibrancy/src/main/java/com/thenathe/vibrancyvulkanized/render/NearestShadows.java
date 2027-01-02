@@ -30,7 +30,8 @@ final class NearestShadows {
     }
 
     void add(Collection<RaytracedLight> lights) {
-        all.addAll(lights);
+        // one by one, as a list copies what a map has before it takes it
+        lights.forEach(all::add);
     }
 
     /** The same list every time, with other contents. {@code limit} is how many lights can cast shadows. */

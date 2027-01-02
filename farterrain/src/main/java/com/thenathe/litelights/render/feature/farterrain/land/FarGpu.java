@@ -3,7 +3,6 @@ package com.thenathe.litelights.render.feature.farterrain.land;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.TlsfAllocator;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.thenathe.litelights.api.GraphicsMemoryUse;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -70,6 +69,7 @@ final class FarGpu implements AutoCloseable {
     private final List<@Nullable Page> pages = new ArrayList<>();
     private final ArrayDeque<Integer> freeNodes = new ArrayDeque<>();
     private final ArrayDeque<PendingFree> pendingFrees = new ArrayDeque<>();
+    private final NodeTable nodeTable = new NodeTable(NODE_CAPACITY);
     private @Nullable GpuBuffer nodes;
     private @Nullable GpuBuffer appearanceTable;
     private int nextNode;
@@ -79,8 +79,10 @@ final class FarGpu implements AutoCloseable {
     private int atlasGeneration = -1;
     private int appearanceCount;
     private final LongSupplier used = this::usedBytes;
+    private final FrameWork frameWork;
 
-    FarGpu() {
+    FarGpu(FrameWork frameWork) {
+        this.frameWork = frameWork;
         GraphicsMemoryUse.report(QUADS_LABEL, used);
     }
 
@@ -123,8 +125,10 @@ final class FarGpu implements AutoCloseable {
         if (pageBytes() + pageBytes > budgetBytes) {
             return false;
         }
+        long started = frameWork.begin();
         GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> QUADS_LABEL,
             GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | GpuBuffer.USAGE_COPY_DST | GpuBuffer.USAGE_COPY_SRC, pageBytes);
+        frameWork.note(FrameWork.Part.PAGE_OPENED, started);
         int index = pages.indexOf(null);
         if (index < 0) {
             index = pages.size();
@@ -201,51 +205,46 @@ final class FarGpu implements AutoCloseable {
         for (int offset = 0; offset < quads.length; offset += FarQuad.INTS) {
             FarQuad.setNode(quads, offset, slot.node());
         }
-        CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
         int bytes = quads.length * 4;
         ByteBuffer data = MemoryUtil.memAlloc(bytes).order(ByteOrder.nativeOrder());
         try {
             data.asIntBuffer().put(quads);
             data.limit(bytes);
-            encoder.writeToBuffer(slot.page().buffer.slice(slot.allocation().getOffsetFromHeap(), bytes), data);
+            RenderSystem.getDevice().createCommandEncoder().writeToBuffer(slot.page().buffer.slice(slot.allocation().getOffsetFromHeap(), bytes), data);
         } finally {
             MemoryUtil.memFree(data);
         }
-        ByteBuffer node = MemoryUtil.memAlloc(16).order(ByteOrder.nativeOrder());
-        try {
-            node.putInt(originX).putInt(originY).putInt(originZ).putInt(level).flip();
-            encoder.writeToBuffer(nodes().slice((long) slot.node() * 16, 16), node);
-        } finally {
-            MemoryUtil.memFree(node);
-        }
+        writeNode(slot.node(), originX, originY, originZ, level);
     }
 
     /**
      * Writes a node: the tile's origin in blocks, and in {@code w} its level (bits 0 to 3), its fade
      * (bits 4 and 5: 0 none, 1 in, 2 out) and when the fade began (from bit 6, in hundredths of a
-     * second since the world opened).
+     * second since the world opened). The GPU has it after {@link #endFrame}.
      */
     void writeNode(int node, int originX, int originY, int originZ, int w) {
-        ByteBuffer data = MemoryUtil.memAlloc(16).order(ByteOrder.nativeOrder());
-        try {
-            data.putInt(originX).putInt(originY).putInt(originZ).putInt(w).flip();
-            RenderSystem.getDevice().createCommandEncoder().writeToBuffer(nodes().slice((long) node * 16, 16), data);
-        } finally {
-            MemoryUtil.memFree(data);
+        nodeTable.write(node, originX, originY, originZ, w);
+    }
+
+    private void sendNodes() {
+        ByteBuffer changed = nodeTable.changed();
+        if (changed != null) {
+            RenderSystem.getDevice().createCommandEncoder().writeToBuffer(nodes().slice(nodeTable.changedAt(), changed.remaining()), changed);
+            nodeTable.sent();
         }
     }
 
     GpuBuffer nodes() {
         if (nodes == null) {
             nodes = RenderSystem.getDevice().createBuffer(() -> "LiteLights far terrain nodes",
-                GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | GpuBuffer.USAGE_COPY_DST, (long) NODE_CAPACITY * 16);
+                GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | GpuBuffer.USAGE_COPY_DST, (long) NODE_CAPACITY * NodeTable.NODE_BYTES);
         }
         return nodes;
     }
 
     /**
-     * The appearance table, written again when appearances were added or the atlas was stitched
-     * again: per id, the sprite's corner and size in atlas texels and its flags.
+     * The appearance table, per id the sprite's corner and size in atlas texels and its flags. Those
+     * added since are written after the others, and all of them once the atlas was stitched again.
      */
     GpuBuffer appearances(FarAppearances appearances, TextureAtlas atlas, int atlasGeneration) {
         if (appearanceTable == null) {
@@ -256,11 +255,12 @@ final class FarGpu implements AutoCloseable {
         if (revision != appearanceRevision || atlasGeneration != this.atlasGeneration) {
             List<FarAppearances.Appearance> all = appearances.snapshot();
             int count = Math.min(all.size(), APPEARANCE_CAPACITY);
+            int first = atlasGeneration == this.atlasGeneration ? Math.min(appearanceCount, count - 1) : 0;
             int atlasWidth = atlas.getTexture().texture().getWidth(0);
             int atlasHeight = atlas.getTexture().texture().getHeight(0);
-            ByteBuffer table = MemoryUtil.memAlloc(count * 16).order(ByteOrder.nativeOrder());
+            ByteBuffer table = MemoryUtil.memAlloc((count - first) * 16).order(ByteOrder.nativeOrder());
             try {
-                for (int id = 0; id < count; id++) {
+                for (int id = first; id < count; id++) {
                     FarAppearances.Appearance appearance = all.get(id);
                     if (appearance == null) {
                         table.putInt(0).putInt(1 | 1 << 16).putInt(0).putInt(0);
@@ -277,7 +277,7 @@ final class FarGpu implements AutoCloseable {
                     table.putInt(x | y << 16).putInt(width | height << 16).putInt(appearance.flags()).putInt(0);
                 }
                 table.flip();
-                RenderSystem.getDevice().createCommandEncoder().writeToBuffer(appearanceTable.slice(0, (long) count * 16), table);
+                RenderSystem.getDevice().createCommandEncoder().writeToBuffer(appearanceTable.slice((long) first * 16, (long) (count - first) * 16), table);
             } finally {
                 MemoryUtil.memFree(table);
             }
@@ -294,7 +294,9 @@ final class FarGpu implements AutoCloseable {
         pendingFrees.add(new PendingFree(slot, slot.node(), frame + REUSE_DELAY_FRAMES));
     }
 
+    /** After everything this frame writes, and before it is drawn. */
     void endFrame() {
+        sendNodes();
         frame++;
         while (!pendingFrees.isEmpty() && pendingFrees.peekFirst().freeAtFrame() <= frame) {
             PendingFree free = pendingFrees.pollFirst();
@@ -360,6 +362,7 @@ final class FarGpu implements AutoCloseable {
             }
         }
         pages.clear();
+        nodeTable.close();
         if (nodes != null) {
             nodes.close();
             nodes = null;

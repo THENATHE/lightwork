@@ -23,3 +23,8 @@ accessible class net/minecraft/client/renderer/texture/TextureManager$Entry
 accessible field net/minecraft/client/renderer/texture/TextureManager$Entry current Lnet/minecraft/client/renderer/texture/TextureHandle;
 accessible field net/minecraft/client/renderer/texture/TextureManager byPath Ljava/util/Map;
 accessible field net/minecraft/client/renderer/texture/TextureAtlas texturesByName Ljava/util/Map;
+
+# Far terrain: the structure rules a server sends, put into this game's private copy of the world generation registries (ServerRules)
+accessible field net/minecraft/core/Holder$Reference value Ljava/lang/Object;
+accessible field net/minecraft/world/level/levelgen/structure/Structure settings Lnet/minecraft/world/level/levelgen/structure/Structure$StructureSettings;
+mutable field net/minecraft/world/level/levelgen/structure/Structure settings Lnet/minecraft/world/level/levelgen/structure/Structure$StructureSettings;

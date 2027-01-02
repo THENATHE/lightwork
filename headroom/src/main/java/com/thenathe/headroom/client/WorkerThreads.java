@@ -1,17 +1,22 @@
 package com.thenathe.headroom.client;
 
-import java.util.Set;
+import com.thenathe.litelights.api.BackgroundPriority;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The priority of the threads that load things and build land. They come after the frame you see, but not while the game loads its
  * resources: there is only the loading screen to see then, and everybody waits for them.
+ *
+ * <p>Linux keeps a thread that stepped back where it is, unless the player has the right to raise priorities. So resources that are
+ * loaded again later, as with F3 + T, are loaded at the lower one there. That only takes longer while something else wants all processors.
  */
 public final class WorkerThreads {
     private static final int BEHIND_THE_FRAME = Thread.NORM_PRIORITY - 2;
 
-    private static final Set<Thread> THREADS = ConcurrentHashMap.newKeySet();
+    /** Every worker with what {@link BackgroundPriority} knows it by. */
+    private static final Map<Thread, Integer> THREADS = new ConcurrentHashMap<>();
     /** The first is the start of the game, which is over once the first loading screen's resources are there. */
     private static int loads = 1;
     private static boolean hasStarted;
@@ -26,10 +31,12 @@ public final class WorkerThreads {
         setPriorities();
     }
 
-    public static synchronized void add(Thread worker) {
-        THREADS.removeIf(thread -> thread.getState() == Thread.State.TERMINATED);
-        THREADS.add(worker);
-        worker.setPriority(priority());
+    /** Each worker calls this as it begins. */
+    public static synchronized void begins() {
+        THREADS.keySet().removeIf(thread -> !thread.isAlive());
+        Thread worker = Thread.currentThread();
+        THREADS.put(worker, BackgroundPriority.ownThread());
+        setPriority(worker);
     }
 
     public static synchronized void loading(CompletableFuture<?> untilDone) {
@@ -47,10 +54,13 @@ public final class WorkerThreads {
     }
 
     private static void setPriorities() {
-        THREADS.forEach(thread -> thread.setPriority(priority()));
+        // Linux may give the number of a thread that ended to another one
+        THREADS.keySet().stream().filter(Thread::isAlive).forEach(WorkerThreads::setPriority);
     }
 
-    private static int priority() {
-        return !isOn || loads > 0 ? Thread.NORM_PRIORITY : BEHIND_THE_FRAME;
+    private static void setPriority(Thread worker) {
+        boolean stepsBack = isOn && loads == 0;
+        worker.setPriority(stepsBack ? BEHIND_THE_FRAME : Thread.NORM_PRIORITY);
+        BackgroundPriority.set(THREADS.get(worker), stepsBack ? BackgroundPriority.BEHIND_THE_FRAME : BackgroundPriority.NONE);
     }
 }

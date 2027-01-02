@@ -48,7 +48,11 @@ final class FarLandStorage implements Runnable {
     private final Map<Long, TileVoxels> recent = new LinkedHashMap<>(32, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, TileVoxels> eldest) {
-            return size() > RECENT_TILES;
+            if (size() <= RECENT_TILES) {
+                return false;
+            }
+            TilePool.giveBack(eldest.getValue());
+            return true;
         }
     };
     private final ChunkCopy.Before before = new ChunkCopy.Before();
@@ -213,6 +217,7 @@ final class FarLandStorage implements Runnable {
                 changed |= copy.writeInto(tile, palette, looks, before);
             }
             if (changed) {
+                hollowsMesher.forgetTile();
                 boolean hollowsChanged = hollowsBefore == null || !hollowsBefore.equals(edgeHollows(tile));
                 written(key, store.meta(key), store.write(key, tile, looks), hollowsChanged);
             } else {
@@ -238,7 +243,7 @@ final class FarLandStorage implements Runnable {
         } catch (IOException damaged) {
             LiteLightsMod.LOG.warn("Far terrain tile {} couldn't be read and is made again: {}", TileKey.describe(key), damaged.getMessage());
         }
-        return new TileVoxels(level, minY, height);
+        return TilePool.blank(level, minY, height);
     }
 
     private EdgeHollows edgeHollows(TileVoxels tile) {
@@ -300,6 +305,9 @@ final class FarLandStorage implements Runnable {
         }
         int level = TileKey.level(key);
         TileVoxels built = LevelBuilder.build(children, level, minY, worldHeight, looks);
+        for (int quadrant = 0; quadrant < 4; quadrant++) {
+            giveBackUnlessKept(TileKey.child(key, quadrant), children[quadrant]);
+        }
         TileMeta before = store.meta(key);
         boolean hollowsChanged = true;
         if (before != null) {
@@ -307,9 +315,12 @@ final class FarLandStorage implements Runnable {
                 TileVoxels kept = recent.get(key);
                 TileVoxels stored = kept != null ? kept : store.read(key);
                 if (stored != null && stored.sameAs(built)) {
+                    TilePool.giveBack(built);
+                    giveBackUnlessKept(key, stored);
                     return;
                 }
                 hollowsChanged = stored == null || !edgeHollows(stored).equals(edgeHollows(built));
+                giveBackUnlessKept(key, stored);
             } catch (IOException damaged) {
                 // Written again below.
             }
@@ -317,5 +328,11 @@ final class FarLandStorage implements Runnable {
         written(key, before, store.write(key, built, looks), hollowsChanged);
         recent.put(key, built);
         coarseBuilt.incrementAndGet();
+    }
+
+    private void giveBackUnlessKept(long key, TileVoxels tile) {
+        if (recent.get(key) != tile) {
+            TilePool.giveBack(tile);
+        }
     }
 }

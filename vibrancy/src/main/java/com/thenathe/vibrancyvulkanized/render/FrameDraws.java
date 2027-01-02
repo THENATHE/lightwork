@@ -39,9 +39,11 @@ public final class FrameDraws extends MultiDrawBatch {
             commands = MemoryUtil.memRealloc(commands, commands.capacity() * 2);
         }
 
-        commands.put(start, 0);
-        commands.put(start + 1, elementCount);
-        commands.put(start + 2, baseVertex);
+        // straight to its memory, as there are thousands of these in a frame
+        long command = MemoryUtil.memAddress(commands, start);
+        MemoryUtil.memPutInt(command, 0);
+        MemoryUtil.memPutInt(command + Integer.BYTES, elementCount);
+        MemoryUtil.memPutInt(command + 2 * Integer.BYTES, baseVertex);
         updateMaxElementCount(elementCount);
     }
 

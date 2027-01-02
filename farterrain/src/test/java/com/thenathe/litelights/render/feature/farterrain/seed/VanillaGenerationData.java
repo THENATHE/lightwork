@@ -29,9 +29,16 @@ final class VanillaGenerationData {
         if (loaded == null) {
             SharedConstants.tryDetectVersion();
             Bootstrap.bootStrap();
-            loaded = InstalledGenerationData.load(ServerPacksSource.createVanillaTrustedRepository(), ForkJoinPool.commonPool());
+            loaded = fresh();
         }
         return loaded;
+    }
+
+    /** A copy of its own, for a test that changes it. */
+    static InstalledGenerationData fresh() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        return InstalledGenerationData.load(ServerPacksSource.createVanillaTrustedRepository(), ForkJoinPool.commonPool());
     }
 
     /**

@@ -84,6 +84,10 @@ final class LampGroups {
 
     /** Takes those out that the lamp nearest to the middle sees, itself first. */
     private static List<Integer> takeGroup(List<Integer> together, List<Lamp> lamps, Sight sight) {
+        if (together.size() == 1) {
+            return List.of(together.removeFirst());
+        }
+
         Vec3 middle = middleOf(together, lamps);
         // of two that are as near the same one is taken in every order they come in
         Integer first = together.stream().min(Comparator.<Integer>comparingDouble(lamp -> lamps.get(lamp).place.distanceToSqr(middle))
@@ -111,6 +115,25 @@ final class LampGroups {
 
     private static int cubeAt(double place, int size) {
         return Math.floorDiv(Mth.floor(place), size);
+    }
+
+    /**
+     * Whether blocks that changed within {@code reach} of a place can change which group a lamp is in: those that are in
+     * the lamp's cube, or the lamp itself. Says yes for some that can't, and the same for all lamps of a cube.
+     */
+    static boolean canChange(Vec3 lamp, int size, Vec3 changed, double reach) {
+        double x = distanceToCube(lamp.x, size, changed.x);
+        double y = distanceToCube(lamp.y, size, changed.y);
+        double z = distanceToCube(lamp.z, size, changed.z);
+        // two blocks more for how places are rounded
+        double furthest = reach + 2.0;
+        return x * x + y * y + z * z <= furthest * furthest;
+    }
+
+    /** Along one axis, from the cube that {@code lamp} is in. */
+    private static double distanceToCube(double lamp, int size, double place) {
+        double start = (double) cubeAt(lamp, size) * size;
+        return Math.max(0.0, Math.max(start - place, place - start - size));
     }
 
     /** By the shapes of the blocks between the two lamps, without the blocks that the lamps are themselves. */

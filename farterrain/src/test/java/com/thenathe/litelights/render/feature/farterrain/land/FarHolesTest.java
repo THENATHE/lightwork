@@ -82,6 +82,20 @@ class FarHolesTest {
     }
 
     @Test
+    void aHollowDugIntoATileAlreadyLookedAtIsFound() {
+        TileVoxels tile = TestLooks.flatLand(128, 70);
+        FarMesher mesher = new FarMesher();
+        EdgeHollows before = mesher.edgeHollows(tile, looks, true);
+        int index = TileVoxels.index(0, 65, 10);
+        tile.states[index] = TestLooks.AIR;
+        tile.light[index] = (byte) (9 << 4);
+        mesher.forgetTile();
+        EdgeHollows after = mesher.edgeHollows(tile, looks, true);
+        assertFalse(before.any());
+        assertTrue(after.any(), "the tiles beside it need their faces toward the hollow");
+    }
+
+    @Test
     void aHollowUnderACliffAcrossTileEdgesShowsNoSkyFromOutside() {
         TileVoxels[] tiles = cliffWithHollow();
         Random random = new Random(3);

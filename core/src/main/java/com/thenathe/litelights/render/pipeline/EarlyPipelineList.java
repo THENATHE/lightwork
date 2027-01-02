@@ -11,8 +11,10 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.minecraft.util.Util;
 
 /**
  * The pipelines ({@link PipelineRecipe} lines) that worlds were drawn with, kept from session to session in the order they
@@ -36,6 +38,8 @@ final class EarlyPipelineList {
     private final String madeFor;
     private final Map<String, Entry> entries = new LinkedHashMap<>();
     private boolean changed;
+    /** The last write, which the next one comes after. */
+    private CompletableFuture<Void> writing = CompletableFuture.completedFuture(null);
 
     /**
      * @param sessionsAgo when it was needed, 0 for this session
@@ -78,8 +82,14 @@ final class EarlyPipelineList {
         changed |= before == null || before.sessionsAgo > 0 || !before.shaders.equals(shaders);
     }
 
-    /** What was needed so far. Also while a world is still there, as not every session ends well. */
+    /** What was needed so far, written before this returns. */
     void save() {
+        saveMeanwhile();
+        writing.join();
+    }
+
+    /** The same while a world is still there, as not every session ends well. No frame waits for the disk then. */
+    void saveMeanwhile() {
         if (!changed) {
             return;
         }
@@ -90,6 +100,10 @@ final class EarlyPipelineList {
                 lines.add(entry.sessionsAgo + " " + entry.shaders + " " + line);
             }
         });
+        writing = writing.thenRunAsync(() -> write(lines), Util.ioPool());
+    }
+
+    private void write(List<String> lines) {
         try {
             Files.createDirectories(file.getParent());
             Path unfinished = file.resolveSibling(file.getFileName() + ".new");

@@ -73,6 +73,7 @@ final class GpuLabels {
         passes("level/Lightwork/reflections/copy of the scene", "LiteLights scene copy");
         passes("level/Lightwork/far terrain/land", "LiteLights far terrain");
         passes("level/Lightwork/far terrain/shadows", "LiteLights far shadows");
+        passes("level/Lightwork/far terrain/smoothing", "LiteLights far terrain smoothing");
         passes("level/Lightwork/far terrain/snow", "LiteLights far snow");
         passes("level/Lightwork/far terrain/beacon beams", "LiteLights far beacon beams");
         passes("level/Lightwork/clouds and sky/clouds", "LiteLights layered clouds");

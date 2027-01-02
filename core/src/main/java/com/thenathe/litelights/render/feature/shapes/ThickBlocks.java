@@ -3,6 +3,7 @@ package com.thenathe.litelights.render.feature.shapes;
 import com.thenathe.litelights.api.ModelGrowths;
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.litelights.render.LiteLightsRenderer;
 import com.thenathe.litelights.render.RenderSettings;
 import com.thenathe.litelights.render.RenderSettingsAccess;
@@ -42,7 +43,8 @@ public final class ThickBlocks {
                 return GrowthRules.canGrowFrom(bake.state()) ? new GrowingModel(model) : model;
             });
         });
-        ClientTickEvents.END_CLIENT_TICK.register(client -> followRows(client, RenderSettingsAccess.current().shapes()));
+        ClientTickEvents.END_CLIENT_TICK.register(client ->
+            WorkNames.run("Lightwork block shapes", () -> followRows(client, RenderSettingsAccess.current().shapes())));
         ModuleEvents.BLOCK_CHANGED.register(ThickBlocks::onBlockChanged);
         ModelGrowths.setSource(state -> RenderSettingsAccess.current().shapes().extras().isAnyOn() && GrowthRules.canGrowFrom(state));
     }

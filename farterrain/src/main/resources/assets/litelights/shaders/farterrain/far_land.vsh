@@ -29,6 +29,32 @@ layout(location = 7) flat out int waterDepthClass;
 
 const ivec2 CORNERS[4] = ivec2[](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(0, 1));
 
+// How far the edges of merged faces go out past their place, in pixels. Other faces' corners lie along such an edge, and the
+// graphics card, which puts every corner on a grid of a 256th of a pixel, sets them a little off it: through that crack a pixel
+// shows what lies behind, another one in every frame that the camera turns. The land's faces are thin from afar, so it is no more
+// than it has to be, and an edge one voxel long has nothing along it.
+const float LITE_FAR_OVERLAP = 0.01;
+
+// What to move a corner by, within its face, for both of its edges to lie that far out on the screen: more in blocks the flatter
+// the face is seen, and a pixel's width at most. extents are the face's, in voxels.
+vec3 lite_far_overlap(vec3 position, int face, ivec2 corner, ivec2 extents) {
+    if (face >= LITE_FAR_CARD) {
+        return vec3(0.0);
+    }
+    vec3 axisA = face == LITE_FAR_WEST || face == LITE_FAR_EAST ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    vec3 axisB = face == LITE_FAR_DOWN || face == LITE_FAR_UP ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+    float distance = max(length(position), 1.0e-3);
+    vec3 view = position / distance;
+    // The projection's scale: the length of the matrix's second row (the view only turns things).
+    float scale = length(vec3(FarViewProjection[0][1], FarViewProjection[1][1], FarViewProjection[2][1]));
+    float pixel = 2.0 * LiteScreen.w * distance / scale;
+    float flatness = max(abs(dot(cross(axisA, axisB), view)), LITE_FAR_OVERLAP);
+    // An edge moves on the screen by as much as the face is flattened, over the edge's own length there.
+    vec2 blocks = vec2(length(cross(axisB, view)), length(cross(axisA, view))) * pixel * LITE_FAR_OVERLAP / flatness;
+    vec2 outward = (vec2(corner) * 2.0 - 1.0) * blocks * vec2(greaterThan(extents.yx, ivec2(1)));
+    return axisA * outward.x + axisB * outward.y;
+}
+
 void main() {
     int quad = gl_VertexIndex >> 2;
     ivec2 corner = CORNERS[gl_VertexIndex & 3];
@@ -82,6 +108,7 @@ void main() {
     vec3 within = vec3(0.0);
     ivec3 plane = local;
     bool detail = (packed.x >> 31u) != 0u;
+    ivec2 extents = ivec2(1);
     // The snow the land was seen with, at its height (FarMesher, the two finest levels): a whole
     // face's eighths of a block over its column's top, or a layer on a snowed shaped block's tops.
     float seenSnow = detail ? float((packed.y >> 30u) & 1u) / 8.0 : float((packed.y >> 27u) & 7u) / 8.0;
@@ -145,6 +172,7 @@ void main() {
                 local.y -= inset;
             }
         }
+        extents = ivec2(extentA, extentB);
     }
 
     // World minus the camera's block in integers first, so the position keeps its precision anywhere.
@@ -183,7 +211,10 @@ void main() {
     // some corners said "away" and some didn't, and the triangles between them ran from the far land
     // out to this point, as long straight lines toward the top right while climbing or dropping. A
     // top raised by snow over the eye is then still drawn, edge-on and under half a block.
-    if (face < LITE_FAR_CARD && dot(normal, planePosition) >= 0.0) {
+    // A water's surface shows from both sides, as the near water's does: from under it a diver sees
+    // it go on past the near water's edge.
+    bool twoSided = face >= LITE_FAR_CARD || (face == LITE_FAR_UP && (flags & LITE_FAR_FLAG_WATER) != 0);
+    if (!twoSided && dot(normal, planePosition) >= 0.0) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
@@ -200,7 +231,7 @@ void main() {
         push *= 0.5;
     }
     #endif
-    vec3 pushed = position * (1.0 + push);
+    vec3 pushed = (position + lite_far_overlap(position, face, corner, extents)) * (1.0 + push);
     gl_Position = FarViewProjection * vec4(pushed, 1.0);
 
     cameraRelative = position;

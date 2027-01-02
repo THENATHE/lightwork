@@ -1,6 +1,7 @@
 package com.thenathe.headroom.charts;
 
 import com.thenathe.headroom.core.RowStatus;
+import com.thenathe.litelights.api.FrameLog;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -29,7 +30,7 @@ public final class GpuBreakdown {
         if (isAskedFor && System.nanoTime() - measuresUntil > 0) {
             isAskedFor = false;
         }
-        return isAskedFor || GpuChart.isMeasuring();
+        return isAskedFor || FrameLog.isOn() || GpuChart.isMeasuring();
     }
 
     /** Whether the chart is on the screen, so that it is measured without being asked for. */

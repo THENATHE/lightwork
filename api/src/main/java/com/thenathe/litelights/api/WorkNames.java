@@ -24,8 +24,11 @@ public final class WorkNames {
     }
 
     public static void run(String name, Runnable work) {
+        FrameLog.begin(name);
         try (Zone ignored = zone(name)) {
             work.run();
+        } finally {
+            FrameLog.end();
         }
     }
 }

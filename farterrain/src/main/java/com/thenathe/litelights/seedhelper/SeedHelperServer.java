@@ -6,6 +6,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.thenathe.litelights.render.feature.farterrain.seed.GenerationFingerprint;
+import com.thenathe.litelights.render.feature.farterrain.seed.GenerationRules;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -21,10 +22,13 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,6 +38,9 @@ import org.slf4j.LoggerFactory;
  * entrypoint, mixins and modules never load on a server). A player whose LiteLights asks is sent
  * the world's seed, so their far terrain can predict land they haven't visited, and the server's
  * world-generation fingerprint, so their game can say which mods or data packs differ from its own.
+ * Just before the seed they get the world's structure rules ({@link GenerationRules}), read from its
+ * registries after every mod has made its edits, and again when a mod says it changed them while the
+ * server runs ({@link RulesSignal}); a player who isn't given the seed gets neither.
  * The helper generates nothing, stores nothing and does nothing for players who don't ask
  * (vanilla clients, clients without LiteLights).
  *
@@ -57,35 +64,115 @@ public final class SeedHelperServer implements DedicatedServerModInitializer {
     }
 
     private volatile Settings settings = new Settings(Share.EVERYONE, Set.of(), false);
-    private volatile CompletableFuture<Map<String, String>> fingerprint = new CompletableFuture<>();
     private final Map<UUID, Deque<Long>> requests = new HashMap<>();
+
+    /** What this world generates with: the fingerprint, and the structure rules with their zipped form, null where they couldn't be written. */
+    private record Reading(Map<String, String> fingerprint, @Nullable GenerationRules rules, byte @Nullable [] packed) {
+    }
+
+    // From here on only touched on the server thread, but for the future itself.
+    /** Done with the first reading, which the first players to ask may have to wait for. */
+    private final CompletableFuture<Void> firstRead = new CompletableFuture<>();
+    private @Nullable Reading latest;
+    private boolean reading;
+    private boolean readAgain;
+    /** The players given the seed, by connection, and the hash of the rules each has ("" for none). */
+    private final Map<ServerGamePacketListenerImpl, String> given = new HashMap<>();
 
     @Override
     public void onInitializeServer() {
         SeedPayloads.register();
         settings = readSettings(FabricLoader.getInstance().getConfigDir().resolve("litelights-seed-helper.json"));
-        ServerLifecycleEvents.SERVER_STARTED.register(this::started);
+        ServerLifecycleEvents.SERVER_STARTED.register(this::read);
+        ServerPlayConnectionEvents.DISCONNECT.register((connection, server) -> server.execute(() -> given.remove(connection)));
+        RulesSignal.listen(server -> server.execute(() -> rulesChanged(server)));
         ServerPlayNetworking.registerGlobalReceiver(SeedPayloads.Request.TYPE, (request, context) -> answer(request, context.player(),
             context.server()));
         LOG.info("Lightwork is on this server as its seed helper only (sharing: {}{})", settings.share().name().toLowerCase(Locale.ROOT),
             settings.allowOfflineMode() ? ", offline mode allowed" : "");
     }
 
-    /** Works out the fingerprint once the world is loaded, off the server thread. */
-    private void started(MinecraftServer server) {
-        CompletableFuture<Map<String, String>> made = new CompletableFuture<>();
-        fingerprint = made;
+    /**
+     * Works out the fingerprint and the structure rules, off the server thread: once the world is
+     * loaded, and again after each change. One reading at a time, however often a change is said.
+     */
+    private void read(MinecraftServer server) {
+        if (reading) {
+            readAgain = true;
+            return;
+        }
+        reading = true;
         Thread thread = new Thread(() -> {
+            Reading made = new Reading(fingerprint(server), null, null);
             try {
-                made.complete(GenerationFingerprint.of(server.registryAccess(), server.getPackRepository().getSelectedIds()).entries());
+                GenerationRules rules = GenerationRules.of(server.registryAccess());
+                made = new Reading(made.fingerprint(), rules, packed(rules));
             } catch (RuntimeException failure) {
-                LOG.warn("Couldn't work out the world-generation fingerprint; players are told it is unknown: {}", failure.toString());
-                made.complete(Map.of("format", Integer.toString(GenerationFingerprint.FORMAT), "fingerprint", GenerationFingerprint.UNKNOWN));
+                LOG.warn("Couldn't read the world's structure rules; players' far terrain follows their own packs: {}", failure.toString());
             }
+            Reading done = made;
+            server.execute(() -> finished(server, done));
         }, "LiteLights seed helper fingerprint");
         thread.setDaemon(true);
         thread.setPriority(Thread.NORM_PRIORITY - 2);
         thread.start();
+    }
+
+    private static Map<String, String> fingerprint(MinecraftServer server) {
+        try {
+            return GenerationFingerprint.of(server.registryAccess(), server.getPackRepository().getSelectedIds()).entries();
+        } catch (RuntimeException failure) {
+            LOG.warn("Couldn't work out the world-generation fingerprint; players are told it is unknown: {}", failure.toString());
+            return Map.of("format", Integer.toString(GenerationFingerprint.FORMAT), "fingerprint", GenerationFingerprint.UNKNOWN);
+        }
+    }
+
+    private static byte @Nullable [] packed(GenerationRules rules) {
+        try {
+            byte[] packed = rules.pack();
+            if (packed.length <= RulesPayload.MAX_BYTES) {
+                LOG.info("{}, {} KB zipped, for the far terrain of players who are sent the seed", rules, packed.length / 1024);
+                return packed;
+            }
+            LOG.warn("The world's structure rules are too large to send ({} MB zipped); players' far terrain follows their own packs", packed.length >> 20);
+        } catch (IOException failure) {
+            LOG.warn("Couldn't write the world's structure rules; players' far terrain follows their own packs: {}", failure.toString());
+        }
+        return null;
+    }
+
+    private void finished(MinecraftServer server, Reading made) {
+        reading = false;
+        latest = made;
+        firstRead.complete(null);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (given.containsKey(player.connection)) {
+                sendRules(player, made);
+            }
+        }
+        if (readAgain) {
+            readAgain = false;
+            read(server);
+        }
+    }
+
+    /** A mod changed the registries. Before the first reading there is nothing to do: that one sees the change. */
+    private void rulesChanged(MinecraftServer server) {
+        if (latest != null || reading) {
+            read(server);
+        }
+    }
+
+    /** Sends the rules to a player whose Lightwork knows their channel, unless they have them already. */
+    private void sendRules(ServerPlayer player, Reading current) {
+        given.putIfAbsent(player.connection, "");
+        GenerationRules rules = current.rules();
+        if (rules == null || current.packed() == null || rules.hash().equals(given.get(player.connection))
+            || !ServerPlayNetworking.canSend(player, RulesPayload.TYPE)) {
+            return;
+        }
+        ServerPlayNetworking.send(player, new RulesPayload(current.packed()));
+        given.put(player.connection, rules.hash());
     }
 
     private void answer(SeedPayloads.Request request, ServerPlayer player, MinecraftServer server) {
@@ -95,9 +182,11 @@ public final class SeedHelperServer implements DedicatedServerModInitializer {
             return;
         }
         long seed = server.overworld().getSeed();
-        fingerprint.thenAccept(entries -> server.execute(() -> {
+        firstRead.thenRun(() -> server.execute(() -> {
             if (!player.hasDisconnected()) {
-                ServerPlayNetworking.send(player, new SeedPayloads.Reply(SeedPayloads.PROTOCOL, "", seed, entries));
+                // The rules first, so that the client has them when the seed sets it going.
+                sendRules(player, latest);
+                ServerPlayNetworking.send(player, new SeedPayloads.Reply(SeedPayloads.PROTOCOL, "", seed, latest.fingerprint()));
             }
         }));
     }

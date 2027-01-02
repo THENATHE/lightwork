@@ -61,6 +61,12 @@ final class LandView {
         return predicted != null && predicted.meta(key) != null;
     }
 
+    /** Whether every chunk of a level-0 tile is known: each has columns along two of the tile's edges. */
+    boolean knownWhole(long key) {
+        TileMeta meta = meta(key);
+        return meta != null && meta.edges().known();
+    }
+
     @Nullable TileMeta meta(long key) {
         TileMeta seen = visited.meta(key);
         Predictions predicted = predictions;
@@ -104,7 +110,7 @@ final class LandView {
         return new TileMeta(lowest, highest, new EdgeTops(tops), seen.revision() + guessed.revision());
     }
 
-    /** The tile as drawn: the prediction with every column the player has seen put over it. */
+    /** The tile as drawn: the prediction with every column the player has seen put over it. The caller's own, to give back ({@link TilePool}). */
     @Nullable TileVoxels read(long key) throws IOException {
         TileVoxels seen = visited.meta(key) == null ? null : visited.read(key);
         Predictions predicted = predictions;
@@ -118,7 +124,9 @@ final class LandView {
         if (seen.level != guessed.level || seen.minY != guessed.minY || seen.height != guessed.height) {
             return seen;
         }
-        return overlay(seen, guessed);
+        overlay(seen, guessed);
+        TilePool.giveBack(seen);
+        return guessed;
     }
 
     /** Every column the player has seen, put over the prediction (which is changed and returned). */

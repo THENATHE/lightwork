@@ -152,7 +152,7 @@ public final class SwingingLanterns {
 
     static void initialize() {
         LiteRenderEvents.FRAME_UPDATE.register((frame, settings) -> WorkNames.run("swinging lanterns", () -> INSTANCE.onFrameUpdate(frame, settings)));
-        ClientTickEvents.END_CLIENT_TICK.register(INSTANCE::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(client -> WorkNames.run("Lightwork lanterns", () -> INSTANCE.tick(client)));
         ClientChunkEvents.CHUNK_LOAD.register((chunkLevel, chunk) -> INSTANCE.forgetChunk(chunk.getPos().x(), chunk.getPos().z()));
         ClientChunkEvents.CHUNK_UNLOAD.register((chunkLevel, chunk) -> INSTANCE.forgetChunk(chunk.getPos().x(), chunk.getPos().z()));
     }

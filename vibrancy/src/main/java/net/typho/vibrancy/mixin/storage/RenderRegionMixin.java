@@ -1,6 +1,7 @@
 package net.typho.vibrancy.mixin.storage;
 
 import com.thenathe.litelights.api.VulkanOnly;
+import com.thenathe.litelights.api.WorkNames;
 import com.thenathe.vibrancyvulkanized.air.RegionContents;
 import net.caffeinemc.mods.sodium.client.gpu.arena.ArenaAggregator;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
@@ -93,7 +94,7 @@ public abstract class RenderRegionMixin implements RenderRegionExt {
             return;
         }
 
-        Vibrancy.onSectionAdded(section);
+        WorkNames.run("Lightwork lights of new sections", () -> Vibrancy.onSectionAdded(section));
     }
 
     @Inject(
@@ -110,6 +111,6 @@ public abstract class RenderRegionMixin implements RenderRegionExt {
 
         vibrancy$geometryVersion++;
         vibrancy$contents.remove(section.getSectionIndex());
-        vibrancy$blockLightStorage.onSectionRemoved(section);
+        WorkNames.run("Lightwork lights of new sections", () -> vibrancy$blockLightStorage.onSectionRemoved(section));
     }
 }

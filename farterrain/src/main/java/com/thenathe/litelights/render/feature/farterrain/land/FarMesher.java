@@ -17,12 +17,14 @@ import java.util.Map;
  * are whole voxels only.
  *
  * <p><b>Under water.</b> Water is see-through, so the land under water open to the sky is drawn
- * too (not under ice), lit as the water over it is: sky light fades a level a block down through water, so the floor of deep water goes
- * dark and is left out like a closed cave, where the water's own depth colour hides it anyway.
- * Deep water is capped where its light runs out ({@link #DEEP_CAP_MIN_BLOCKS} down at least) by a
- * level face of the tile's commonest sea floor block in a deep floor's dim light, so neither lit
- * caves under the sea floor nor anything beyond shows through the water. A column with nothing
- * solid under its water gets no cap.
+ * too, under ice as well, lit as the water over it is: sky light fades a level a block down through
+ * water. Past {@link #DEEP_SEA_BLOCKS} none is left and nobody can tell what lies there, so a deep sea,
+ * its bed and the caves under it are meshed as if they were solid ({@link #fillDeepSea}): it ends in a
+ * level, unlit floor, and nothing under it is drawn at all. The same goes for what lies under ice and
+ * icebergs, whose tops hide it. The near water is as deep as it is, though, and from down there the far
+ * sea is seen from the side: on the borders of chunks, where the near terrain may end, a curtain closes it
+ * ({@link #meshSeaCurtains}). Water shut in under rock (a flooded cave) is treated as dark air is: open for
+ * {@link #SHADE_REACH_BLOCKS} from the sea or from sky-lit air, closed by a wall past that.
  * Water's faces go in a bucket of their own ({@link FarMesh#WATER}).
  *
  * <p><b>Lights.</b> Every block that gives off a strong light, and at coarse levels (where torches
@@ -60,11 +62,13 @@ import java.util.Map;
  * under see-through water would show through it. Under the neighbour's top it is drawn where the
  * neighbour's edge column is hollow ({@link EdgeHollows}: a cave or the shade under an overhang
  * running up to the edge), lit as the hollow's air, so the rock at the far side of a hollow that
- * ends on the edge has its face and nobody sees through the land there. Toward land never seen,
- * the edge is a wall down to {@link #UNSEEN_WALL_BLOCKS} under the column's top, like the edge of
- * the game's own land, and below that a curtain of rock down past the tile's lowest lit cave: the
- * column's own blocks where they are solid and the tile's commonest rock across a cave's mouth, so
- * no lit cave deeper than the wall shows from outside.
+ * ends on the edge has its face and nobody sees through the land there. The water of a sea across
+ * the edge is such a hollow down to its bed, so a step in the bed on the edge has its side. Toward
+ * land never seen, the edge is a wall down to {@link #UNSEEN_WALL_BLOCKS} under the column's top
+ * (under its bed, where that is water), like the edge of the game's own land, and below that a
+ * curtain of rock down past the tile's lowest lit cave: the column's own blocks where they are solid
+ * and the tile's commonest rock across a cave's mouth, so no lit cave deeper than the wall shows
+ * from outside.
  *
  * <p><b>Snow at its height.</b> On the two finest levels ({@link #SNOW_LEVELS}) the snow a column was
  * seen with raises its top by its layers, an eighth of a block each (FarQuad's snow), the top edges
@@ -86,18 +90,27 @@ public final class FarMesher {
      * roof, platform or canopy rather than a cave's rock. In whole voxels, so only on levels 0 to 2.
      */
     public static final int THIN_COVER_BLOCKS = 4;
-    /** Deep water is capped only this far under its surface or further, so a cap never sits at the surface. */
-    static final int DEEP_CAP_MIN_BLOCKS = 8;
-    /**
-     * The light of the cap over deep water: sky light 4, the little that the near terrain's deep
-     * floors show under near water (far_land.fsh, lite_far_deep_floor).
-     */
-    static final int DEEP_CAP_LIGHT = 4 << 4;
     /**
      * The levels whose snow is meshed at its height: 0 and 1, about the first kilometre, where a
      * layer of snow is still more than a pixel.
      */
     static final int SNOW_LEVELS = 2;
+    /**
+     * How deep water is drawn as it is, at least: a sea deeper than this is filled. About where the
+     * light runs out, and where far water shows its even dark instead of its floor (far_land.fsh); on
+     * the levels up to 4 it is a whole number of voxels, so their floors meet at one height.
+     */
+    static final int DEEP_SEA_BLOCKS = 16;
+    /**
+     * The coarsest level with curtains within its tiles, not only at their edges: coarser tiles are
+     * drawn past any render distance, so the near terrain never ends inside one.
+     */
+    static final int CHUNK_CURTAIN_LEVEL = 2;
+    /**
+     * From this level on the deep sea's floor is {@link #DEEP_SEA_BLOCKS} down everywhere, not at the
+     * bed's height: that far off nobody tells, and the sea's shallower parts need no sides down to it.
+     */
+    static final int LEVEL_FLOORS = 2;
     /** Columns this far round a shaped block, and rows above or below it, are looked at for snow that would lie on it too. */
     static final int SNOWED_REACH = 2;
     private static final long FACE = 1L << 63;
@@ -116,6 +129,9 @@ public final class FarMesher {
     private byte[] kinds = new byte[0];
     /** At level 0, each voxel's shape type ({@link FarShape}); null at coarser levels. */
     private byte[] shapes;
+    /** What {@link #kinds} and {@link #shapes} are written into, by level: 400 KB each for a tile of blocks. */
+    private final byte[][] kindsByLevel = new byte[TileKey.MAX_LEVEL + 1][];
+    private final byte[][] shapesByLevel = new byte[TileKey.MAX_LEVEL + 1][];
     /** At level 0, the voxels drawn as boxes, in index order. */
     private int[] partials = new int[0];
     private int partialCount;
@@ -139,17 +155,27 @@ public final class FarMesher {
     private long[] filledBits = new long[0];
     private long[] candidates = new long[0];
     /**
-     * With cave culling: air with no light at all, and air the sky lights. Once the shade is
-     * found ({@link #spreadShade}), dark air in the shade moves from the first to the second, so
-     * the first is closed dark air and the second open air.
+     * What nobody sees into and what is open to view. With cave culling the first starts as air with
+     * no light at all and water shut in under rock, the second as air the sky lights and water open to
+     * the sky ({@link #findOpenWater}). Once the shade is found ({@link #spreadShade}), what lies in
+     * it moves from the first to the second. Without cave culling only open water is kept.
      */
     private long[] darkBits = new long[0];
     private long[] skyLitBits = new long[0];
-    /** Dark air in the shade ({@link #SHADE_REACH_BLOCKS}), and a scratch copy while finding it. */
+    /** Dark air and shut in water in the shade ({@link #SHADE_REACH_BLOCKS}), and a scratch copy while finding it. */
     private long[] shadeBits = new long[0];
     private long[] shadeScratch = new long[0];
-    /** Water voxels whose top is the cap over deep water. */
-    private long[] capBits = new long[0];
+    /** The dark air the shade may spread into. */
+    private long[] spreadable = new long[0];
+    /** Per column, the row its ground's top is in: under open water its bed's (-1 with none), else its top's. */
+    private final int[] grounds = new int[TileVoxels.COLUMNS];
+    /** Per column, the row it is filled up to ({@link #fillDeepSea}), -1 where it isn't; and there the row of its water's real bed. */
+    private final int[] seaFills = new int[TileVoxels.COLUMNS];
+    private final int[] seaBeds = new int[TileVoxels.COLUMNS];
+    /** What the deep sea is filled with: the block most of its bed is of. */
+    private int seaFloor;
+    /** For each quarter of the tile, the highest row the bed of its deep sea reaches, -1 without one. */
+    private final int[] quarterFloors = new int[4];
     /**
      * At level 0, whole voxels whose top doesn't end at their row's top (snow seen on it, or a snow
      * layer over air): their sides may show a step. Coarse levels look at every top for steps anyway.
@@ -158,8 +184,6 @@ public final class FarMesher {
     /** At level 0, per column, the row of its top if snow was seen on it, else -1: what snows a shaped block ({@link #snowedShape}). */
     private int[] snowRows = new int[TileVoxels.COLUMNS];
     private boolean anySnowRows;
-    /** The cap's look: the tile's commonest block under deep water; 0 with no cap. */
-    private int capBlock;
     private boolean grassSides;
     /** The hollows in the edge columns across each edge, whose rock faces this tile draws. */
     private EdgeHollows across = EdgeHollows.NONE;
@@ -207,17 +231,17 @@ public final class FarMesher {
         quads = 0;
         int[] firstQuad = new int[FarMesh.BUCKETS];
         int[] quadCount = new int[FarMesh.BUCKETS];
-        kinds = tile.kinds(looks);
-        shapes = tile.level == 0 ? shapeTypes(tile, looks) : null;
+        kinds = tile.kinds(looks, scratch(kindsByLevel, tile));
+        shapes = tile.level == 0 ? shapeTypes(tile, looks, scratch(shapesByLevel, tile)) : null;
         if (shapes != null) {
             foldStandingSnow(tile, looks);
         }
         int[] tops = columnTops(tile, kinds);
+        fillDeepSea(tile, looks, tops, caveCulling);
         int lowest = Integer.MAX_VALUE;
         int highest = Integer.MIN_VALUE;
         partialCount = 0;
         clearBits(tile);
-        capBlock = 0;
         for (int y = 0; y < tile.height; y++) {
             int word = y >>> 6;
             long bit = 1L << (y & 63);
@@ -241,7 +265,7 @@ public final class FarMesher {
                         waterBits[at] |= bit;
                     } else if (shapes == null || shapes[index] == FarShape.FULL) {
                         wholeBits[at] |= bit;
-                        if (looks.iceTop(tile.states[index])) {
+                        if (y > seaFills[column] && looks.iceTop(tile.states[index])) {
                             iceBits[at] |= bit;
                         }
                         // Only a voxel open above can carry snow: buried ones are skipped cheaply.
@@ -272,9 +296,9 @@ public final class FarMesher {
             }
         }
         partialCount = kept;
+        findOpenWater(tile, tops, caveCulling);
         if (caveCulling) {
             spreadShade(tile, tops);
-            prepareDeepCaps(tile, tops);
         }
         if (partialCount > 0) {
             findSnowRows(tile, looks, tops);
@@ -287,6 +311,9 @@ public final class FarMesher {
             meshDirection(tile, outside, looks, caveCulling, tops, face, lowest, highest, false);
             if (partialCount > 0) {
                 meshPartials(tile, outside, looks, caveCulling, tops, face, lowest, highest);
+            }
+            if (caveCulling && face >= FarQuad.NORTH) {
+                meshSeaCurtains(tile, outside, looks, tops, face, lowest);
             }
             quadCount[face] = quads - firstQuad[face];
         }
@@ -321,7 +348,7 @@ public final class FarMesher {
             skyLitBits = new long[bitCount];
             shadeBits = new long[bitCount];
             shadeScratch = new long[bitCount];
-            capBits = new long[bitCount];
+            spreadable = new long[bitCount];
             snowBits = new long[bitCount];
         } else {
             Arrays.fill(wholeBits, 0, bitCount, 0L);
@@ -331,54 +358,82 @@ public final class FarMesher {
             Arrays.fill(darkBits, 0, bitCount, 0L);
             Arrays.fill(skyLitBits, 0, bitCount, 0L);
             Arrays.fill(shadeBits, 0, bitCount, 0L);
-            Arrays.fill(capBits, 0, bitCount, 0L);
             Arrays.fill(snowBits, 0, bitCount, 0L);
         }
     }
 
     /**
      * The open hollows along the tile's edges ({@link EdgeHollows}) as this mesher sees the tile's
-     * air: lit air and shade under each edge column's top, not the dark air of a closed cave, which
-     * the tile walls off itself at its edges. Right after meshing the same tile this reuses what the
-     * mesh found; otherwise it works out the tile's air and shade first.
+     * air and water: lit air and shade under each edge column's top and open water down to its bed,
+     * not the dark air of a closed cave, which the tile walls off itself at its edges. Right after
+     * meshing the same tile this reuses what the mesh found; otherwise it works out the tile's air,
+     * water and shade first.
      */
-    public EdgeHollows edgeHollows(TileVoxels tile, FaceLooks looks, boolean caveCulling) {
+    public EdgeHollows edgeHollows(TileVoxels tile, BlockKinds looks, boolean caveCulling) {
         if (openAirTile != tile) {
             findOpenAir(tile, looks, caveCulling);
         }
-        return EdgeHollows.of(tile, kinds, openAirTops, (column, y) -> hasBit(darkBits, column % TileVoxels.SIZE, y, column / TileVoxels.SIZE));
+        return EdgeHollows.of(tile, kinds, openAirTops, grounds, seaFills, this::openToView);
     }
 
-    /** Only the part of meshing that sorts the tile's air into closed dark air and open air. */
-    private void findOpenAir(TileVoxels tile, FaceLooks looks, boolean caveCulling) {
-        kinds = tile.kinds(looks);
+    /** Forgets the tile last looked at: its blocks were changed since, so its air has to be found again. */
+    void forgetTile() {
+        openAirTile = null;
+    }
+
+    /** Whether a voxel of air isn't a closed cave's, or one of water isn't shut in under rock. */
+    private boolean openToView(int column, int y) {
+        int at = column * words + (y >>> 6);
+        long bit = 1L << (y & 63);
+        return kinds[column + y * TileVoxels.COLUMNS] == BlockKinds.WATER ? (skyLitBits[at] & bit) != 0 : (darkBits[at] & bit) == 0;
+    }
+
+    /** Only the part of meshing that sorts the tile's air and water into closed and open. */
+    private void findOpenAir(TileVoxels tile, BlockKinds looks, boolean caveCulling) {
+        kinds = tile.kinds(looks, scratch(kindsByLevel, tile));
         int[] tops = columnTops(tile, kinds);
+        fillDeepSea(tile, looks, tops, caveCulling);
         clearBits(tile);
-        if (caveCulling) {
-            for (int y = 0; y < tile.height; y++) {
-                int word = y >>> 6;
-                long bit = 1L << (y & 63);
-                for (int column = 0; column < TileVoxels.COLUMNS; column++) {
-                    int index = column + y * TileVoxels.COLUMNS;
-                    if (kinds[index] != BlockKinds.AIR) {
-                        continue;
+        for (int y = 0; y < tile.height; y++) {
+            int word = y >>> 6;
+            long bit = 1L << (y & 63);
+            for (int column = 0; column < TileVoxels.COLUMNS; column++) {
+                int index = column + y * TileVoxels.COLUMNS;
+                if (kinds[index] == BlockKinds.WATER) {
+                    waterBits[column * words + word] |= bit;
+                } else if (kinds[index] == BlockKinds.SOLID) {
+                    if (y > seaFills[column] && looks.iceTop(tile.states[index])) {
+                        iceBits[column * words + word] |= bit;
                     }
-                    if (tile.light[index] == 0) {
-                        darkBits[column * words + word] |= bit;
-                    } else if (tile.skyLight(index) > 0) {
-                        skyLitBits[column * words + word] |= bit;
-                    }
+                } else if (!caveCulling) {
+                    continue;
+                } else if (tile.light[index] == 0) {
+                    darkBits[column * words + word] |= bit;
+                } else if (tile.skyLight(index) > 0) {
+                    skyLitBits[column * words + word] |= bit;
                 }
             }
+        }
+        findOpenWater(tile, tops, caveCulling);
+        if (caveCulling) {
             spreadShade(tile, tops);
         }
         openAirTile = tile;
         openAirTops = tops;
     }
 
+    /** This mesher's own array with a place for each voxel, the same for every tile of a level. */
+    private static byte[] scratch(byte[][] byLevel, TileVoxels tile) {
+        byte[] known = byLevel[tile.level];
+        if (known == null || known.length != tile.states.length) {
+            known = new byte[tile.states.length];
+            byLevel[tile.level] = known;
+        }
+        return known;
+    }
+
     /** Each voxel's shape type, for code that asks about each voxel many times. */
-    private static byte[] shapeTypes(TileVoxels tile, FaceLooks looks) {
-        byte[] result = new byte[tile.states.length];
+    private static byte[] shapeTypes(TileVoxels tile, FaceLooks looks, byte[] result) {
         int lastState = -1;
         byte lastType = FarShape.NONE;
         for (int i = 0; i < result.length; i++) {
@@ -510,13 +565,13 @@ public final class FarMesher {
             }
             for (int word = 0; word < words; word++) {
                 long hidden;
-                // Closed dark air with open air beside it toward the face: a cave's wall goes there.
+                // Closed dark air or shut in water with open air or water beside it toward the face:
+                // a cave's wall goes there.
                 long caveWalls = 0L;
                 if (face == FarQuad.UP) {
                     hidden = hiding[base + word] >>> 1 | (word + 1 < words ? hiding[base + word + 1] << 63 : 0L);
                     if (!water) {
-                        caveWalls = darkBits[base + word] & (skyLitBits[base + word] >>> 1 | (word + 1 < words ? skyLitBits[base + word + 1] << 63 : 0L))
-                            | capBits[base + word];
+                        caveWalls = darkBits[base + word] & (skyLitBits[base + word] >>> 1 | (word + 1 < words ? skyLitBits[base + word + 1] << 63 : 0L));
                     }
                 } else if (face == FarQuad.DOWN) {
                     hidden = hiding[base + word] << 1 | (word > 0 ? hiding[base + word - 1] >>> 63 : 0L);
@@ -554,17 +609,15 @@ public final class FarMesher {
         int index = TileVoxels.index(x, y, z);
         byte kind = kinds[index];
         boolean whole = kind == BlockKinds.SOLID && (shapes == null || shapes[index] == FarShape.FULL);
+        boolean filled = y <= seaFills[TileVoxels.column(x, z)];
+        int state = filled ? seaFloor : tile.states[index];
         if (!water && face >= FarQuad.NORTH && y >= curtainBottom && towardUnseen(tile, outside, face, x, z)
-            && y <= tops[TileVoxels.column(x, z)] - wallRows(tile)) {
-            return curtainKey(tile, looks, face, x, y, z, whole ? tile.states[index] : curtainRock, tops);
+            && y <= grounds[TileVoxels.column(x, z)] - wallRows(tile)) {
+            return curtainKey(tile, looks, face, x, y, z, whole ? state : curtainRock, tops);
         }
-        if (!water && kind == BlockKinds.AIR) {
+        if (!water && kind != BlockKinds.SOLID) {
             return caveCulling ? caveWallKey(tile, outside, looks, tops, face, x, y, z) : 0;
         }
-        if (!water && face == FarQuad.UP && kind == BlockKinds.WATER) {
-            return hasBit(capBits, x, y, z) ? capKey(tile, looks, x, z) : 0;
-        }
-        int state = tile.states[index];
         boolean iceTop = face == FarQuad.UP && whole && looks.iceTop(state);
         // Ice's top is in both passes: far water's, shaded as the near ice is, and far land's, under
         // it, which stays a ring of chunks longer (FarLandSession.nearCover) and so keeps hiding what
@@ -587,13 +640,18 @@ public final class FarMesher {
         if (ny < 0) {
             return 0;
         }
-        int ownTop = tops[TileVoxels.column(x, z)];
+        int column = TileVoxels.column(x, z);
+        int ownTop = tops[column];
+        int ground = grounds[column];
         if (nx < 0 || nx >= TileVoxels.SIZE || nz < 0 || nz >= TileVoxels.SIZE) {
             int neighbourTop = outside.top(edgeOf(face), alongEdge(face, x, z));
-            int hollow = water ? -1 : hollowAcross(face, x, y, z, neighbourTop);
+            int hollow = water ? -1 : hollowAcross(tile, face, x, y, z, neighbourTop);
             if (hollow >= 0) {
                 light = hollow;
-            } else if (!borderFaceShown(tile, y, ownTop, neighbourTop) || (water && y == neighbourTop)) {
+            } else if (!water && !filled && y == ground && ground < ownTop && across.water(edgeOf(face), alongEdge(face, x, z))) {
+                // The bed's own row, whatever the bed across is: it closes the crack when that is drawn coarser.
+                light = underWaterLight(tile, x, y + 1, z, tops);
+            } else if (!borderFaceShown(tile, y, ground, neighbourTop) || (water && y == neighbourTop)) {
                 return 0;
             } else {
                 light = surfaceLight(tile, x, z, ownTop);
@@ -601,22 +659,22 @@ public final class FarMesher {
         } else if (ny >= tile.height) {
             light = 0xF0;
         } else if (!tile.known(nx, nz)) {
-            if (!borderFaceShown(tile, y, ownTop, TileVoxels.UNKNOWN_TOP)) {
+            if (!borderFaceShown(tile, y, ground, TileVoxels.UNKNOWN_TOP)) {
                 return 0;
             }
             light = surfaceLight(tile, x, z, ownTop);
         } else {
             int neighbourIndex = TileVoxels.index(nx, ny, nz);
-            // The air whose light the face takes, if it is air: dark shade there is still drawn.
-            boolean inShade;
+            // Whether what the face takes its light from is shade or open water: dark there, it is still drawn.
+            boolean inView;
             if (covers(tile, looks, neighbourIndex, OPPOSITE[face], water)) {
                 if (water || !stepBeside(tile, looks, face, index, neighbourIndex, y == ownTop)) {
                     return 0;
                 }
                 light = lightOver(tile, nx, ny, nz, tops);
-                inShade = ny + 1 < tile.height && hasBit(shadeBits, nx, ny + 1, nz);
-            } else if (kinds[neighbourIndex] == BlockKinds.WATER && !openWater(tile, nx, nz, tops)) {
-                // Under ice or anything else over the water: nobody sees this floor.
+                inView = ny + 1 < tile.height && (hasBit(shadeBits, nx, ny + 1, nz) || openWater(nx, ny + 1, nz));
+            } else if (kinds[neighbourIndex] == BlockKinds.WATER && !openWater(nx, ny, nz)) {
+                // A flooded cave under the rock: nobody sees its floor.
                 return 0;
             } else {
                 light = kinds[neighbourIndex] == BlockKinds.WATER ? underWaterLight(tile, nx, ny, nz, tops) : tile.light[neighbourIndex] & 0xFF;
@@ -624,11 +682,15 @@ public final class FarMesher {
                     // The snow folded onto this top may hold no light of its own; the air over it does.
                     light = lightOver(tile, nx, ny, nz, tops);
                 }
-                inShade = hasBit(shadeBits, nx, ny, nz);
+                inView = hasBit(shadeBits, nx, ny, nz) || openWater(nx, ny, nz)
+                    || kinds[neighbourIndex] == BlockKinds.SOLID && besideOpenWater(nx, ny, nz);
             }
-            if (caveCulling && light == 0 && !inShade) {
+            if (caveCulling && light == 0 && !inView) {
                 return 0;
             }
+        }
+        if (filled) {
+            return seaFloorKey(tile, looks, seaFloor, face);
         }
         int lookFace = face;
         int lookState = state;
@@ -642,8 +704,7 @@ public final class FarMesher {
         if (appearance == 0) {
             return 0;
         }
-        int biome = tile.biomes[TileVoxels.column(x, z)];
-        int tint = looks.tint(lookState, lookFace, biome) & 0xFFFFFF;
+        int tint = looks.tint(lookState, lookFace, tile.biomes[column]) & 0xFFFFFF;
         // A coarse voxel's top is drawn where its land really ends, and on the snow levels raised by
         // the snow seen on it: the top face, and the top edge of the side faces of a column's top voxel.
         boolean topEdge = face == FarQuad.UP || (face != FarQuad.DOWN && y == ownTop);
@@ -800,6 +861,10 @@ public final class FarMesher {
     private int waterDepth(TileVoxels tile, int x, int y, int z) {
         int deepest = FarQuad.WATER_DEPTHS[FarQuad.WATER_DEPTHS.length - 1];
         int size = 1 << tile.level;
+        int column = TileVoxels.column(x, z);
+        if (seaFills[column] >= 0) {
+            return Math.min((y - seaBeds[column]) * size, deepest);
+        }
         int voxels = 0;
         for (int below = y; below >= 0; below--) {
             if (kinds[TileVoxels.index(x, below, z)] != BlockKinds.WATER) {
@@ -903,21 +968,26 @@ public final class FarMesher {
     }
 
     /**
-     * The light of the hollow across the edge beside voxel (x, y, z) toward {@code face}, under the
-     * neighbour's top, or -1 where the column across is rock (or open sky, which the border faces
-     * already meet) at that row.
+     * The light of the hollow or the open water across the edge beside voxel (x, y, z) toward
+     * {@code face}, under the neighbour's top, or -1 where the column across is rock (or open sky,
+     * which the border faces already meet) at that row.
      */
-    private int hollowAcross(int face, int x, int y, int z, int neighbourTop) {
+    private int hollowAcross(TileVoxels tile, int face, int x, int y, int z, int neighbourTop) {
         if (neighbourTop == TileVoxels.UNKNOWN_TOP || y >= neighbourTop) {
             return -1;
         }
-        return across.light(edgeOf(face), alongEdge(face, x, z), y);
+        int edge = edgeOf(face);
+        int along = alongEdge(face, x, z);
+        return across.waterAt(edge, along, y) ? fadedUnderWater(15, neighbourTop - y, tile.level) : across.light(edge, along, y);
     }
 
-    /** Whether a border face at row y shows, with the column across the border topped at {@code neighbourTop}. */
-    private static boolean borderFaceShown(TileVoxels tile, int y, int ownTop, int neighbourTop) {
+    /**
+     * Whether a border face at row y shows, with the column across the border topped at
+     * {@code neighbourTop} and the ground of the face's own column at {@code ground}.
+     */
+    private static boolean borderFaceShown(TileVoxels tile, int y, int ground, int neighbourTop) {
         if (neighbourTop == TileVoxels.UNKNOWN_TOP) {
-            return y > ownTop - wallRows(tile);
+            return y > ground - wallRows(tile);
         }
         return y >= neighbourTop;
     }
@@ -930,8 +1000,8 @@ public final class FarMesher {
     // --- Where caves meet the light ---
 
     /**
-     * The face closing a voxel of closed dark air (no light at all, past the shade) toward open
-     * air beside it toward {@code face} (sky-lit, or shade), or 0: where a cave's shade runs out
+     * The face closing a voxel of closed dark air (no light at all, past the shade) or shut in water
+     * toward open air or water beside it toward {@code face}, or 0: where a cave's shade runs out
      * past its mouth, under an overhang too wide for its shade to reach across, and at the tile's
      * edge toward any land seen across it, whose air this tile can't see. Unlit, of the tile's
      * commonest rock.
@@ -954,8 +1024,11 @@ public final class FarMesher {
         } else if (nx < 0 || nx >= TileVoxels.SIZE || nz < 0 || nz >= TileVoxels.SIZE) {
             // Over the neighbour's top its air is open to the sky. Under it the neighbour may hold
             // a cave lit from its own side, which this tile can't see (predicted light stops at
-            // tile edges), so the dark air is closed there too.
-            skyLit = outside.top(edgeOf(face), alongEdge(face, x, z)) != TileVoxels.UNKNOWN_TOP;
+            // tile edges), so the dark air is closed there too. Shut in water only where a hollow
+            // or open water lies across: over the neighbour's top the water has its own side.
+            int neighbourTop = outside.top(edgeOf(face), alongEdge(face, x, z));
+            skyLit = kinds[TileVoxels.index(x, y, z)] == BlockKinds.WATER ? hollowAcross(tile, face, x, y, z, neighbourTop) >= 0
+                : neighbourTop != TileVoxels.UNKNOWN_TOP;
         } else if (ny >= tile.height) {
             skyLit = true;
         } else if (!tile.known(nx, nz)) {
@@ -983,11 +1056,25 @@ public final class FarMesher {
         Map<Integer, Integer> rock = new HashMap<>();
         for (int column = 0; column < TileVoxels.COLUMNS; column++) {
             int top = Math.min(tops[column], tile.height);
+            // Counted a run at a time: rock is the same for most of a column.
+            int state = 0;
+            int run = 0;
             for (int y = 0; y < top; y += 4) {
                 int index = column + y * TileVoxels.COLUMNS;
-                if (kinds[index] == BlockKinds.SOLID) {
-                    rock.merge(tile.states[index], 1, Integer::sum);
+                if (kinds[index] != BlockKinds.SOLID || y <= seaFills[column]) {
+                    continue;
                 }
+                if (tile.states[index] != state) {
+                    if (run > 0) {
+                        rock.merge(state, run, Integer::sum);
+                    }
+                    state = tile.states[index];
+                    run = 0;
+                }
+                run++;
+            }
+            if (run > 0) {
+                rock.merge(state, run, Integer::sum);
             }
         }
         commonRock = rock.isEmpty() ? 0 : Collections.max(rock.entrySet(), Map.Entry.comparingByValue()).getKey();
@@ -999,9 +1086,9 @@ public final class FarMesher {
     }
 
     /**
-     * Finds the shade: dark air under its column's top that a walk of at most
-     * {@link #SHADE_REACH_BLOCKS} through dark air reaches from sky-lit air, a voxel a step in any
-     * of the six directions, within the tile. It then counts as open air, not as a closed cave.
+     * Finds the shade: dark air and shut in water under its column's top that a walk of at most
+     * {@link #SHADE_REACH_BLOCKS} through them reaches from sky-lit air or open water, a voxel a step
+     * in any of the six directions, within the tile. It then counts as open, not as a closed cave.
      * Dark air over its column's top stays as it was (land stored before the game had lit it).
      */
     private void spreadShade(TileVoxels tile, int[] tops) {
@@ -1022,10 +1109,10 @@ public final class FarMesher {
         if (!anyDark) {
             return;
         }
-        long[] spreadable = Arrays.copyOf(shadeScratch, bitCount);
+        System.arraycopy(shadeScratch, 0, spreadable, 0, bitCount);
         int thinVoxels = THIN_COVER_BLOCKS >> tile.level;
         if (thinVoxels > 0) {
-            seedUnderThinCovers(tops, thinVoxels, spreadable);
+            seedUnderThinCovers(tops, thinVoxels);
         }
         for (int step = 0; step < steps; step++) {
             System.arraycopy(shadeBits, 0, shadeScratch, 0, bitCount);
@@ -1067,7 +1154,7 @@ public final class FarMesher {
      * Marks as shade the dark air ({@code spreadable}) in each column straight under a run of
      * cover, the column's top run or one with air over it, at most {@code thinVoxels} thick.
      */
-    private void seedUnderThinCovers(int[] tops, int thinVoxels, long[] spreadable) {
+    private void seedUnderThinCovers(int[] tops, int thinVoxels) {
         for (int column = 0; column < TileVoxels.COLUMNS; column++) {
             int base = column * words;
             int cover = 0;
@@ -1075,7 +1162,7 @@ public final class FarMesher {
             for (int y = tops[column]; y >= 0; y--) {
                 int at = base + (y >>> 6);
                 long bit = 1L << (y & 63);
-                boolean air = ((darkBits[at] | skyLitBits[at]) & bit) != 0;
+                boolean air = ((darkBits[at] | skyLitBits[at]) & ~waterBits[at] & bit) != 0;
                 if (!air) {
                     cover++;
                     underThin = false;
@@ -1101,52 +1188,231 @@ public final class FarMesher {
         return skyLitBits[at] | shadeScratch[at];
     }
 
+    // --- The deep sea ---
+
     /**
-     * Finds where deep water is capped: in each column of open water over something solid, the
-     * first water voxel down with no light left in it, if it lies {@link #DEEP_CAP_MIN_BLOCKS} or
-     * more under the surface; and the cap's block, the commonest block those columns' water lies on.
+     * Makes solid what nobody can make out under the tile's water, in {@link #kinds} and {@link #shapes}
+     * alone: open water more than {@link #DEEP_SEA_BLOCKS} deep, from the highest place of its bed down,
+     * one row for each quarter of the tile, so its floor is level and still lies about where the bed
+     * does (from {@link #LEVEL_FLOORS} on, from that depth down); the caves that far under any open
+     * water; and the water under ice and icebergs, from the ice down. Only with cave culling, which
+     * leaves out what nobody sees.
      */
-    private void prepareDeepCaps(TileVoxels tile, int[] tops) {
-        int size = 1 << tile.level;
-        Map<Integer, Integer> floors = null;
-        for (int column = 0; column < TileVoxels.COLUMNS; column++) {
-            int top = tops[column];
-            int x = column % TileVoxels.SIZE;
-            int z = column / TileVoxels.SIZE;
-            if (top < 0 || top >= tile.height || kinds[column + top * TileVoxels.COLUMNS] != BlockKinds.WATER) {
-                continue;
-            }
-            int cap = -1;
-            int y = top;
-            while (y >= 0 && kinds[column + y * TileVoxels.COLUMNS] == BlockKinds.WATER) {
-                if (cap < 0 && (top - y) * size >= DEEP_CAP_MIN_BLOCKS && underWaterLight(tile, x, y, z, tops) == 0) {
-                    cap = y;
-                }
-                y--;
-            }
-            if (cap < 0 || y < 0 || kinds[column + y * TileVoxels.COLUMNS] != BlockKinds.SOLID) {
-                // Shallow or lit to the floor, or water over nothing solid: no cap.
-                continue;
-            }
-            capBits[column * words + (cap >>> 6)] |= 1L << (cap & 63);
-            if (floors == null) {
-                floors = new HashMap<>();
-            }
-            floors.merge(tile.states[column + y * TileVoxels.COLUMNS], 1, Integer::sum);
+    private void fillDeepSea(TileVoxels tile, BlockKinds looks, int[] tops, boolean caveCulling) {
+        Arrays.fill(seaFills, -1);
+        seaFloor = 0;
+        if (!caveCulling) {
+            return;
         }
-        if (floors != null) {
-            capBlock = Collections.max(floors.entrySet(), Map.Entry.comparingByValue()).getKey();
+        int depth = seaRows(tile);
+        int seaLevel = -1;
+        int votes = 0;
+        Arrays.fill(quarterFloors, -1);
+        for (int column = 0; column < TileVoxels.COLUMNS; column++) {
+            int top = Math.min(tops[column], tile.height - 1);
+            int deepest = top - depth;
+            if (deepest < 0) {
+                continue;
+            }
+            boolean iced = kinds[column + top * TileVoxels.COLUMNS] == BlockKinds.SOLID && looks.iceTop(tile.states[column + top * TileVoxels.COLUMNS]);
+            int surface = iced ? top - 1 : top;
+            int bed = surface;
+            while (bed >= 0 && kinds[column + bed * TileVoxels.COLUMNS] == BlockKinds.WATER) {
+                bed--;
+            }
+            if (bed == surface) {
+                continue;
+            }
+            seaBeds[column] = bed;
+            seaFills[column] = iced ? surface : deepest;
+            seaLevel = Math.max(seaLevel, top);
+            if (bed < deepest && !iced) {
+                int quarter = quarter(column);
+                quarterFloors[quarter] = Math.max(quarterFloors[quarter], tile.level < LEVEL_FLOORS ? Math.max(bed, 0) : deepest);
+            }
+            // A running vote: ends on the block most of the bed is of, where there is one.
+            int state = bed < 0 || kinds[column + bed * TileVoxels.COLUMNS] != BlockKinds.SOLID ? 0 : tile.states[column + bed * TileVoxels.COLUMNS];
+            if (state != 0) {
+                if (votes == 0) {
+                    seaFloor = state;
+                }
+                votes += state == seaFloor ? 1 : -1;
+            }
+        }
+        if (seaFloor == 0) {
+            // No water, or no bed anywhere to take the look from.
+            Arrays.fill(seaFills, -1);
+            return;
+        }
+        for (int column = 0; column < TileVoxels.COLUMNS; column++) {
+            int fill = seaFills[column];
+            if (fill >= 0) {
+                boolean open = kinds[column + tops[column] * TileVoxels.COLUMNS] == BlockKinds.WATER;
+                if (open && seaBeds[column] < fill) {
+                    fill = quarterFloors[quarter(column)];
+                }
+            } else if (seaLevel >= 0) {
+                fill = underCover(tile, column, seaLevel, tops[column]);
+                seaBeds[column] = -1;
+            }
+            seaFills[column] = fill;
+            for (int y = fill; y >= 0; y--) {
+                int index = column + y * TileVoxels.COLUMNS;
+                kinds[index] = BlockKinds.SOLID;
+                if (shapes != null) {
+                    shapes[index] = FarShape.FULL;
+                }
+            }
         }
     }
 
-    /** The cap over deep water at column (x, z): the tile's one cap block, so caps merge wide. */
-    private long capKey(TileVoxels tile, FaceLooks looks, int x, int z) {
-        int appearance = capBlock == 0 ? 0 : looks.appearance(capBlock, FarQuad.UP);
+    /**
+     * The row a column of land beside the sea is filled up to, or -1 for none. Water under something
+     * thick (an iceberg, a cliff's foot) is filled from there down. Under a thin cover (a
+     * jetty, a floe) it is seen into from beside at level 0, and only the deep of it is filled. So are
+     * flooded caves that deep: the near terrain may end across one.
+     */
+    private int underCover(TileVoxels tile, int column, int seaLevel, int top) {
+        int deep = seaLevel - seaRows(tile);
+        int thin = tile.level == 0 ? THIN_COVER_BLOCKS : 0;
+        int covered = 0;
+        for (int y = top; y > deep; y--) {
+            byte kind = kinds[column + y * TileVoxels.COLUMNS];
+            if (kind == BlockKinds.SOLID) {
+                covered++;
+            } else if (kind == BlockKinds.AIR) {
+                covered = 0;
+            } else if (y <= seaLevel && covered > thin) {
+                return y;
+            }
+        }
+        if (kinds[column + deep * TileVoxels.COLUMNS] == BlockKinds.WATER && kinds[column + (deep + 1) * TileVoxels.COLUMNS] == BlockKinds.WATER) {
+            // A quarter with no open deep water has no floor of its own.
+            int floor = quarterFloors[quarter(column)];
+            return floor >= 0 ? floor : deep;
+        }
+        boolean flooded = false;
+        for (int y = deep; y >= 0; y--) {
+            int index = column + y * TileVoxels.COLUMNS;
+            if (kinds[index] == BlockKinds.AIR && tile.light[index] != 0) {
+                return -1;
+            }
+            flooded |= kinds[index] == BlockKinds.WATER;
+        }
+        return flooded ? deep : -1;
+    }
+
+    /** Which quarter of the tile a column is in. */
+    private static int quarter(int column) {
+        int half = TileVoxels.SIZE / 2;
+        return column % TileVoxels.SIZE / half + column / TileVoxels.SIZE / half * 2;
+    }
+
+    /** How many voxel rows of deep water are drawn as they are. */
+    private static int seaRows(TileVoxels tile) {
+        return Math.max(1, DEEP_SEA_BLOCKS >> tile.level);
+    }
+
+    /** A face of the filled sea in the look of {@code block}: unlit, and alike all over the tile, so it merges wide. */
+    private long seaFloorKey(TileVoxels tile, FaceLooks looks, int block, int face) {
+        int appearance = block == 0 ? 0 : looks.appearance(block, face);
         if (appearance == 0) {
             return 0;
         }
-        int tint = looks.tint(capBlock, FarQuad.UP, tile.biomes[TileVoxels.column(x, z)]) & 0xFFFFFF;
-        return FACE | (long) appearance << 32 | (long) tint << 8 | DEEP_CAP_LIGHT;
+        int tint = looks.tint(block, face, tile.biomes[0]) & 0xFFFFFF;
+        return FACE | (long) appearance << 32 | (long) tint << 8;
+    }
+
+    /**
+     * The sides toward {@code face} that hide the filled sea, and the land beside it, from deep water
+     * across a chunk's border: where the near terrain ends there, its water is as deep as it really is
+     * and one looks in under the far sea's floor. One quad for each run of columns, down to the tile's
+     * lowest row; between two far chunks it lies buried and is never seen.
+     */
+    private void meshSeaCurtains(TileVoxels tile, EdgeTops outside, FaceLooks looks, int[] tops, int face, int lowest) {
+        boolean northSouth = face == FarQuad.NORTH || face == FarQuad.SOUTH;
+        int step = face == FarQuad.SOUTH || face == FarQuad.EAST ? 1 : -1;
+        // A tile with no sea of its own may still have the shore of the one across its edge.
+        int chunk = seaFloor != 0 && tile.level <= CHUNK_CURTAIN_LEVEL ? 16 >> tile.level : TileVoxels.SIZE;
+        for (int slice = 0; slice < TileVoxels.SIZE; slice++) {
+            if (Math.floorMod(Math.max(slice, slice + step), chunk) != 0) {
+                continue;
+            }
+            int runStart = 0;
+            int runTop = -1;
+            for (int along = 0; along <= TileVoxels.SIZE; along++) {
+                int top = along == TileVoxels.SIZE ? -1 : curtainTop(tile, outside, face, northSouth ? along : slice, northSouth ? slice : along);
+                if (top == runTop) {
+                    continue;
+                }
+                if (runTop >= lowest) {
+                    long key = seaFloorKey(tile, looks, seaFloor != 0 ? seaFloor : commonRock(tile, tops), face);
+                    if (key == 0) {
+                        return;
+                    }
+                    emit(northSouth ? runStart : slice, lowest, northSouth ? slice : runStart, face, along - runStart, runTop - lowest + 1, key);
+                }
+                runStart = along;
+                runTop = top;
+            }
+        }
+    }
+
+    /** The row the curtain on column (x, z) toward {@code face} starts at, or -1 where there is no deep water to close. */
+    private int curtainTop(TileVoxels tile, EdgeTops outside, int face, int x, int z) {
+        int column = TileVoxels.column(x, z);
+        if (!tile.known(x, z) || towardUnseen(tile, outside, face, x, z)) {
+            // Toward land never seen the edge has its own wall.
+            return -1;
+        }
+        int nx = x + (face == FarQuad.WEST ? -1 : face == FarQuad.EAST ? 1 : 0);
+        int nz = z + (face == FarQuad.NORTH ? -1 : face == FarQuad.SOUTH ? 1 : 0);
+        int beside;
+        if (nx < 0 || nx >= TileVoxels.SIZE || nz < 0 || nz >= TileVoxels.SIZE) {
+            int edge = edgeOf(face);
+            int along = alongEdge(face, x, z);
+            beside = across.deepFloor(edge, along, outside.top(edge, along) - seaRows(tile));
+        } else {
+            int neighbour = TileVoxels.column(nx, nz);
+            beside = seaBeds[neighbour] < seaFills[neighbour] ? seaFills[neighbour] : -1;
+        }
+        return Math.min(Math.min(Math.max(seaFills[column], beside), grounds[column]), FarQuad.MAX_ROWS - 1);
+    }
+
+    /**
+     * Sorts the tile's water: each column's water from its top down to its bed, the ice on it aside,
+     * is open to the sky ({@link #skyLitBits}); with cave culling any other is shut in under rock
+     * ({@link #darkBits}). Notes each column's ground on the way.
+     */
+    private void findOpenWater(TileVoxels tile, int[] tops, boolean caveCulling) {
+        for (int column = 0; column < TileVoxels.COLUMNS; column++) {
+            int top = Math.min(tops[column], tile.height - 1);
+            int base = column * words;
+            grounds[column] = tops[column];
+            if (top < 0) {
+                continue;
+            }
+            boolean iced = (iceBits[base + (top >>> 6)] & 1L << (top & 63)) != 0;
+            int surface = iced ? top - 1 : top;
+            int bed = surface;
+            while (bed >= 0 && (waterBits[base + (bed >>> 6)] & 1L << (bed & 63)) != 0) {
+                skyLitBits[base + (bed >>> 6)] |= 1L << (bed & 63);
+                bed--;
+            }
+            if (bed < surface) {
+                grounds[column] = bed;
+            }
+            if (caveCulling) {
+                for (int word = 0; word < words; word++) {
+                    darkBits[base + word] |= waterBits[base + word] & ~skyLitBits[base + word];
+                }
+            }
+        }
+    }
+
+    /** Whether a voxel is water one can see into: open to the sky, or in the shade beside such water. */
+    private boolean openWater(int x, int y, int z) {
+        return kinds[TileVoxels.index(x, y, z)] == BlockKinds.WATER && hasBit(skyLitBits, x, y, z);
     }
 
     // --- The curtain toward land never seen ---
@@ -1220,25 +1486,28 @@ public final class FarMesher {
         return FACE | (long) appearance << 32 | (long) tint << 8 | surfaceLight(tile, x, z, tops[column]);
     }
 
-    /** Whether the column's top is water, open to the sky (not frozen over or built over). */
-    private boolean openWater(TileVoxels tile, int x, int z, int[] tops) {
-        int top = tops[TileVoxels.column(x, z)];
-        return top >= 0 && kinds[TileVoxels.index(x, top, z)] == BlockKinds.WATER;
+    /**
+     * The light in a water voxel, for the land under it. At level 0 the engine's own; a coarse
+     * voxel's light byte holds its inset instead, so there, and where level 0 was stored without its
+     * light, the sky light over the water's surface fades a level a block down, as the engine's does.
+     */
+    private int underWaterLight(TileVoxels tile, int x, int y, int z, int[] tops) {
+        int stored = tile.level == 0 ? tile.light[TileVoxels.index(x, y, z)] & 0xFF : 0;
+        int column = TileVoxels.column(x, z);
+        if (stored != 0 || y <= grounds[column]) {
+            return stored;
+        }
+        return fadedUnderWater(surfaceLight(tile, x, z, tops[column]) >> 4, tops[column] - y, tile.level);
     }
 
     /**
-     * The light in a water voxel, for the land under it. At level 0 the engine's own; a coarse
-     * voxel's light byte holds its inset instead, so there the sky light over the water's surface
-     * fades a level a block down, as the engine's does.
+     * Sky light {@code surfaceSky} (0 to 15) over the water, {@code rows} rows under the surface's own, as
+     * a face's light. At level 0 the surface's row takes a level too, as in the engine; a coarse row
+     * is lit as its top is.
      */
-    private static int underWaterLight(TileVoxels tile, int x, int y, int z, int[] tops) {
-        if (tile.level == 0) {
-            return tile.light[TileVoxels.index(x, y, z)] & 0xFF;
-        }
-        int top = tops[TileVoxels.column(x, z)];
-        int surfaceSky = surfaceLight(tile, x, z, top) >> 4;
-        int sky = Math.max(0, surfaceSky - (top - y) * (1 << tile.level));
-        return sky << 4;
+    private static int fadedUnderWater(int surfaceSky, int rows, int level) {
+        int blocks = level == 0 ? rows + 1 : rows << level;
+        return Math.max(0, surfaceSky - blocks) << 4;
     }
 
     /** The light over a column's top: what a face in the open beside it gets. */
@@ -1256,7 +1525,7 @@ public final class FarMesher {
     /**
      * The light a block drawn in its own shape (or a plant) takes: its own cell's, or the cell's
      * above when the engine kept none in it. -1 for one in a closed cave, which is left out; 0
-     * for one in the shade, which is drawn unlit.
+     * for one in the shade or in deep open water (a wreck's stairs), which is drawn unlit.
      */
     private int detailLight(TileVoxels tile, int index, boolean caveCulling) {
         int light = tile.light[index] & 0xFF;
@@ -1272,7 +1541,15 @@ public final class FarMesher {
         }
         int column = index % TileVoxels.COLUMNS;
         int y = index / TileVoxels.COLUMNS;
-        return (shadeBits[column * words + (y >>> 6)] & 1L << (y & 63)) != 0 ? 0 : -1;
+        boolean inShade = (shadeBits[column * words + (y >>> 6)] & 1L << (y & 63)) != 0;
+        return inShade || besideOpenWater(column % TileVoxels.SIZE, y, column / TileVoxels.SIZE) ? 0 : -1;
+    }
+
+    /** Whether any of a voxel's neighbours within the tile is open water. */
+    private boolean besideOpenWater(int x, int y, int z) {
+        return (y + 1) * TileVoxels.COLUMNS < kinds.length && openWater(x, y + 1, z) || y > 0 && openWater(x, y - 1, z)
+            || x > 0 && openWater(x - 1, y, z) || x < TileVoxels.SIZE - 1 && openWater(x + 1, y, z)
+            || z > 0 && openWater(x, y, z - 1) || z < TileVoxels.SIZE - 1 && openWater(x, y, z + 1);
     }
 
     /** The faces toward {@code face} of every block drawn in its own shape, box by box. */
@@ -1390,7 +1667,7 @@ public final class FarMesher {
             }
             if (nx < 0 || nx >= TileVoxels.SIZE || nz < 0 || nz >= TileVoxels.SIZE) {
                 int neighbourTop = outside.top(edgeOf(face), alongEdge(face, x, z));
-                if (neighbourTop != TileVoxels.UNKNOWN_TOP && y < neighbourTop && hollowAcross(face, x, y, z, neighbourTop) < 0) {
+                if (neighbourTop != TileVoxels.UNKNOWN_TOP && y < neighbourTop && hollowAcross(tile, face, x, y, z, neighbourTop) < 0) {
                     return 0;
                 }
             } else if (ny < tile.height && tile.known(nx, nz) && covers(tile, looks, TileVoxels.index(nx, ny, nz), OPPOSITE[face], false)) {
@@ -1489,13 +1766,13 @@ public final class FarMesher {
                 if (emission >= LIGHT_POINT_EMISSION) {
                     brightness = emission;
                     colour = looks.lightColour(state);
-                } else if (tile.level > 0 && kinds[index] == BlockKinds.AIR && (tile.light[index] & 15) >= COARSE_LIGHT_LEVEL) {
+                } else if (tile.level > 0 && (tile.light[index] & 15) >= COARSE_LIGHT_LEVEL && isAir(tile, looks, index)) {
                     brightness = (tile.light[index] & 15) - 2;
                     colour = WARM_LIGHT;
                 } else {
                     continue;
                 }
-                if (floorY != NO_LIGHT_FLOOR && lightSourceY(tile, index, y) < floorY) {
+                if (floorY != NO_LIGHT_FLOOR && lightSourceY(tile, looks, index, y) < floorY) {
                     continue;
                 }
                 if (best == null) {
@@ -1534,10 +1811,16 @@ public final class FarMesher {
     }
 
     /** The world height of the light a voxel stands for: a light block's own row, or a lit air voxel's top. */
-    private int lightSourceY(TileVoxels tile, int index, int y) {
+    private int lightSourceY(TileVoxels tile, FaceLooks looks, int index, int y) {
         int size = 1 << tile.level;
         int top = tile.minY + (y + 1) * size - 1;
-        return kinds[index] == BlockKinds.AIR ? top : top - TileVoxels.inset(tile, index);
+        return isAir(tile, looks, index) ? top : top - TileVoxels.inset(tile, index);
+    }
+
+    /** Whether a voxel really is air: under the deep sea's floor {@link #kinds} says solid, and the lights there still count. */
+    private boolean isAir(TileVoxels tile, FaceLooks looks, int index) {
+        return index / TileVoxels.COLUMNS <= seaFills[index % TileVoxels.COLUMNS] ? looks.kind(tile.states[index]) == BlockKinds.AIR
+            : kinds[index] == BlockKinds.AIR;
     }
 
     // --- Merging ---

@@ -132,6 +132,11 @@ public final class MaceModel implements ItemModel {
         if (parts == null || core.isEmpty()) {
             return null;
         }
+        List<BakedQuad> handle = handle(front, back, parts);
+        return handle == null ? null : new Shape(handle, core, headPlace(parts, core));
+    }
+
+    static @Nullable List<BakedQuad> handle(BakedQuad front, BakedQuad back, MaceParts parts) {
         // as thick as it is wide, where the game makes it one pixel thick
         float half = parts.handleWidth() / 2.0F;
         float outFront = half - (front.position0().z() - 0.5F);
@@ -143,7 +148,7 @@ public final class MaceModel implements ItemModel {
         List<BakedQuad> handle = new ArrayList<>(walls);
         handle.addAll(SheetQuads.drawnTexels(front, parts.handle(), outFront));
         handle.addAll(SheetQuads.drawnTexels(back, parts.handle(), outBack));
-        return new Shape(handle, core, headPlace(parts, core));
+        return handle;
     }
 
     /** The one quad with the whole picture on it, or null if there are several, one over the other. */

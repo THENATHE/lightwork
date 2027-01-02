@@ -4,7 +4,9 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.LiteLightsClient;
+import com.thenathe.litelights.api.ArrivalBudget;
 import com.thenathe.litelights.api.CameraView;
+import com.thenathe.litelights.api.FrameLog;
 import com.thenathe.litelights.api.GridRays;
 import com.thenathe.litelights.api.ModuleEvents;
 import com.thenathe.litelights.api.RealShadows;
@@ -24,6 +26,7 @@ import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.api.RenderFeatureStatus;
 import com.thenathe.litelights.render.compat.SharedSections;
 import com.thenathe.litelights.render.compat.SodiumSupport;
+import com.thenathe.litelights.render.feature.lightning.CloudLightning;
 import com.thenathe.litelights.render.feature.upscale.WorldScale;
 import com.thenathe.litelights.render.feature.water.CameraWaterBody;
 import com.thenathe.litelights.render.frame.CelestialLight;
@@ -91,6 +94,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class LiteLightsRenderer {
     private static final LiteLightsRenderer INSTANCE = new LiteLightsRenderer();
+    /** In blocks over the camera, where there are no clouds. */
+    private static final float CLOUDS_OUT_OF_REACH = 1.0e9f;
     private static final boolean DEBUG_SHADOWS = "shadows".equals(System.getProperty("litelights.debug"));
 
     private final FrameState frame = new FrameState();
@@ -151,14 +156,15 @@ public final class LiteLightsRenderer {
     /** Registers the events LiteLights' renderer listens to. Called from the client entrypoint. */
     public void registerEvents() {
         ClientChunkEvents.CHUNK_LOAD.register((chunkLevel, chunk) -> {
+            FrameLog.add("n chunks", 1);
             if (grid != null) {
-                grid.chunkLoaded(chunkLevel, chunk.getPos().x(), chunk.getPos().z());
+                WorkNames.run("Lightwork block grid", () -> grid.chunkLoaded(chunkLevel, chunk.getPos().x(), chunk.getPos().z()));
             }
         });
         LitePostChain.register(PostSlot.SHADOW_MASK, softShadows);
         ClientChunkEvents.CHUNK_UNLOAD.register((chunkLevel, chunk) -> {
             if (grid != null) {
-                grid.chunkUnloaded(chunkLevel, chunk.getPos().x(), chunk.getPos().z());
+                WorkNames.run("Lightwork block grid", () -> grid.chunkUnloaded(chunkLevel, chunk.getPos().x(), chunk.getPos().z()));
             }
         });
         RoundShadows.giveWayTo(new RealShadows() {
@@ -329,13 +335,15 @@ public final class LiteLightsRenderer {
     /** First thing in every frame, before anything is drawn or uploaded (from GameRenderer.render). */
     public void frameStarting(GameRenderer gameRenderer) {
         FrameClock.frameStarted();
+        ArrivalBudget.shared().frameStarted();
+        FrameLog.frameStarting();
         Minecraft minecraft = Minecraft.getInstance();
         FrameTimes.get().frameStarting(System.nanoTime(), minecraft.level != null);
         HdrOutput.frameStarting(gameRenderer);
         StartupTrace.frameStarting();
         WorldScale.get().frameStarting();
         AbTiming.frameStarting();
-        ModuleEvents.FRAME_STARTING.invoker().onFrameStarting();
+        WorkNames.run("Lightwork", () -> ModuleEvents.FRAME_STARTING.invoker().onFrameStarting());
     }
 
     /**
@@ -501,6 +509,7 @@ public final class LiteLightsRenderer {
         frame.featureFlags = featureFlags(cameraUnderwater);
         frame.pixelLockFlags = pixelLockFlags(settings.pixelLock())
             | (softShadowPicture == null ? 0 : FrameFlags.REUSED_SHADOWS)
+            | (HdrOutput.halfFloats() ? FrameFlags.LIGHT_ABOVE_WHITE : 0)
             | (softShadowPicture != null && softShadows.hasTracedMobs() ? FrameFlags.REUSED_MOB_SHADOWS : 0)
             | GRID_TEST_FLAGS;
         frame.featureValuesB.w = LandShading.leastShown();
@@ -544,7 +553,14 @@ public final class LiteLightsRenderer {
 
         float sunAngleTurns = (float) (Math.atan2(-celestial.sunDirection().x, celestial.sunDirection().y) / (Math.PI * 2.0));
         frame.time.set(sunAngleTurns - (float) Math.floor(sunAngleTurns), FrameClock.shaderSeconds(), 0.0f, 0.0f);
-        frame.weather.set(rain, thunder, 0.0f, 0.0f);
+        frame.weather.set(rain, thunder, 0.0f, cloudsOverCamera());
+    }
+
+    /** How far up the clouds begin, as the cloud hook last gave it: the clouds are drawn after this is written. */
+    private float cloudsOverCamera() {
+        float base = CloudLightning.get().cloudBaseY();
+        boolean hasClouds = settings.sky().clouds() != RenderSettings.CloudStyle.OFF && !Float.isNaN(base);
+        return hasClouds ? (float) (base - camera.y) : CLOUDS_OUT_OF_REACH;
     }
 
     /** The light the shadows on screen were drawn with, which the sun itself may have left behind a little. */
@@ -650,13 +666,23 @@ public final class LiteLightsRenderer {
         GridRays.setInUse(gridFrame != null);
         GridRays.setMovedMobs(grid.movedGroups());
         GridRays.setRefresh(softShadows.refreshOfLamps((int) Math.floor(camera.x), (int) Math.floor(camera.y), (int) Math.floor(camera.z)));
+        sayTorchShadows();
+        return gridFrame == null ? 0L : gridFrame.header();
+    }
+
+    /** How the player has the lamps' shadows, for the module that draws them. */
+    public static void sayTorchShadows() {
         GridRays.setTorchShadows(new GridRays.TorchShadows(LiteLightsOptions.TORCH_SHADOW_RESOLUTION.get().halvings(),
             LiteLightsOptions.TORCH_SLOWER_TURNS.on(), LiteLightsOptions.TORCH_SHADOW_CULLING.get().lamps(),
-            LiteLightsOptions.TORCH_MISC_OPTIMIZATIONS.on(), LiteLightsOptions.TORCH_SHADOW_EDGES.get() == LiteLightsOptions.ShadowEdges.BLUR,
+            LiteLightsOptions.TORCH_MISC_OPTIMIZATIONS.on(), stepOfSoftTorchEdges(),
             LiteLightsOptions.SHARE_TORCH_SHADOWS.get().blocks(),
             LiteLightsOptions.TORCH_LIGHT_RESOLUTION.get() == LiteLightsOptions.TorchLightResolution.HALF,
             LiteLightsOptions.MOBS_SHARE_TORCH_RAYS.on(), LightOptions.FAST_TRACED_TORCHES.on()));
-        return gridFrame == null ? 0L : gridFrame.header();
+    }
+
+    private static int stepOfSoftTorchEdges() {
+        boolean softens = LiteLightsOptions.TORCH_SHADOW_EDGES.get() == LiteLightsOptions.ShadowEdges.BLUR;
+        return softens ? Math.round(GridRays.TorchShadows.USUAL_SOFT_STEP * LiteLightsOptions.SHADOW_BLUR_REACH.value()) : 0;
     }
 
     /** The room around a lamp that its shader sends no shadow ray from: nothing in there can be in the light's way. */

@@ -8,6 +8,8 @@
         "CloudHooksMixin",
         "CloudRendererHooksMixin",
         "CloudOptionsMixin",
+        "CloudTargetMixin",
+        "CloudTargetWritesMixin",
         "FogRainMixin",
         "LevelRendererSkyPictureMixin",
         "LightningBoltAccessor",

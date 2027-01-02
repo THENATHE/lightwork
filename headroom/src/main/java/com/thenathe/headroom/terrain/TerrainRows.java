@@ -27,10 +27,22 @@ public final class TerrainRows {
             .needsRestart()
             .build();
 
+    /**
+     * With ScalableLux, Sodium at times never hears of some of the chunks of the first world after the game starts, and they stay
+     * missing ({@link MissingChunks}). It goes away once that is repaired there.
+     */
+    public static final Optimization MISSING_CHUNKS = Optimization.onOff("terrain.missing_chunks", true)
+            .in(OptimizationGroup.TERRAIN_AND_CHUNKS)
+            .needs("scalablelux", "ScalableLux")
+            .needs("sodium", "Sodium", "0.9.4")
+            .mixins("client.chunks.SectionManagerAccessor", "client.chunks.WorldRendererAccessor")
+            .readyWhileOff()
+            .build();
+
     private TerrainRows() {
     }
 
     public static void register(HeadroomCore core) {
-        core.register(FAR_PACING, LONG_DISTANCE);
+        core.register(FAR_PACING, LONG_DISTANCE, MISSING_CHUNKS);
     }
 }

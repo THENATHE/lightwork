@@ -80,6 +80,20 @@ public final class FarLandSettings {
     }
 
     /**
+     * How far the player goes before far terrain's levels and the land to predict are worked out round the new place
+     * (BuildCentre). It is a slack, not a step: past it they follow the player at that distance.
+     */
+    public enum BuildAfter {
+        AT_ONCE(0), BLOCKS_64(64), BLOCKS_128(128), BLOCKS_256(256);
+
+        public final int blocks;
+
+        BuildAfter(int blocks) {
+            this.blocks = blocks;
+        }
+    }
+
+    /**
      * How far past the Distance a fill from the seed goes on predicting land (its fifth stage,
      * FillPlan): land there isn't drawn, it is ready for travel or a longer Distance. The owner's
      * choices (litelights-idea.md, notes from play 2026-12-04): 32k, 64k, 128k blocks from the
@@ -174,6 +188,9 @@ public final class FarLandSettings {
     public final ToggleSetting followsUpscaling;
     public final ChoiceSetting<VideoMemory> videoMemory;
     public final ChoiceSetting<Threads> threads;
+    public final ChoiceSetting<BuildAfter> buildAfter;
+    /** While the player moves fast, only coarse land is predicted, ahead of them; the rest waits until they slow down. */
+    public final ToggleSetting holdWhileFast;
     public final ToggleSetting lights;
     /**
      * Ambient occlusion on far land: valleys, cliff feet and forest edges darkened a little by the
@@ -257,6 +274,8 @@ public final class FarLandSettings {
             .feature(FEATURE).needs(enabled).choice(Threads.class, Threads.AUTO);
         threads.labels(choice -> choice == Threads.AUTO ? autoLabel(Component.literal(String.valueOf(meshThreads())))
             : choiceName("threads", choice));
+        buildAfter = rows.row("far_terrain.build_after").at(ModuleSettings.FAR_TERRAIN_PAGE, SECTION)
+            .feature(FEATURE).needs(enabled).choice(BuildAfter.class, BuildAfter.BLOCKS_128);
         lights = rows.row("far_terrain.lights").at(ModuleSettings.FAR_TERRAIN_PAGE, SECTION).cost(RowCost.LOW)
             .feature(FEATURE).needs(enabled).toggle(true);
         ambientOcclusion = rows.row("far_terrain.ambient_occlusion").at(ModuleSettings.FAR_TERRAIN_PAGE, SECTION).cost(RowCost.LOW)
@@ -282,6 +301,8 @@ public final class FarLandSettings {
         // 64k by default, the owner's choice (litelights-idea.md, notes from play 2026-12-04).
         firstFill = rows.row("far_terrain.seed_first_fill").at(ModuleSettings.FAR_TERRAIN_PAGE, SEED_SECTION).cost(RowCost.MEDIUM)
             .feature(FEATURE).needs(seedGeneration).choice(FirstFill.class, FirstFill.BLOCKS_64K);
+        holdWhileFast = rows.row("far_terrain.hold_while_fast").at(ModuleSettings.FAR_TERRAIN_PAGE, SEED_SECTION)
+            .feature(FEATURE).needs(seedGeneration).toggle(true);
         refining = rows.row("far_terrain.seed_refining").at(ModuleSettings.FAR_TERRAIN_PAGE, SEED_SECTION).cost(RowCost.MEDIUM)
             .feature(FEATURE).needs(seedGeneration).tag(EXPERIMENTAL).toggle(false);
         refineFeatures = rows.row("far_terrain.seed_refine_features").at(ModuleSettings.FAR_TERRAIN_PAGE, SEED_SECTION).cost(RowCost.MEDIUM)
@@ -301,6 +322,18 @@ public final class FarLandSettings {
             ? autoLabel(choiceName("progress_position", progressStyle.get().automaticPosition())) : choiceName("progress_position", choice));
         videoMemory.labels(choice -> choice == VideoMemory.AUTO
             ? autoLabel(Component.translatable(AUTO_MEMORY_KEY, automaticMemory() >> 20)) : choiceName("video_memory", choice));
+    }
+
+    /**
+     * How far the build centre may lag behind the player. Never more than full detail reaches, so that a coarse Detail
+     * doesn't leave the land beside the player a level coarser than the next.
+     */
+    public int buildSlack() {
+        return Math.min(buildAfter.get().blocks, detail.get().levelDistance);
+    }
+
+    public boolean holdsBackWhileFast() {
+        return holdWhileFast.get() && seedGeneration.get();
     }
 
     /** "Auto: 6". The rows' own names say Auto, so what it comes to is in the same words as the other choices. */

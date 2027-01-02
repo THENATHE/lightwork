@@ -1,7 +1,9 @@
 package com.thenathe.layeredclouds;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The weather the Layered clouds group themselves around, at one tick: the deck over the whole sky
@@ -20,17 +22,22 @@ public final class LayeredWeather {
     static final double DEFAULT_DOWNWIND = Math.PI;
 
     /** A clear sky: no deck, no storm anywhere. */
-    public static final LayeredWeather CLEAR = new LayeredWeather(0.0f, 0.0f, List.of(), DEFAULT_DOWNWIND);
+    public static final LayeredWeather CLEAR = new LayeredWeather(0.0f, 0.0f, new Area[0], DEFAULT_DOWNWIND);
 
     /** How far a storm's edge noise pushes its outline in and out, as a share of the distance from its middle. */
     private static final double EDGE_NOISE = 0.14;
+    private static final int EDGE_OCTAVES = 2;
+    /** How many parts along each side a rectangle is looked at in where one look leaves open what the weather is there. */
+    private static final int SPAN_PARTS = 5;
+    /** What is allowed for rounding where a storm is asked for the least and the most it has over a rectangle. */
+    private static final double SLACK = 1.0e-5;
 
     private final float overcast;
     private final float overcastStrength;
-    private final List<Area> areas;
+    private final Area[] areas;
     private final double downwind;
 
-    private LayeredWeather(float overcast, float overcastStrength, List<Area> areas, double downwind) {
+    private LayeredWeather(float overcast, float overcastStrength, Area[] areas, double downwind) {
         this.overcast = overcast;
         this.overcastStrength = overcastStrength;
         this.areas = areas;
@@ -86,7 +93,7 @@ public final class LayeredWeather {
                 areas.add(Area.of(storm));
             }
         }
-        return new LayeredWeather(overcast, overcastStrength, List.copyOf(areas), DEFAULT_DOWNWIND);
+        return new LayeredWeather(overcast, overcastStrength, areas.toArray(Area[]::new), DEFAULT_DOWNWIND);
     }
 
     /**
@@ -127,13 +134,93 @@ public final class LayeredWeather {
 
     /** The storms that reach into a rectangle, to sample many cells inside it without looking at the rest. */
     public LayeredWeather within(double minX, double minZ, double maxX, double maxZ) {
-        List<Area> near = new ArrayList<>();
+        int reaching = 0;
+        for (Area area : areas) {
+            reaching += area.reaches(minX, minZ, maxX, maxZ) ? 1 : 0;
+        }
+        if (reaching == areas.length) {
+            return this;
+        }
+        Area[] near = new Area[reaching];
+        int at = 0;
         for (Area area : areas) {
             if (area.reaches(minX, minZ, maxX, maxZ)) {
-                near.add(area);
+                near[at++] = area;
             }
         }
-        return near.size() == areas.size() ? this : new LayeredWeather(overcast, overcastStrength, near, downwind);
+        return new LayeredWeather(overcast, overcastStrength, near, downwind);
+    }
+
+    /** Whether the sky as a whole, away from every storm, has the same weather under both. */
+    boolean sameOvercast(LayeredWeather other) {
+        return overcast == other.overcast && overcastStrength == other.overcastStrength;
+    }
+
+    /** Whether the storms that reach into a rectangle are the very same under both, and the overcast too. */
+    boolean sameStormsOver(LayeredWeather other, double minX, double minZ, double maxX, double maxZ) {
+        return this == other || sameOvercast(other)
+            && Arrays.equals(within(minX, minZ, maxX, maxZ).areas, other.within(minX, minZ, maxX, maxZ).areas);
+    }
+
+    /**
+     * Between what the deck and the storminess ({@link Sample}) surely lie anywhere in a rectangle of cloud space. Storms
+     * creep along all the time, but most of what lies under one is as dark as its heart or as the overcast round it,
+     * wherever it has got to: there the two ends meet.
+     */
+    Span over(double minX, double minZ, double maxX, double maxZ) {
+        LayeredWeather near = within(minX, minZ, maxX, maxZ);
+        Span span = new Span();
+        near.widen(span, minX, minZ, maxX, maxZ);
+        if (span.evenDeck() && span.evenStorm()) {
+            return span;
+        }
+        // The smaller a place the surer: part by part, and all of it between the least and the most of any.
+        span = new Span();
+        double partX = (maxX - minX) / SPAN_PARTS;
+        double partZ = (maxZ - minZ) / SPAN_PARTS;
+        for (int part = 0; part < SPAN_PARTS * SPAN_PARTS; part++) {
+            double fromX = minX + part % SPAN_PARTS * partX;
+            double fromZ = minZ + part / SPAN_PARTS * partZ;
+            near.widen(span, fromX, fromZ, fromX + partX, fromZ + partZ);
+        }
+        return span;
+    }
+
+    /** Widens a span to what a rectangle may have, taken as a whole. */
+    private void widen(Span span, double minX, double minZ, double maxX, double maxZ) {
+        float leastDeck = overcast;
+        float mostDeck = overcast;
+        float leastStorm = overcast * overcastStrength;
+        float mostStorm = leastStorm;
+        for (Area area : areas) {
+            if (area.reaches(minX, minZ, maxX, maxZ)) {
+                float least = area.leastOver(minX, minZ, maxX, maxZ);
+                float most = area.mostOver(minX, minZ, maxX, maxZ);
+                leastDeck = Math.max(leastDeck, least);
+                mostDeck = Math.max(mostDeck, most);
+                leastStorm = Math.max(leastStorm, least * area.strength);
+                mostStorm = Math.max(mostStorm, most * area.strength);
+            }
+        }
+        span.leastDeck = Math.min(span.leastDeck, leastDeck);
+        span.mostDeck = Math.max(span.mostDeck, mostDeck);
+        span.leastStorm = Math.min(span.leastStorm, Math.min(1.0f, leastStorm));
+        span.mostStorm = Math.max(span.mostStorm, Math.min(1.0f, mostStorm));
+    }
+
+    static final class Span {
+        float leastDeck = Float.POSITIVE_INFINITY;
+        float mostDeck = Float.NEGATIVE_INFINITY;
+        float leastStorm = Float.POSITIVE_INFINITY;
+        float mostStorm = Float.NEGATIVE_INFINITY;
+
+        boolean evenDeck() {
+            return leastDeck == mostDeck;
+        }
+
+        boolean evenStorm() {
+            return leastStorm == mostStorm;
+        }
     }
 
     /** The weather at a point of cloud space. */
@@ -199,40 +286,106 @@ public final class LayeredWeather {
             return dx * dx + dz * dz < reach * reach;
         }
 
+        /** At most what {@link #value} gives anywhere in a rectangle: all of the amount where it lies wholly in the storm's heart. */
+        float leastOver(double minX, double minZ, double maxX, double maxZ) {
+            double furthest = edgedFrom(minX, minZ, maxX, maxZ, 1.0);
+            if (furthest >= outer) {
+                return 0.0f;
+            }
+            return furthest <= inner ? amount : Math.max(0.0f, fading(furthest) - (float) SLACK);
+        }
+
+        /** At least what {@link #value} gives anywhere in a rectangle. */
+        float mostOver(double minX, double minZ, double maxX, double maxZ) {
+            double nearest = edgedFrom(minX, minZ, maxX, maxZ, -1.0);
+            if (nearest >= outer) {
+                return 0.0f;
+            }
+            return nearest <= inner ? amount : Math.min(amount, fading(nearest) + (float) SLACK);
+        }
+
+        /**
+         * How far from the storm's middle a rectangle reaches, its ragged edge counted in, or how near: from what there is at
+         * the rectangle's middle and the most that it can change by on the way to a corner.
+         *
+         * @param way 1 for how far, -1 for how near
+         */
+        private double edgedFrom(double minX, double minZ, double maxX, double maxZ, double way) {
+            double dx = (minX + maxX) * 0.5 - centreX;
+            double dz = (minZ + maxZ) * 0.5 - centreZ;
+            double along = dx * cos + dz * sin;
+            double across = dz * cos - dx * sin;
+            double toCorner = Math.hypot(maxX - minX, maxZ - minZ) * 0.5;
+            double narrowest = 1.0;
+            for (int lobe = 0; lobe < lobes.length; lobe += 3) {
+                narrowest = Math.min(narrowest, lobes[lobe + 2]);
+            }
+            double distance = distanceAt(along / longAxis, across / shortAxis) + way * toCorner / (Math.min(longAxis, shortAxis) * narrowest);
+            double noise = ragged(along, across) + way * 2.0 * LayeredNoise.steepest(EDGE_OCTAVES) * toCorner / raggedSize();
+            return Math.max(0.0, distance) * (1.0 + EDGE_NOISE * Math.clamp(noise, -1.0, 1.0)) + way * SLACK;
+        }
+
+        /** How far a point is from the storm's middle in its own frame, where its outline lies at 1. */
+        private double distanceAt(double a, double b) {
+            if (lobes.length == 0) {
+                return Math.sqrt(a * a + b * b);
+            }
+            // The nearest lobe's own distance: inside the outline where it is under 1.
+            double distance = Double.MAX_VALUE;
+            for (int i = 0; i < lobes.length; i += 3) {
+                double u = a - lobes[i];
+                double v = b - lobes[i + 1];
+                distance = Math.min(distance, Math.sqrt(u * u + v * v) / lobes[i + 2]);
+            }
+            return distance;
+        }
+
+        /** How far the outline wanders out or in, 1 to -1, in lobes that travel with the storm. */
+        private double ragged(double along, double across) {
+            return LayeredNoise.fractal(seed, along / raggedSize(), across / raggedSize(), EDGE_OCTAVES) * 2.0 - 1.0;
+        }
+
+        private double raggedSize() {
+            return shortAxis * 0.35;
+        }
+
+        /** What is left of the storm between its heart and its edge. */
+        private float fading(double distance) {
+            double t = (distance - inner) / (outer - inner);
+            return (float) (amount * (1.0 - t * t * (3.0 - 2.0 * t)));
+        }
+
         float value(double x, double z) {
             double dx = x - centreX;
             double dz = z - centreZ;
             double along = dx * cos + dz * sin;
             double across = dz * cos - dx * sin;
-            double a = along / longAxis;
-            double b = across / shortAxis;
-            double distance;
-            if (lobes.length == 0) {
-                distance = Math.sqrt(a * a + b * b);
-            } else {
-                // The nearest lobe's own distance: inside the outline where it is under 1.
-                distance = Double.MAX_VALUE;
-                for (int i = 0; i < lobes.length; i += 3) {
-                    double u = a - lobes[i];
-                    double v = b - lobes[i + 1];
-                    distance = Math.min(distance, Math.sqrt(u * u + v * v) / lobes[i + 2]);
-                }
-            }
+            double distance = distanceAt(along / longAxis, across / shortAxis);
             if (distance >= outer / (1.0 - EDGE_NOISE)) {
                 return 0.0f;
             }
-            // The outline wanders in lobes that travel with the storm.
-            double noiseSize = shortAxis * 0.35;
-            double noise = LayeredNoise.fractal(seed, along / noiseSize, across / noiseSize, 2) * 2.0 - 1.0;
-            double edged = distance * (1.0 + EDGE_NOISE * noise);
+            double edged = distance * (1.0 + EDGE_NOISE * ragged(along, across));
             if (edged >= outer) {
                 return 0.0f;
             }
             if (edged <= inner) {
                 return amount;
             }
-            double t = (edged - inner) / (outer - inner);
-            return (float) (amount * (1.0 - t * t * (3.0 - 2.0 * t)));
+            return fading(edged);
+        }
+
+        /** By the lobes' own numbers, which a record would only compare as one list with another. */
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Area area && centreX == area.centreX && centreZ == area.centreZ && cos == area.cos && sin == area.sin
+                && longAxis == area.longAxis && shortAxis == area.shortAxis && inner == area.inner && outer == area.outer
+                && amount == area.amount && strength == area.strength && thunder == area.thunder && seed == area.seed
+                && extent == area.extent && Arrays.equals(lobes, area.lobes);
+        }
+
+        @Override
+        public int hashCode() {
+            return Long.hashCode(seed) * 31 + Double.hashCode(centreX) * 17 + Double.hashCode(centreZ);
         }
     }
 }

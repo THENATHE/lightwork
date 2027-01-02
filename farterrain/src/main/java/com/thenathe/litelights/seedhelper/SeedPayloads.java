@@ -21,7 +21,8 @@ import net.minecraft.resources.Identifier;
  *   (what the client compares with its own to say which mods and packs differ).</li>
  * </ul>
  * A newer side's message is read by an older one as far as the fields go; a protocol older than
- * {@link #PROTOCOL} on either side gets a reply saying so and no seed.
+ * {@link #PROTOCOL} on either side gets a reply saying so and no seed. The structure rules that go with
+ * the seed travel apart, in {@link RulesPayload}.
  */
 public final class SeedPayloads {
     public static final int PROTOCOL = 1;
@@ -71,7 +72,7 @@ public final class SeedPayloads {
         }
     }
 
-    /** Registers both messages' types; both sides call it as they start, and it runs once. */
+    /** Registers every message's type; both sides call it as they start, and it runs once. */
     public static synchronized void register() {
         if (registered) {
             return;
@@ -79,5 +80,6 @@ public final class SeedPayloads {
         registered = true;
         PayloadTypeRegistry.serverboundPlay().register(Request.TYPE, Request.CODEC);
         PayloadTypeRegistry.clientboundPlay().registerLarge(Reply.TYPE, Reply.CODEC, MAX_REPLY_BYTES);
+        PayloadTypeRegistry.clientboundPlay().registerLarge(RulesPayload.TYPE, RulesPayload.CODEC, RulesPayload.MAX_BYTES);
     }
 }

@@ -14,6 +14,7 @@ import com.thenathe.litelights.render.api.RenderFeature;
 import com.thenathe.litelights.render.pipeline.OitVariants;
 import com.thenathe.litelights.render.pipeline.PipelineOwners;
 import com.thenathe.litelights.render.post.PostPipelines;
+import java.util.List;
 import java.util.function.Function;
 import net.minecraft.client.particle.SingleQuadParticle;
 import net.minecraft.client.renderer.BindGroupLayouts;
@@ -137,6 +138,11 @@ final class ParticleLayers {
     static final SingleQuadParticle.Layer EMBER_VEIN = new SingleQuadParticle.Layer(false, TextureAtlas.LOCATION_PARTICLES, onlyPlain(EMBER_VEIN_PIPELINE));
 
     private ParticleLayers() {
+    }
+
+    /** Those that most worlds have particles for. */
+    static List<RenderPipeline> usualOnes() {
+        return List.of(BLENDED_PIPELINES.plain(), BLENDED_OVER_MIST, GLOW_PIPELINES.plain());
     }
 
     /** Vanilla's particle shader; the lightmap is bound only where it reads it (not in the alpha-only OIT stages). */

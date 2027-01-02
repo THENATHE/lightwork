@@ -3,6 +3,8 @@ package com.thenathe.litelights.render.feature.upscale;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.thenathe.litelights.mixin.render.LevelRendererOutlineAccessor;
 import com.thenathe.litelights.render.LiteLightsRenderer;
@@ -18,6 +20,7 @@ import com.thenathe.litelights.render.post.PostContext;
 import com.thenathe.litelights.render.post.PostPass;
 import com.thenathe.litelights.render.post.PostPipelines;
 import com.thenathe.litelights.render.post.PostSlot;
+import com.thenathe.litelights.render.post.PostTexture;
 import com.thenathe.litelights.render.post.TemporalResolve;
 import java.util.Objects;
 import net.minecraft.client.Minecraft;
@@ -37,6 +40,9 @@ public final class Upscaler implements PostPass {
 
     private final Fsr1Upscaler fsr1 = new Fsr1Upscaler();
     private final Fsr3Upscaler fsr3 = new Fsr3Upscaler();
+    /** The picture with all of far terrain in it and nothing translucent near the camera yet, when {@link #noteFarTerrainDrawn} took it. */
+    private final PostTexture withFarTerrain = PostTexture.forPicture("FSR 3 picture before translucents");
+    private boolean withFarTerrainTaken;
     /** Whether the level's projection carries FSR 3's jitter (set at the end of each FSR 3 frame for the next). */
     private boolean fsr3Jittering;
     private final Vector3d lastCamera = new Vector3d();
@@ -69,6 +75,24 @@ public final class Upscaler implements PostPass {
         // After the post chain's world stage (registered before this): a world stage that never
         // reached the slot still gets its picture into the window's target.
         LiteRenderEvents.AFTER_LEVEL.register((target, frame) -> bringUpIfStillScaling());
+    }
+
+    /**
+     * Far terrain has drawn its water over water's scene copy and smoothed its land. Both move with the camera alone, so FSR 3
+     * should go on gathering them; against water's copy they'd count as translucent surfaces that changed the picture, and
+     * distant land would show each frame's own pixels instead. Call with no render pass open.
+     */
+    public void noteFarTerrainDrawn(RenderTarget mainTarget) {
+        WorldScale scale = WorldScale.get();
+        GpuTexture color = mainTarget.getColorTexture();
+        if (!scale.scaling() || scale.mode() != RenderSettings.Upscaling.FSR3 || color == null || WaterRenderer.get().opaqueSceneColor() == null) {
+            return;
+        }
+        int width = color.getWidth(0);
+        int height = color.getHeight(0);
+        withFarTerrain.ensure(width, height);
+        RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(color, withFarTerrain.texture(), 0, 0, 0, 0, 0, width, height);
+        withFarTerrainTaken = true;
     }
 
     @Override
@@ -118,8 +142,9 @@ public final class Upscaler implements PostPass {
         // the picture before FSR 3, so its jitter is resolved with the rest.
         WorldScale.get().blendOutline(((LevelRendererOutlineAccessor) Minecraft.getInstance().levelRenderer).litelights$rendersEntityOutline());
         GpuTextureView depth = Objects.requireNonNull(from.getDepthTextureView(), "render-size target has no depth");
-        // Water's copy of the opaque scene, when it took one this frame (it is let go after the world stage).
-        GpuTextureView opaque = WaterRenderer.get().opaqueSceneColor();
+        // Water's copy of the opaque scene, when it took one this frame (it is let go after the world stage), or the one after far terrain.
+        GpuTextureView opaque = withFarTerrainTaken ? withFarTerrain.view() : WaterRenderer.get().opaqueSceneColor();
+        withFarTerrainTaken = false;
         Fsr3Upscaler.Inputs inputs = new Fsr3Upscaler.Inputs(colour(from), depth, opaque);
         fsr3.draw(context, inputs, from.width, from.height, colour(to), to.width, to.height, followsOn(context),
             sharpness > 0.0f ? sharpness : -1.0f);
@@ -149,6 +174,8 @@ public final class Upscaler implements PostPass {
             LiteLightsRenderer.get().projection().setJitter(0.0f, 0.0f, 1, 1);
             fsr3Jittering = false;
             fsr3.reset();
+            withFarTerrainTaken = false;
+            withFarTerrain.close();
         }
     }
 

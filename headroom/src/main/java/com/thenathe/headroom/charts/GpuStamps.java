@@ -2,6 +2,7 @@ package com.thenathe.headroom.charts;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.GpuQueryPool;
+import com.thenathe.litelights.api.FrameLog;
 import com.thenathe.litelights.api.GpuSections;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -31,6 +32,7 @@ public final class GpuStamps {
         private GpuPart[] parts = new GpuPart[FEWEST_STAMPS];
         private int stamps;
         private long number;
+        private long logged;
         private boolean isDone;
     }
 
@@ -52,6 +54,7 @@ public final class GpuStamps {
     private static int room;
     private static int place;
     private static long frameNumber;
+    private static long firstTime;
     private static boolean isRecording;
 
     private GpuStamps() {
@@ -143,6 +146,7 @@ public final class GpuStamps {
         frame.stamps = 0;
         frame.isDone = false;
         frame.number = frameNumber;
+        frame.logged = FrameLog.nextFrame();
 
         isRecording = true;
         GpuSections.recordTo(SECTIONS);
@@ -171,7 +175,20 @@ public final class GpuStamps {
                 times[first + index] = values[index].getAsLong();
             }
         }
-        GpuTimes.add(frame.parts, times, RenderSystem.getDevice().getDeviceInfo().timestampPeriod(), frame.number);
+        double period = RenderSystem.getDevice().getDeviceInfo().timestampPeriod();
+        GpuTimes.add(frame.parts, times, period, frame.number);
+        if (FrameLog.isOn()) {
+            log(frame, times, period);
+        }
+    }
+
+    private static void log(Frame frame, long[] times, double period) {
+        firstTime = firstTime == 0L ? times[0] : firstTime;
+        FrameLog.addLater("card from", (times[0] - firstTime) * period / 1.0e6, frame.logged);
+        FrameLog.addLater("card to", (times[times.length - 1] - firstTime) * period / 1.0e6, frame.logged);
+        for (int index = 0; index + 1 < times.length; index++) {
+            FrameLog.addLater("card: " + frame.parts[index].name(), (times[index + 1] - times[index]) * period / 1.0e6, frame.logged);
+        }
     }
 
     private static void stopRecording() {

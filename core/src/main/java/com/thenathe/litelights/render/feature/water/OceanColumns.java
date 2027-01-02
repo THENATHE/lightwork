@@ -15,8 +15,9 @@ public final class OceanColumns {
      */
     public static final int SCANNED = 4;
     /**
-     * Not water but a deck: a pier, a jetty or a village's plank street at the water's level. The
-     * waves meet its edge like any other, and don't run up over it as over a beach.
+     * Not water but a deck: a pier, a jetty or a village's plank street at the water's level, never
+     * the shore's own ground, which may have water under its edge. The waves meet a deck's edge like
+     * any other, and don't run up over it as over a beach.
      */
     public static final int DECK = 8;
     private static final int SIZE = FluidColumnGrid.SIZE;

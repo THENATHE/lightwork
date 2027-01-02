@@ -134,6 +134,12 @@ public final class HazeField {
         LitePostChain.register(PostSlot.MIST_FIELD, this::draw);
     }
 
+    /** The same by the rows themselves, for before a frame has read them. */
+    static boolean anySource() {
+        return LiteLightsOptions.RAIN_MIST.on() || LiteLightsOptions.SAND_DRIFTS.on() || LiteLightsOptions.SANDSTORMS.on()
+            || LiteLightsOptions.NETHER_ASH_HAZE.on() || LiteLightsOptions.END_MIST.on();
+    }
+
     /** Whether any row that brings the field mist, dust or haze is on. */
     public static boolean anySource(RenderSettings settings) {
         RenderSettings.Weather weather = settings.weather();

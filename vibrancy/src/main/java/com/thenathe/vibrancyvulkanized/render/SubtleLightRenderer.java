@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.FilterMode;
+import com.thenathe.litelights.api.ArrivalBudget;
 import com.thenathe.vibrancyvulkanized.VibrancySettings;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -36,6 +37,8 @@ public final class SubtleLightRenderer {
     private static final FrameDraws translucentDraws = new FrameDraws();
 
     private static final List<VisibleRegion> visible = new ArrayList<>();
+    /** The lists of the regions that were visible, empty, to be used again. */
+    private static final List<List<SubtleLightSection>> spareLists = new ArrayList<>();
     private static final List<SubtleLightSection> dirty = new ArrayList<>();
     /** Those that a worker has, whether they are still on screen or not. */
     private static final List<SubtleLightSection> atWork = new ArrayList<>();
@@ -65,6 +68,11 @@ public final class SubtleLightRenderer {
 
     /** Forgets what was on screen, which would keep the level that was left in memory. */
     public static void stop() {
+        for (VisibleRegion region : visible) {
+            region.sections.clear();
+            spareLists.add(region.sections);
+        }
+
         visible.clear();
         dirty.clear();
         draws.clear();
@@ -107,7 +115,7 @@ public final class SubtleLightRenderer {
                 continue;
             }
 
-            var sections = new ArrayList<SubtleLightSection>();
+            List<SubtleLightSection> sections = spareLists.isEmpty() ? new ArrayList<>() : spareLists.removeLast();
 
             while (indices.hasNext()) {
                 SubtleLightSection section = lights.get(indices.nextByteAsInt());
@@ -121,15 +129,33 @@ public final class SubtleLightRenderer {
                 }
             }
 
-            if (!sections.isEmpty()) {
+            if (sections.isEmpty()) {
+                spareLists.add(sections);
+            } else {
                 visible.add(new VisibleRegion(region, lights, sections));
             }
         }
     }
 
     private static void finishUpdates() {
-        for (Iterator<SubtleLightSection> sections = atWork.iterator(); sections.hasNext() && updated < UPDATES_PER_FRAME; ) {
-            if (sections.next().finishUpdate()) {
+        if (atWork.isEmpty()) {
+            return;
+        }
+
+        // as if all places were taken, which makes it 8 frames at most for each of them
+        try (ArrivalBudget.Part part = ArrivalBudget.shared().begin(MOST_AT_WORK, ArrivalBudget.shared().frame())) {
+            for (Iterator<SubtleLightSection> sections = atWork.iterator(); sections.hasNext() && updated < UPDATES_PER_FRAME; ) {
+                SubtleLightSection section = sections.next();
+
+                if (!section.hasUpdate()) {
+                    continue;
+                }
+
+                if (!part.hasRoom()) {
+                    return;
+                }
+
+                section.finishUpdate();
                 sections.remove();
                 updated++;
             }

@@ -38,7 +38,7 @@ void lite_light_surface(inout vec4 color, LiteSurface surface) {
         }
 #ifdef LITE_HOST_BLOCK_ATLAS
         if (lite_feature(LITE_FEATURE_TERRAIN_GLINT)) {
-            lite_keptGlint += lite_ore_glint(surface);
+            lite_keptGlint += lite_ore_glint_on(color.rgb, lite_ore_glint(surface));
         }
 #endif
         color.rgb += lite_keptGlint;

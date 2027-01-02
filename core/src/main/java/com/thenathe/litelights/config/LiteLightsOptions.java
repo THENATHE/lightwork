@@ -106,6 +106,16 @@ public final class LiteLightsOptions {
         public int of(int screenPixels) {
             return Math.max(1, screenPixels / divisor());
         }
+
+        /**
+         * The same where the world is drawn smaller than the window and the picture goes by the window's size. Never more
+         * than the world is drawn in, as the depth has nothing in between, so Full is as large as ever. A pixel short of
+         * that is only the rounding.
+         */
+        public int of(int screenPixels, int windowPixels) {
+            int size = Math.max(of(screenPixels), of(windowPixels));
+            return size >= screenPixels - 1 ? screenPixels : size;
+        }
     }
 
     /**
@@ -970,6 +980,14 @@ public final class LiteLightsOptions {
     public static final EnumOption<EffectResolution> SUN_SHADOW_RESOLUTION = EnumOption.builder("shadows.sun_resolution",
                     EffectResolution.class, EffectResolution.FULL)
             .at(Pages.SHADOWS, "shadows").feature("shadows").enabledWhen(LightingPlan::gridSunShadows).register();
+    /**
+     * Half and Quarter of {@link #SUN_SHADOW_RESOLUTION} are of the window's size and not of what the world is drawn in with
+     * a Render scale below 100%. Only there where that makes a difference.
+     */
+    public static final BoolOption SUN_RESOLUTION_BY_WINDOW = BoolOption.builder("shadows.sun_resolution_by_window", false)
+            .at(Pages.SHADOWS, "shadows").feature("shadows")
+            .enabledWhen(values -> LightingPlan.gridSunShadows(values) && values.get(LiteLightsOptions.UPSCALING) != Upscaling.OFF
+                && values.get(LiteLightsOptions.SUN_SHADOW_RESOLUTION) != EffectResolution.FULL).register();
 
     // The lamps' shadow rays, which their pass over the screen sends (Vibrancy's LampRays, through GridRays.torchShadows).
     // The four rows were the trial rows trials.torch.* of the torch shadow trial jars; ConfigMigrations carries a
@@ -986,6 +1004,12 @@ public final class LiteLightsOptions {
     public static final EnumOption<ShadowEdges> TORCH_SHADOW_EDGES = EnumOption.builder("shadows.torch_edge_softening",
                     ShadowEdges.class, ShadowEdges.OFF)
             .at(Pages.SHADOWS, "shadows").feature("shadows").cost(Cost.LOW).enabledWhen(LightingPlan::torchShadows).register();
+    /**
+     * How far apart the places are that a soft edge is made from, for the sun's blur and the lamps' alike, and with that
+     * how wide the edge is. In steps of a quarter, each of which is a whole pixel for the lamps.
+     */
+    public static final FloatOption SHADOW_BLUR_REACH = FloatOption.builder("shadows.blur_reach", 1.0F, 0.25F, 4.0F, 0.25F)
+            .at(Pages.SHADOWS, "shadows").feature("shadows").enabledWhen(LiteLightsOptions::softensAnyShadow).register();
     /** With Shadow refresh on Half or Quarter, the lamps' rays are spread over twice as many frames as the sun's. */
     public static final BoolOption TORCH_SLOWER_TURNS = BoolOption.builder("lights.torch_slower_turns", true)
             .at(Pages.SHADOWS, "fine_tuning").feature("shadows").enabledWhen(LightingPlan::torchShadows).register();
@@ -1046,6 +1070,14 @@ public final class LiteLightsOptions {
         LightOptions.init();
         OptimizationOptions.init();
         DimensionOptions.init();
+    }
+
+    // Shadow access
+
+    /** Whether there is a soft edge that {@link #SHADOW_BLUR_REACH} could widen. */
+    private static boolean softensAnyShadow(OptionValues values) {
+        return LightOptions.anyShadow(values) && values.get(SHADOW_EDGES) == ShadowEdges.BLUR
+            || LightingPlan.torchShadows(values) && values.get(TORCH_SHADOW_EDGES) == ShadowEdges.BLUR;
     }
 
     // Storm access

@@ -73,11 +73,11 @@ class FoamRulesTest {
     }
 
     @Test
-    void diagonalWaterIsAnotherBody() {
+    void waterTouchingAtACornerIsOneBody() {
         FluidColumnGrid grid = walledGround();
         grid.set(0, 0, water(FLOOR_TOP + SOURCE));
         grid.set(1, 1, water(FLOOR_TOP + SOURCE));
-        assertEquals(1, grid.bodySize(0, 0), "water doesn't flow corner to corner");
+        assertEquals(2, grid.bodySize(0, 0), "the foam runs on along the shore round the corner between them");
     }
 
     @Test
