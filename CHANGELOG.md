@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.3.1+26.4
+
+**ImmediatelyFast, More Culling and Krypton can stay installed (branch `wp/compat231`).** docs/COMPATIBILITY.md has who does what, docs/QA.md the numbers.
+
+- The three are no longer listed as conflicts, so Fabric Loader doesn't warn about them any more.
+- **More Culling:** Leaf culling works beside it. Until now it stepped aside for More Culling, which comes with its own leaf modes off, so nobody left out any leaves. It is only left to More Culling once one of its leaf modes is picked. The faces that Lightwork keeps around lamps that are full blocks were missing beside it and are back.
+- **ImmediatelyFast:** what is switched off in its settings, Lightwork does. Glowing signs' outlines are always remembered by Lightwork, unless ImmediatelyFast's experimental sign text is on.
+- **Krypton:** nothing changed. Compression is left to it, and packets for several players are still made once for all.
+
 ## 2.3.0+26.4
 
 **Roads and village paths on predicted far land (branches `wp/farroads` and `wp/verify-rk`).** docs/FAR-TERRAIN.md, "Roads and village paths", has how it works; docs/QA.md the numbers.

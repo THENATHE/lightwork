@@ -1,7 +1,10 @@
 package com.thenathe.lightwork.lighting.mixin.collection;
 
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import com.llamalad7.mixinextras.sugar.Local;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.thenathe.lightwork.api.VulkanOnly;
 import com.thenathe.lightwork.engine.culling.FaceCulling;
 import net.caffeinemc.mods.sodium.client.render.model.AbstractBlockRenderContext;
@@ -28,19 +31,27 @@ public class AbstractBlockRenderContextMixin {
     @Shadow
     protected BlockPos pos;
 
-    @ModifyReturnValue(
+    @ModifyExpressionValue(
             method = "shouldDrawSide",
-            at = @At("RETURN")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/block/BlockAndTintGetter;getBlockState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;")
     )
-    private boolean shouldDrawSide(
-            boolean original,
-            Direction face,
-            @Local(ordinal = 0) BlockState neighborBlockState
-    ) {
+    private BlockState keepNeighbor(BlockState neighbor, @Share("neighbor") LocalRef<BlockState> found) {
+        found.set(neighbor);
+        return neighbor;
+    }
+
+    /** Around the whole method, as More Culling answers in it before Sodium has looked at the neighbor. */
+    @WrapMethod(method = "shouldDrawSide")
+    private boolean shouldDrawSide(Direction face, Operation<Boolean> sodium, @Share("neighbor") LocalRef<BlockState> found) {
+        boolean original = sodium.call(face);
         if (VulkanOnly.switchedOff()) {
             return original;
         }
 
+        BlockState neighborBlockState = found.get();
+        if (neighborBlockState == null) {
+            neighborBlockState = level.getBlockState(pos.relative(face));
+        }
         return FaceCulling.isDrawn(original, level, pos, state, face, neighborBlockState);
     }
 }

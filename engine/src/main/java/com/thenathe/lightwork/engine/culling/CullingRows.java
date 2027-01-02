@@ -3,6 +3,7 @@ package com.thenathe.lightwork.engine.culling;
 import com.thenathe.lightwork.engine.core.EngineCore;
 import com.thenathe.lightwork.engine.core.Optimization;
 import com.thenathe.lightwork.engine.core.OptimizationGroup;
+import com.thenathe.lightwork.engine.core.Probe;
 import com.thenathe.lightwork.engine.core.Setting;
 import com.thenathe.lightwork.engine.core.StandDown;
 import com.thenathe.lightwork.engine.core.Switch;
@@ -15,6 +16,10 @@ import com.thenathe.lightwork.engine.core.Switch;
 public final class CullingRows {
     private static final Setting<LeafMode> LEAF_MODE = Setting.choice("culling.leaves.mode", LeafMode.SOLID);
     private static final Setting<DensityMode> DENSITY_MODE = Setting.choice("culling.density.mode", DensityMode.OFF);
+
+    /** More Culling leaves leaves as they are until the player picks one of its modes. */
+    private static final StandDown MORE_CULLING = StandDown.to("moreculling", "More Culling")
+            .when(Probe.hasTomlValue("moreculling.toml", "leavesCullingMode", "DEFAULT", "DEFAULT").not());
 
     static final Setting<String> TIERS = Setting.text("culling.density.tiers", "16:8, 32:4, 64:2");
     static final Setting<Boolean> PER_TYPE = Setting.toggle("culling.density.per_type", true);
@@ -31,8 +36,7 @@ public final class CullingRows {
             .in(OptimizationGroup.TERRAIN_AND_CHUNKS)
             .alsoOn("vegetation", "leaves")
             .needs("sodium", "Sodium", "0.9.4")
-            .givesWay(StandDown.to("sodium_leaf_culling", "Sodium Leaf Culling"), StandDown.to("moreculling", "More Culling"),
-                    StandDown.to("afterburner", "Afterburner"))
+            .givesWay(StandDown.to("sodium_leaf_culling", "Sodium Leaf Culling"), MORE_CULLING, StandDown.to("afterburner", "Afterburner"))
             .mixins("client.leaves.BlockRendererMixin", "client.leaves.LevelExtractorMixin", "client.leaves.ModelBlockRendererMixin",
                     "client.leaves.SectionCompilerMixin")
             .build();

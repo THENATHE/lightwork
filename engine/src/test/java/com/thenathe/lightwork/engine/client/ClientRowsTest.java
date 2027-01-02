@@ -55,8 +55,22 @@ class ClientRowsTest {
             Map.entry("client.fast_filtering", List.of("afterburner")),
             Map.entry("client.gpu_idle_memory", List.of("afterburner")),
             Map.entry("profiler.lighter_charts", List.of("betterf3")),
-            Map.entry("culling.leaves.mode", List.of("sodium_leaf_culling", "moreculling", "afterburner")),
+            Map.entry("culling.leaves.mode", List.of("sodium_leaf_culling", "afterburner")),
             Map.entry("culling.density.mode", List.of("sodium_density_culling")));
+    /**
+     * Mods whose own settings say whether they do the job: the row, a file in which they do, and one in which they don't.
+     * {@link #LEFT_TO} has what they do without a file.
+     */
+    private record BySetting(String mod, String id, String file, String does, String doesNot) {
+    }
+
+    private static final List<BySetting> LEFT_BY_SETTING = List.of(
+            new BySetting("moreculling", "culling.leaves.mode", "moreculling.toml", "leavesCullingMode = \"DEPTH\"", "leavesCullingMode = \"DEFAULT\""),
+            new BySetting("immediatelyfast", "client.fast_gui", "immediatelyfast.json", "{\"fast_gui_layer_lookup\": true}", "{\"fast_gui_layer_lookup\": false}"),
+            new BySetting("immediatelyfast", "client.sign_letters", "immediatelyfast.json", "{\"skip_text_translucency_sorting\": true}",
+                    "{\"skip_text_translucency_sorting\": false}"),
+            new BySetting("immediatelyfast", "client.sign_outlines", "immediatelyfast.json", "{\"experimental_sign_text_buffering\": true}",
+                    "{\"experimental_sign_text_buffering\": false}"));
     /** Rows that have nothing to do beside a mod, whatever the player picks. */
     private static final Map<String, List<String>> ALWAYS_LEFT_TO = Map.of("krypton", List.of("network.compression"));
     /** Rows that can't work beside a mod, whatever the player picks. */
@@ -107,6 +121,27 @@ class ClientRowsTest {
     }
 
     @Test
+    @DisplayName("a row goes on beside a mod whose own version of it is switched off")
+    void givesWayBySetting(@TempDir Path folder) throws IOException {
+        for (BySetting rule : LEFT_BY_SETTING) {
+            Files.writeString(folder.resolve(rule.file), rule.does);
+            RowStatus status = StartedRows.withMods(folder, "sodium", rule.mod).row(rule.id).status();
+            assertTrue(status instanceof RowStatus.HandledBy, rule + ": " + status.describe());
+            Files.writeString(folder.resolve(rule.file), rule.doesNot);
+            assertTrue(StartedRows.withMods(folder, "sodium", rule.mod).row(rule.id).isActive(), rule.toString());
+            Files.delete(folder.resolve(rule.file));
+        }
+    }
+
+    @Test
+    @DisplayName("beside ImmediatelyFast, More Culling and Krypton as they come, only what they do is left to them")
+    void besideTheThreeAsTheyCome(@TempDir Path folder) {
+        List<String> left = StartedRows.withMods(folder, "sodium", "immediatelyfast", "moreculling", "krypton").rows().stream()
+                .filter(row -> row.status() instanceof RowStatus.HandledBy).map(Optimization::id).sorted().toList();
+        assertEquals(List.of("client.fast_gui", "client.sign_letters", "network.compression"), left);
+    }
+
+    @Test
     @DisplayName("a row that would do nothing beside a mod says so, also with On")
     @SuppressWarnings("unchecked")
     void staysLeftToTheOther(@TempDir Path folder) {
@@ -145,6 +180,7 @@ class ClientRowsTest {
         Set<String> tested = new TreeSet<>();
         LEFT_TO.forEach((mod, ids) -> ids.forEach(id -> tested.add(id + " " + mod)));
         LEFT_TO_WHEN_PICKED.forEach((id, others) -> others.forEach(mod -> tested.add(id + " " + mod)));
+        LEFT_BY_SETTING.forEach(rule -> tested.add(rule.id + " " + rule.mod));
         ALWAYS_LEFT_TO.forEach((mod, ids) -> ids.forEach(id -> tested.add(id + " " + mod)));
         UNAVAILABLE_BESIDE.forEach((mod, ids) -> ids.forEach(id -> tested.add(id + " " + mod)));
         Set<String> declared = new TreeSet<>();
@@ -211,7 +247,7 @@ class ClientRowsTest {
     @DisplayName("what is always on can still be turned off by its id")
     void alwaysOnHasAWayOut(@TempDir Path folder) {
         List<Optimization> alwaysOn = StartedRows.withMods(folder).rows().stream().filter(Optimization::isAlwaysOn).toList();
-        assertEquals(17, alwaysOn.size());
+        assertEquals(18, alwaysOn.size());
         for (Optimization row : alwaysOn) {
             assertTrue(row.isActive(), row.id());
             assertFalse(StartedRows.withSwitchedOff(folder, row.id()).row(row.id()).isActive(), row.id());

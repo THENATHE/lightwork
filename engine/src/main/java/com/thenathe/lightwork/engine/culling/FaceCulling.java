@@ -1,5 +1,6 @@
 package com.thenathe.lightwork.engine.culling;
 
+import com.thenathe.lightwork.engine.core.Counter;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -16,6 +17,8 @@ import org.jspecify.annotations.Nullable;
  * Sodium is one that the lighting module can use, whatever the lights are set to.
  */
 public final class FaceCulling {
+    private static final Counter KEPT = Counter.of("culling.faces_kept_for_lights");
+
     private static volatile @Nullable Predicate<BlockState> needsFaces;
 
     private FaceCulling() {
@@ -37,6 +40,10 @@ public final class FaceCulling {
             return true;
         }
         Predicate<BlockState> needed = needsFaces;
-        return needed != null && needed.test(neighbour);
+        boolean isNeeded = needed != null && needed.test(neighbour);
+        if (isNeeded) {
+            KEPT.add();
+        }
+        return isNeeded;
     }
 }

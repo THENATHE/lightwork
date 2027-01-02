@@ -57,6 +57,29 @@ class StandDownTest {
     }
 
     @Test
+    @DisplayName("by a value in a JSON or a TOML file")
+    void probesValues() throws IOException {
+        FakeMods mods = new FakeMods(folder).with("mod", 1);
+        StandDown json = StandDown.to("mod", "Mod").when(Probe.hasJsonValue("mod.json", "fast", "true", "true"));
+        assertTrue(json.applies(mods));
+        Files.writeString(folder.resolve("mod.json"), "{\"INFO\": \"--\", \"other\": 3}");
+        assertTrue(json.applies(mods));
+        Files.writeString(folder.resolve("mod.json"), "{\"fast\": false}");
+        assertFalse(json.applies(mods));
+        for (String broken : new String[] {"{\"fast\": ", "[]", "{\"fast\": {}}"}) {
+            Files.writeString(folder.resolve("mod.json"), broken);
+            assertTrue(json.applies(mods), broken);
+        }
+
+        StandDown toml = StandDown.to("mod", "Mod").when(Probe.hasTomlValue("mod.toml", "mode", "DEFAULT", "DEFAULT").not());
+        assertFalse(toml.applies(mods));
+        Files.writeString(folder.resolve("mod.toml"), "version = 1\n# mode = \"GAP\"\nmode = \"default\"\n\n[table]\nmode = \"GAP\"\n");
+        assertFalse(toml.applies(mods));
+        Files.writeString(folder.resolve("mod.toml"), "version = 1\nmode = \"GAP\"\nmodeAmount = 2\n");
+        assertTrue(toml.applies(mods));
+    }
+
+    @Test
     @DisplayName("a mod that can't be looked into keeps the job")
     void givesWayWhenUnsure() {
         StandDown rule = StandDown.to("mod", "Mod").when(mods -> {

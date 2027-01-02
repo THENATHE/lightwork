@@ -65,12 +65,9 @@ mod has it, and Copy all lists the ones without a row by their ids.
 | Distant Horizons (`distanthorizons`), Voxy (`voxy`) | No row; the Far Terrain page says why it is off | Far terrain and Far shadows stay off. Voxy has no 26.4 build yet |
 | Dynamic Overlays (`dynamic_overlays`) | No row; the Overlays page says why it is off | The overlays module is the same mod |
 | Falling Leaves (`fallingleaves`) | Falling leaves | |
-| ImmediatelyFast (`immediatelyfast`) | The menus and HUD of Remember menus and text, and the sign letters (no row) | |
 | Immersive Storms (`immersive-storms`) | Sandstorms, their dust and fog, drifting sand, sand drifts, Storm atmosphere | 2.0.0 is `immersive_storms` and still provides the old id |
-| Krypton (`krypton`) | Faster compression, also with On | It puts a compressor of its own in the place of the game's. Share chunk packets and Share mob packets go on, as it does neither, and use its compressor once for all players who get the same |
 | ModernFix (`modernfix`) | Load models later | The version of the stand-in is made up |
 | Moonrise (`moonrise`) | Share chunk packets, the entity tracking of Less work for many players, the plain random numbers (no row); also with On: Quieter chunk tickets, Limit early saves, Repair damaged world files, Render distance up to 64 | It has methods of its own where the last four would patch the game's, which ended the game as soon as a world was opened. They say "Unavailable" with that as the reason |
-| More Culling (`moreculling`) | Leaf culling | It has no Automatic, so it can't be taken back with More Culling installed |
 | Particle Rain (`particlerain`) | Rain and snow, sandstorms and their dust, wall streaks, snow and sand sprites | |
 | Polydium (`polydium`) | The text of Remember menus and text | |
 | Polymer (`polymer-core`) | Remember registries, Compact chunks, Share chunk packets and Share mob packets, also with On | On servers. It sends each player something else, so these rows say "Unavailable" with that as the reason. The version of the stand-in is made up |
@@ -105,7 +102,28 @@ All of these ran with Lightwork on 26.4, unless it says otherwise.
 | Groundwork (`groundwork`) | 0.5.2+26.4 | Its village paths show on predicted land through Milestones, which tells them as the villages' streets; without Milestones nothing of Groundwork is predicted. Its shaped ground round structures and its entrance buildings aren't on predicted land: they appear with the chunks |
 | LambDynamicLights (`lambdynlights`) | 4.14.1+26.4 | See the README. "Held lights shine like lamps" waits until Dynamic Lights is Off in its settings, which are read from `config/lambdynlights.toml` and never written |
 | LambdaBetterGrass (`lambdabettergrass`) | 2.10.0 | See the README |
+| ImmediatelyFast (`immediatelyfast`) | 1.18.1+26.4.1 | It has the layers of menus and the HUD (part of Remember menus and text) and the order of sign letters (no row). Each goes by its own switch in `config/immediatelyfast.json`, so what is off there Lightwork does. The outlines of glowing signs stay with Lightwork unless `experimental_sign_text_buffering` is on. See "Beside ImmediatelyFast, More Culling and Krypton" |
+| More Culling (`moreculling`) | 1.10.0-beta.1 | Nothing as it comes. Once `leavesCullingMode` in `config/moreculling.toml` is anything but `DEFAULT`, it has Leaf culling. It draws maps in item frames a hair to the side and hides part of a player's marker on them, without Lightwork too. See below |
+| Krypton (`krypton`) | 0.3.3 | It has Faster compression, also with On, as it puts a compressor of its own in the place of the game's. Share chunk packets and Share mob packets go on, as it does neither, and use its compressor once for all players who get the same |
 | Mod Menu, Continuity 3.0.1 or newer, Visuality, Subtle Effects | not run here | See the README. Continuity has no 26.4 build yet |
+
+## Beside ImmediatelyFast, More Culling and Krypton
+
+Until 2.3.0 the three were under `conflicts`. That only made Loader write a line to the log: the game started with them and
+both mods ran. Their code was not looked at. What is here comes from their settings files, from which classes their mixin
+lists name, and from runs.
+
+- **Who does what is read once, as the game starts.** The two settings files are never written. A file that can't be read
+  counts as "the other mod does it". A switch changed in the other mod counts here from the next start.
+- **Leaf culling beside More Culling.** More Culling has leaf modes but comes with none picked, and Leaf culling stepped aside
+  anyway, so nobody left out any leaves.
+- **More Culling answers first for every block face.** Lightwork asked at the end of the same two methods, Sodium's
+  `shouldDrawSide` and the game's `Block.shouldRenderFace`, and was passed over when More Culling had answered at their start.
+  Leaf culling then did nothing, and the faces around a lamp that is a full block, such as a lit redstone lamp, were missing
+  from the chunk, where the lighting module keeps them for its lights. Both hooks are around the whole method now, so it doesn't matter who answers inside.
+- **No part of the three is switched off or changed.**
+
+The numbers are in docs/QA.md under the same title.
 
 ## The runs (2026-12-22, for 2.0.0)
 

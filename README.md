@@ -479,6 +479,16 @@ When another mod does the same thing as a part of Lightwork, that part steps asi
 
 **[Joinery](https://github.com/THENATHE/joinery)** (0.2.0 or newer, optional): every piece in a shared block space casts its own shadow from where you see it, such as a lantern on a slab or four posts in the corners of one block. Torches and lanterns that share a space shine from where they stand, and the pieces beside them cast shadows in their light. Visual snow lies on each piece where it is drawn.
 
+**ImmediatelyFast, More Culling and Krypton** can stay installed. Lightwork leaves to them what they already do, and says so in its settings:
+
+| Mod | What Lightwork leaves to it |
+|---|---|
+| ImmediatelyFast | The layers of menus and the HUD, and the order of sign letters, as long as they are on in its settings |
+| More Culling | Leaf culling, but only once you pick one of its leaf modes. It comes with none picked, and then Lightwork does it |
+| Krypton | Compression |
+
+Their settings are read when the game starts, so a change there counts from the next start. Tried on 26.4 with ImmediatelyFast 1.18.1, More Culling 1.10.0-beta.1 and Krypton 0.3.3, one at a time and together, and Krypton on servers as well. More Culling draws maps in item frames slightly to the side; it does that without Lightwork too.
+
 **The game won't start with these.** Fabric Loader shows a window that names the mod.
 
 | Mod | Why |
@@ -505,11 +515,8 @@ The game starts with any of these. The log has one line about each.
 | Distant Horizons, Voxy | Far terrain and far shadows |
 | Dynamic Overlays | Overlays |
 | Falling Leaves | Falling leaves |
-| ImmediatelyFast | Faster menus and HUD |
 | Immersive Storms | Sandstorms, drifting sand and storm atmosphere |
-| Krypton | Compression |
 | Moonrise | Shared chunk packets, random numbers, entity tracking, quieter chunk tickets, the limit for early saves and the repair of damaged world files |
-| More Culling | Leaf culling |
 | Particle Rain | Rain and snow, sandstorms, wall streaks |
 | Polydium | Remembered text layouts |
 | Snow | Snowy leaves |
@@ -521,7 +528,7 @@ The game starts with any of these. The log has one line about each.
 | Tempestra | Branching lightning |
 | Wakes | Wakes |
 
-**Tried with the real mod on 26.4:** ImmediatelyFast 1.18.0, More Culling 1.10.0-beta.1, Krypton 0.3.3, Distant Horizons 3.4.1, BadOptimizations 3.0.2, Moonrise 1.3.0, Polymer 0.19.1 and Structure Layout Optimizer 1.1.8. With each of them a world was opened, drawn and closed again, once.
+**Tried with the real mod on 26.4:** Distant Horizons 3.4.1, BadOptimizations 3.0.2, Moonrise 1.3.0, Polymer 0.19.1 and Structure Layout Optimizer 1.1.8. With each of them a world was opened, drawn and closed again, once.
 
 The others were checked with a stand-in that only has the mod's name and version. That shows that Lightwork steps aside, not that the two get along in play. Some of them have no 26.4 build yet.
 

@@ -35,7 +35,7 @@ public final class TextCache {
 
     static {
         ClientRows.TEXT_CACHE.onActiveChange(() -> Minecraft.getInstance().execute(TextCache::clear));
-        ClientRows.SIGN_LETTERS.onActiveChange(() -> Minecraft.getInstance().execute(TextCache::clear));
+        ClientRows.SIGN_OUTLINES.onActiveChange(() -> Minecraft.getInstance().execute(TextCache::clear));
     }
 
     private static final class Store {
@@ -86,7 +86,7 @@ public final class TextCache {
 
     /** The eight copies of a glowing sign's line that are its outline. */
     public static Font.PreparedText getOutline(Font font, Consumer<FormattedCharSink> letters, float x, float y, int color, Supplier<Font.PreparedText> vanilla) {
-        return get(OUTLINES, ClientRows.SIGN_LETTERS, font, letters, x, y, color, 0, 0, vanilla);
+        return get(OUTLINES, ClientRows.SIGN_OUTLINES, font, letters, x, y, color, 0, 0, vanilla);
     }
 
     private static Font.PreparedText get(Store store, Optimization row, Font font, Consumer<FormattedCharSink> letters, float x, float y, int color,

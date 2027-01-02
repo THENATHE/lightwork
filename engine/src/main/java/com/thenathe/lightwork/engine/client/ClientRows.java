@@ -3,6 +3,7 @@ package com.thenathe.lightwork.engine.client;
 import com.thenathe.lightwork.engine.core.EngineCore;
 import com.thenathe.lightwork.engine.core.Optimization;
 import com.thenathe.lightwork.engine.core.OptimizationGroup;
+import com.thenathe.lightwork.engine.core.Probe;
 import com.thenathe.lightwork.engine.core.Setting;
 import com.thenathe.lightwork.engine.core.StandDown;
 import java.util.List;
@@ -10,12 +11,17 @@ import java.util.List;
 /** Small savings in what the client draws and remembers. */
 public final class ClientRows {
     private static final StandDown BLINDSPOT = StandDown.to("blindspot", "Blindspot");
-    private static final StandDown IMMEDIATELY_FAST = StandDown.to("immediatelyfast", "ImmediatelyFast");
     /**
      * Only for what Afterburner does without being asked. Of the others it has too, such as the sound limit, both are off
      * until the player picks one.
      */
     static final StandDown AFTERBURNER = StandDown.to("afterburner", "Afterburner");
+
+    /** ImmediatelyFast has a switch for each of its parts. What is off there is left to nobody. */
+    private static StandDown immediatelyFast(String part, boolean isOnByDefault) {
+        return StandDown.to("immediatelyfast", "ImmediatelyFast")
+                .when(Probe.hasJsonValue("immediatelyfast.json", part, "true", String.valueOf(isOnByDefault)));
+    }
 
     /** A sign has four lines on each side, and the game prepares the empty ones for drawing too. */
     public static final Optimization SIGN_EMPTY_LINES = Optimization.automatic("client.sign_empty_lines")
@@ -54,14 +60,18 @@ public final class ClientRows {
             .mixins("client.FontMixin", "client.FontSetMixin", "client.GlyphStateMixin")
             .partOf(SIDEBAR_CACHE)
             .build();
-    /**
-     * The game puts the letters of all signs in order by their distance in every frame, though the signs are in order already,
-     * and lays out the outline of glowing text eight times over. This leaves out the first and remembers the second.
-     */
+    /** The game puts the letters of all signs in order by their distance in every frame, though the signs are in order already. */
     public static final Optimization SIGN_LETTERS = Optimization.automatic("client.sign_letters")
             .in(OptimizationGroup.RENDERING)
-            .givesWay(IMMEDIATELY_FAST)
-            .mixins("client.SignOrderMixin", "client.LetterOrderMixin", "client.SignOutlineMixin", "client.SignFontsMixin")
+            .givesWay(immediatelyFast("skip_text_translucency_sorting", true))
+            .mixins("client.SignOrderMixin", "client.LetterOrderMixin")
+            .alwaysOn()
+            .build();
+    /** The game lays out the outline of glowing text eight times over in every frame. This remembers it. */
+    public static final Optimization SIGN_OUTLINES = Optimization.automatic("client.sign_outlines")
+            .in(OptimizationGroup.RENDERING)
+            .givesWay(immediatelyFast("experimental_sign_text_buffering", false))
+            .mixins("client.SignOutlineMixin", "client.SignFontsMixin")
             .alwaysOn()
             .build();
     /** Only what is drawn for the player's eyes. Shadows and lights that draw entities again keep every part. */
@@ -92,7 +102,7 @@ public final class ClientRows {
             .build();
     public static final Optimization FAST_GUI = Optimization.automatic("client.fast_gui")
             .in(OptimizationGroup.INTERFACE)
-            .givesWay(IMMEDIATELY_FAST, AFTERBURNER)
+            .givesWay(immediatelyFast("fast_gui_layer_lookup", true), AFTERBURNER)
             .mixins("client.GuiLayersMixin", "client.GuiNodeMixin")
             .partOf(SIDEBAR_CACHE)
             .build();
@@ -166,7 +176,7 @@ public final class ClientRows {
     }
 
     public static void register(EngineCore core) {
-        core.register(SIGN_EMPTY_LINES, SIGN_LETTERS, TINY_LAYERS, HALF_OUTLINE, LOWRES_BLUR, MENU_FREEZE, SINGLE_CLEAR, UNFOCUSED_FPS, LIGHT_BUDGET);
+        core.register(SIGN_EMPTY_LINES, SIGN_LETTERS, SIGN_OUTLINES, TINY_LAYERS, HALF_OUTLINE, LOWRES_BLUR, MENU_FREEZE, SINGLE_CLEAR, UNFOCUSED_FPS, LIGHT_BUDGET);
         core.register(SIDEBAR_CACHE, TAB_LIST_CACHE, FRIENDS_CACHE, TEXT_CACHE, FAST_GUI, BOAT_CACHE, EXPLOSION_PARTICLES, EXPLOSION_SOUND_CAP);
         core.register(FAST_FILTERING);
         core.register(AMBIENT_PARTICLE_CACHE, RENDERER_LOOKUP, STILL_SOUND_LISTENER, CLOUDS_IN_VIEW);
